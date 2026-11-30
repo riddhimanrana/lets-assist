@@ -1,16 +1,35 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
-test("recurrence UI consumes the shared occurrence ceiling", () => {
-  const source = readFileSync(
-    join(import.meta.dir, "RecurrenceSettings.tsx"),
-    "utf8",
-  );
+import {
+  RECURRENCE_INTERVAL_MAX,
+  RECURRENCE_OCCURRENCE_MAX,
+} from "@/lib/projects/schedule-validation";
+import RecurrenceSettings from "./RecurrenceSettings";
 
-  expect(source).toContain(
-    'import { RECURRENCE_OCCURRENCE_MAX } from "@/lib/projects/schedule-validation";',
+test("recurrence controls accept the same bounds as the saved schedule", () => {
+  const markup = renderToStaticMarkup(
+    createElement(RecurrenceSettings, {
+      recurrence: {
+        enabled: true,
+        frequency: "daily",
+        interval: RECURRENCE_INTERVAL_MAX,
+        endType: "after_occurrences",
+        endOccurrences: 1,
+        weekdays: [],
+      },
+      updateRecurrence: () => {},
+      eventType: "oneTime",
+    }),
   );
-  expect(source).toContain("max={RECURRENCE_OCCURRENCE_MAX}");
-  expect(source).not.toContain('max="52"');
+  const inputs = markup.match(/<input\b[^>]*>/gu) ?? [];
+  for (const [id, max] of [
+    ["recurrence-interval", RECURRENCE_INTERVAL_MAX],
+    ["recurrence-end-occurrences", RECURRENCE_OCCURRENCE_MAX],
+  ] as const) {
+    const input = inputs.find((tag) => tag.includes(`id="${id}"`));
+    expect(input).toContain('min="1"');
+    expect(input).toContain(`max="${max}"`);
+  }
 });
