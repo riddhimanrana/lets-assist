@@ -201,6 +201,31 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await expect(
       page.getByRole("button", { name: "Retry scan", exact: true }),
     ).toBeVisible();
+    await page.getByRole("button", { name: "Start with new photos" }).click();
+    // Exercise the image-element fallback used when bitmap decoding is unavailable.
+    await page.evaluate(() => {
+      Object.defineProperty(window, "createImageBitmap", {
+        value: undefined,
+        configurable: true,
+      });
+    });
+    await page.locator("input[type=file]:not([capture])").setInputFiles({
+      name: "fictional-sheet.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMwcAgAAAFkAMErqCR/AAAAAElFTkSuQmCC",
+        "base64",
+      ),
+    });
+    const preview = page.getByRole("img", { name: "Sheet page 1" });
+    await expect(preview).toHaveJSProperty("width", 1);
+    await expect(
+      page.getByRole("button", { name: "Scan 1 photo" }),
+    ).toBeEnabled();
+    await page.getByRole("button", { name: "Remove page 1" }).click();
+    await expect(
+      page.getByRole("button", { name: "Scan sheet" }),
+    ).toBeDisabled();
     await page.reload();
     await expect(
       page.getByRole("button", { name: "Retry scan", exact: true }),

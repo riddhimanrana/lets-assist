@@ -19,7 +19,11 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { createClient as createBrowserSupabaseClient } from "@/lib/supabase/client";
-import { downscaleImageFiles } from "@/components/projects/paper-signup/useImageDownscale";
+import { scanPagesNeedingReview } from "@/lib/projects/paper-signup/scan-warnings";
+import {
+  downscaleImageFiles,
+  drawPaperPhotoPreview,
+} from "@/components/projects/paper-signup/useImageDownscale";
 import { PaperScanCameraInput } from "@/components/projects/paper-signup/PaperScanCameraInput";
 import { PAPER_SCAN_MAX_IMAGES } from "@/lib/ai/paper-signup-schema";
 
@@ -45,6 +49,7 @@ interface CaptureStepProps {
   slot: PaperScanSlotOption;
   existingBatch: PaperScanBatchView | null;
   onBack: () => void;
+  onUseNewPhotos: () => void;
   onExtracted: (batch: PaperScanBatchView) => void;
 }
 
@@ -54,7 +59,6 @@ type Phase =
   | { kind: "uploading"; index: number; total: number }
   | { kind: "scanning" };
 
-const PREVIEW_MAX_EDGE = 800;
 const SCAN_REQUEST_TIMEOUT_MS = 285_000;
 const RECOVERY_POLL_INTERVAL_MS = 2_000;
 const RECOVERY_POLL_BUDGET_MS = 315_000;
@@ -65,44 +69,31 @@ const photoKey = (file: File) =>
 function PaperPhotoPreview({ file, label }: { file: File; label: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
+  const [previewError, setPreviewError] = useState(false);
   useEffect(() => {
-    let active = true;
-    let bitmap: ImageBitmap | null = null;
-
-    void createImageBitmap(file)
-      .then((decoded) => {
-        bitmap = decoded;
-        const canvas = canvasRef.current;
-        if (!active || !canvas) {
-          decoded.close();
-          bitmap = null;
-          return;
-        }
-
-        const scale = Math.min(
-          1,
-          PREVIEW_MAX_EDGE / Math.max(decoded.width, decoded.height),
-        );
-        canvas.width = Math.max(1, Math.round(decoded.width * scale));
-        canvas.height = Math.max(1, Math.round(decoded.height * scale));
-        canvas
-          .getContext("2d")
-          ?.drawImage(decoded, 0, 0, canvas.width, canvas.height);
-      })
-      .catch(() => undefined);
-
-    return () => {
-      active = false;
-      bitmap?.close();
-    };
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const controller = new AbortController();
+    void drawPaperPhotoPreview(file, canvas, controller.signal).catch(() => {
+      if (!controller.signal.aborted) setPreviewError(true);
+    });
+    return () => controller.abort();
   }, [file]);
+
+  if (previewError) {
+    return (
+      <p className="grid size-full place-content-center rounded-md border p-2 text-center text-sm text-muted-foreground">
+        Preview unavailable
+      </p>
+    );
+  }
 
   return (
     <canvas
       ref={canvasRef}
       role="img"
       aria-label={label}
-      className="size-full rounded-md border object-cover"
+      className="size-full rounded-md border object-contain"
     />
   );
 }
@@ -112,6 +103,7 @@ export function CaptureStep({
   slot,
   existingBatch,
   onBack,
+  onUseNewPhotos,
   onExtracted,
 }: CaptureStepProps) {
   const [photos, setPhotos] = useState<PendingPhoto[]>([]);
@@ -326,14 +318,17 @@ export function CaptureStep({
         throw new Error(payload?.error ?? "Scanning failed. Please try again.");
       }
 
-      toast.success(
-        `Read ${payload.rowCount} row${payload.rowCount === 1 ? "" : "s"} from ${payload.imagesProcessed} photo${payload.imagesProcessed === 1 ? "" : "s"}.`,
-      );
+      const pagesNeedingReview = scanPagesNeedingReview(payload.warnings ?? []);
+      if (pagesNeedingReview.length === 0)
+        toast.success(
+          `Read ${payload.rowCount} row${payload.rowCount === 1 ? "" : "s"} from ${payload.imagesProcessed} photo${payload.imagesProcessed === 1 ? "" : "s"}.`,
+        );
       onExtracted({
         id: registeredBatchId,
         scheduleId: retryBatch?.scheduleId ?? slot.id,
         status: "review",
         imageCount,
+        ...(pagesNeedingReview.length ? { pagesNeedingReview } : {}),
       });
     } catch (error) {
       // Only uploads that never became part of a batch are orphans. Once the
@@ -374,7 +369,9 @@ export function CaptureStep({
             recoveredBatch.status === "committed" ||
             recoveredBatch.status === "discarded"
           ) {
-            window.location.reload();
+            window.location.replace(
+              `/projects/${projectId}/paper-signups?batch=${batchId}`,
+            );
             return;
           }
         }
@@ -382,7 +379,9 @@ export function CaptureStep({
         // or a provider outage prevents recovery polling. The durable batch and
         // its photos remain intact; a reload can resume review or show the
         // current failure state.
-        window.location.reload();
+        window.location.replace(
+          `/projects/${projectId}/paper-signups?batch=${batchId}`,
+        );
         return;
       }
       setPhase({ kind: "collecting" });
@@ -448,6 +447,16 @@ export function CaptureStep({
               </Button>
             </AlertDescription>
           </Alert>
+        )}
+        {retryBatch && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={onUseNewPhotos}
+          >
+            Start with new photos
+          </Button>
         )}
         {!retryBatch && (
           <PaperScanCameraInput

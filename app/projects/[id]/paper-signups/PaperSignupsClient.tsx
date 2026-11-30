@@ -41,6 +41,7 @@ export interface PaperScanBatchView {
   status:
     "draft" | "extracting" | "review" | "failed" | "committed" | "committing";
   imageCount: number;
+  pagesNeedingReview?: number[];
   inputMethod?: "scan" | "manual";
 }
 
@@ -276,9 +277,16 @@ export function PaperSignupsClient({
           slot={selectedSlot}
           existingBatch={batch}
           onBack={() => setStep("slot")}
+          onUseNewPhotos={() => setBatch(null)}
           onExtracted={(newBatch) => {
             setBatch(newBatch);
-            router.refresh();
+            const url = new URL(window.location.href);
+            if (url.searchParams.get("batch") === newBatch.id) {
+              router.refresh();
+            } else {
+              url.searchParams.set("batch", newBatch.id);
+              router.replace(url.pathname + url.search, { scroll: false });
+            }
             setStep("review");
           }}
         />

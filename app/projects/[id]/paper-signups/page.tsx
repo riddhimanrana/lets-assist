@@ -1,3 +1,4 @@
+import { scanPagesNeedingReview } from "@/lib/projects/paper-signup/scan-warnings";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button-variants";
@@ -142,7 +143,7 @@ export default async function PaperSignupsPage({
   let batchQuery = supabase
     .from("project_paper_scan_batches")
     .select(
-      "id, schedule_id, status, image_count, extracted_row_count, created_at, input_method",
+      "id, schedule_id, status, image_count, extracted_row_count, extraction_error, created_at, input_method",
     )
     .eq("project_id", projectId)
     .in(
@@ -184,6 +185,9 @@ export default async function PaperSignupsPage({
       scheduleId: batchRow.schedule_id,
       status: batchRow.status as PaperScanBatchView["status"],
       imageCount: batchRow.image_count,
+      pagesNeedingReview: scanPagesNeedingReview(
+        batchRow.extraction_error?.split(",") ?? [],
+      ),
       inputMethod: batchRow.input_method,
     };
 

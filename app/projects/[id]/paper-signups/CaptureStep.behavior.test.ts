@@ -31,6 +31,10 @@ for (const [scenario, description] of [
     "refused",
     "failed retry refreshes durable state and retains registered photos",
   ],
+  [
+    "partial",
+    "partial scans carry distinct one-based page warnings into review",
+  ],
   ["empty", "batch without saved photos still offers photo capture"],
   [
     "different-slot",
