@@ -94,7 +94,7 @@ for (const { route, title } of [
   { route: "/signup/success", title: "Invalid Access" },
   {
     route: "/auth/email-expired",
-    title: "Verification link no longer works",
+    title: "Continue to sign in",
   },
 ]) {
   test(`signed-out ${route} exposes its page title as the sole h1`, async ({
