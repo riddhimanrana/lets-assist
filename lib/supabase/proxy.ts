@@ -561,7 +561,13 @@ export async function updateSession(
       hasNextActionHeader: request.headers.has("next-action"),
     })
   ) {
-    if (hasStaffInviteContext) {
+    // LoginPage resolves signed-in continuations and invitation destinations.
+    const hasLoginContinuation =
+      currentPath === "/login" &&
+      ["redirect", "invite_token", "member_token", "token"].some((key) =>
+        searchParams.has(key),
+      );
+    if (hasStaffInviteContext || hasLoginContinuation) {
       return finalizeResponse(supabaseResponse);
     }
 
