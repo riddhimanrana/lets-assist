@@ -4,7 +4,7 @@ import CalendarClient from "./CalendarClient";
 import { getCalendarData } from "@/services/calendar-settings-data";
 
 export const metadata = {
-  title: "Calendar Settings - Let's Assist",
+  title: "Calendar Settings",
   description: "Manage your calendar integrations and synced events",
 };
 
