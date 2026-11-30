@@ -16,7 +16,9 @@ export function AttendanceTools({ projectId }: { projectId: string }) {
       <Button
         variant="outline"
         size="sm"
-        render={<Link href={`/projects/${projectId}/paper-signups`} />}
+        render={
+          <Link href={`/projects/${projectId}/paper-signups?mode=scan`} />
+        }
       >
         <ScanLine data-icon="inline-start" />
         Scan completed sheets

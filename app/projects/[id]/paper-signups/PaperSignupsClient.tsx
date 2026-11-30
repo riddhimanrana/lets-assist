@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CheckCircle2, FileWarning } from "lucide-react";
@@ -118,13 +118,26 @@ export function PaperSignupsClient({
   initialMode = "scan",
 }: PaperSignupsClientProps) {
   const router = useRouter();
-  const [starting, setStarting] = useState(false);
-  const [manualRequestId, setManualRequestId] = useState(() =>
-    crypto.randomUUID(),
-  );
+  const [creatingManual, setCreatingManual] = useState(false);
+  const [navigating, startNavigation] = useTransition();
+  const starting = creatingManual || navigating;
+  const [manualRequestId] = useState(() => crypto.randomUUID());
+  const openReview = (newBatch: PaperScanBatchView) => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("batch") === newBatch.id) {
+      setBatch(newBatch);
+      setStep("review");
+      router.refresh();
+    } else {
+      url.searchParams.set("batch", newBatch.id);
+      startNavigation(() =>
+        router.replace(url.pathname + url.search, { scroll: false }),
+      );
+    }
+  };
   const startManual = async () => {
     if (!selectedSlotId) return;
-    setStarting(true);
+    setCreatingManual(true);
     try {
       const result = await startManualAttendance({
         projectId,
@@ -135,18 +148,15 @@ export function PaperSignupsClient({
         toast.error(result.error);
         return;
       }
-      setBatch({
+      openReview({
         id: result.batchId,
         scheduleId: selectedSlotId,
         status: "review",
         imageCount: 0,
         inputMethod: "manual",
       });
-      setManualRequestId(crypto.randomUUID());
-      setStep("review");
-      router.refresh();
     } finally {
-      setStarting(false);
+      setCreatingManual(false);
     }
   };
 
@@ -189,7 +199,14 @@ export function PaperSignupsClient({
     toast.success("Scan discarded.");
     setBatch(null);
     setStep("slot");
-    router.refresh();
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("batch")) {
+      url.searchParams.delete("batch");
+      url.searchParams.set("mode", batch.inputMethod ?? initialMode);
+      router.replace(url.pathname + url.search, { scroll: false });
+    } else {
+      router.refresh();
+    }
   };
 
   const retryCertificates = async () => {
@@ -278,17 +295,7 @@ export function PaperSignupsClient({
           existingBatch={batch}
           onBack={() => setStep("slot")}
           onUseNewPhotos={() => setBatch(null)}
-          onExtracted={(newBatch) => {
-            setBatch(newBatch);
-            const url = new URL(window.location.href);
-            if (url.searchParams.get("batch") === newBatch.id) {
-              router.refresh();
-            } else {
-              url.searchParams.set("batch", newBatch.id);
-              router.replace(url.pathname + url.search, { scroll: false });
-            }
-            setStep("review");
-          }}
+          onExtracted={openReview}
         />
       )}
 

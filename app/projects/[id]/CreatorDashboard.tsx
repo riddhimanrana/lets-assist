@@ -354,7 +354,7 @@ export default function CreatorDashboard({
             <Button
               variant="outline"
               className={TOOL_BUTTON_CLASS}
-              onClick={() => router.push(`${base}/paper-signups`)}
+              onClick={() => router.push(`${base}/paper-signups?mode=scan`)}
             >
               <ScanText data-icon="inline-start" aria-hidden="true" />
               Scan paper signups

@@ -34,6 +34,38 @@ export function readBatchHistoryCursor(value?: string) {
   return result.success ? result.data : null;
 }
 
+export async function loadAttendanceEntryBatch(
+  client: Awaited<ReturnType<typeof createClient>>,
+  projectId: string,
+  { mode, batch }: BatchHistoryParams,
+) {
+  if (batch !== undefined) {
+    if (!z.string().uuid().safeParse(batch).success) return null;
+  } else if (mode === "scan" || mode === "manual") {
+    return null;
+  }
+
+  let query = client
+    .from("project_paper_scan_batches")
+    .select(
+      "id, schedule_id, status, image_count, extraction_error, input_method",
+    )
+    .eq("project_id", projectId)
+    .in(
+      "status",
+      batch
+        ? [...UNRESOLVED_BATCH_STATUSES, "committed"]
+        : UNRESOLVED_BATCH_STATUSES,
+    )
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1);
+  if (batch) query = query.eq("id", batch);
+  const { data, error } = await query.maybeSingle();
+  if (error) throw new Error("Could not open the attendance batch.");
+  return data;
+}
+
 export async function loadBatchHistoryPage(
   client: Awaited<ReturnType<typeof createClient>>,
   projectId: string,

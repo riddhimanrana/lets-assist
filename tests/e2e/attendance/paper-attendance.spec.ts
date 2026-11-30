@@ -234,6 +234,24 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await expect(
       page.getByRole("button", { name: "Retry scan", exact: true }),
     ).toBeVisible();
+    for (const [mode, nextAction] of [
+      ["manual", "Add attendance manually"],
+      ["scan", "Continue to photos"],
+    ] as const) {
+      await page.goto(`/projects/${projectId}/hours`);
+      await page
+        .locator(`a[href="/projects/${projectId}/paper-signups?mode=${mode}"]`)
+        .filter({ visible: true })
+        .first()
+        .click();
+      await expect(page.getByRole("radio").first()).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: nextAction, exact: true }),
+      ).toBeDisabled();
+      await expect(
+        page.getByRole("link", { name: /Resume scanned sheets/ }).first(),
+      ).toBeVisible();
+    }
     checked(
       (
         await admin

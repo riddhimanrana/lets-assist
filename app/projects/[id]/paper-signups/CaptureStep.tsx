@@ -189,7 +189,7 @@ export function CaptureStep({
       // now-referenced evidence and reload into the durable batch instead of
       // treating it as an orphan or deleting it through the browser policy.
       window.localStorage.removeItem(cleanupStorageKey);
-      window.location.reload();
+      window.location.replace(`/projects/${projectId}/paper-signups`);
       return true;
     }
     return false;
