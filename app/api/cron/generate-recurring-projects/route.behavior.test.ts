@@ -76,8 +76,10 @@ class ProjectsQuery {
   }
 
   insert(payload: Record<string, unknown>): Promise<QueryResult> {
-    const failure = this.database.insertErrors.get(
-      String(payload.recurrence_parent_id),
+    const failure = this.database.occurrenceError?.(
+      "insert",
+      payload.recurrence_parent_id,
+      payload.recurrence_occurrence_date,
     );
     if (failure) return Promise.resolve({ data: null, error: failure });
     const row = {
@@ -164,9 +166,14 @@ class ProjectsQuery {
   }
 
   maybeSingle() {
-    const failure = this.database.latestErrors.get(
-      String(this.equals.get("recurrence_parent_id")),
-    );
+    const parentId = this.equals.get("recurrence_parent_id");
+    const date = this.equals.get("recurrence_occurrence_date");
+    const legacyDate = this.jsonFilters[0]?.value;
+    const failure = date
+      ? this.database.occurrenceError?.("lookup", parentId, date)
+      : legacyDate
+        ? this.database.occurrenceError?.("legacy lookup", parentId, legacyDate)
+        : this.database.latestErrors.get(String(parentId));
     if (failure) return Promise.resolve({ data: null, error: failure });
     return Promise.resolve(this.execute(true, true));
   }
@@ -190,7 +197,11 @@ class ProjectsQuery {
 class InMemoryRecurringDatabase {
   readonly inserted: StoredProject[] = [];
   readonly latestErrors = new Map<string, QueryError>();
-  readonly insertErrors = new Map<string, QueryError>();
+  occurrenceError?: (
+    operation: "lookup" | "legacy lookup" | "insert",
+    parentId: unknown,
+    date: unknown,
+  ) => QueryError | undefined;
 
   constructor(readonly projects: StoredProject[]) {}
 
@@ -273,35 +284,124 @@ describe("recurring project worker pagination and catch-up", () => {
       }),
     ).toMatchObject({ outcome: "failed", completed: 0, failed: 1 });
   });
-  test("multiple occurrence errors count one failed parent while healthy parents still settle", async () => {
-    const rule = { ...TWO_OCCURRENCES, end_occurrences: 4 };
-    const database = new InMemoryRecurringDatabase([
-      parentProject("failed-parent", rule),
-      parentProject("healthy-parent", TWO_OCCURRENCES),
-    ]);
-    database.insertErrors.set("failed-parent", {
-      code: "42501",
-      message: "synthetic insert denied",
+  test.each([
+    ["lookup", "42501", "synthetic date lookup denied"],
+    ["legacy lookup", "PGRST116", "unexpected result cardinality"],
+    [
+      "insert",
+      "42501",
+      "permission denied for column recurrence_occurrence_date",
+    ],
+    [
+      "insert",
+      "23505",
+      'duplicate key value violates unique constraint "projects_pkey"',
+    ],
+  ] as const)(
+    "retries a failed %s (%s) without skipping a date",
+    async (failedOperation, code, message) => {
+      const database = new InMemoryRecurringDatabase([
+        parentProject("failed-parent", {
+          ...TWO_OCCURRENCES,
+          end_occurrences: 4,
+        }),
+        parentProject("healthy-parent", TWO_OCCURRENCES),
+      ]);
+      database.occurrenceError = (operation, parentId, date) => {
+        if (
+          operation === failedOperation &&
+          parentId === "failed-parent" &&
+          date === "2026-08-22"
+        ) {
+          database.occurrenceError = undefined;
+          return { code, message };
+        }
+      };
+      const options = {
+        client: database as never,
+        now: new Date("2026-08-11T12:00:00Z"),
+      };
+      const datesFor = (parentId: string) =>
+        database.inserted
+          .filter((row) => row.recurrence_parent_id === parentId)
+          .map((row) => row.recurrence_occurrence_date);
+
+      const first = await processRecurringProjects(options);
+      expect(first).toMatchObject({
+        checkedProjects: 2,
+        successfulProjects: 1,
+        failedParents: 1,
+        createdOccurrences: 2,
+      });
+      expect(first.errors).toHaveLength(1);
+      expect(datesFor("failed-parent")).toEqual(["2026-08-21"]);
+      expect(datesFor("healthy-parent")).toEqual(["2026-08-21"]);
+      expect(
+        classifyWorkerResponse("generate-recurring-projects", 200, {
+          ...first,
+          failedProjects: first.errors.length,
+        }),
+      ).toMatchObject({ outcome: "partial", completed: 1, failed: 1 });
+
+      const second = await processRecurringProjects(options);
+      expect(second).toMatchObject({
+        checkedProjects: 2,
+        successfulProjects: 2,
+        failedParents: 0,
+        createdOccurrences: 2,
+        errors: [],
+      });
+      expect(datesFor("failed-parent")).toEqual([
+        "2026-08-21",
+        "2026-08-22",
+        "2026-08-23",
+      ]);
+      expect(datesFor("healthy-parent")).toEqual(["2026-08-21"]);
+    },
+  );
+  test("a concurrent insert for the same parent and date allows later dates to proceed", async () => {
+    const parent = parentProject("racing-parent", {
+      ...TWO_OCCURRENCES,
+      end_occurrences: 3,
     });
+    const database = new InMemoryRecurringDatabase([parent]);
+    database.occurrenceError = (operation, parentId, date) => {
+      if (
+        operation === "insert" &&
+        parentId === parent.id &&
+        date === "2026-08-21"
+      ) {
+        database.projects.push({
+          ...parent,
+          id: "concurrent-occurrence",
+          recurrence_rule: null,
+          recurrence_parent_id: parent.id,
+          recurrence_occurrence_date: date,
+          recurrence_sequence: 1,
+          schedule: { oneTime: { date } },
+        });
+        return {
+          code: "23505",
+          message:
+            'duplicate key value violates unique constraint "idx_projects_recurrence_parent_occurrence_date_unique"',
+        };
+      }
+    };
+
     const result = await processRecurringProjects({
       client: database as never,
       now: new Date("2026-08-11T12:00:00Z"),
     });
     expect(result).toMatchObject({
-      processedProjects: 2,
-      checkedProjects: 2,
       successfulProjects: 1,
-      failedParents: 1,
       createdOccurrences: 1,
+      errors: [],
     });
-    expect(result.errors.length).toBeGreaterThan(1);
     expect(
-      classifyWorkerResponse("generate-recurring-projects", 200, {
-        ...result,
-        failedProjects: result.errors.length,
-      }),
-    ).toMatchObject({ outcome: "partial", completed: 1, failed: 1 });
+      database.inserted.map((row) => row.recurrence_occurrence_date),
+    ).toEqual(["2026-08-22"]);
   });
+
   test("processes stable pages beyond the former 20-parent prefix", async () => {
     const database = new InMemoryRecurringDatabase(
       Array.from({ length: 25 }, (_, index) =>

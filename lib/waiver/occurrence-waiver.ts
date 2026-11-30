@@ -110,11 +110,15 @@ function isOwnWaiverPath(projectId: string, path: unknown): path is string {
   return path.startsWith(prefix) && path.length > prefix.length;
 }
 
-function isUniqueViolation(error: unknown): boolean {
+export function isDuplicateOccurrenceError(error: {
+  code?: string;
+  message?: string;
+}): boolean {
   return (
-    !!error &&
-    typeof error === "object" &&
-    (error as { code?: unknown }).code === "23505"
+    error.code === "23505" &&
+    error.message?.includes(
+      '"idx_projects_recurrence_parent_occurrence_date_unique"',
+    ) === true
   );
 }
 
@@ -349,7 +353,7 @@ export async function createWaiverOccurrence(
   if (error) {
     // The unique index on parent and occurrence date: another run got here
     // first and will finish the row, or the next run resumes it.
-    return isUniqueViolation(error)
+    return isDuplicateOccurrenceError(error)
       ? { status: "skipped" }
       : { status: "failed", code: "occurrence_create_failed" };
   }
