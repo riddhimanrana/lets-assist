@@ -9,6 +9,8 @@
 | QA-20261130-LOGIN (P2). Signed-in login links lost their project or invitation destination.                              | Request tests exercise the proxy and the login page retains destination validation.                                                                                                                                | Hosted verification of the repair is pending.                                                            |
 | QA-20261130-LANDING (P2). Three navigation links exposed button semantics.                                               | All 14 landing browser checks passed at 390 and 1440 px.                                                                                                                                                           | On the prior Production app, 12 passed and the link-role check failed at both widths.                    |
 
+Production walkthroughs also covered signup, inbox verification, login, onboarding, account preferences, a saved dashboard goal, project visibility and recurrence controls, A4 attendance printing, OCR, and reopening the review. A signed-in coordinator could reproduce one additional P2 defect: choosing manual entry with an unfinished scan reopened that scan. Explicit scan and manual entry must start with session selection, while a saved batch link must reopen its exact batch. The live QA project remained unlisted and its fictional attendance rows stayed uncredited. Automatic creation of the next occurrence has not been observed in Production.
+
 ## Dependency advisories, November 17, 2026
 
 `DEPS-NEXT-PICOMATCH-20261117`, P1, dependency security, fixed locally,
