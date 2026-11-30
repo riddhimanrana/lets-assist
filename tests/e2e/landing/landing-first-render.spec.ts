@@ -67,7 +67,7 @@ for (const width of [390, 1440]) {
           });
 
           for (const [id, name] of [
-            ["comparison", "Let's Assist is built for volunteer hours."],
+            ["comparison", "Let's Assist is built for today."],
             ["journey", "From sign-up to certificate"],
             ["org-tooling", "One workspace for your team"],
           ]) {
@@ -79,9 +79,6 @@ for (const width of [390, 1440]) {
           }
 
           const comparison = page.locator("#comparison");
-          await expectPainted(
-            comparison.getByText("Let's Assist is built for volunteer hours."),
-          );
           await expectPainted(
             comparison.getByText("QR check-in and check-out", { exact: true }),
           );
@@ -100,27 +97,30 @@ for (const width of [390, 1440]) {
             "Sign up & confirm",
             "QR check-in/out",
             "Track progress",
-            "Get certified",
+            "Get a certificate",
           ]) {
             await expectPainted(journey.getByText(label, { exact: true }));
           }
 
           const organization = page.locator("#org-tooling");
           for (const copy of [
-            "Custom plugins",
-            "Analytics dashboards",
+            "Share one signup",
+            "Record attendance",
+            "Verify the hours",
+            "Use your connections",
             "Interactive organization demo",
           ]) {
             await expectPainted(organization.getByText(copy, { exact: true }));
           }
-          for (const [name, destination] of [
-            ["Contact us for integrations", "/contact"],
-            ["Explore connected organizations", "/organization"],
-          ]) {
-            const link = organization.getByRole("link", { name });
-            await expectPainted(link);
-            await expect(link).toHaveAttribute("href", destination);
-          }
+          const createProject = organization.getByRole("link", {
+            name: "Create a project",
+            exact: true,
+          });
+          await expectPainted(createProject);
+          await expect(createProject).toHaveAttribute(
+            "href",
+            "/signup?redirect=%2Fprojects%2Fcreate",
+          );
 
           expect(
             await page.evaluate(() => document.documentElement.scrollWidth),
@@ -173,13 +173,20 @@ for (const width of [390, 1440]) {
 
         const journey = page.locator("#journey");
         const certificateStep = journey.getByRole("button", {
-          name: /^Get certified/,
+          name: /^Get a certificate/,
         });
+        const browseStep = journey.getByRole("button", {
+          name: /^Browse feed/,
+        });
+        await browseStep.focus();
+        await page.keyboard.press("Enter");
+        await expect(browseStep).toHaveAttribute("aria-pressed", "true");
+        await expect(certificateStep).toHaveAttribute("aria-pressed", "false");
         await certificateStep.focus();
         await page.keyboard.press("Enter");
         await expect(certificateStep).toHaveAttribute("aria-pressed", "true");
         await expect(
-          journey.getByText("Riddhiman Rana", { exact: true }),
+          journey.getByText("Example Volunteer", { exact: true }),
         ).toBeVisible();
 
         const comparison = page.locator("#comparison");
@@ -229,10 +236,8 @@ for (const width of [390, 1440]) {
   );
 }
 
-// Accessibility follow-up. These cases have not been run: they wait for the
-// Chrome pass, along with the axe scan and the visual review, which this file
-// does not perform.
-const TESTIMONIALS_LABEL = "Testimonials from teachers and advisors";
+const TESTIMONIALS_LABEL =
+  "Feedback from teachers, advisors and community groups";
 
 for (const width of [390, 1440]) {
   test(
@@ -254,7 +259,7 @@ for (const width of [390, 1440]) {
 
         await expectPainted(
           page.locator("#check-in").getByRole("heading", {
-            name: "This is what check-in looks like",
+            name: "From signup to check-in",
             exact: true,
           }),
         );
@@ -263,15 +268,13 @@ for (const width of [390, 1440]) {
           exact: true,
         });
         await expectPainted(testimonials);
-        await expect(testimonials.getByRole("article")).toHaveCount(8);
+        await expect(testimonials.getByRole("article")).toHaveCount(12);
       } finally {
         await context.close();
       }
     },
   );
 
-  // Not run. This context leaves motion at its default, so the journey cycles
-  // every 3s until a step is chosen. It emulates nothing on the machine.
   test(
     "landing journey keeps a chosen step under normal motion at " +
       width +
@@ -308,14 +311,15 @@ for (const width of [390, 1440]) {
           name: /^Show step \d of 5: /,
         });
         const cards = journey.getByRole("button", {
-          name: /^(?:Browse feed|Sign up & confirm|QR check-in\/out|Track progress|Get certified)/,
+          name: /^(?:Browse feed|Sign up & confirm|QR check-in\/out|Track progress|Get a certificate)/,
         });
         await expect(pills).toHaveCount(5);
         await expect(cards).toHaveCount(5);
 
-        // The cycle is running: the first step gives way once in view.
+        // The certificate is initially selected and cycles to the feed once in view.
+        await expect(pills.nth(4)).toHaveAttribute("aria-pressed", "true");
         await journey.scrollIntoViewIfNeeded();
-        await expect(pills.nth(0)).toHaveAttribute("aria-pressed", "false", {
+        await expect(pills.nth(0)).toHaveAttribute("aria-pressed", "true", {
           timeout: 10_000,
         });
 
@@ -352,6 +356,36 @@ for (const width of [390, 1440]) {
       } finally {
         await context.close();
       }
+    },
+  );
+
+  test(
+    "landing calls to action expose their destinations at " + width + "px",
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await expect(
+        page.locator("[data-organization-tabs-hydrated]"),
+      ).toHaveAttribute("data-organization-tabs-hydrated", "true");
+
+      const main = page.getByRole("main");
+      for (const [name, href] of [
+        ["Get started", "/signup"],
+        ["Contact us", "/contact"],
+      ]) {
+        const link = main.getByRole("link", { name, exact: true });
+        await expect(link).toBeVisible();
+        await expect(link).toHaveAttribute("href", href);
+        await link.focus();
+        await expect(link).toBeFocused();
+        await expect(link.locator("..")).toHaveAttribute("tabindex", "-1");
+      }
+      const signup = main
+        .locator("#cta")
+        .getByRole("link", { name: "Make a difference" });
+      await expect(signup).toBeVisible();
+      await expect(signup).toHaveAttribute("href", "/signup");
     },
   );
 
@@ -397,24 +431,9 @@ for (const width of [390, 1440]) {
             .locator("[data-organization-tabs-hydrated]"),
         ).toHaveAttribute("data-organization-tabs-hydrated", "true");
 
-        // Each hero link is one keyboard stop; its motion wrapper is not.
-        for (const name of ["Run a volunteer event", "Contact us"]) {
-          const link = page
-            .getByRole("main")
-            .getByRole("link", { name, exact: true })
-            .first();
-          await expect(link).toBeVisible();
-          expect(
-            await link.evaluate(
-              (element) =>
-                element.closest<HTMLElement>("div[tabindex]")?.tabIndex ?? null,
-            ),
-          ).toBe(-1);
-        }
-
-        // The animated heading is read once and carries no aria-label.
+        // The closing heading is read once and carries no aria-label.
         const closing = page.locator("#cta").getByRole("heading", {
-          name: "Who will you help next?",
+          name: "Who will you help today?",
           exact: true,
         });
         await expect(closing).toHaveCount(1);
