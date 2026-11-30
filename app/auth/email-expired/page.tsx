@@ -3,8 +3,8 @@ import { normalizeRedirectPath } from "@/app/signup/redirect-utils";
 import EmailExpiredClient from "./EmailExpiredClient";
 
 export const metadata: Metadata = {
-  title: "Email Link Expired",
-  description: "Your email verification link has expired. Request a new one.",
+  title: "Email Verification",
+  description: "Continue to sign in or request a new verification email.",
 };
 
 interface EmailExpiredPageProps {

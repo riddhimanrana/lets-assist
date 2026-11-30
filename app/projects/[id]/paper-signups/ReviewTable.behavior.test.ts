@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { PaperScanRowView } from "./PaperSignupsClient";
 
 // The root test runner isolates files that replace global modules.
@@ -62,6 +63,7 @@ type Element = { props: Record<string, unknown> };
 function render(
   row: PaperScanRowView | PaperScanRowView[],
   status: "review" | "committed" = "review",
+  pagesNeedingReview: number[] = [],
 ) {
   patches.length = 0;
   const elements: Element[] = [];
@@ -72,6 +74,7 @@ function render(
       scheduleId: "oneTime",
       status,
       imageCount: 0,
+      pagesNeedingReview,
     },
     initialRows: Array.isArray(row) ? row : [row],
     timezone: "UTC",
@@ -257,4 +260,19 @@ test("saved batches cannot add walk-ins and keep refresh available", () => {
   expect(
     elements.some(({ props }) => props.children === "Saved attendance review"),
   ).toBe(true);
+});
+
+test("the review names pages to check and tells the coordinator how to recover missing rows", () => {
+  const elements = render(baseRow, "review", [2, 4]);
+  const warning = elements.find(
+    ({ props }) =>
+      props.variant === "warning" &&
+      renderToStaticMarkup(props.children as React.ReactNode).includes(
+        "Check pages 2, 4",
+      ),
+  );
+  expect(warning).toBeDefined();
+  expect(
+    renderToStaticMarkup(warning!.props.children as React.ReactNode),
+  ).toContain("add any missed rows before saving");
 });

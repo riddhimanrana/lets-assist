@@ -975,6 +975,7 @@ describe("hero link button", () => {
       expect(stops).toHaveLength(1);
       expect(stops[0].tag).toBe("a");
       expect(stops[0].attributes.href).toBe("/signup");
+      expect(stops[0].attributes.role).toBeUndefined();
       // The second copy of the label is the hover animation's and is hidden.
       expect(collapse(exposedText(root))).toBe("Run a volunteer event");
     });

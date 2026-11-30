@@ -1,3 +1,4 @@
+import { partialScanErrors } from "@/lib/projects/paper-signup/scan-warnings";
 import { extractImage } from "./scan-extraction";
 import { revalidateScanAccess, ScanAccessError } from "./scan-access";
 import { resolveAuthorizedAttendancePrintReferences } from "@/lib/attendance/print-manifest";
@@ -6,7 +7,6 @@ import { safeConsole } from "@/lib/safe-console";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { z } from "zod";
-
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { getAdminClient } from "@/lib/supabase/admin";
 import {
@@ -553,6 +553,7 @@ export async function POST(req: NextRequest) {
       .from("project_paper_scan_batches")
       .update({
         status: "review",
+        extraction_error: partialScanErrors(warnings),
         extracted_row_count: stagedRows.length,
         models_used: [...modelsUsed],
         extracted_at: new Date().toISOString(),
@@ -568,7 +569,6 @@ export async function POST(req: NextRequest) {
       );
     }
     claimedBatch = null;
-
     return Response.json({
       batchId,
       rowCount: stagedRows.length,

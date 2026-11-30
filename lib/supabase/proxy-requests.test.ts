@@ -163,6 +163,19 @@ test("signed-in volunteers can read FAQ without losing authentication redirects"
   );
 });
 
+test("authenticated login links reach the page that resolves their continuation", async () => {
+  for (const query of [
+    "redirect=%2Fprojects%2Ffixture%2Fhours",
+    "invite_token=fixture",
+  ]) {
+    const result = await runAuthenticatedRequest({
+      pathname: `/login?${query}`,
+    });
+    assert.equal(result.response.status, 200);
+    assert.equal(result.response.headers.get("location"), null);
+  }
+});
+
 test("organization requests read the authoritative auth user once", async () => {
   const result = await runAuthenticatedRequest({});
   assert.equal(result.response.status, 200);

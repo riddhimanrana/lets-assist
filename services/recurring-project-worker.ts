@@ -14,6 +14,7 @@ import {
 } from "@/lib/projects/schedule-validation";
 import {
   createWaiverOccurrence,
+  isDuplicateOccurrenceError,
   readParentWaiverSource,
   resumeWaiverOccurrenceDrafts,
   type OccurrenceWaiverFailureCode,
@@ -95,29 +96,6 @@ type PostgrestErrorLike = {
   hint?: string;
 };
 
-function isNoRowsError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-
-  const pgError = error as PostgrestErrorLike;
-  return pgError.code === "PGRST116";
-}
-
-function isMultipleRowsError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-
-  const pgError = error as PostgrestErrorLike;
-  const combined =
-    `${pgError.message ?? ""} ${pgError.details ?? ""}`.toLowerCase();
-  return combined.includes("multiple") && combined.includes("rows");
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-
-  const pgError = error as PostgrestErrorLike;
-  return pgError.code === "23505";
-}
-
 function isMissingRecurrenceOccurrenceDateColumnError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
 
@@ -125,11 +103,7 @@ function isMissingRecurrenceOccurrenceDateColumnError(error: unknown): boolean {
   const combined =
     `${pgError.message ?? ""} ${pgError.details ?? ""} ${pgError.hint ?? ""}`.toLowerCase();
   const referencesColumn = combined.includes("recurrence_occurrence_date");
-  const missingColumn =
-    pgError.code === "42703" ||
-    combined.includes("schema cache") ||
-    combined.includes("column") ||
-    combined.includes("could not find");
+  const missingColumn = pgError.code === "42703" || pgError.code === "PGRST204";
 
   return referencesColumn && missingColumn;
 }
@@ -195,7 +169,7 @@ async function hasExistingOccurrence(
     .maybeSingle();
 
   let occurrenceDateColumnMissing = false;
-  if (byDateResult.error && !isNoRowsError(byDateResult.error)) {
+  if (byDateResult.error) {
     if (!isMissingRecurrenceOccurrenceDateColumnError(byDateResult.error)) {
       return {
         exists: true,
@@ -239,17 +213,9 @@ async function hasExistingOccurrence(
     );
   }
 
-  const legacyResult = await legacyQuery.limit(1).single();
+  const legacyResult = await legacyQuery.limit(1).maybeSingle();
 
   if (legacyResult.error) {
-    if (isNoRowsError(legacyResult.error)) {
-      return { exists: false };
-    }
-
-    if (isMultipleRowsError(legacyResult.error)) {
-      return { exists: true };
-    }
-
     return {
       exists: true,
       errorMessage: `Failed legacy dedupe check for ${parent.title}: ${legacyResult.error.message}`,
@@ -512,10 +478,7 @@ export async function processRecurringProjects(
           .limit(1)
           .maybeSingle();
 
-        if (
-          latestOccurrenceResult.error &&
-          !isNoRowsError(latestOccurrenceResult.error)
-        ) {
+        if (latestOccurrenceResult.error) {
           errors.push(
             `Failed loading latest occurrence for ${parent.title}: ${latestOccurrenceResult.error.message}`,
           );
@@ -601,7 +564,10 @@ export async function processRecurringProjects(
             formattedOccurrenceDate,
           );
           if (existingCheck.errorMessage) {
+            // The next run starts after the latest stored occurrence.
+            // Writing a later date now would strand this one.
             errors.push(existingCheck.errorMessage);
+            break;
           }
           if (existingCheck.exists) continue;
 
@@ -688,14 +654,13 @@ export async function processRecurringProjects(
           const insertError = insertResult.error;
 
           if (insertError) {
-            if (!isUniqueViolation(insertError)) {
-              errors.push(
-                `Failed to create occurrence for ${parent.title}: ${insertError.message}`,
-              );
-            }
-          } else {
-            createdOccurrences++;
+            if (isDuplicateOccurrenceError(insertError)) continue;
+            errors.push(
+              `Failed to create occurrence for ${parent.title}: ${insertError.message}`,
+            );
+            break;
           }
+          createdOccurrences++;
         }
       } catch (error) {
         const errorMessage =

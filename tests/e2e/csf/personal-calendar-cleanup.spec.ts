@@ -101,6 +101,7 @@ test("orphan calendar cleanup stays visible through refused removal and rejects 
     );
 
     await loginWithEmail(page, owner.email, "/account/calendar");
+    await expect(page).toHaveTitle("Calendar Settings - Let's Assist");
     await expect(
       page.getByRole("heading", { name: "Calendar", exact: true }),
     ).toBeVisible();

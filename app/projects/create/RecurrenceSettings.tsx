@@ -24,7 +24,10 @@ import {
   RecurrenceEndType,
   RecurrenceWeekday,
 } from "@/types";
-import { RECURRENCE_OCCURRENCE_MAX } from "@/lib/projects/schedule-validation";
+import {
+  RECURRENCE_INTERVAL_MAX,
+  RECURRENCE_OCCURRENCE_MAX,
+} from "@/lib/projects/schedule-validation";
 import {
   RECURRENCE_WAIVER_COPY_NOTICE,
   type RecurrenceFieldErrors,
@@ -191,7 +194,7 @@ export default function RecurrenceSettings({
                   id="recurrence-interval"
                   type="number"
                   min="1"
-                  max="99"
+                  max={RECURRENCE_INTERVAL_MAX}
                   aria-invalid={errors.interval ? true : undefined}
                   value={recurrence.interval || 1}
                   onChange={(e) =>
@@ -342,7 +345,7 @@ export default function RecurrenceSettings({
                 <Input
                   id="recurrence-end-occurrences"
                   type="number"
-                  min="2"
+                  min="1"
                   max={RECURRENCE_OCCURRENCE_MAX}
                   placeholder="e.g., 10"
                   value={recurrence.endOccurrences || ""}

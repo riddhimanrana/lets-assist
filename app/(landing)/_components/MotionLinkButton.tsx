@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 
 type MotionLinkButtonProps = {
@@ -34,41 +34,39 @@ export function MotionLinkButton({
       whileHover={shouldReduceMotion ? undefined : "hover"}
       whileTap={shouldReduceMotion ? undefined : "tap"}
     >
-      <Button
-        asChild
-        variant={tone === "solid" ? "default" : "outline"}
+      <Link
+        href={href}
         className={cn(
+          buttonVariants({ variant: tone === "solid" ? "default" : "outline" }),
           "group relative h-11 w-full overflow-hidden rounded-full px-5 sm:w-auto",
           className,
         )}
       >
-        <Link href={href}>
-          <span className="relative grid h-full place-items-center overflow-hidden">
-            <motion.span
-              className="inline-flex items-center gap-2"
-              variants={{
-                hover: { y: "-140%" },
-                tap: { y: "-140%" },
-              }}
-              transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
-            >
-              {children}
-            </motion.span>
-            <motion.span
-              aria-hidden
-              className="absolute inline-flex items-center gap-2"
-              initial={{ y: "140%" }}
-              variants={{
-                hover: { y: 0 },
-                tap: { y: 0 },
-              }}
-              transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
-            >
-              {children}
-            </motion.span>
-          </span>
-        </Link>
-      </Button>
+        <span className="relative grid h-full place-items-center overflow-hidden">
+          <motion.span
+            className="inline-flex items-center gap-2"
+            variants={{
+              hover: { y: "-140%" },
+              tap: { y: "-140%" },
+            }}
+            transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {children}
+          </motion.span>
+          <motion.span
+            aria-hidden
+            className="absolute inline-flex items-center gap-2"
+            initial={{ y: "140%" }}
+            variants={{
+              hover: { y: 0 },
+              tap: { y: 0 },
+            }}
+            transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {children}
+          </motion.span>
+        </span>
+      </Link>
     </motion.div>
   );
 }
