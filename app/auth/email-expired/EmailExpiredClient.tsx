@@ -104,12 +104,16 @@ export default function EmailExpiredClient({
             <AlertCircle className="h-12 w-12 text-amber-600" />
           </div>
           <CardTitle className="text-2xl text-center">
-            <h1>Verification link no longer works</h1>
+            <h1>
+              {email
+                ? "Request a new verification link"
+                : "Continue to sign in"}
+            </h1>
           </CardTitle>
           <CardDescription className="text-center">
             {email
               ? "Request a new verification link to continue."
-              : "This link may have been used or expired. Sign in to continue."}
+              : "Your email may already be verified. Try signing in to continue."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -128,7 +132,7 @@ export default function EmailExpiredClient({
             <AlertDescription className="text-foreground/70">
               {email
                 ? `We can send a new verification link to ${email}.`
-                : "The link does not include an email address. Sign in with the account you used to join."}
+                : "Sign in with the account you used to join."}
             </AlertDescription>
           </Alert>
 
