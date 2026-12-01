@@ -1,34 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
+import { StatStrip } from "@/components/layout/SettingsSection";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Progress } from "@/components/ui/progress";
 import {
-  nextPaperCommitAttempt,
-  type PaperCommitAttempt,
-} from "@/lib/projects/paper-signup/commit-attempt";
-import { inspectAttendanceIntervals } from "@/lib/projects/paper-signup/intervals";
+  SegmentedControl,
+  SegmentedItem,
+} from "@/components/ui/segmented-control";
 import {
   describeAttendanceFailure,
   hasPersistedAttendance,
-  isAttendanceRowReady,
-  isCombinedAttendanceRow,
-  isFinalAttendanceRow,
-  isSavedAttendanceRow,
 } from "@/lib/projects/paper-signup/review-state";
 import { ReviewRowEditor } from "./ReviewRowEditor";
-import {
-  commitPaperScanBatch,
-  getPaperScanImageUrls,
-  updatePaperScanRow,
-} from "./actions";
-import {
-  addAttendanceReviewRow,
-  combineAttendanceReviewRows,
-  loadAttendanceReview,
-} from "./manual-actions";
+import { ReviewCombine } from "./ReviewCombine";
+import { ConfirmCleanDialog, FillTimeOutDialog } from "./ReviewBulkDialogs";
+import { ReviewRows, rowLocation } from "./ReviewRows";
+import { plural, useReviewBatch, type ReviewFilter } from "./useReviewBatch";
 import type {
   CommitSummary,
   PaperScanBatchView,
@@ -47,6 +36,28 @@ interface Props {
   onCommitted: (summary: CommitSummary) => void;
 }
 
+const FILTERS: Array<{ id: ReviewFilter; label: string; empty: string }> = [
+  {
+    id: "attention",
+    label: "Needs a look",
+    empty: "No lines need a closer look.",
+  },
+  {
+    id: "clean",
+    label: "Looks right",
+    empty: "No lines are waiting to be confirmed.",
+  },
+  {
+    id: "confirmed",
+    label: "Confirmed",
+    empty: "Confirmed lines appear here until you save them.",
+  },
+  { id: "saved", label: "Saved", empty: "Nothing has been saved yet." },
+  { id: "skipped", label: "Skipped", empty: "No lines were skipped." },
+  { id: "all", label: "All", empty: "No attendance lines yet." },
+];
+const MAX_ROWS = 300;
+
 export function ReviewTable({
   projectId,
   batch,
@@ -58,182 +69,73 @@ export function ReviewTable({
   onDiscard,
   onCommitted,
 }: Props) {
-  const [batchStatus, setBatchStatus] = useState(batch.status);
-  const canEdit = batchStatus === "review";
-  const [rows, setRows] = useState(initialRows);
-  const [editing, setEditing] = useState<PaperScanRowView | null>(null);
-  const [images, setImages] = useState<
-    Array<{ imageId: string; sequence: number; url: string }>
-  >([]);
-  const [busy, setBusy] = useState(false);
-  const [allowOverCapacity, setAllowOverCapacity] = useState(false);
-  const commitAttempt = useRef<PaperCommitAttempt | null>(null);
-  const [addKey, setAddKey] = useState(() => crypto.randomUUID());
-  const [summary, setSummary] = useState<CommitSummary | null>(null);
-  const [targetId, setTargetId] = useState("");
-  const [sourceId, setSourceId] = useState("");
-  const [combineConfirmed, setCombineConfirmed] = useState(false);
-  const [combineKey, setCombineKey] = useState(() => crypto.randomUUID());
-  const reload = async () => {
-    const result = await loadAttendanceReview({ projectId, batchId: batch.id });
-    if ("error" in result) {
-      toast.error(result.error);
-      return null;
-    }
-    setBatchStatus(result.status);
-    setRows(result.rows ?? []);
-    return result.rows;
-  };
-  useEffect(() => {
-    let current = true;
-    void loadAttendanceReview({ projectId, batchId: batch.id }).then(
-      (result) => {
-        if (current && result.status) {
-          setRows(result.rows ?? []);
-          setBatchStatus(result.status);
-        }
-      },
-    );
-    void getPaperScanImageUrls({ projectId, batchId: batch.id }).then(
-      (result) => {
-        if (current && "urls" in result) setImages(result.urls);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [projectId, batch.id]);
-  const unfinished = rows.filter(
-    (row) =>
-      !isFinalAttendanceRow(row) &&
-      !hasPersistedAttendance(row) &&
-      row.decision !== "exclude",
-  );
-  const ready = useMemo(
-    () => rows.filter((row) => isAttendanceRowReady(row, window)),
-    [rows, window],
-  );
-  const add = async () => {
-    if (!canEdit || busy) return;
-    setBusy(true);
-    try {
-      const result = await addAttendanceReviewRow({
-        projectId,
-        batchId: batch.id,
-        requestId: addKey,
-      });
-      if ("error" in result) {
-        toast.error(result.error);
-        return;
-      }
-      setAddKey(crypto.randomUUID());
-      const next = await reload();
-      setEditing(next?.find((row) => row.id === result.rowId) ?? null);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const include = async (row: PaperScanRowView, checked: boolean) => {
-    if (isFinalAttendanceRow(row) || hasPersistedAttendance(row)) return;
-    setBusy(true);
-    try {
-      const result = await updatePaperScanRow({
-        projectId,
-        batchId: batch.id,
-        rowId: row.id,
-        patch: {
-          decision: checked ? "include" : "exclude",
-          expectedRevision: row.reviewRevision,
-        },
-      });
-      if ("error" in result) toast.error(result.error);
-      await reload();
-    } finally {
-      setBusy(false);
-    }
-  };
-  const commit = async () => {
-    if (!canEdit || busy) return;
-    setBusy(true);
-    try {
-      const attempt = nextPaperCommitAttempt(commitAttempt.current, {
-        projectId,
-        batchId: batch.id,
-        rows: ready,
-        allowOverCapacity,
-      });
-      commitAttempt.current = attempt;
-      const result = await commitPaperScanBatch({
-        projectId,
-        batchId: batch.id,
-        rowIds: attempt.rowIds,
-        allowOverCapacity,
-        idempotencyKey: attempt.key,
-      });
-      if ("error" in result) {
-        toast.error(result.error);
-        return;
-      }
-      setSummary(result);
-      commitAttempt.current = null;
-      const next = await reload();
-      if (
-        next &&
-        next.every(
-          (row) => isFinalAttendanceRow(row) || row.decision === "exclude",
-        ) &&
-        result.failed.length === 0
-      )
-        onCommitted(result);
-    } catch {
-      toast.error(
-        "We couldn't confirm whether attendance was saved. Refresh saved review before retrying.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-  const combine = async () => {
-    if (!combineConfirmed || !targetId || !sourceId || sourceId === targetId)
-      return;
-    setBusy(true);
-    try {
-      const result = await combineAttendanceReviewRows({
-        projectId,
-        batchId: batch.id,
-        targetRowId: targetId,
-        sourceRowIds: [sourceId],
-        requestId: combineKey,
-      });
-      if ("error" in result) {
-        toast.error(result.error);
-        return;
-      }
-      setCombineKey(crypto.randomUUID());
-      setSourceId("");
-      setCombineConfirmed(false);
-      const next = await reload();
-      setEditing(next?.find((row) => row.id === targetId) ?? null);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const time = (iso: string | null) =>
-    iso
-      ? new Date(iso).toLocaleString("en-US", {
-          timeZone: timezone,
-          month: "short",
-          day: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-        })
-      : "Missing time";
+  const {
+    canEdit,
+    rows,
+    setRows,
+    editing,
+    setEditing,
+    images,
+    matchedNames,
+    busy,
+    setBusy,
+    progress,
+    dialog,
+    setDialog,
+    allowOverCapacity,
+    setAllowOverCapacity,
+    summary,
+    attention,
+    clean,
+    confirmed,
+    saved,
+    skipped,
+    filter,
+    setFilter,
+    missingTimeOut,
+    assumedCount,
+    newPeople,
+    sessionDay,
+    sessionLabel,
+    endLabel,
+    reload,
+    confirmClean,
+    fillTimeOut,
+    add,
+    skip,
+    commit,
+    visible,
+    countFor,
+    unfinished,
+  } = useReviewBatch({
+    projectId,
+    batch,
+    initialRows,
+    timezone,
+    window,
+    onCommitted,
+  });
+
   return (
     <div className="grid gap-4 pb-6">
+      <StatStrip
+        items={[
+          { label: "Lines read", value: rows.length - skipped.length },
+          {
+            label: "Look right",
+            value: clean.length,
+            helper: clean.length > 0 ? "Waiting for you to confirm" : undefined,
+          },
+          { label: "Need a look", value: attention.length },
+          { label: "Confirmed", value: confirmed.length },
+          { label: "Saved", value: saved.length },
+        ]}
+      />
+
       {!!batch.pagesNeedingReview?.length && (
         <Alert variant="warning">
           <AlertTitle>
-            Check {batch.pagesNeedingReview.length === 1 ? "page" : "pages"}{" "}
+            Check {batch.pagesNeedingReview.length === 1 ? "photo" : "photos"}{" "}
             {batch.pagesNeedingReview.join(", ")}
           </AlertTitle>
           <AlertDescription>
@@ -242,41 +144,6 @@ export function ReviewTable({
             {canEdit ? " and add any missed rows before saving." : "."}
           </AlertDescription>
         </Alert>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          onClick={add}
-          disabled={busy || !canEdit || rows.length >= 300}
-        >
-          Add missed row or walk-in
-        </Button>
-        <Button variant="ghost" disabled={busy} onClick={() => void reload()}>
-          Refresh saved review
-        </Button>
-      </div>
-      {images.length > 0 && (
-        <div className="flex gap-3 overflow-x-auto rounded border p-3">
-          {images.map((image) => (
-            <a
-              key={image.imageId}
-              href={image.url}
-              target="_blank"
-              rel="noreferrer"
-              className="w-40 shrink-0"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={image.url}
-                alt={`Source sheet page ${image.sequence + 1}`}
-                className="h-28 w-full rounded border object-contain"
-              />
-              <span className="text-sm underline">
-                Sheet page {image.sequence + 1}
-              </span>
-            </a>
-          ))}
-        </div>
       )}
       {sessionPublished && (
         <Alert variant="warning">
@@ -287,8 +154,44 @@ export function ReviewTable({
           </AlertDescription>
         </Alert>
       )}
+      {!canEdit && (
+        <Alert>
+          <AlertTitle>Saved attendance review</AlertTitle>
+          <AlertDescription>
+            This batch is closed. Start a new manual attendance review to add a
+            missed volunteer or walk-in.
+          </AlertDescription>
+        </Alert>
+      )}
+      {canEdit && missingTimeOut.length > 0 && window && (
+        <Alert variant="info">
+          <AlertTitle>
+            {missingTimeOut.length === 1
+              ? "1 person did not write a time out"
+              : `${missingTimeOut.length} people did not write a time out`}
+          </AlertTitle>
+          <AlertDescription className="grid justify-items-start gap-2">
+            <p>
+              Hours cannot be counted without one. Fix them one at a time, or
+              end them all at {endLabel}, when the session finished.
+            </p>
+            <div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => setDialog("time-out")}
+              >
+                {missingTimeOut.length === 1
+                  ? `Set the missing time out to ${endLabel}`
+                  : `Set ${missingTimeOut.length} missing times out to ${endLabel}`}
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
       {summary && (
-        <div role="status" className="rounded border p-3 text-sm">
+        <div role="status" className="rounded-lg border p-3 text-sm">
           <p>
             {summary.created + summary.updated} attendance records saved;{" "}
             {summary.rosterOnly} uncredited roster entries saved;{" "}
@@ -304,12 +207,15 @@ export function ReviewTable({
               attendance. No additional hours awarded.
             </p>
           )}
-          {summary.failed.map((failure) => (
-            <p key={failure.rowId} className="text-destructive">
-              Row {rows.find((row) => row.id === failure.rowId)?.sheetRowNumber}
-              : {describeAttendanceFailure(failure.detail)}
-            </p>
-          ))}
+          {summary.failed.map((failure) => {
+            const failedRow = rows.find((row) => row.id === failure.rowId);
+            return (
+              <p key={failure.rowId} className="text-destructive">
+                {failedRow ? rowLocation(failedRow).line : "A line"}:{" "}
+                {describeAttendanceFailure(failure.detail)}
+              </p>
+            );
+          })}
           {summary.certificateErrors.map((error) => (
             <p key={error} className="text-destructive">
               {error}
@@ -317,215 +223,170 @@ export function ReviewTable({
           ))}
         </div>
       )}
-      {rows.length === 0 && (
-        <p className="rounded border p-6 text-muted-foreground">
-          No attendance rows yet. Add a volunteer manually, or scan a completed
-          sheet.
-        </p>
-      )}
-      {!canEdit && (
-        <Alert>
-          <AlertTitle>Saved attendance review</AlertTitle>
-          <AlertDescription>
-            This batch is closed. Start a new manual attendance review to add a
-            missed volunteer or walk-in.
-          </AlertDescription>
-        </Alert>
-      )}
-      <div className="space-y-3">
-        {rows.map((row) => {
-          const inspection = inspectAttendanceIntervals(
-            row.attendanceIntervals,
-            window,
-          );
-          return (
-            <article key={row.id} className="rounded-lg border p-4 space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="font-medium">
-                    Row {row.sheetRowNumber}: {row.name || "Name needs review"}
-                  </h2>
-                  <p className="text-sm text-muted-foreground">
-                    {row.email ||
-                      (row.matchSignupId
-                        ? "Existing signup selected"
-                        : "No email: uncredited roster entry")}
-                  </p>
-                </div>
-                <Badge
-                  variant={isSavedAttendanceRow(row) ? "secondary" : "outline"}
-                >
-                  {row.outcome === "roster_only"
-                    ? "Saved without credit"
-                    : row.outcomeDetail === "reconciled_existing_attendance"
-                      ? "Already recorded"
-                      : isCombinedAttendanceRow(row)
-                        ? "Combined"
-                        : isFinalAttendanceRow(row)
-                          ? "Saved"
-                          : row.reviewAcknowledged && row.identityConfirmed
-                            ? "Reviewed"
-                            : "Needs review"}
-                </Badge>
-              </div>
-              <div className="space-y-1 text-sm">
-                {row.attendanceIntervals.map((interval, index) => (
-                  <p key={index}>
-                    Visit {index + 1}: {time(interval.checkIn)} to{" "}
-                    {time(interval.checkOut)}
-                  </p>
-                ))}
-                {inspection.minutes !== null && (
-                  <p className="font-medium">
-                    {Math.floor(inspection.minutes / 60)}h{" "}
-                    {inspection.minutes % 60}m, excluding breaks
-                  </p>
-                )}
-              </div>
-              {!isFinalAttendanceRow(row) && (
-                <div className="space-y-1 text-sm">
-                  {inspection.problems.map((problem) => (
-                    <p className="text-destructive" key={problem}>
-                      {problem}
-                    </p>
-                  ))}
-                  {inspection.outsideSession && (
-                    <p>
-                      Outside scheduled session
-                      {row.timeExceptionReason
-                        ? `: ${row.timeExceptionReason}`
-                        : ". Add a reviewed reason."}
-                    </p>
-                  )}
-                  {row.matchKind !== "none" && (
-                    <p>
-                      Suggested match:{" "}
-                      {row.matchReasons.join(", ").replaceAll("_", " ")}.
-                      Confirm identity in review.
-                    </p>
-                  )}
-                  {Object.values(row.fieldConfidence).some(
-                    (confidence) => confidence > 0 && confidence < 0.7,
-                  ) && (
-                    <p>
-                      Some writing has low confidence. Compare it with the
-                      source photo.
-                    </p>
-                  )}
-                  {row.outcomeDetail && (
-                    <p className="text-destructive">
-                      {describeAttendanceFailure(row.outcomeDetail)}
-                    </p>
-                  )}
-                </div>
-              )}
-              {!isFinalAttendanceRow(row) && (
-                <div className="flex items-center justify-between gap-3">
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={row.decision === "include"}
-                      disabled={busy || !canEdit || hasPersistedAttendance(row)}
-                      onChange={(e) => void include(row, e.target.checked)}
-                    />
-                    {hasPersistedAttendance(row)
-                      ? "Saved attendance stays included"
-                      : "Include when reviewed"}
-                  </label>
-                  <Button
-                    variant="outline"
-                    disabled={busy || !canEdit}
-                    onClick={() => setEditing(row)}
-                  >
-                    Review row {row.sheetRowNumber}
-                  </Button>
-                </div>
-              )}
-            </article>
-          );
-        })}
-      </div>
-      {canEdit && unfinished.length > 1 && (
-        <details className="rounded border p-3">
-          <summary className="cursor-pointer font-medium">
-            Combine repeated visits or separate sign-in/out rows
-          </summary>
-          <div className="mt-3 space-y-3 text-sm">
-            <p>
-              Choose two rows for the same volunteer. Original scans remain
-              unchanged. Review the combined times before saving attendance.
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {(["target", "source"] as const).map((kind) => (
-                <select
-                  key={kind}
-                  aria-label={
-                    kind === "target" ? "Keep row" : "Combine source row"
-                  }
-                  className="rounded border bg-background p-2"
-                  value={kind === "target" ? targetId : sourceId}
-                  onChange={(e) => {
-                    if (kind === "target") setTargetId(e.target.value);
-                    else setSourceId(e.target.value);
-                    setCombineConfirmed(false);
-                    setCombineKey(crypto.randomUUID());
-                  }}
-                >
-                  <option value="">
-                    {kind === "target" ? "Keep row…" : "Combine with row…"}
-                  </option>
-                  {unfinished.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      Row {row.sheetRowNumber}:{" "}
-                      {row.name || row.email || "Unnamed"}
-                    </option>
-                  ))}
-                </select>
-              ))}
-            </div>
-            <label className="flex gap-2">
-              <input
-                type="checkbox"
-                checked={combineConfirmed}
-                onChange={(e) => setCombineConfirmed(e.target.checked)}
-              />
-              I checked that both rows belong to the same volunteer.
-            </label>
-            <Button
-              variant="outline"
-              disabled={
-                busy ||
-                !combineConfirmed ||
-                !sourceId ||
-                !targetId ||
-                sourceId === targetId
-              }
-              onClick={combine}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SegmentedControl aria-label="Filter attendance lines">
+          {FILTERS.filter(
+            ({ id }) => countFor(id) > 0 || id === filter || id === "all",
+          ).map(({ id, label }) => (
+            <SegmentedItem
+              key={id}
+              active={filter === id}
+              aria-pressed={filter === id}
+              onClick={() => setFilter(id)}
             >
-              Combine and review
-            </Button>
+              {label}
+              <span className="text-muted-foreground tabular-nums">
+                {countFor(id)}
+              </span>
+            </SegmentedItem>
+          ))}
+        </SegmentedControl>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={add}
+            disabled={busy || !canEdit || rows.length >= MAX_ROWS}
+          >
+            Add missed row or walk-in
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => void reload()}
+          >
+            Refresh
+          </Button>
+        </div>
+      </div>
+
+      <ReviewRows
+        rows={visible}
+        timezone={timezone}
+        sessionDay={sessionDay}
+        matchedNames={matchedNames}
+        canEdit={canEdit}
+        busy={busy}
+        emptyMessage={
+          rows.length === 0
+            ? "No attendance rows yet. Add a volunteer manually, or scan a completed sheet."
+            : (FILTERS.find(({ id }) => id === filter)?.empty ?? "")
+        }
+        onReview={setEditing}
+        onSkip={(row, skipRow) => void skip(row, skipRow)}
+      />
+
+      {images.length > 0 && (
+        <details className="rounded-lg border">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+            Photos of the sheets ({images.length})
+          </summary>
+          <div className="flex gap-3 overflow-x-auto border-t p-3">
+            {images.map((image) => (
+              <a
+                key={image.imageId}
+                href={image.url}
+                target="_blank"
+                rel="noreferrer"
+                className="w-40 shrink-0"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={image.url}
+                  alt={`Source sheet page ${image.sequence + 1}`}
+                  className="h-28 w-full rounded border object-contain"
+                />
+                <span className="text-sm underline">
+                  Photo {image.sequence + 1}
+                </span>
+              </a>
+            ))}
           </div>
         </details>
       )}
-      <div className="sticky bottom-0 rounded-lg border bg-background p-4 space-y-3 shadow-sm">
-        <p className="text-sm">
-          {ready.length} reviewed rows ready to save. Other rows stay here for
-          later review.
-        </p>
-        <label className="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={allowOverCapacity}
-            onChange={(e) => {
-              setAllowOverCapacity(e.target.checked);
-            }}
-          />
-          Allow reviewed walk-ins to exceed the scheduled volunteer capacity.
-        </label>
+      {canEdit && unfinished.length > 1 && (
+        <ReviewCombine
+          projectId={projectId}
+          batchId={batch.id}
+          rows={unfinished}
+          busy={busy}
+          onBusyChange={setBusy}
+          onCombined={async (targetId) => {
+            const next = await reload();
+            setEditing(next?.find((row) => row.id === targetId) ?? null);
+          }}
+        />
+      )}
+
+      <div className="bg-background sticky bottom-0 grid gap-3 rounded-lg border p-3 shadow-md sm:p-4">
+        {progress ? (
+          <div className="grid gap-2" role="status">
+            <p className="text-sm">
+              {progress.label} {progress.done} of {plural(progress.total)}…
+            </p>
+            <Progress
+              aria-label={progress.label}
+              value={(progress.done / Math.max(progress.total, 1)) * 100}
+              className="h-1.5"
+            />
+          </div>
+        ) : (
+          <p className="text-sm max-sm:sr-only" role="status">
+            {confirmed.length > 0
+              ? `${plural(confirmed.length)} confirmed and ready to save.`
+              : clean.length > 0
+                ? `${plural(clean.length)} look right. Confirm them, then save.`
+                : "Review a line to confirm it, then save."}
+            {attention.length > 0 &&
+              ` ${plural(attention.length)} still ${attention.length === 1 ? "needs" : "need"} a look and can be saved later.`}
+          </p>
+        )}
+        {canEdit && newPeople && (
+          <label
+            htmlFor="allow-over-capacity"
+            className="text-muted-foreground flex items-center gap-2 text-sm"
+          >
+            <Checkbox
+              id="allow-over-capacity"
+              checked={allowOverCapacity}
+              onCheckedChange={(checked) =>
+                setAllowOverCapacity(checked === true)
+              }
+            />
+            Allow reviewed walk-ins to exceed the scheduled volunteer capacity
+          </label>
+        )}
         <div className="flex flex-wrap gap-2">
-          <Button onClick={commit} disabled={busy || !canEdit || !ready.length}>
-            {busy ? "Saving…" : `Save ${ready.length} reviewed rows`}
-          </Button>
+          {clean.length > 0 ? (
+            <>
+              <Button
+                disabled={busy || !canEdit}
+                onClick={() => setDialog("confirm")}
+              >
+                Confirm {plural(clean.length)} that look right
+              </Button>
+              {confirmed.length > 0 && (
+                <Button
+                  variant="outline"
+                  disabled={busy || !canEdit}
+                  onClick={commit}
+                >
+                  Save {plural(confirmed.length, "confirmed line")}
+                </Button>
+              )}
+            </>
+          ) : (
+            <Button
+              onClick={commit}
+              disabled={busy || !canEdit || confirmed.length === 0}
+            >
+              {busy && !progress
+                ? "Saving…"
+                : `Save ${plural(confirmed.length, "confirmed line")}`}
+            </Button>
+          )}
           <Button
             variant="ghost"
             disabled={
@@ -540,6 +401,26 @@ export function ReviewTable({
           </Button>
         </div>
       </div>
+
+      <ConfirmCleanDialog
+        key={`confirm-${clean.length}`}
+        open={dialog === "confirm"}
+        count={clean.length}
+        outsideCount={clean.filter(({ triage }) => triage.needsReason).length}
+        sessionLabel={sessionLabel}
+        assumedCount={assumedCount}
+        busy={busy}
+        onCancel={() => setDialog(null)}
+        onConfirm={(reason) => void confirmClean(reason)}
+      />
+      <FillTimeOutDialog
+        open={dialog === "time-out"}
+        count={missingTimeOut.length}
+        endLabel={endLabel}
+        busy={busy}
+        onCancel={() => setDialog(null)}
+        onConfirm={() => void fillTimeOut()}
+      />
       {editing && (
         <ReviewRowEditor
           projectId={projectId}

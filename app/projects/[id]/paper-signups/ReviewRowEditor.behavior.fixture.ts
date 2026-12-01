@@ -71,6 +71,10 @@ const row: PaperScanRowView = {
 };
 type Element = { props: Record<string, unknown> };
 let elements: Element[] = [];
+let sessionWindow: { startsAt: number; endsAt: number } | null = {
+  startsAt: Date.parse("2020-09-18T09:00:00Z"),
+  endsAt: Date.parse("2020-09-18T12:00:00Z"),
+};
 function render() {
   cursor = 0;
   elements = [];
@@ -79,10 +83,7 @@ function render() {
     batchId: "fictional-batch",
     row,
     timezone: "UTC",
-    window: {
-      startsAt: Date.parse("2020-09-18T09:00:00Z"),
-      endsAt: Date.parse("2020-09-18T12:00:00Z"),
-    },
+    window: sessionWindow,
     onClose: () => {},
     onSaved: (result) => saved.push(result),
   });
@@ -111,6 +112,20 @@ function checkbox(id: string) {
   assert.ok(element, `Missing checkbox ${id}`);
   return element;
 }
+/** The text a component would show, ignoring nested elements. */
+const text = (element: Element) =>
+  [element.props.children]
+    .flat(2)
+    .filter((child) => typeof child === "string")
+    .join("");
+const texts = () => elements.map(text);
+function sessionButton(edge: "start" | "end") {
+  return elements.find(
+    (element) =>
+      typeof element.props.onClick === "function" &&
+      text(element).startsWith(`Use session ${edge} (`),
+  );
+}
 async function save() {
   const button = elements.find(
     (element) => element.props.children === "Save review",
@@ -132,6 +147,33 @@ if (scenario === "signature") {
   row.matchSignupId = null;
 }
 if (scenario === "phone") row.phone = "+1 202-555-0100";
+if (scenario === "scanned-line")
+  Object.assign(row, {
+    sheetRowNumber: 3,
+    checkInTime: "2020-09-18T09:10:00Z",
+    checkOutTime: null,
+    attendanceIntervals: [{ checkIn: "2020-09-18T09:10:00Z", checkOut: null }],
+    timeExceptionReason: null,
+    hints: {
+      photoNumber: 2,
+      pageNumber: 1,
+      printedRowNumber: 12,
+      printedRoster: true,
+      meridiemAssumed: true,
+      otherSession: false,
+    },
+  });
+if (scenario === "manual-line") {
+  Object.assign(row, {
+    sheetRowNumber: 7,
+    checkInTime: null,
+    checkOutTime: null,
+    attendanceIntervals: [{ checkIn: null, checkOut: null }],
+    timeExceptionReason: null,
+    reviewAcknowledged: false,
+    hints: null,
+  });
+}
 render();
 if (scenario === "signature") {
   assert.equal(checkbox("attendance-signature").props.checked, true);
@@ -248,6 +290,92 @@ if (scenario === "signature") {
   await save();
   assert.equal(patches[0].reviewAcknowledged, false);
   assert.equal(patches[0].timeExceptionReason, row.timeExceptionReason);
+} else if (scenario === "scanned-line") {
+  // A scanned line is named the way it is found on the paper and the photo.
+  assert.ok(texts().includes("Review #12 on photo 2"));
+  assert.ok(
+    texts().includes(
+      "The printed name matched one person on the list for this session.",
+    ),
+  );
+  assert.ok(
+    texts().includes(
+      "No AM or PM was written, so the time was placed using the session hours. Change it if that is wrong.",
+    ),
+  );
+  // Only the time that is missing offers the session's time.
+  assert.equal(sessionButton("start"), undefined);
+  const useEnd = sessionButton("end");
+  assert.ok(useEnd, "Missing session end shortcut");
+  assert.match(text(useEnd), /^Use session end \(12:00\sPM\)$/u);
+  assert.equal(checkbox("attendance-review-acknowledged").props.checked, true);
+  (useEnd.props.onClick as () => void)();
+  render();
+  assert.equal(
+    elements.find((element) => element.props.id === "visit-0-end")?.props.value,
+    "2020-09-18T12:00",
+  );
+  assert.equal(
+    elements.find((element) => element.props.id === "visit-0-start")?.props
+      .value,
+    "2020-09-18T09:10",
+    "The written time in is untouched",
+  );
+  assert.equal(sessionButton("end"), undefined);
+  assert.equal(
+    checkbox("attendance-review-acknowledged").props.checked,
+    false,
+    "A filled-in time requires renewed review",
+  );
+  assert.equal(checkbox("attendance-identity-confirmed").props.checked, true);
+  await save();
+  assert.deepEqual(patches[0].attendanceIntervals, [
+    {
+      checkIn: "2020-09-18T09:10:00.000Z",
+      checkOut: "2020-09-18T12:00:00.000Z",
+    },
+  ]);
+  assert.equal(patches[0].checkOutTime, "2020-09-18T12:00:00.000Z");
+  assert.equal(patches[0].reviewAcknowledged, false);
+  assert.equal(patches[0].timeExceptionReason, null);
+  assert.equal(patches[0].expectedRevision, 4);
+  assert.equal(saved[0].checkOutTime, "2020-09-18T12:00:00.000Z");
+} else if (scenario === "manual-line") {
+  // A row added by hand has no printed number, photo or scan hints.
+  assert.ok(texts().includes("Review row 7"));
+  assert.equal(
+    texts().some(
+      (value) =>
+        value.includes("The printed name matched") ||
+        value.includes("No AM or PM was written"),
+    ),
+    false,
+  );
+  const useStart = sessionButton("start");
+  assert.ok(useStart && sessionButton("end"), "Both empty times are offered");
+  assert.match(text(useStart), /^Use session start \(9:00\sAM\)$/u);
+  (useStart.props.onClick as () => void)();
+  render();
+  (sessionButton("end")!.props.onClick as () => void)();
+  render();
+  assert.equal(sessionButton("start"), undefined);
+  assert.equal(sessionButton("end"), undefined);
+  await save();
+  assert.deepEqual(patches[0].attendanceIntervals, [
+    {
+      checkIn: "2020-09-18T09:00:00.000Z",
+      checkOut: "2020-09-18T12:00:00.000Z",
+    },
+  ]);
+  assert.equal(patches[0].checkInTime, "2020-09-18T09:00:00.000Z");
+  assert.equal(patches[0].reviewAcknowledged, false);
+
+  // Without a known session there is no time to offer.
+  state.length = 0;
+  sessionWindow = null;
+  render();
+  assert.equal(sessionButton("start"), undefined);
+  assert.equal(sessionButton("end"), undefined);
 } else {
   throw new Error(`Unknown scenario: ${scenario}`);
 }

@@ -12,6 +12,7 @@
  */
 
 export type PaperMatchReason =
+  | "printed_roster"
   | "exact_email"
   | "exact_phone"
   | "exact_name"
@@ -35,6 +36,8 @@ export interface PaperMatchResult {
   anonymousId: string | null;
   score: number;
   reasons: PaperMatchReason[];
+  /** Another person scored just as high, so the proposal is a coin flip. */
+  ambiguous?: boolean;
 }
 
 /** Auto-propose the match (pre-checked include) at or above this score. */
@@ -85,6 +88,18 @@ export function normalizePhoneDigits(
     digits = digits.slice(1);
   }
   return digits.length >= 10 ? digits : null;
+}
+
+/**
+ * Order-independent key for a name: "Rivera, Maya" and "Maya Rivera" share
+ * one. Used to verify a typeset roster name against the printed snapshot.
+ */
+export function nameTokenKey(value: string | null | undefined): string {
+  return normalizeIdentityText(value)
+    .split(" ")
+    .filter(Boolean)
+    .sort()
+    .join(" ");
 }
 
 /** Sørensen–Dice similarity over character bigrams, 0..1. */
@@ -172,9 +187,12 @@ function scoreCandidate(
       score = 0.9;
       reasons.push("exact_name");
     } else if (
-      row.name.first === candidate.name.last &&
-      row.name.last === candidate.name.first &&
-      row.name.first !== row.name.last
+      (row.name.first === candidate.name.last &&
+        row.name.last === candidate.name.first &&
+        row.name.first !== row.name.last) ||
+      // "Abernathy-Cole, Blake" against "Blake Abernathy-Cole".
+      (row.name.full.includes(" ") &&
+        nameTokenKey(row.name.full) === nameTokenKey(candidate.name.full))
     ) {
       score = 0.85;
       reasons.push("swapped_name");
@@ -229,6 +247,12 @@ export function matchPaperRow(
   };
 
   let best: PaperMatchResult = NO_MATCH;
+  let ties = 0;
+  const identityOf = (candidate: {
+    signupId: string | null;
+    userId: string | null;
+    anonymousId: string | null;
+  }) => candidate.userId ?? candidate.anonymousId ?? candidate.signupId;
 
   for (const candidate of candidates) {
     const scored = scoreCandidate(rowIdentity, {
@@ -237,7 +261,14 @@ export function matchPaperRow(
       phone: normalizePhoneDigits(candidate.phone),
     });
 
+    if (
+      scored.score === best.score &&
+      scored.score > 0 &&
+      identityOf(candidate) !== identityOf(best)
+    )
+      ties += 1;
     if (scored.score > best.score) {
+      ties = 0;
       best = {
         kind: resultKind(candidate),
         signupId: candidate.signupId,
@@ -250,5 +281,6 @@ export function matchPaperRow(
     }
   }
 
-  return best.score >= MATCH_REVIEW_THRESHOLD ? best : NO_MATCH;
+  if (best.score < MATCH_REVIEW_THRESHOLD) return NO_MATCH;
+  return ties > 0 ? { ...best, ambiguous: true } : best;
 }

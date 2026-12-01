@@ -15,6 +15,7 @@ export function createScanQueryFixture(state: ScanQueryState) {
     private operation = "select";
     private start = 0;
     private end = 999;
+    private count: number | null = null;
     private columns = "";
     private values: Stored | Stored[] = {};
     private filters: Array<(row: Stored) => boolean> = [];
@@ -28,6 +29,10 @@ export function createScanQueryFixture(state: ScanQueryState) {
     range(start: number, end: number) {
       this.start = start;
       this.end = end;
+      return this;
+    }
+    limit(count: number) {
+      this.count = count;
       return this;
     }
     in(column: string, values: unknown[]) {
@@ -92,6 +97,7 @@ export function createScanQueryFixture(state: ScanQueryState) {
           this.start,
           Math.min(this.end + 1, this.start + 1000),
         );
+        if (this.count !== null) matching = matching.slice(0, this.count);
       }
       if (this.operation !== "select") {
         assert.ok(

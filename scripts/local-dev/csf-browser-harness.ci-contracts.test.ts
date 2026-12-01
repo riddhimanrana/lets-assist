@@ -349,6 +349,11 @@ describe("CI runs mock-sensitive tests through the shared process orchestrator",
       // Their discoverable behavior tests execute these fixtures in child
       // processes, so provider and component mocks cannot affect other suites.
       "app/api/ai/scan-signup-sheet/route-behavior.fixture.ts",
+      "app/api/ai/scan-signup-sheet/route-behavior.setup.fixture.ts",
+      "app/api/ai/scan-signup-sheet/scan-extraction.fixture.ts",
+      "app/projects/[id]/attendance-sheet/AttendanceSheetClient.behavior.setup.fixture.ts",
+      "app/projects/[id]/paper-signups/PaperSignupsClient.entry.fixture.tsx",
+      "app/projects/[id]/paper-signups/ReviewTable.behavior.setup.fixture.ts",
       "app/projects/[id]/paper-signups/CaptureStep.behavior.fixture.tsx",
       "app/projects/[id]/paper-signups/PaperSignupsClient.aliases.fixture.tsx",
       "app/projects/[id]/paper-signups/ReviewRowEditor.behavior.fixture.ts",

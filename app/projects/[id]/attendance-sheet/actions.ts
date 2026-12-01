@@ -5,6 +5,10 @@ import {
   attendancePrintSessions,
   requireAttendancePrintAccess,
 } from "@/lib/attendance/print-manifest";
+import {
+  attendanceGroupFields,
+  loadSignupGroupLabels,
+} from "@/lib/attendance/print-roster";
 import type {
   AttendancePrintRow,
   AttendancePrintSheet,
@@ -17,6 +21,7 @@ const optionsSchema = z
     scheduleIds: z.array(z.string().min(1).max(200)).min(1).max(50),
     blankRows: z.number().int().min(0).max(100),
     continuationRows: z.number().int().min(0).max(30),
+    groupFieldKey: z.string().min(1).max(200).optional(),
   })
   .strict();
 
@@ -29,6 +34,17 @@ export async function createAttendancePrintSheets(
   const access = await requireAttendancePrintAccess(parsed.data.projectId);
   if (!access)
     return { error: "You do not have permission to print this roster." };
+  const groupFieldKey = parsed.data.groupFieldKey;
+  if (
+    groupFieldKey &&
+    !attendanceGroupFields(access.project.signup_form_schema).some(
+      (field) => field.key === groupFieldKey,
+    )
+  )
+    return {
+      error:
+        "That grouping question is no longer on the signup form. Reload and try again.",
+    };
   const sessions = attendancePrintSessions(access.project);
   const selected = [...new Set(parsed.data.scheduleIds)].map((id) =>
     sessions.find((session) => session.id === id),
@@ -84,11 +100,12 @@ export async function createAttendancePrintSheets(
       row_number: number;
       row_kind: AttendancePrintRow["rowKind"];
       printed_name: string;
+      signup_id: string | null;
     }> = [];
     for (let offset = 0; offset < 5130; offset += 500) {
       const { data: page, error: rowsError } = await access.admin
         .from("project_attendance_print_rows")
-        .select("row_reference, row_number, row_kind, printed_name")
+        .select("row_reference, row_number, row_kind, printed_name, signup_id")
         .eq("sheet_id", sheetId)
         .eq("project_id", parsed.data.projectId)
         .order("row_number")
@@ -102,6 +119,21 @@ export async function createAttendancePrintSheets(
     }
     if (sheetError || !sheet)
       return { error: "Could not load the prepared sheet. Please try again." };
+    let groups = new Map<string, string>();
+    if (groupFieldKey) {
+      try {
+        groups = await loadSignupGroupLabels(
+          access.admin,
+          access.project,
+          groupFieldKey,
+          rows.flatMap((row) => (row.signup_id ? [row.signup_id] : [])),
+        );
+      } catch {
+        return {
+          error: "Could not load the signup answers. Please try again.",
+        };
+      }
+    }
     sheets.push({
       sheetReference: sheet.id,
       projectTitle: sheet.project_title,
@@ -114,6 +146,9 @@ export async function createAttendancePrintSheets(
         rowNumber: row.row_number,
         rowKind: row.row_kind as AttendancePrintRow["rowKind"],
         name: row.printed_name,
+        ...(groupFieldKey && row.signup_id
+          ? { group: groups.get(row.signup_id) ?? "" }
+          : {}),
       })),
     });
   }

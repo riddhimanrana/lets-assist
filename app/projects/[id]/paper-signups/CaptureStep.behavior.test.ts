@@ -33,7 +33,7 @@ for (const [scenario, description] of [
   ],
   [
     "partial",
-    "partial scans carry distinct one-based page warnings into review",
+    "partial scans carry distinct one-based page warnings, including backup-read and other-session pages, into review",
   ],
   ["empty", "batch without saved photos still offers photo capture"],
   [

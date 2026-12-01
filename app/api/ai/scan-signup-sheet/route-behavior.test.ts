@@ -2,6 +2,14 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+// How pages are read and tied to printed sheets lives in its own fixture.
+const readingScenarios = new Set([
+  "fallback",
+  "page-order",
+  "printed-code",
+  "other-session",
+]);
+
 // Isolate module mocks from the root suite's other provider and auth tests.
 for (const [scenario, description] of [
   [
@@ -51,12 +59,31 @@ for (const [scenario, description] of [
   ],
   [
     "repeated-visits",
-    "repeated visits preserve breaks and leave ambiguous times unresolved",
+    "repeated visits preserve breaks, place bare times from the session hours, and leave implausible times unresolved",
   ],
-  ["unreadable", "unreadable photos fail safely and retry without reupload"],
+  [
+    "unreadable",
+    "unreadable photos fail safely without a second model and retry without reupload",
+  ],
   [
     "provider-failure",
-    "provider failures preserve photos without attendance or credit",
+    "provider failures try the backup reader once and preserve photos without attendance or credit",
+  ],
+  [
+    "fallback",
+    "a page the backup reader had to read is flagged for the coordinator",
+  ],
+  [
+    "page-order",
+    "pages are read four at a time by the primary reader and staged in page order",
+  ],
+  [
+    "printed-code",
+    "a printed sheet code verifies typeset names against its roster snapshot",
+  ],
+  [
+    "other-session",
+    "a sheet printed for another session is flagged and never verified against a roster",
   ],
   [
     "duplicate",
@@ -79,7 +106,12 @@ for (const [scenario, description] of [
         process.execPath,
         [
           fileURLToPath(
-            new URL("./route-behavior.fixture.ts", import.meta.url),
+            new URL(
+              readingScenarios.has(scenario)
+                ? "./route-reading.fixture.ts"
+                : "./route-behavior.fixture.ts",
+              import.meta.url,
+            ),
           ),
           scenario,
         ],

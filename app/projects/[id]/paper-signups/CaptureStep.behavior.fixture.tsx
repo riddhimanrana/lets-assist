@@ -122,7 +122,15 @@ Object.defineProperty(globalThis, "fetch", {
       return Response.json({
         rowCount: 2,
         imagesProcessed: 1,
-        warnings: ["image_0_escalated", "image_1_illegible", "image_1_no_rows"],
+        // A page the backup reader read, a doubtful page reported twice, a
+        // page from another session's sheet, and a code that is not a page.
+        warnings: [
+          "image_0_fallback",
+          "image_1_illegible",
+          "image_1_no_rows",
+          "image_3_other_session",
+          "image_5_escalated",
+        ],
       });
     return Response.json({ rowCount: 2, imagesProcessed: 2 });
   },
@@ -176,7 +184,12 @@ const retry = buttons.find((button) =>
 if (scenario === "empty" || scenario === "different-slot") {
   assert.equal(retry, undefined);
   assert.equal(cameraInputs, 1);
-  assert.ok(markup.includes("Photograph the sheet"));
+  assert.ok(markup.includes("Photograph the sheets"));
+  assert.ok(
+    markup.includes(
+      "Add up to 10 pages, then scan. More pages than that? Scan them in rounds.",
+    ),
+  );
   assert.equal(requests.length, 0);
 } else if (scenario === "extracting") {
   assert.equal(retry, undefined);
@@ -228,7 +241,7 @@ if (scenario === "empty" || scenario === "different-slot") {
         scheduleId: batch.scheduleId,
         status: "review",
         imageCount: 2,
-        ...(scenario === "partial" ? { pagesNeedingReview: [2] } : {}),
+        ...(scenario === "partial" ? { pagesNeedingReview: [1, 2, 4] } : {}),
       },
     ]);
     assert.equal(errors.length, 0);

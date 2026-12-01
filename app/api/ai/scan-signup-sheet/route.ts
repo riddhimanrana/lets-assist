@@ -1,5 +1,12 @@
 import { partialScanErrors } from "@/lib/projects/paper-signup/scan-warnings";
-import { extractImage } from "./scan-extraction";
+import { extractImage, mapInOrder } from "./scan-extraction";
+import {
+  createPrintedRosterResolver,
+  indexSessionSignups,
+  newStagingState,
+  stageExtractedPage,
+  type ScanCandidate,
+} from "./scan-staging";
 import { revalidateScanAccess, ScanAccessError } from "./scan-access";
 import { resolveAuthorizedAttendancePrintReferences } from "@/lib/attendance/print-manifest";
 import { loadScanCandidatePages } from "./scan-candidates";
@@ -15,22 +22,13 @@ import {
 } from "@/lib/projects/management-access";
 import { consumeAiQuota } from "@/lib/ai/rate-limit";
 import { getRequestIp } from "@/lib/ai/parse-project-rate-limit-config";
-import {
-  PAPER_SCAN_MAX_ROWS_PER_BATCH,
-  type PaperSignupRow,
-} from "@/lib/ai/paper-signup-schema";
+import { PAPER_SCAN_MAX_ROWS_PER_BATCH } from "@/lib/ai/paper-signup-schema";
 import { buildPaperSignupExtractionPrompt } from "@/lib/ai/paper-signup-prompt";
-import { transcribedTimeInstant } from "@/lib/projects/paper-signup/normalize";
-import {
-  MATCH_AUTO_THRESHOLD,
-  matchPaperRow,
-  normalizeEmail,
-  type PaperMatchCandidate,
-} from "@/lib/projects/paper-signup/matching";
 import { getAttendanceScheduleWindow } from "@/lib/attendance/challenge";
+import { getScheduleIdAliases } from "@/lib/projects/hours-publish-key";
 import type { Project } from "@/types";
 
-// Allow time for ten sequential vision calls and their fallback attempts.
+// Allow time for ten vision calls, read four at a time, and their fallbacks.
 export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 
@@ -40,44 +38,14 @@ const SCAN_PROJECT_LIMIT = 10;
 const SCAN_WINDOW_SECONDS = 3600;
 const EXTRACTION_LEASE_MS = 10 * 60 * 1000;
 const EXTRACTION_ROUTE_BUDGET_MS = 270 * 1000;
-/** Auto-include requires a confidently-read email; below this the reviewer decides. */
-const EMAIL_AUTO_INCLUDE_CONFIDENCE = 0.8;
+/** Pages read at once. Rows are still staged in page order. */
+const EXTRACTION_CONCURRENCY = 4;
 
 const scanRequestSchema = z
   .object({
     batchId: z.string().uuid(),
   })
   .strict();
-
-type StagedRowInsert = {
-  attendance_intervals: Array<{
-    checkIn: string | null;
-    checkOut: string | null;
-  }>;
-  review_acknowledged: boolean;
-  identity_confirmed: boolean;
-  batch_id: string;
-  project_id: string;
-  image_id: string;
-  sheet_row_number: number;
-  raw_extraction: PaperSignupRow;
-  overall_confidence: number;
-  model_id: string | null;
-  name: string | null;
-  email: string | null;
-  phone: string | null;
-  check_in_time: string | null;
-  check_out_time: string | null;
-  signature_present: boolean;
-  match_kind: string;
-  match_signup_id: string | null;
-  match_user_id: string | null;
-  match_anonymous_id: string | null;
-  match_score: number | null;
-  match_reasons: string[];
-  decision: string;
-  outcome_detail: string | null;
-};
 
 export async function POST(req: NextRequest) {
   const admin = getAdminClient();
@@ -273,7 +241,7 @@ export async function POST(req: NextRequest) {
         admin
           .from("project_signups")
           .select(
-            "id, user_id, anonymous_id, created_at, profiles(full_name, email, phone), anonymous_signups(name, email, phone_number)",
+            "id, user_id, anonymous_id, schedule_id, created_at, profiles(full_name, email, phone), anonymous_signups(name, email, phone_number)",
           )
           .eq("project_id", batch.project_id)
           .neq("status", "rejected")
@@ -292,7 +260,10 @@ export async function POST(req: NextRequest) {
       ),
     ]);
 
-    const candidates: PaperMatchCandidate[] = [];
+    const sessionAliases = new Set(
+      getScheduleIdAliases(project, batch.schedule_id),
+    );
+    const candidates: ScanCandidate[] = [];
     for (const signup of signupCandidates ?? []) {
       const profile = signup.profiles as unknown as {
         full_name: string | null;
@@ -308,11 +279,19 @@ export async function POST(req: NextRequest) {
         signupId: signup.id,
         userId: signup.user_id,
         anonymousId: signup.anonymous_id,
+        scheduleId: signup.schedule_id,
         name: profile?.full_name ?? anon?.name ?? null,
         email: profile?.email ?? anon?.email ?? null,
         phone: profile?.phone ?? anon?.phone_number ?? null,
       });
     }
+    // People sign the wrong sheet, so every signup stays a candidate, but a
+    // tie between two same-named people goes to the one on this session.
+    candidates.sort(
+      (first, second) =>
+        Number(sessionAliases.has(second.scheduleId ?? "")) -
+        Number(sessionAliases.has(first.scheduleId ?? "")),
+    );
     const linkedAnonIds = new Set(
       candidates.map((candidate) => candidate.anonymousId).filter(Boolean),
     );
@@ -322,6 +301,7 @@ export async function POST(req: NextRequest) {
         signupId: null,
         userId: null,
         anonymousId: anon.id,
+        scheduleId: null,
         name: anon.name,
         email: anon.email,
         phone: anon.phone_number,
@@ -330,35 +310,45 @@ export async function POST(req: NextRequest) {
 
     const warnings: string[] = [];
     const modelsUsed = new Set<string>();
-    const stagedRows: StagedRowInsert[] = [];
-    const seenIdentities: Array<{
-      sheetRowNumber: number;
-      name: string | null;
-      email: string | null;
-      phone: string | null;
-    }> = [];
+    const staging = newStagingState();
+    const stagedRows = staging.rows;
     let imagesProcessed = 0;
-    let nextRowNumber = 1;
 
-    for (const image of images) {
-      const { data: blob, error: downloadError } = await admin.storage
-        .from("paper-signup-scans")
-        .download(image.object_path);
-      if (downloadError || !blob) {
+    const attempts = await mapInOrder(
+      images,
+      EXTRACTION_CONCURRENCY,
+      async (image) => {
+        const { data: blob, error: downloadError } = await admin.storage
+          .from("paper-signup-scans")
+          .download(image.object_path);
+        if (downloadError || !blob) return null;
+        return extractImage({
+          prompt,
+          imageBytes: new Uint8Array(await blob.arrayBuffer()),
+          mediaType: image.content_type,
+          userId: user.id,
+          organizationId: project.organization_id ?? undefined,
+          deadlineMs: extractionDeadlineMs,
+        });
+      },
+    );
+
+    const sessionSignupsByName = indexSessionSignups(
+      candidates,
+      sessionAliases,
+    );
+    const resolvePrintedRoster = createPrintedRosterResolver(
+      admin,
+      project,
+      batch.schedule_id,
+    );
+    for (const [index, image] of images.entries()) {
+      const attempt = attempts[index];
+      if (!attempt) {
         warnings.push(`image_${image.sequence}_unreadable`);
         continue;
       }
-
-      const attempt = await extractImage({
-        prompt,
-        imageBytes: new Uint8Array(await blob.arrayBuffer()),
-        mediaType: image.content_type,
-        userId: user.id,
-        organizationId: project.organization_id ?? undefined,
-        deadlineMs: extractionDeadlineMs,
-      });
       attempt.modelsTried.forEach((model) => modelsUsed.add(model));
-
       if (!attempt.extraction) {
         warnings.push(`image_${image.sequence}_failed`);
         continue;
@@ -371,89 +361,26 @@ export async function POST(req: NextRequest) {
         warnings.push(`image_${image.sequence}_no_rows`);
       }
       if (attempt.modelsTried.length > 1) {
-        warnings.push(`image_${image.sequence}_escalated`);
+        // The primary reader failed; the backup is less exact with times.
+        warnings.push(`image_${image.sequence}_fallback`);
       }
-
-      for (const row of attempt.extraction.rows) {
-        const email = normalizeEmail(row.email.value);
-        const name = row.name.value?.trim() || null;
-        const phone = row.phone.value?.trim() || null;
-
-        const writtenIntervals = row.intervals?.length
-          ? row.intervals
-          : [{ timeIn: row.timeIn, timeOut: row.timeOut }];
-        const intervals = writtenIntervals.map((interval) => ({
-          checkIn: transcribedTimeInstant(
-            window,
-            timezone,
-            interval.timeIn.value,
-          ),
-          checkOut: transcribedTimeInstant(
-            window,
-            timezone,
-            interval.timeOut.value,
-          ),
-        }));
-        const match = matchPaperRow({ name, email, phone }, candidates);
-
-        // Same person transcribed twice in this batch: flag for the reviewer.
-        const duplicateOf = seenIdentities.find(
-          (seen) =>
-            (email && seen.email && email === seen.email) ||
-            matchPaperRow({ name, email: null, phone }, [
-              {
-                signupId: null,
-                userId: null,
-                anonymousId: null,
-                name: seen.name,
-                email: null,
-                phone: seen.phone,
-              },
-            ]).score >= MATCH_AUTO_THRESHOLD,
-        );
-        seenIdentities.push({
-          sheetRowNumber: nextRowNumber,
-          name,
-          email,
-          phone,
-        });
-
-        const emailDoubtful =
-          email !== null &&
-          row.email.confidence < EMAIL_AUTO_INCLUDE_CONFIDENCE;
-        const autoInclude =
-          !duplicateOf && !emailDoubtful && (name !== null || email !== null);
-
-        stagedRows.push({
-          batch_id: batchId,
-          project_id: batch.project_id,
-          image_id: image.id,
-          sheet_row_number: nextRowNumber,
-          raw_extraction: row,
-          overall_confidence: row.rowConfidence,
-          model_id: attempt.modelId,
-          name,
-          email,
-          phone,
-          attendance_intervals: intervals,
-          review_acknowledged: false,
-          identity_confirmed: false,
-          check_in_time: intervals[0]?.checkIn ?? null,
-          check_out_time: intervals.at(-1)?.checkOut ?? null,
-          signature_present: row.signaturePresent,
-          match_kind: match.kind,
-          match_signup_id: match.signupId,
-          match_user_id: match.userId,
-          match_anonymous_id: match.anonymousId,
-          match_score: match.score > 0 ? match.score : null,
-          match_reasons: match.reasons,
-          decision: autoInclude ? "include" : "pending",
-          outcome_detail: duplicateOf
-            ? `duplicate_of_row_${duplicateOf.sheetRowNumber}`
-            : null,
-        });
-        nextRowNumber += 1;
+      const printed = await resolvePrintedRoster(attempt.extraction.sheetCode);
+      if (printed && !printed.inSession) {
+        warnings.push(`image_${image.sequence}_other_session`);
       }
+      stageExtractedPage({
+        state: staging,
+        batchId,
+        projectId: batch.project_id,
+        image,
+        extraction: attempt.extraction,
+        modelId: attempt.modelId,
+        window,
+        timezone,
+        candidates,
+        printed,
+        sessionSignupsByName,
+      });
     }
 
     if (imagesProcessed === 0 || stagedRows.length === 0) {

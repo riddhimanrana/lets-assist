@@ -11,11 +11,12 @@
  * team's paid-tier account):
  * - FAST  google/gemini-2.5-flash-lite  $0.10 in / $0.40 out — cheapest
  *   model in the catalog and the default for every routine job:
- *   moderation, form parsing, sheet transcription. Verified reading a full
- *   handwritten signup sheet correctly at ~$0.0006/page.
+ *   moderation and form parsing.
  * - QUALITY  google/gemini-3.6-flash    $1.50 in / $7.50 out — the current
- *   strongest flash, used only as the escalation tier for low-confidence
- *   vision reads and as the availability fallback.
+ *   strongest flash. It is the availability fallback for FAST, and the
+ *   primary reader for attendance sheets, where a misplaced handwritten time
+ *   credits the wrong person (about $0.045 a page; see
+ *   app/api/ai/scan-signup-sheet/scan-extraction.ts for the measurements).
  *
  * The wide generation gap is deliberate: FAST optimizes cost on jobs it
  * provably handles, and if Google retires the 2.5 line the fallback chain

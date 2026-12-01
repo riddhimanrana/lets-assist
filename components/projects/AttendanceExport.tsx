@@ -13,6 +13,10 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
+import {
+  attendanceExportFilename,
+  type AttendanceExportFormat,
+} from "@/lib/projects/attendance-export";
 
 export function AttendanceExport({
   scope,
@@ -31,7 +35,7 @@ export function AttendanceExport({
   const [includeUnpublished, setIncludeUnpublished] = useState(false);
   const [busy, setBusy] = useState(false);
   const [projectId, setProjectId] = useState("");
-  async function download(format: "csv" | "json") {
+  async function download(format: AttendanceExportFormat) {
     setBusy(true);
     try {
       const query = new URLSearchParams({
@@ -54,7 +58,7 @@ export function AttendanceExport({
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${scope}-${scopeId}-hours.${format}`;
+      link.download = attendanceExportFilename(scope, scopeId, format);
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
@@ -74,6 +78,10 @@ export function AttendanceExport({
         <p className="text-muted-foreground text-sm">
           Includes guests and volunteers outside the organization. Dates use
           each project's timezone.
+        </p>
+        <p className="text-muted-foreground text-sm">
+          Hours summary lists each person's hours as a decimal, ready to type
+          into Scoutbook or a spreadsheet.
         </p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
@@ -132,6 +140,14 @@ export function AttendanceExport({
         >
           <Download data-icon="inline-start" />
           Export JSON
+        </Button>
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() => download("summary")}
+        >
+          <Download data-icon="inline-start" />
+          Hours summary
         </Button>
         {from || to ? (
           <Button

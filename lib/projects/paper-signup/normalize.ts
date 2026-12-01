@@ -133,3 +133,99 @@ export function transcribedTimeInstant(
   const candidates = localDateTimeCandidates(`${day}T${normalized}`, timezone);
   return candidates.length === 1 ? candidates[0] : null;
 }
+
+/** How far outside the session a bare clock time may still be placed. */
+const MERIDIEM_EARLY_MARGIN_MS = 2 * 60 * 60 * 1000;
+const MERIDIEM_LATE_MARGIN_MS = 3 * 60 * 60 * 1000;
+
+interface TimeCandidates {
+  instants: number[];
+  /** The writer gave AM/PM or used a 24-hour form. */
+  explicit: boolean;
+}
+
+function transcribedTimeCandidates(
+  window: SlotWindow,
+  timezone: string,
+  raw: string | null | undefined,
+): TimeCandidates | null {
+  if (!raw) return null;
+  const normalized = normalizeTimeString(raw);
+  if (!normalized) return null;
+  const hours = Number(normalized.slice(0, 2));
+  const minutes = normalized.slice(3);
+  const day = localDateTime(
+    new Date(window.startsAt).toISOString(),
+    timezone,
+  ).slice(0, 10);
+  const instantsFor = (hour: number) => {
+    const candidates = localDateTimeCandidates(
+      `${day}T${String(hour).padStart(2, "0")}:${minutes}`,
+      timezone,
+    );
+    return candidates.length === 1 ? [Date.parse(candidates[0])] : [];
+  };
+  const bare =
+    hours >= 1 &&
+    hours <= 12 &&
+    !/[ap]/i.test(raw) &&
+    !/^0\d[:.]|^\d{4}$/.test(raw.trim());
+  if (!bare) return { instants: instantsFor(hours), explicit: true };
+  const earliest = window.startsAt - MERIDIEM_EARLY_MARGIN_MS;
+  const latest = window.endsAt + MERIDIEM_LATE_MARGIN_MS;
+  return {
+    instants: [...instantsFor(hours % 12), ...instantsFor((hours % 12) + 12)]
+      .filter((instant) => instant >= earliest && instant <= latest)
+      .sort((first, second) => first - second),
+    explicit: false,
+  };
+}
+
+export interface TranscribedInterval {
+  checkIn: string | null;
+  checkOut: string | null;
+  /** AM or PM was not written and was placed from the session's hours. */
+  meridiemAssumed: boolean;
+}
+
+/**
+ * Turn one written time pair into instants on the session's date.
+ *
+ * Most people write "9:05" on a sign-in sheet, not "9:05 AM". A bare clock
+ * time is placed only when exactly one reading is plausible: it falls near the
+ * session, and the pair reads in order. "9:05" at a 9 AM to noon event can
+ * only be the morning. Anything still ambiguous, such as "7" at an 8 AM to
+ * 8 PM event, stays empty for the organizer. The written time itself is never
+ * moved, rounded, or replaced with the schedule.
+ */
+export function resolveTranscribedInterval(
+  window: SlotWindow,
+  timezone: string,
+  rawIn: string | null | undefined,
+  rawOut: string | null | undefined,
+): TranscribedInterval {
+  const arrive = transcribedTimeCandidates(window, timezone, rawIn);
+  const leave = transcribedTimeCandidates(window, timezone, rawOut);
+  let arrivals = arrive?.instants ?? [];
+  let departures = leave?.instants ?? [];
+  if (arrivals.length > 0 && departures.length > 0) {
+    const ordered = arrivals.flatMap((start) =>
+      departures.filter((end) => end > start).map((end) => ({ start, end })),
+    );
+    if (ordered.length > 0) {
+      arrivals = [...new Set(ordered.map((pair) => pair.start))];
+      departures = [...new Set(ordered.map((pair) => pair.end))];
+    }
+  }
+  const pick = (instants: number[]) =>
+    instants.length === 1 ? new Date(instants[0]).toISOString() : null;
+  const checkIn = pick(arrivals);
+  const checkOut = pick(departures);
+  return {
+    checkIn,
+    checkOut,
+    meridiemAssumed:
+      (checkIn !== null && arrive?.explicit === false) ||
+      (checkOut !== null && leave?.explicit === false),
+  };
+}

@@ -1,83 +1,226 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { Printer, ScanLine } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { SettingsSection } from "@/components/layout/SettingsSection";
-import { ProjectToolBreadcrumb } from "../ProjectToolBreadcrumb";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-  FieldTitle,
-} from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { useHydrated } from "@/hooks/useHydrated";
 import type {
+  AttendanceGroupField,
   AttendancePrintSession,
   AttendancePrintSheet,
+  AttendanceRosterPreview,
 } from "@/lib/attendance/print-types";
+import {
+  ATTENDANCE_SHEET_GEOMETRY,
+  DEFAULT_ATTENDANCE_SHEET_OPTIONS,
+  attendanceSheetCode,
+  layoutAttendanceSheet,
+  type AttendanceSheetOptions,
+  type AttendanceSheetPerson,
+} from "@/lib/attendance/sheet-layout";
+import { PAPER_SCAN_MAX_IMAGES } from "@/lib/ai/paper-signup-schema";
+import { ProjectToolBreadcrumb } from "../ProjectToolBreadcrumb";
 import { createAttendancePrintSheets } from "./actions";
-import { PrintableAttendanceSheets } from "./PrintableAttendanceSheets";
+import {
+  PrintableAttendanceSheets,
+  type PrintableSheet,
+} from "./PrintableAttendanceSheets";
+import { SheetOptionsPanel } from "./SheetOptionsPanel";
 import "./print.css";
+
+const MM_TO_PX = 96 / 25.4;
+const FALLBACK_ORIGIN = "https://lets-assist.com";
+
+function plural(count: number, word: string) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
 
 export function AttendanceSheetClient({
   projectId,
   projectTitle,
   timezone,
   sessions,
+  roster,
+  groupFields,
 }: {
   projectId: string;
   projectTitle: string;
   timezone: string;
   sessions: AttendancePrintSession[];
+  roster: AttendanceRosterPreview;
+  groupFields: AttendanceGroupField[];
 }) {
   const hydrated = useHydrated();
+  const everyoneSignedUp = Object.values(roster).reduce(
+    (total, people) => total + people.length,
+    0,
+  );
+  const [options, setOptions] = useState<AttendanceSheetOptions>(() => ({
+    ...DEFAULT_ATTENDANCE_SHEET_OPTIONS,
+    style: everyoneSignedUp > 0 ? "roster" : "blank",
+  }));
   const [selected, setSelected] = useState<string[]>(
     sessions.length === 1 ? [sessions[0].id] : [],
   );
-  const [blankRows, setBlankRows] = useState(10);
-  const [continuationRows, setContinuationRows] = useState(4);
-  const [paper, setPaper] = useState<"letter" | "a4">("letter");
-  const [sheets, setSheets] = useState<AttendancePrintSheet[]>([]);
+  const [groupFieldKey, setGroupFieldKey] = useState("");
+  const [prepared, setPrepared] = useState<AttendancePrintSheet[] | null>(null);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const date = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-  const zoneFormatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    timeZoneName: "short",
-  });
+  const [printQueued, setPrintQueued] = useState(false);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(1);
 
-  async function prepare() {
+  const paperWidthPx =
+    ATTENDANCE_SHEET_GEOMETRY.paperWidthMm[options.paper] * MM_TO_PX;
+  useEffect(() => {
+    const frame = previewRef.current;
+    if (!frame) return;
+    const fit = () =>
+      setZoom(Math.min(1, Math.max(0.2, frame.clientWidth / paperWidthPx)));
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [paperWidthPx]);
+
+  // Printing waits for React to paint the prepared sheets and their QR codes.
+  useEffect(() => {
+    if (!printQueued || !prepared) return;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        setPrintQueued(false);
+        window.print();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [printQueued, prepared]);
+
+  const groupField = groupFields.find((field) => field.key === groupFieldKey);
+  const origin = hydrated ? window.location.origin : FALLBACK_ORIGIN;
+
+  const sheets = useMemo<PrintableSheet[]>(() => {
+    const preferred = groupField?.options ?? [];
+    if (prepared)
+      return prepared.map((sheet) => ({
+        key: sheet.sheetReference,
+        code: attendanceSheetCode(sheet.sheetReference),
+        scanUrl: `${origin}/projects/${projectId}/paper-signups?sheet=${sheet.sheetReference}`,
+        projectTitle: sheet.projectTitle,
+        sessionLabel: sheet.sessionLabel,
+        timezone: sheet.timezone,
+        startsAt: sheet.startsAt,
+        endsAt: sheet.endsAt,
+        layout: layoutAttendanceSheet(
+          sheet.rows
+            .filter((row) => row.rowKind === "signup")
+            .map<AttendanceSheetPerson>((row) => ({
+              name: row.name,
+              group: row.group,
+            })),
+          options,
+          preferred,
+        ),
+      }));
+    return sessions
+      .filter((session) => selected.includes(session.id))
+      .map((session) => ({
+        key: `preview-${session.id}`,
+        code: null,
+        scanUrl: `${origin}/projects/${projectId}/paper-signups?mode=scan`,
+        projectTitle,
+        sessionLabel: session.label,
+        timezone,
+        startsAt: session.startsAt,
+        endsAt: session.endsAt,
+        layout: layoutAttendanceSheet(
+          (roster[session.id] ?? []).map<AttendanceSheetPerson>((person) => ({
+            name: person.name,
+            group: groupFieldKey ? person.groups[groupFieldKey] : "",
+          })),
+          options,
+          preferred,
+        ),
+      }));
+  }, [
+    prepared,
+    sessions,
+    selected,
+    roster,
+    options,
+    groupField,
+    groupFieldKey,
+    origin,
+    projectId,
+    projectTitle,
+    timezone,
+  ]);
+
+  const pageCount = sheets.reduce(
+    (total, sheet) => total + sheet.layout.pages.length,
+    0,
+  );
+  const nameLines = sheets.reduce(
+    (total, sheet) => total + sheet.layout.nameLines,
+    0,
+  );
+  const blankLines = sheets.reduce(
+    (total, sheet) => total + sheet.layout.blankLines,
+    0,
+  );
+  const selectedSignups = selected.reduce(
+    (total, id) => total + (roster[id]?.length ?? 0),
+    0,
+  );
+  const rosterIsEmpty =
+    options.style === "roster" && selected.length > 0 && selectedSignups === 0;
+
+  /** Changes that alter who is on the sheet need a freshly prepared snapshot. */
+  function resetPrepared() {
+    setPrepared(null);
+    setError(null);
+    setRequestId(crypto.randomUUID());
+  }
+
+  async function print() {
+    if (prepared) {
+      window.print();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const result = await createAttendancePrintSheets({
         projectId,
         requestId,
-        scheduleIds: selected,
-        blankRows,
-        continuationRows,
+        // Project order, so the printed stack matches the preview.
+        scheduleIds: sessions
+          .map((session) => session.id)
+          .filter((id) => selected.includes(id)),
+        blankRows: options.style === "roster" ? options.walkInLines : 0,
+        continuationRows: 0,
+        ...(options.grouped && groupFieldKey ? { groupFieldKey } : {}),
       });
       if ("error" in result) setError(result.error);
       else {
-        setSheets(result.sheets);
+        setPrepared(result.sheets);
         setRequestId(crypto.randomUUID());
+        setPrintQueued(true);
       }
     } catch {
       setError("Could not prepare the sheets. Please try again.");
@@ -86,170 +229,185 @@ export function AttendanceSheetClient({
     }
   }
 
-  function changeOptions(change: () => void) {
-    change();
-    setSheets([]);
-    setError(null);
-    setRequestId(crypto.randomUUID());
-  }
+  const paperLabel = options.paper === "letter" ? "US Letter" : "A4";
+  const scanBatches = Math.ceil(pageCount / PAPER_SCAN_MAX_IMAGES);
 
   return (
     <div
-      className={`attendance-sheet-root attendance-paper-${paper}`}
+      className="attendance-sheet-root"
       data-hydrated={hydrated}
+      data-prepared={prepared ? "true" : "false"}
     >
-      <style>{`@page { size: ${paper === "a4" ? "A4" : "letter"} portrait; margin: 12mm; }`}</style>
-      <div className="attendance-print-controls mx-auto grid max-w-4xl gap-6 px-4 py-6 sm:px-6">
-        <PageHeader
-          breadcrumb={
-            <ProjectToolBreadcrumb
-              projectId={projectId}
-              projectTitle={projectTitle}
-              current="Print attendance sheets"
-            />
-          }
-          title="Print attendance sheets"
-          description="Registered volunteers appear by name only. Blank rows let walk-ins write their name and email. Each row has space for two visits."
-        />
-        <SettingsSection
-          title="Sheet setup"
-          description="Choose the sessions to print and how much room to leave for walk-ins."
-          footerHint={
-            sheets.length > 0
-              ? `Check the preview below, then print or choose Save as PDF. Use ${paper === "letter" ? "US Letter" : "A4"}, portrait, 100% scale, and turn off browser headers and footers.`
-              : "Preparing sheets shows a preview. Nothing prints until you choose to."
-          }
-          footer={
-            <>
-              {sheets.length > 0 && (
-                <Button variant="outline" onClick={() => window.print()}>
-                  Print / Save PDF
-                </Button>
-              )}
-              <Button
-                onClick={prepare}
-                disabled={!hydrated || busy || selected.length === 0}
-              >
-                {busy
-                  ? "Preparing sheets..."
-                  : error
-                    ? "Retry preparation"
-                    : "Prepare sheets"}
-              </Button>
-            </>
-          }
-        >
-          <FieldGroup>
-            <FieldSet disabled={busy || !hydrated}>
-              <FieldLegend variant="label">Sessions</FieldLegend>
-              {sessions.length === 0 ? (
-                <FieldDescription>
-                  No printable sessions are available.
-                </FieldDescription>
-              ) : (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {sessions.map((session) => {
-                    const checkboxId = `print-session-${session.id}`;
-                    const zone =
-                      zoneFormatter
-                        .formatToParts(session.startsAt)
-                        .find((part) => part.type === "timeZoneName")?.value ??
-                      timezone;
-                    return (
-                      <FieldLabel key={session.id} htmlFor={checkboxId}>
-                        <Field orientation="horizontal">
-                          <Checkbox
-                            id={checkboxId}
-                            checked={selected.includes(session.id)}
-                            onCheckedChange={(checked) =>
-                              changeOptions(() =>
-                                setSelected(
-                                  checked
-                                    ? [...selected, session.id]
-                                    : selected.filter(
-                                        (id) => id !== session.id,
-                                      ),
-                                ),
-                              )
-                            }
-                          />
-                          <FieldContent>
-                            <FieldTitle>{session.label}</FieldTitle>
-                            <FieldDescription>
-                              {date.format(session.startsAt)} {zone}
-                            </FieldDescription>
-                          </FieldContent>
-                        </Field>
-                      </FieldLabel>
-                    );
-                  })}
-                </div>
-              )}
-            </FieldSet>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Field>
-                <FieldLabel htmlFor="print-walk-in-rows">
-                  Walk-in rows per session
-                </FieldLabel>
-                <Input
-                  id="print-walk-in-rows"
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={blankRows}
-                  disabled={busy || !hydrated}
-                  onChange={(event) =>
-                    changeOptions(() =>
-                      setBlankRows(event.target.valueAsNumber),
-                    )
-                  }
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="print-continuation-rows">
-                  Continuation rows per session
-                </FieldLabel>
-                <Input
-                  id="print-continuation-rows"
-                  type="number"
-                  min={0}
-                  max={30}
-                  value={continuationRows}
-                  disabled={busy || !hydrated}
-                  onChange={(event) =>
-                    changeOptions(() =>
-                      setContinuationRows(event.target.valueAsNumber),
-                    )
-                  }
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="print-paper-size">Paper size</FieldLabel>
-                <NativeSelect
-                  id="print-paper-size"
-                  className="w-full"
-                  value={paper}
-                  disabled={busy || !hydrated}
-                  onChange={(event) =>
-                    setPaper(event.target.value as "letter" | "a4")
+      <style>{`@page { size: ${options.paper === "a4" ? "A4" : "letter"} portrait; margin: ${ATTENDANCE_SHEET_GEOMETRY.marginMm}mm; }`}</style>
+      <div className="attendance-sheet-layout mx-auto grid max-w-screen-2xl gap-6 px-4 py-6 sm:px-6">
+        <div className="attendance-print-controls">
+          <PageHeader
+            breadcrumb={
+              <ProjectToolBreadcrumb
+                projectId={projectId}
+                projectTitle={projectTitle}
+                current="Attendance sheets"
+              />
+            }
+            title="Attendance sheets"
+            description="Print a sign-in sheet for the event. Afterwards, photograph the pages and Let’s Assist reads the times for you to check."
+            actions={
+              <>
+                <Button
+                  variant="outline"
+                  render={
+                    <Link
+                      href={`/projects/${projectId}/paper-signups?mode=scan`}
+                    />
                   }
                 >
-                  <NativeSelectOption value="letter">
-                    US Letter
-                  </NativeSelectOption>
-                  <NativeSelectOption value="a4">A4</NativeSelectOption>
-                </NativeSelect>
-              </Field>
+                  <ScanLine data-icon="inline-start" aria-hidden="true" />
+                  Scan completed sheets
+                </Button>
+                <Button
+                  onClick={print}
+                  disabled={
+                    !hydrated ||
+                    busy ||
+                    selected.length === 0 ||
+                    pageCount === 0
+                  }
+                >
+                  <Printer data-icon="inline-start" aria-hidden="true" />
+                  {busy
+                    ? "Preparing…"
+                    : prepared
+                      ? "Print again"
+                      : error
+                        ? "Try again"
+                        : `Print ${plural(pageCount, "page")}`}
+                </Button>
+              </>
+            }
+          />
+        </div>
+        <div className="attendance-sheet-layout grid items-start gap-6 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+          <Card className="attendance-print-controls lg:sticky lg:top-20">
+            <CardHeader>
+              <CardTitle>
+                <h2>Set up the sheet</h2>
+              </CardTitle>
+              <CardDescription>
+                The preview updates as you choose. Nothing prints until you
+                press Print.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4">
+              <SheetOptionsPanel
+                disabled={busy || !hydrated}
+                sessions={sessions}
+                sessionCounts={Object.fromEntries(
+                  sessions.map((session) => [
+                    session.id,
+                    roster[session.id]?.length ?? 0,
+                  ]),
+                )}
+                timezone={timezone}
+                selected={selected}
+                onSelectedChange={(next) => {
+                  setSelected(next);
+                  resetPrepared();
+                }}
+                groupFields={groupFields}
+                groupFieldKey={groupFieldKey}
+                onGroupFieldChange={(key) => {
+                  setGroupFieldKey(key);
+                  setOptions((current) => ({
+                    ...current,
+                    grouped: key !== "",
+                  }));
+                  resetPrepared();
+                }}
+                options={options}
+                onOptionsChange={(patch) => {
+                  setOptions((current) => ({ ...current, ...patch }));
+                  // Walk-in lines are recorded with the snapshot.
+                  if ("style" in patch || "walkInLines" in patch)
+                    resetPrepared();
+                }}
+              />
+              {error && (
+                <Alert variant="destructive" role="alert">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
+            </CardContent>
+          </Card>
+
+          <div className="attendance-sheet-preview grid min-w-0 gap-3">
+            <div className="attendance-print-controls flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold">Preview</h2>
+                <Badge variant={prepared ? "success" : "neutral"}>
+                  {prepared ? "Ready to print" : "Not printed yet"}
+                </Badge>
+              </div>
+              <p className="text-muted-foreground text-sm" role="status">
+                {sessions.length === 0
+                  ? "No sessions to print"
+                  : selected.length === 0
+                    ? "Choose a session"
+                    : [
+                        plural(pageCount, "page"),
+                        nameLines > 0 ? plural(nameLines, "name") : null,
+                        blankLines > 0
+                          ? plural(blankLines, "blank line")
+                          : null,
+                        paperLabel,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+              </p>
             </div>
-            {error && (
-              <Alert variant="destructive" role="alert">
-                <AlertDescription>{error}</AlertDescription>
+            {rosterIsEmpty && (
+              <Alert variant="info" className="attendance-print-controls">
+                <AlertTitle>Nobody has signed up yet</AlertTitle>
+                <AlertDescription>
+                  A printed-name sheet will only have blank lines for now. Come
+                  back after people sign up, or print blank sign-in lines
+                  instead.
+                </AlertDescription>
               </Alert>
             )}
-          </FieldGroup>
-        </SettingsSection>
+            {prepared && (
+              <Alert variant="success" className="attendance-print-controls">
+                <AlertTitle>
+                  Print at 100% scale on {paperLabel}, portrait
+                </AlertTitle>
+                <AlertDescription>
+                  Turn off browser headers and footers, or choose Save as PDF.
+                  {scanBatches > 1
+                    ? ` After the event, scan up to ${PAPER_SCAN_MAX_IMAGES} pages at a time (${plural(scanBatches, "round")}).`
+                    : " After the event, scan the QR code on any page to start reading the sheets."}
+                </AlertDescription>
+              </Alert>
+            )}
+            <div className="attendance-sheet-preview-frame bg-muted/50 overflow-hidden rounded-lg border p-3 sm:p-4">
+              {sheets.length === 0 ? (
+                <p className="text-muted-foreground attendance-print-controls px-2 py-16 text-center text-sm">
+                  {sessions.length === 0
+                    ? "This project has no sessions that can be printed."
+                    : "Choose at least one session to see its sheet."}
+                </p>
+              ) : (
+                <div ref={previewRef} className="attendance-sheet-zoom">
+                  <div className="attendance-sheet-zoom" style={{ zoom }}>
+                    <PrintableAttendanceSheets
+                      sheets={sheets}
+                      options={options}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
-      <PrintableAttendanceSheets sheets={sheets} />
     </div>
   );
 }

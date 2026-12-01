@@ -10,6 +10,10 @@ export function paperRowView(row: Record<string, unknown>): PaperScanRowView {
     { confidence?: number }
   >;
   const confidence = (key: string) => raw[key]?.confidence ?? 0;
+  const stored = (row.raw_extraction ?? {}) as {
+    reviewHints?: Partial<NonNullable<PaperScanRowView["hints"]>>;
+  };
+  const hints = stored.reviewHints;
   return {
     id: String(row.id),
     sheetRowNumber: Number(row.sheet_row_number),
@@ -49,5 +53,20 @@ export function paperRowView(row: Record<string, unknown>): PaperScanRowView {
     identityConfirmed: Boolean(row.identity_confirmed),
     timeExceptionReason: row.time_exception_reason as string | null,
     reviewRevision: Number(row.review_revision ?? 0),
+    hints: hints
+      ? {
+          photoNumber:
+            typeof hints.photoNumber === "number" ? hints.photoNumber : null,
+          pageNumber:
+            typeof hints.pageNumber === "number" ? hints.pageNumber : null,
+          printedRowNumber:
+            typeof hints.printedRowNumber === "number"
+              ? hints.printedRowNumber
+              : null,
+          printedRoster: hints.printedRoster === true,
+          meridiemAssumed: hints.meridiemAssumed === true,
+          otherSession: hints.otherSession === true,
+        }
+      : null,
   };
 }

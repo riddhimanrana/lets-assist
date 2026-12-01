@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import type * as PrintManifest from "./print-manifest";
 
 mock.module("server-only", () => ({}));
 const owner = "10000000-0000-4000-8000-000000000001";
@@ -64,12 +65,14 @@ mock.module("@/lib/supabase/admin", () => ({
     },
   }),
 }));
+// Another suite sharing this process may have replaced this module with
+// mock.module, which Bun cannot undo. The query string loads a real copy.
 const {
   resolveAttendancePrintReference,
   resolveAuthorizedAttendancePrintReferences,
   requireAttendancePrintAccess,
   attendancePrintSessions,
-} = await import("./print-manifest");
+} = (await import(`${"./print-manifest"}?real`)) as typeof PrintManifest;
 const input = {
   projectId,
   scheduleId: "oneTime",

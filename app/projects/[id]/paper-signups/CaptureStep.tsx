@@ -419,12 +419,12 @@ export function CaptureStep({
     <Card>
       <CardHeader>
         <CardTitle>
-          {retryBatch ? "Retry saved scan" : "Photograph the sheet"}
+          {retryBatch ? "Retry saved scan" : "Photograph the sheets"}
         </CardTitle>
         <CardDescription>
           {retryBatch
             ? `${slot.label} · Your ${retryBatch.imageCount} uploaded photo${retryBatch.imageCount === 1 ? " is" : "s are"} saved. Retry reading them without uploading again.`
-            : `${slot.label} · Lay the sheet flat, fill the frame, and avoid shadows. Add every page of the sheet before scanning.`}
+            : `${slot.label} · Lay each page flat, fill the frame, and avoid shadows. Add up to ${PAPER_SCAN_MAX_IMAGES} pages, then scan. More pages than that? Scan them in rounds.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -507,7 +507,7 @@ export function CaptureStep({
               {phase.kind === "uploading" &&
                 `Uploading photo ${phase.index + 1} of ${phase.total}…`}
               {phase.kind === "scanning" &&
-                "Reading the sheet — this can take a minute for several pages…"}
+                "Reading the sheets. This takes about 20 seconds a page…"}
             </div>
             {(phase.kind === "compressing" || phase.kind === "uploading") && (
               <Progress
