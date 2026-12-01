@@ -19,6 +19,13 @@ function draftId(page: Page) {
   return new URL(page.url()).searchParams.get("draft");
 }
 
+async function waitForCreationSession(page: Page) {
+  const sessionId = () => new URL(page.url()).searchParams.get("creation");
+  // The form is server-rendered before the client binds its creation session.
+  await expect.poll(sessionId).toMatch(uuid);
+  return sessionId();
+}
+
 async function readDraft(id: string) {
   const { data, error } = await fixture.admin
     .from("project_drafts")
@@ -102,10 +109,7 @@ test("new personal creation leaves the latest organization draft untouched throu
   await expect(
     page.getByRole("combobox").filter({ hasText: "Personal project" }),
   ).toBeVisible();
-  await expect
-    .poll(() => new URL(page.url()).searchParams.get("creation"))
-    .toMatch(uuid);
-  const creation = new URL(page.url()).searchParams.get("creation");
+  const creation = await waitForCreationSession(page);
   expect(draftId(page)).toBeNull();
 
   const newTitle = `${prefix} personal`;
@@ -203,8 +207,7 @@ test("save as new draft moves subsequent autosave to the copy and preserves expl
   await expect(
     page.getByRole("combobox").filter({ hasText: "DVHS CSF" }),
   ).toBeVisible();
-  const creationId = new URL(page.url()).searchParams.get("creation");
-  expect(creationId).toMatch(uuid);
+  const creationId = await waitForCreationSession(page);
   const actionUrls: URL[] = [];
   const documentNavigations: URL[] = [];
   page.on("request", (request) => {

@@ -60,7 +60,7 @@ function assertHostedAttendanceBoundary(config: HostedWorkflow) {
   expect(Object.keys(config.on).sort()).toEqual(["push", "workflow_dispatch"]);
   expect(config.on.push.branches).toEqual(["development"]);
   const job = config.jobs["hosted-acceptance"];
-  expect(job.environment).toBe("development");
+  expect(job.environment).toBe("platform-acceptance");
   expect(job.needs).toBe("release-selection");
   expect(job.env.ACCEPTED_SHA).toBe("${{ github.sha }}");
   expect(job.env.DEPLOYED_APP_SHA).toBe("${{ github.sha }}");

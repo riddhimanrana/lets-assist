@@ -82,7 +82,11 @@ migration, disable any still-enabled controls on the prior SHA as well as the
 new SHA and verify publication leases are drained; the migration transaction
 checks every release-control row, not just the publicly served SHA.
 
-A marked Development merge starts the platform hosted acceptance workflow.
+A marked Development merge starts the platform hosted acceptance workflow automatically.
+Its GitHub environment, `platform-acceptance`, allows only the exact
+`development` branch and has no required reviewer. Its two environment secrets
+are the Development Supabase service role and the Vercel automation bypass.
+The publishable key and project reference come from repository configuration.
 It checks the exact Development revision, Vercel deployment, branch alias and
 Supabase Preview, then exercises paper attendance against the hosted app with
 fictional data. Production requires the successful
