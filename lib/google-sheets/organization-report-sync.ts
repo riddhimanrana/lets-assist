@@ -28,6 +28,11 @@ import {
 } from "@/services/google-sheets-report";
 
 import {
+  readSheetReportPeriod,
+  resolveSheetReportRange,
+  stripSheetReportPeriod,
+} from "./report-period";
+import {
   buildStaleClearRanges,
   buildWriteRange,
   describeReportRangeOverflow,
@@ -165,23 +170,19 @@ export function isPermanentSheetSyncFailure(
   return code === "sheet_inaccessible" || code === "tab_missing";
 }
 
-/** The saved layout, or null when there is none or it no longer applies. */
+/**
+ * The saved layout, or null when there is none or it no longer applies. The
+ * report period saved beside it is not part of the layout.
+ */
 export function resolveSavedSheetLayout(
   layoutConfig: unknown,
   reportType: string,
 ): ReportLayoutConfig | null {
-  if (!layoutConfig) return null;
-  let layout: ReportLayoutConfig;
-  try {
-    layout = (
-      typeof layoutConfig === "string" ? JSON.parse(layoutConfig) : layoutConfig
-    ) as ReportLayoutConfig;
-  } catch {
-    return null;
-  }
+  const layout = stripSheetReportPeriod(
+    layoutConfig,
+  ) as ReportLayoutConfig | null;
   if (
     !layout ||
-    typeof layout !== "object" ||
     layout.reportType !== reportType ||
     !Array.isArray(layout.columns) ||
     !validateLayout(layout).valid
@@ -523,16 +524,19 @@ async function saveOrganizationReportSnapshot(
   }
 
   const layout = resolveSavedSheetLayout(config.layout_config, reportType);
-  if (config.layout_config && !layout) {
+  if (stripSheetReportPeriod(config.layout_config) && !layout) {
     logWarn("Saved sheet layout is not usable, using the default layout", {
       organization_id: config.organization_id,
     });
   }
 
+  // The period saved with this configuration, so the scheduled worker and
+  // "Sync now" build the same report. No saved period keeps the 12-month
+  // default.
   const { rows, error: rowsError } = await buildOrganizationReportRowsForSync(
     config.organization_id,
     reportType,
-    undefined,
+    resolveSheetReportRange(readSheetReportPeriod(config.layout_config)),
     layout ? (report) => buildSheetRowsWithLayout(report, layout) : undefined,
   );
   if (rowsError || !rows) {

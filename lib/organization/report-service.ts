@@ -40,6 +40,7 @@ import {
 import {
   buildMonthlyHoursSeed,
   buildReportFilename,
+  fillMonthlyHoursGaps,
   resolveReportWindow,
 } from "@/lib/organization/report/window";
 
@@ -450,6 +451,10 @@ async function buildReportDataForOrg(
         project.totalHours += hours;
         trackProjectVolunteer(signup.project_id, volunteerKey);
       }
+    }
+
+    if (dateRange?.openStart) {
+      fillMonthlyHoursGaps(monthlyMap, reportWindow.monthEnd);
     }
 
     const rawVolunteers = Array.from(volunteerMap.values());

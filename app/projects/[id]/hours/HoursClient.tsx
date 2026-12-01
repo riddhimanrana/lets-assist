@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Search, UserRoundCheck } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { StatStrip } from "@/components/layout/SettingsSection";
+import { COMMON_TIMEZONES } from "@/utils/timezone";
 import { AttendanceTools } from "@/components/projects/AttendanceTools";
 import { AttendanceExport } from "@/components/projects/AttendanceExport";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -30,6 +31,7 @@ import {
 } from "@/components/ui/select";
 import type { Project } from "@/types";
 import { ProjectToolBreadcrumb } from "../ProjectToolBreadcrumb";
+import { certificateOf, minutesLabel } from "./useHoursAttendance";
 import { HoursConfirmPublishDialog, HoursEditDialog } from "./HoursDialogs";
 import { HoursSessionCard } from "./HoursSessionCard";
 import type { AttendanceHoursSignup, HoursWindows } from "./useHoursAttendance";
@@ -45,6 +47,13 @@ const SESSION_GROUPS: Array<{ status: HoursSession["status"]; label: string }> =
     { status: "upcoming", label: "Upcoming" },
     { status: "invalid", label: "Schedule needs review" },
   ];
+
+/** "Pacific (PT)" for a listed zone; any other zone keeps its IANA name. */
+export function timezoneLabel(timezone: string) {
+  return (
+    COMMON_TIMEZONES.find((zone) => zone.value === timezone)?.label ?? timezone
+  );
+}
 
 export function HoursClient({
   project,
@@ -86,6 +95,23 @@ export function HoursClient({
     edits.isRefreshing ||
     edits.editing !== null;
   const timezone = project.project_timezone || "America/Los_Angeles";
+  const totals = sessions.reduce(
+    (sum, session) => ({
+      review: sum.review + session.pendingCount - session.readyCount,
+      ready:
+        sum.ready +
+        (!session.published && session.status === "completed"
+          ? session.readyCount
+          : 0),
+      awardedMinutes: sum.awardedMinutes + session.summary.awardedMinutes,
+      issued: sum.issued + session.attendees.filter(certificateOf).length,
+      published: sum.published + (session.published ? 1 : 0),
+    }),
+    { review: 0, ready: 0, awardedMinutes: 0, issued: 0, published: 0 },
+  );
+  const filteredSession = sessions.find(
+    (session) => session.id === activeFilter,
+  );
   return (
     <div className="container mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-6">
       <HoursConfirmPublishDialog publishing={publishing} />
@@ -98,28 +124,30 @@ export function HoursClient({
             current="Hours"
           />
         }
-        title="Manage volunteer hours"
-        description={`Review actual attendance, publish credit, and correct earlier awards. Times are shown in ${timezone}.`}
-        actions={<AttendanceTools projectId={project.id} />}
+        title="Volunteer hours"
+        description={`Review attendance, publish hours, and correct awards. Times are in ${timezoneLabel(timezone)}.`}
+        actions={
+          <AttendanceTools projectId={project.id}>
+            <AttendanceExport
+              variant="dialog"
+              scope="project"
+              scopeId={project.id}
+              sessionId={activeFilter}
+              sessionLabel={filteredSession?.name ?? "All sessions"}
+            />
+          </AttendanceTools>
+        }
       />
       <StatStrip
         items={[
-          { label: "Sessions", value: sessions.length },
+          { label: "Volunteers", value: initialSignups.length },
+          { label: "Need review", value: totals.review },
+          { label: "Ready to publish", value: totals.ready },
           {
-            label: "Ready to publish",
-            value: sessions
-              .filter(
-                (session) =>
-                  !session.published && session.status === "completed",
-              )
-              .reduce((count, session) => count + session.readyCount, 0),
-            helper: "Reviewed attendance records",
+            label: "Hours awarded",
+            value: minutesLabel(totals.awardedMinutes),
+            helper: `${totals.issued} ${totals.issued === 1 ? "certificate" : "certificates"} · ${totals.published} of ${sessions.length} ${sessions.length === 1 ? "session" : "sessions"} published`,
           },
-          {
-            label: "Published",
-            value: sessions.filter((session) => session.published).length,
-          },
-          { label: "Attendance records", value: initialSignups.length },
         ]}
       />
       {notice && (
@@ -128,7 +156,7 @@ export function HoursClient({
         </Alert>
       )}
       <section className="grid gap-4" aria-label="Sessions">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:flex-wrap">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <InputGroup className="sm:max-w-xs">
             <InputGroupAddon>
               <Search aria-hidden="true" />
@@ -140,47 +168,44 @@ export function HoursClient({
               aria-label="Search by name or email"
             />
           </InputGroup>
-          <Select
-            value={activeFilter}
-            onValueChange={(value) => setSessionFilter(value || "all")}
-          >
-            <SelectTrigger
-              className="w-full sm:w-auto sm:min-w-60"
-              aria-label="Filter by session"
+          {sessions.length > 1 && (
+            <Select
+              value={activeFilter}
+              onValueChange={(value) => setSessionFilter(value || "all")}
             >
-              <SelectValue>
-                {(value) =>
-                  value === "all"
-                    ? "All sessions"
-                    : (sessions.find((session) => session.id === value)?.name ??
-                      "Filter by session")
-                }
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent className="max-w-100">
-              <SelectItem value="all">All sessions</SelectItem>
-              {SESSION_GROUPS.map((group) => {
-                const matches = sessions.filter(
-                  (session) => session.status === group.status,
-                );
-                return matches.length ? (
-                  <SelectGroup key={group.status}>
-                    <SelectLabel>{group.label}</SelectLabel>
-                    {matches.map((session) => (
-                      <SelectItem key={session.id} value={session.id}>
-                        {session.name}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                ) : null;
-              })}
-            </SelectContent>
-          </Select>
-          <AttendanceExport
-            scope="project"
-            scopeId={project.id}
-            sessionId={activeFilter}
-          />
+              <SelectTrigger
+                className="w-full sm:w-auto sm:min-w-60"
+                aria-label="Filter by session"
+              >
+                <SelectValue>
+                  {(value) =>
+                    value === "all"
+                      ? "All sessions"
+                      : (sessions.find((session) => session.id === value)
+                          ?.name ?? "Filter by session")
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent className="max-w-100">
+                <SelectItem value="all">All sessions</SelectItem>
+                {SESSION_GROUPS.map((group) => {
+                  const matches = sessions.filter(
+                    (session) => session.status === group.status,
+                  );
+                  return matches.length ? (
+                    <SelectGroup key={group.status}>
+                      <SelectLabel>{group.label}</SelectLabel>
+                      {matches.map((session) => (
+                        <SelectItem key={session.id} value={session.id}>
+                          {session.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ) : null;
+                })}
+              </SelectContent>
+            </Select>
+          )}
         </div>
         {sessions.length === 0 ? (
           <Empty className="border">
@@ -196,16 +221,19 @@ export function HoursClient({
             </EmptyHeader>
           </Empty>
         ) : (
-          visibleSessions.map((session) => (
-            <HoursSessionCard
-              key={session.id}
-              session={session}
-              timezone={timezone}
-              disabled={disabled}
-              edits={edits}
-              publishing={publishing}
-            />
-          ))
+          <div className="grid gap-10">
+            {visibleSessions.map((session) => (
+              <HoursSessionCard
+                key={session.id}
+                session={session}
+                timezone={timezone}
+                searchTerm={searchTerm}
+                disabled={disabled}
+                edits={edits}
+                publishing={publishing}
+              />
+            ))}
+          </div>
         )}
       </section>
     </div>

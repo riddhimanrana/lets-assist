@@ -18,7 +18,7 @@ const GROUP_LABEL_MAX_LENGTH = 40;
 
 /**
  * Signup questions that can split a roster into separate printed lists, such
- * as "Scout or adult?". Only single-choice questions qualify: every signup has
+ * as "Student or adult?". Only single-choice questions qualify: every signup has
  * exactly one answer, so nobody appears on two lists.
  */
 export function attendanceGroupFields(

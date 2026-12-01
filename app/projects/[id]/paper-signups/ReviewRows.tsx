@@ -182,7 +182,7 @@ export function ReviewRows({
               ))}
               {triage.bucket === "clean" && triage.needsReason && (
                 <p className="text-muted-foreground">
-                  Outside the scheduled time. A reason is added when you
+                  Outside the scheduled time. You choose how it counts when you
                   confirm.
                 </p>
               )}

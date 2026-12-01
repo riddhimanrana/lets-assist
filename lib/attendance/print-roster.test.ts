@@ -19,9 +19,9 @@ const options = (...labels: string[]) =>
 
 const unit: FormFieldDefinition = {
   key: "unit",
-  label: "Scout or adult?",
+  label: "Student or adult?",
   type: "select",
-  options: options("Scouts", "Adults"),
+  options: options("Students", "Adults"),
 };
 const shirt: FormFieldDefinition = {
   key: "shirt",
@@ -33,7 +33,11 @@ const shirt: FormFieldDefinition = {
 describe("attendanceGroupFields", () => {
   test("offers single-choice questions with at least two options", () => {
     expect(attendanceGroupFields(schema([unit, shirt]))).toEqual([
-      { key: "unit", label: "Scout or adult?", options: ["Scouts", "Adults"] },
+      {
+        key: "unit",
+        label: "Student or adult?",
+        options: ["Students", "Adults"],
+      },
       {
         key: "shirt",
         label: "Shirt size",
@@ -99,7 +103,7 @@ describe("attendanceGroupFields", () => {
   });
 
   test("trims option labels and caps them at forty characters", () => {
-    const long = "Adult leaders and registered troop committee members";
+    const long = "Adult leaders and registered club committee members";
     const [field] = attendanceGroupFields(
       schema([
         {
@@ -107,13 +111,13 @@ describe("attendanceGroupFields", () => {
           label: "Unit",
           type: "radio",
           options: [
-            { value: "padded", label: "  Scouts  " },
+            { value: "padded", label: "  Students  " },
             { value: "long", label: long },
           ],
         },
       ]),
     );
-    expect(field.options).toEqual(["Scouts", long.slice(0, 40)]);
+    expect(field.options).toEqual(["Students", long.slice(0, 40)]);
     expect(field.options[1]).toHaveLength(40);
   });
 
@@ -135,20 +139,23 @@ describe("attendanceGroupLabel", () => {
   ]);
 
   test("prints the option label for an answer stored by value or by label", () => {
-    expect(attendanceGroupLabel(form, "unit", { unit: "scouts" })).toBe(
-      "Scouts",
+    expect(attendanceGroupLabel(form, "unit", { unit: "students" })).toBe(
+      "Students",
     );
     expect(attendanceGroupLabel(form, "unit", { unit: "Adults" })).toBe(
       "Adults",
     );
     expect(
-      attendanceGroupLabel(form, "shirt", { unit: "scouts", shirt: "medium" }),
+      attendanceGroupLabel(form, "shirt", {
+        unit: "students",
+        shirt: "medium",
+      }),
     ).toBe("Medium");
   });
 
   test("an answer that is no longer an option is not printed", () => {
     expect(attendanceGroupLabel(form, "unit", { unit: "Venturers" })).toBe("");
-    expect(attendanceGroupLabel(form, "unit", { unit: "SCOUTS" })).toBe("");
+    expect(attendanceGroupLabel(form, "unit", { unit: "STUDENTS" })).toBe("");
   });
 
   test("a free-text answer never becomes a heading", () => {
@@ -161,25 +168,25 @@ describe("attendanceGroupLabel", () => {
     expect(attendanceGroupLabel(form, "unit", {})).toBe("");
     expect(attendanceGroupLabel(form, "unit", { unit: "" })).toBe("");
     expect(attendanceGroupLabel(form, "unit", { unit: "   " })).toBe("");
-    expect(attendanceGroupLabel(form, "unit", { unit: ["scouts"] })).toBe("");
+    expect(attendanceGroupLabel(form, "unit", { unit: ["students"] })).toBe("");
     expect(attendanceGroupLabel(form, "unit", { unit: 1 })).toBe("");
     expect(attendanceGroupLabel(form, "unit", { unit: null })).toBe("");
   });
 
   test("missing schema, response data or question yield no label", () => {
-    expect(attendanceGroupLabel(null, "unit", { unit: "scouts" })).toBe("");
-    expect(attendanceGroupLabel(undefined, "unit", { unit: "scouts" })).toBe(
+    expect(attendanceGroupLabel(null, "unit", { unit: "students" })).toBe("");
+    expect(attendanceGroupLabel(undefined, "unit", { unit: "students" })).toBe(
       "",
     );
     expect(attendanceGroupLabel(form, "unit", null)).toBe("");
-    expect(attendanceGroupLabel(form, "unit", "scouts")).toBe("");
-    expect(attendanceGroupLabel(form, "removed", { removed: "scouts" })).toBe(
+    expect(attendanceGroupLabel(form, "unit", "students")).toBe("");
+    expect(attendanceGroupLabel(form, "removed", { removed: "students" })).toBe(
       "",
     );
   });
 
   test("the printed label is trimmed and capped like the group options", () => {
-    const long = "Adult leaders and registered troop committee members";
+    const long = "Adult leaders and registered club committee members";
     const padded = schema([
       {
         key: "unit",
@@ -187,7 +194,7 @@ describe("attendanceGroupLabel", () => {
         type: "select",
         options: [
           { value: "leaders", label: `  ${long}  ` },
-          { value: "scouts", label: "Scouts" },
+          { value: "students", label: "Students" },
         ],
       },
     ]);

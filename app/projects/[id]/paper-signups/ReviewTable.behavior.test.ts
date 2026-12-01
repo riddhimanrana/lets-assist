@@ -14,6 +14,10 @@ for (const [scenario, description] of [
     "clean lines are confirmed together only after the dialog, with a reason for times outside the session, then saved",
   ],
   [
+    "confirm-trim",
+    "lines outside the session can be trimmed to the scheduled time instead of kept with a reason",
+  ],
+  [
     "bulk-chunks",
     "bulk confirmation is sent in chunks, reports conflicts, and stops on a refused request",
   ],

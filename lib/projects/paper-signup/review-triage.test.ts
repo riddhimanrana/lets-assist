@@ -5,6 +5,7 @@ import {
   CLEAN_TIME_CONFIDENCE,
   formatMinutes,
   sessionEndPatch,
+  sessionTrimPatch,
   triageReviewRow,
   type TriageRow,
 } from "./review-triage";
@@ -679,5 +680,96 @@ describe("formatMinutes", () => {
     expect(formatMinutes(60)).toBe("1h");
     expect(formatMinutes(120)).toBe("2h");
     expect(formatMinutes(135)).toBe("2h 15m");
+  });
+});
+
+describe("sessionTrimPatch", () => {
+  const window = {
+    startsAt: Date.parse("2026-11-29T17:00:00Z"),
+    endsAt: Date.parse("2026-11-29T20:00:00Z"),
+  };
+  const visits = (...pairs: Array<[string | null, string | null]>) => ({
+    attendanceIntervals: pairs.map(([checkIn, checkOut]) => ({
+      checkIn,
+      checkOut,
+    })),
+  });
+
+  test("limits an early arrival and a late departure to the session", () => {
+    expect(
+      sessionTrimPatch(
+        visits(["2026-11-29T16:40:00.000Z", "2026-11-29T20:30:00.000Z"]),
+        window,
+      ),
+    ).toEqual({
+      attendanceIntervals: [
+        {
+          checkIn: "2026-11-29T17:00:00.000Z",
+          checkOut: "2026-11-29T20:00:00.000Z",
+        },
+      ],
+    });
+  });
+
+  test("keeps times that were already inside exactly as written", () => {
+    const written = "2026-11-29T18:10:00+00:00";
+    const patch = sessionTrimPatch(
+      visits([written, "2026-11-29T20:15:00.000Z"]),
+      window,
+    );
+    expect(patch?.attendanceIntervals[0].checkIn).toBe(written);
+  });
+
+  test("drops a visit that falls wholly outside but keeps the rest", () => {
+    expect(
+      sessionTrimPatch(
+        visits(
+          ["2026-11-29T16:00:00.000Z", "2026-11-29T16:50:00.000Z"],
+          ["2026-11-29T17:30:00.000Z", "2026-11-29T19:00:00.000Z"],
+        ),
+        window,
+      ),
+    ).toEqual({
+      attendanceIntervals: [
+        {
+          checkIn: "2026-11-29T17:30:00.000Z",
+          checkOut: "2026-11-29T19:00:00.000Z",
+        },
+      ],
+    });
+  });
+
+  test("returns nothing when there is nothing to trim or nothing left", () => {
+    // Already inside.
+    expect(
+      sessionTrimPatch(
+        visits(["2026-11-29T17:05:00.000Z", "2026-11-29T19:00:00.000Z"]),
+        window,
+      ),
+    ).toBeNull();
+    // Only after the session ended.
+    expect(
+      sessionTrimPatch(
+        visits(["2026-11-29T20:10:00.000Z", "2026-11-29T21:00:00.000Z"]),
+        window,
+      ),
+    ).toBeNull();
+    // Overlaps the session by less than a minute.
+    expect(
+      sessionTrimPatch(
+        visits(["2026-11-29T19:59:30.000Z", "2026-11-29T21:00:00.000Z"]),
+        window,
+      ),
+    ).toBeNull();
+    // An unfinished visit is a different problem.
+    expect(
+      sessionTrimPatch(visits(["2026-11-29T16:40:00.000Z", null]), window),
+    ).toBeNull();
+    expect(
+      sessionTrimPatch(
+        visits(["2026-11-29T16:40:00.000Z", "2026-11-29T20:30:00.000Z"]),
+        null,
+      ),
+    ).toBeNull();
   });
 });

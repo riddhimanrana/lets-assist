@@ -147,7 +147,9 @@ if (scenario === "triage") {
   assert.equal(confirm.assumedCount, 1);
   assert.equal(confirm.sessionLabel, sessionLabel);
   assert.match(sessionLabel, /^9:00\sAM to 12:00\sPM$/u);
-  assert.ok(hasText(`Reason for times outside ${sessionLabel}`));
+  assert.ok(hasText("Count the written times"));
+  assert.ok(hasText("Count only the scheduled time"));
+  assert.ok(hasText("Reason"));
   assert.ok(hasText("1 line had no AM or PM written."));
 
   await act(button("Confirm 3 lines").onClick);
@@ -196,6 +198,68 @@ if (scenario === "triage") {
     "pending",
   );
   assert.equal(discardDisabled(), true, "Saved attendance cannot be discarded");
+} else if (scenario === "confirm-trim") {
+  // Arrived 20 minutes early and left 30 minutes late; one person was only
+  // there after the session ended and cannot be trimmed into it.
+  server.rows = [
+    row({
+      checkInTime: "2020-09-18T08:40:00.000Z",
+      checkOutTime: "2020-09-18T12:30:00.000Z",
+      attendanceIntervals: [
+        {
+          checkIn: "2020-09-18T08:40:00.000Z",
+          checkOut: "2020-09-18T12:30:00.000Z",
+        },
+      ],
+    }),
+    row({
+      checkInTime: "2020-09-18T12:10:00.000Z",
+      checkOutTime: "2020-09-18T13:00:00.000Z",
+      attendanceIntervals: [
+        {
+          checkIn: "2020-09-18T12:10:00.000Z",
+          checkOut: "2020-09-18T13:00:00.000Z",
+        },
+      ],
+    }),
+    row(),
+  ];
+  const [long, after, inside] = server.rows;
+  await render();
+  await act(button("Confirm 3 lines that look right").onClick);
+  const choice = find(
+    (entry) => entry.props["aria-label"] === "Time outside the session",
+  );
+  assert.ok(choice, "The dialog offers a choice for time outside the session");
+  await act(choice.props.onValueChange, "trim");
+  assert.equal(hasText("Reason"), false, "Trimming needs no reason");
+  await act(button("Confirm 3 lines").onClick);
+  assert.deepEqual(bulkCalls, [
+    [
+      {
+        rowId: long.id,
+        expectedRevision: 4,
+        confirm: true,
+        attendanceIntervals: [
+          {
+            checkIn: "2020-09-18T09:00:00.000Z",
+            checkOut: sessionEnd,
+          },
+        ],
+      },
+      { rowId: inside.id, expectedRevision: 4, confirm: true },
+    ],
+  ]);
+  assert.deepEqual(toasts, [
+    [
+      "success",
+      "2 lines confirmed. Save them when you are ready. 1 line had no time inside the session and still needs a look.",
+    ],
+  ]);
+  assert.equal(
+    server.rows.find((entry) => entry.id === after.id)!.reviewAcknowledged,
+    false,
+  );
 } else if (scenario === "bulk-chunks") {
   server.rows = Array.from({ length: 65 }, () => row());
   review.bulkConflicts = new Set([server.rows[31].id, server.rows[64].id]);

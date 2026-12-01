@@ -248,18 +248,18 @@ describe("printable attendance sheets", () => {
         layout: layoutAttendanceSheet(
           people.map((person, index) => ({
             ...person,
-            group: index % 3 === 0 ? "Adults" : "Scouts",
+            group: index % 3 === 0 ? "Adults" : "Students",
           })),
           sheetOptions,
-          ["Scouts", "Adults"],
+          ["Students", "Adults"],
         ),
       }),
     ]);
     expect(html).toContain(
-      "<strong>Scouts · 20</strong><span>Find your name, then write your times.</span>",
+      "<strong>Students · 20</strong><span>Find your name, then write your times.</span>",
     );
     expect(html).toContain("<strong>Adults · 10</strong>");
-    expect(html.indexOf("Scouts · 20")).toBeLessThan(
+    expect(html.indexOf("Students · 20")).toBeLessThan(
       html.indexOf("Adults · 10"),
     );
     expect(count(html, '<section class="attendance-print-page"')).toBe(2);

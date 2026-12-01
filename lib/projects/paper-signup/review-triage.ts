@@ -260,3 +260,37 @@ export function sessionEndPatch(
     checkOutTime: checkOut,
   };
 }
+
+/**
+ * The patch that limits every visit to the scheduled session, so nobody is
+ * credited for time before it starts or after it ends. Null when the visits
+ * already fit, are incomplete, or would leave no time at all inside the
+ * session (that line needs a person to look at it instead).
+ */
+export function sessionTrimPatch(
+  row: Pick<TriageRow, "attendanceIntervals">,
+  window: SlotWindow,
+): { attendanceIntervals: AttendanceInterval[] } | null {
+  if (!window || row.attendanceIntervals.length === 0) return null;
+  let changed = false;
+  const trimmed: AttendanceInterval[] = [];
+  for (const visit of row.attendanceIntervals) {
+    if (!visit.checkIn || !visit.checkOut) return null;
+    const checkIn = Date.parse(visit.checkIn);
+    const checkOut = Date.parse(visit.checkOut);
+    if (!Number.isFinite(checkIn) || !Number.isFinite(checkOut)) return null;
+    const start = Math.max(checkIn, window.startsAt);
+    const end = Math.min(checkOut, window.endsAt);
+    if (start !== checkIn || end !== checkOut) changed = true;
+    // Whole minutes only: a visit trimmed to under a minute counts for nothing.
+    if (end - start < 60_000) continue;
+    trimmed.push({
+      checkIn:
+        start === checkIn ? visit.checkIn : new Date(start).toISOString(),
+      checkOut: end === checkOut ? visit.checkOut : new Date(end).toISOString(),
+    });
+  }
+  return changed && trimmed.length > 0
+    ? { attendanceIntervals: trimmed }
+    : null;
+}

@@ -84,6 +84,11 @@ export type PaperScanStoredRow = PaperSignupRow & {
 
 /** Maximum photos per scan batch (also a CHECK on the batches table). */
 export const PAPER_SCAN_MAX_IMAGES = 10;
+/**
+ * Photos one capture accepts. The browser reads them as consecutive scans of
+ * at most PAPER_SCAN_MAX_IMAGES, so no batch exceeds the table's limit.
+ */
+export const PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE = 30;
 /** Maximum staged rows a single batch may commit. */
 export const PAPER_SCAN_MAX_ROWS_PER_BATCH = 300;
 /** Server-side per-image byte cap (also the bucket file_size_limit). */

@@ -123,7 +123,7 @@ export async function getMemberVolunteerHours(
     for (const projectIds of chunkReportSourceIds(
       orgProjects.map((project) => project.id),
     )) {
-      // The API returns at most 1,000 rows per request. A troop passes that
+      // The API returns at most 1,000 rows per request. A large organization passes that
       // after a handful of large events, so read every page.
       for (let offset = 0; ; offset += CERTIFICATE_PAGE_SIZE) {
         let query = supabase

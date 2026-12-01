@@ -87,7 +87,7 @@ const certificate = (row: Row): Row => ({
   credited_minutes: 120,
   issued_at: "2026-09-20T00:00:00Z",
   is_certified: true,
-  organization_name: "Troop Example",
+  organization_name: "Example Club",
   type: "verified",
   ...row,
 });
@@ -113,7 +113,7 @@ beforeEach(() => {
         id: "cert-b-park",
         project_id: "b-park",
         credited_minutes: 600,
-        organization_name: "Another Troop",
+        organization_name: "Another Club",
         issued_at: "2026-09-25T00:00:00Z",
       }),
       certificate({
@@ -274,7 +274,7 @@ test("many projects are read in bounded requests and merged newest first", async
 });
 
 test("an organization with more than 1,000 certificates counts every one", async () => {
-  // One request returns at most 1,000 rows; a large troop passes that after
+  // One request returns at most 1,000 rows; a large organization passes that after
   // a handful of events, so the totals must come from every page.
   tables.certificates = Array.from({ length: 2150 }, (_, index) =>
     certificate({

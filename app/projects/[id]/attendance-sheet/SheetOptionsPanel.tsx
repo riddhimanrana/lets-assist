@@ -190,7 +190,7 @@ export function SheetOptionsPanel({
             </NativeSelect>
             <FieldDescription>
               {groupFields.length === 0
-                ? "To print separate lists, such as Scouts and Adults, add a multiple-choice question to this project’s signup form."
+                ? "To print separate lists, such as Students and Adults, add a multiple-choice question to this project’s signup form."
                 : "Each answer gets its own list that starts on a new page."}
             </FieldDescription>
           </Field>

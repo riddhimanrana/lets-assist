@@ -36,10 +36,10 @@ const signupFormSchema = {
       fields: [
         {
           key: "unit",
-          label: "Scout or adult?",
+          label: "Student or adult?",
           type: "select",
           options: [
-            { value: "scouts", label: "Scouts" },
+            { value: "students", label: "Students" },
             { value: "adults", label: "Adults" },
           ],
         },
@@ -267,7 +267,7 @@ test("grouped sheets carry each signup's printed group label", async () => {
     { row_kind: "walk_in", printed_name: "", signup_id: null },
   ];
   answers = {
-    "by-value": { unit: "scouts", nickname: "Fictional nickname" },
+    "by-value": { unit: "students", nickname: "Fictional nickname" },
     "by-label": { unit: "Adults" },
     stale: { unit: "Venturers" },
     blank: null,
@@ -283,7 +283,7 @@ test("grouped sheets carry each signup's printed group label", async () => {
       rowNumber: 1,
       rowKind: "signup",
       name: "First volunteer",
-      group: "Scouts",
+      group: "Students",
     },
     {
       rowReference: "000000000001",

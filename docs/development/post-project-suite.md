@@ -12,7 +12,7 @@ The existing `/projects/[id]/paper-signups` route remains the review workspace.
 - `/projects/[id]/attendance-sheet` is a sheet designer with a live preview.
   Two styles print on US Letter or A4: names already printed (people find
   their name and write a time in and a time out) or blank sign-in lines. A
-  single-choice question on the signup form, such as "Scout or adult?", can
+  single-choice question on the signup form, such as "Student or adult?", can
   split the roster into separate lists that each start on a new page. Options
   cover name order, blank lines for walk-ins, an email column on blank lines,
   a second in/out pair, and line height. The layout in
@@ -25,6 +25,9 @@ The existing `/projects/[id]/paper-signups` route remains the review workspace.
   opens `/projects/[id]/paper-signups?sheet=<id>` on the photo step for that
   session. The code and the link identify a snapshot. They grant no access and
   are checked against the current project and session.
+- One capture accepts up to 30 photos. The browser reads them, in order, as
+  consecutive scans of at most 10 photos (the batch table's limit); the first
+  opens for review and the rest wait under Unfinished attendance drafts.
 - Scanning stages the original extraction and source-photo reference. The
   stronger vision model reads each page first, four pages at a time, because a
   handwritten time credited to the wrong line is hard for a coordinator to
@@ -39,13 +42,17 @@ The existing `/projects/[id]/paper-signups` route remains the review workspace.
   still ambiguous stays empty. The row records that the meridiem was assumed,
   and the coordinator sees the count before confirming. Missing times,
   overlaps, and reversed dates remain unresolved. Actual times outside the
-  session require a reason. Times are never replaced with scheduled times or
-  clamped to the session by the system.
+  session require a reason unless the coordinator trims them. Times are never
+  replaced with scheduled times or clamped to the session without that
+  explicit choice.
 - Coordinators confirm identity and attendance for every row. Review sorts
   rows so that work scales to a few hundred people: rows whose identity is
   exact and whose times were read clearly can be confirmed together in one
-  explicit action, which also records one reason for times outside the
-  session; everything else is listed with the reason it needs a look. A
+  explicit action. For lines with time outside the session, that action
+  either keeps the written times with one recorded reason or trims each visit
+  to the scheduled session so no one is credited beyond it (a visit with no
+  time inside the session stays unconfirmed); everything else is listed with
+  the reason it needs a look. A
   coordinator can choose to end every visit that has no time out at the
   session's end. Both bulk actions go through the single-row review RPC with
   each row's expected revision, so a concurrent edit is reported, not
@@ -101,8 +108,8 @@ CSV for people to read: last name, first name, email, event, service date,
 decimal hours, minutes, a plain publication status, and account or guest, sorted
 by date, event, then name. A short block after one blank line gives total hours
 and the row count; names split on the last word, so multi-word family names need
-a manual check. Scoutbook Plus has no service-log import, so this file is an aid
-for typing hours in by hand, not an integration.
+a manual check. The file is an aid for entering hours into another system by
+hand, not an integration.
 
 Downloads use bounded server-side pagination and current authorization checks.
 Each source read checks its exact count before and after pagination. Two complete

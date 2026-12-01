@@ -1,8 +1,9 @@
 name: Organization Calendar Sync
 
 on:
-  # Vercel Cron owns the schedule (vercel.json). This approval-gated
-  # dispatch is the manual fallback.
+  # Vercel Cron runs this route at minute 12 of every hour (vercel.json).
+  # The route still does nothing while ORG_CALENDAR_SYNC_WORKER_ENABLED is
+  # "false". This approval-gated dispatch is the manual fallback.
   workflow_dispatch:
 
 permissions:

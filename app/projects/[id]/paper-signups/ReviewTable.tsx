@@ -411,7 +411,7 @@ export function ReviewTable({
         assumedCount={assumedCount}
         busy={busy}
         onCancel={() => setDialog(null)}
-        onConfirm={(reason) => void confirmClean(reason)}
+        onConfirm={(choice) => void confirmClean(choice)}
       />
       <FillTimeOutDialog
         open={dialog === "time-out"}

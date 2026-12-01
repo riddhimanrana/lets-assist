@@ -5,6 +5,15 @@ import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
@@ -18,16 +27,36 @@ import {
   type AttendanceExportFormat,
 } from "@/lib/projects/attendance-export";
 
+const SCOPE_NOTE =
+  "Includes guests and volunteers outside the organization. Dates use each project's timezone.";
+const SUMMARY_NOTE =
+  "The hours summary lists each person's total as decimal hours, for entering into another system or a spreadsheet.";
+
+const FORMATS: ReadonlyArray<{
+  format: AttendanceExportFormat;
+  label: string;
+}> = [
+  { format: "csv", label: "Export CSV" },
+  { format: "json", label: "Export JSON" },
+  { format: "summary", label: "Hours summary" },
+];
+
 export function AttendanceExport({
   scope,
   scopeId,
   sessionId,
+  sessionLabel,
   projects,
+  variant = "card",
 }: {
   scope: "project" | "organization";
   scopeId: string;
   sessionId?: string;
+  /** Shown in the dialog so the reader knows which sessions are exported. */
+  sessionLabel?: string;
   projects?: Array<{ id: string; title: string }>;
+  /** `card` sits inline on the page; `dialog` is one Export button that opens the same controls. */
+  variant?: "card" | "dialog";
 }) {
   const id = useId();
   const [from, setFrom] = useState("");
@@ -67,6 +96,124 @@ export function AttendanceExport({
       setBusy(false);
     }
   }
+
+  const projectField =
+    scope === "organization" && projects ? (
+      <Field className="w-auto max-w-full gap-2">
+        <FieldLabel htmlFor={`${id}-project`}>Project</FieldLabel>
+        <NativeSelect
+          id={`${id}-project`}
+          className="max-w-full [&_select]:h-9"
+          value={projectId}
+          onChange={(event) => setProjectId(event.target.value)}
+        >
+          <NativeSelectOption value="">
+            All organization projects
+          </NativeSelectOption>
+          {projects.map((project) => (
+            <NativeSelectOption key={project.id} value={project.id}>
+              {project.title}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </Field>
+    ) : null;
+  // The card keeps its fixed widths; the dialog lets the two dates share a phone row.
+  const dateWidth = variant === "card" ? "w-40 gap-2" : "gap-2 sm:w-40";
+  const dateFields = (
+    <>
+      <Field className={dateWidth}>
+        <FieldLabel htmlFor={`${id}-from`}>From</FieldLabel>
+        <DatePicker
+          id={`${id}-from`}
+          value={from}
+          onChange={setFrom}
+          maxDate={to || undefined}
+          placeholder="Any date"
+        />
+      </Field>
+      <Field className={dateWidth}>
+        <FieldLabel htmlFor={`${id}-to`}>Through</FieldLabel>
+        <DatePicker
+          id={`${id}-to`}
+          value={to}
+          onChange={setTo}
+          minDate={from || undefined}
+          placeholder="Any date"
+        />
+      </Field>
+    </>
+  );
+  const clearDates =
+    from || to ? (
+      <Button
+        variant="ghost"
+        disabled={busy}
+        onClick={() => {
+          setFrom("");
+          setTo("");
+        }}
+      >
+        Clear dates
+      </Button>
+    ) : null;
+  const pendingToggle = (
+    <div className="flex items-center gap-2">
+      <Checkbox
+        id={`${id}-unpublished`}
+        checked={includeUnpublished}
+        onCheckedChange={(value) => setIncludeUnpublished(value === true)}
+      />
+      <Label htmlFor={`${id}-unpublished`}>
+        Include pending and unresolved attendance without credited hours
+      </Label>
+    </div>
+  );
+  const downloads = FORMATS.map(({ format, label }) => (
+    <Button
+      key={format}
+      variant="outline"
+      disabled={busy}
+      onClick={() => download(format)}
+    >
+      <Download data-icon="inline-start" />
+      {label}
+    </Button>
+  ));
+
+  if (variant === "dialog")
+    return (
+      <Dialog>
+        <DialogTrigger
+          render={
+            <Button variant="outline" size="sm">
+              <Download data-icon="inline-start" />
+              Export
+            </Button>
+          }
+        />
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Export volunteer hours</DialogTitle>
+            <DialogDescription>
+              {sessionLabel ? `${sessionLabel}. ` : ""}
+              {SCOPE_NOTE}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4">
+            {projectField}
+            <div className="grid grid-cols-2 items-end gap-3 sm:flex">
+              {dateFields}
+              {clearDates}
+            </div>
+            {pendingToggle}
+            <p className="text-muted-foreground text-sm">{SUMMARY_NOTE}</p>
+          </div>
+          <DialogFooter>{downloads}</DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+
   return (
     <Card
       role="region"
@@ -75,103 +222,16 @@ export function AttendanceExport({
     >
       <div className="grid gap-1">
         <h3 className="font-medium">Export volunteer hours</h3>
-        <p className="text-muted-foreground text-sm">
-          Includes guests and volunteers outside the organization. Dates use
-          each project's timezone.
-        </p>
-        <p className="text-muted-foreground text-sm">
-          Hours summary lists each person's hours as a decimal, ready to type
-          into Scoutbook or a spreadsheet.
-        </p>
+        <p className="text-muted-foreground text-sm">{SCOPE_NOTE}</p>
+        <p className="text-muted-foreground text-sm">{SUMMARY_NOTE}</p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
-        {scope === "organization" && projects && (
-          <Field className="w-auto max-w-full gap-2">
-            <FieldLabel htmlFor={`${id}-project`}>Project</FieldLabel>
-            <NativeSelect
-              id={`${id}-project`}
-              className="max-w-full [&_select]:h-9"
-              value={projectId}
-              onChange={(event) => setProjectId(event.target.value)}
-            >
-              <NativeSelectOption value="">
-                All organization projects
-              </NativeSelectOption>
-              {projects.map((project) => (
-                <NativeSelectOption key={project.id} value={project.id}>
-                  {project.title}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-        )}
-        <Field className="w-40 gap-2">
-          <FieldLabel htmlFor={`${id}-from`}>From</FieldLabel>
-          <DatePicker
-            id={`${id}-from`}
-            value={from}
-            onChange={setFrom}
-            maxDate={to || undefined}
-            placeholder="Any date"
-          />
-        </Field>
-        <Field className="w-40 gap-2">
-          <FieldLabel htmlFor={`${id}-to`}>Through</FieldLabel>
-          <DatePicker
-            id={`${id}-to`}
-            value={to}
-            onChange={setTo}
-            minDate={from || undefined}
-            placeholder="Any date"
-          />
-        </Field>
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => download("csv")}
-        >
-          <Download data-icon="inline-start" />
-          Export CSV
-        </Button>
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => download("json")}
-        >
-          <Download data-icon="inline-start" />
-          Export JSON
-        </Button>
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => download("summary")}
-        >
-          <Download data-icon="inline-start" />
-          Hours summary
-        </Button>
-        {from || to ? (
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={() => {
-              setFrom("");
-              setTo("");
-            }}
-          >
-            Clear dates
-          </Button>
-        ) : null}
+        {projectField}
+        {dateFields}
+        {downloads}
+        {clearDates}
       </div>
-      <div className="flex items-center gap-2">
-        <Checkbox
-          id={`${id}-unpublished`}
-          checked={includeUnpublished}
-          onCheckedChange={(value) => setIncludeUnpublished(value === true)}
-        />
-        <Label htmlFor={`${id}-unpublished`}>
-          Include pending and unresolved attendance without credited hours
-        </Label>
-      </div>
+      {pendingToggle}
     </Card>
   );
 }

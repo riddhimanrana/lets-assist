@@ -12,8 +12,15 @@ import type { MonthlyHours, ReportDateRange, ReportType } from "./types";
 
 const DEFAULT_REPORT_MONTH_WINDOW = 12;
 
+/**
+ * Where an "all time" report starts reading. Earlier than any record the
+ * platform can hold; such a range also sets `openStart`, so its monthly rows
+ * begin at the first month with hours instead of here.
+ */
+export const REPORT_ALL_TIME_FROM = "1970-01-01T00:00:00.000Z";
+
 export type ResolvedReportWindow = {
-  queryRange: Required<ReportDateRange>;
+  queryRange: Required<Pick<ReportDateRange, "from" | "to">>;
   monthStart: Date;
   monthEnd: Date;
 };
@@ -41,7 +48,8 @@ export function resolveReportWindow(
       from: startOfDay(from).toISOString(),
       to: endOfDay(to).toISOString(),
     },
-    monthStart: startOfMonth(from),
+    // An open start lists months from its first hours, not from `from`.
+    monthStart: range?.openStart ? startOfMonth(to) : startOfMonth(from),
     monthEnd: startOfMonth(to),
   };
 }
@@ -59,6 +67,26 @@ export function buildMonthlyHoursSeed(
       total: 0,
     }),
   );
+}
+
+/**
+ * Adds a zero row for every month from the earliest month already listed
+ * through `monthEnd`, so an open-start report has no gaps without listing
+ * empty months before its first hours.
+ */
+export function fillMonthlyHoursGaps(
+  monthly: Map<string, MonthlyHours>,
+  monthEnd: Date,
+) {
+  const [first] = [...monthly.keys()].sort();
+  if (!first) return;
+  const [year, month] = first.split("-").map(Number);
+  for (const row of buildMonthlyHoursSeed(
+    new Date(year, month - 1, 1),
+    monthEnd,
+  )) {
+    if (!monthly.has(row.sortKey)) monthly.set(row.sortKey, row);
+  }
 }
 
 export function buildReportFilename(

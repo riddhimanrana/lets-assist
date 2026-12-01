@@ -92,9 +92,9 @@ describe("layoutAttendanceSheet pagination", () => {
       for (const count of [0, 1, 2, 24, 25, 26, 49, 51, 120]) {
         const sheetOptions = options(variant);
         const layout = layoutAttendanceSheet(
-          people(count, ["Scouts", "Adults", ""]),
+          people(count, ["Students", "Adults", ""]),
           sheetOptions,
-          ["Scouts", "Adults"],
+          ["Students", "Adults"],
         );
         const perPage = sheetRowsPerPage(sheetOptions);
         expect(layout.rowsPerPage).toBe(perPage);
@@ -115,9 +115,9 @@ describe("layoutAttendanceSheet pagination", () => {
   test("line numbers are sequential and unique across pages and groups", () => {
     for (const variant of variants) {
       const layout = layoutAttendanceSheet(
-        people(83, ["Scouts", "Adults", ""]),
+        people(83, ["Students", "Adults", ""]),
         options(variant),
-        ["Adults", "Scouts"],
+        ["Adults", "Students"],
       );
       const lines = allLines(layout);
       expect(lines.map((line) => line.number)).toEqual(
@@ -231,22 +231,22 @@ describe("layoutAttendanceSheet walk-in lines", () => {
 describe("layoutAttendanceSheet groups", () => {
   const roster: AttendanceSheetPerson[] = [
     { name: "Avery Stone", group: "Adults" },
-    { name: "Blake Reyes", group: "Scouts" },
-    { name: "Casey Quill", group: "Scouts" },
-    { name: "Devon Park", group: " Scouts " },
+    { name: "Blake Reyes", group: "Students" },
+    { name: "Casey Quill", group: "Students" },
+    { name: "Devon Park", group: " Students " },
     { name: "Emery Nolan", group: "" },
     { name: "Finley Moss" },
     { name: "Gray Lund", group: "Leaders" },
   ];
 
   test("group order follows the organizer's options, then the alphabet, then ungrouped", () => {
-    expect(sheetGroups(roster, ["Scouts", "Adults", "Unused"])).toEqual([
-      "Scouts",
+    expect(sheetGroups(roster, ["Students", "Adults", "Unused"])).toEqual([
+      "Students",
       "Adults",
       "Leaders",
       "",
     ]);
-    expect(sheetGroups(roster)).toEqual(["Adults", "Leaders", "Scouts", ""]);
+    expect(sheetGroups(roster)).toEqual(["Adults", "Leaders", "Students", ""]);
     expect(sheetGroups([])).toEqual([]);
   });
 
@@ -254,11 +254,11 @@ describe("layoutAttendanceSheet groups", () => {
     const layout = layoutAttendanceSheet(
       roster,
       options({ grouped: true, walkInLines: 0 }),
-      ["Scouts", "Adults"],
+      ["Students", "Adults"],
     );
     expect(layout.pages).toHaveLength(4);
     expect(layout.pages.map((page) => page.blocks[0].title)).toEqual([
-      "Scouts · 3",
+      "Students · 3",
       "Adults · 1",
       "Leaders · 1",
       "Other · 2",
@@ -283,12 +283,12 @@ describe("layoutAttendanceSheet groups", () => {
     const layout = layoutAttendanceSheet(
       roster,
       options({ grouped: true, walkInLines: 2 }),
-      ["Scouts", "Adults"],
+      ["Students", "Adults"],
     );
     expect(
       layout.pages.map((page) => page.blocks.map((block) => block.title)),
     ).toEqual([
-      ["Scouts · 3", "Scouts not on the list"],
+      ["Students · 3", "Students not on the list"],
       ["Adults · 1", "Adults not on the list"],
       ["Leaders · 1", "Leaders not on the list"],
       ["Other · 2", "Other not on the list"],
@@ -306,20 +306,20 @@ describe("layoutAttendanceSheet groups", () => {
 
   test("a long group continues without repeating its title", () => {
     const layout = layoutAttendanceSheet(
-      people(60, ["Scouts", "Adults"]),
+      people(60, ["Students", "Adults"]),
       options({ grouped: true, walkInLines: 0 }),
-      ["Scouts", "Adults"],
+      ["Students", "Adults"],
     );
     const titles = layout.pages.map((page) => page.blocks[0].title);
-    expect(titles.filter(Boolean)).toEqual(["Scouts · 30", "Adults · 30"]);
+    expect(titles.filter(Boolean)).toEqual(["Students · 30", "Adults · 30"]);
     // The page after each titled page continues that list.
-    expect(titles[titles.indexOf("Scouts · 30") + 1]).toBeNull();
+    expect(titles[titles.indexOf("Students · 30") + 1]).toBeNull();
     expect(titles.indexOf("Adults · 30")).toBeGreaterThan(1);
   });
 
   test("grouping is ignored when everyone shares one group", () => {
     const layout = layoutAttendanceSheet(
-      people(4, ["Scouts"]),
+      people(4, ["Students"]),
       options({ grouped: true, walkInLines: 1 }),
     );
     expect(layout.pages).toHaveLength(1);
@@ -333,7 +333,7 @@ describe("layoutAttendanceSheet groups", () => {
     const layout = layoutAttendanceSheet(
       roster,
       options({ grouped: false, walkInLines: 0 }),
-      ["Scouts", "Adults"],
+      ["Students", "Adults"],
     );
     expect(layout.pages).toHaveLength(1);
     expect(layout.pages[0].blocks).toHaveLength(1);
@@ -374,9 +374,9 @@ describe("layoutAttendanceSheet blank style", () => {
 
   test("ignores the roster, grouping and walk-in settings", () => {
     const layout = layoutAttendanceSheet(
-      people(40, ["Scouts", "Adults"]),
+      people(40, ["Students", "Adults"]),
       options({ style: "blank", grouped: true, walkInLines: 30 }),
-      ["Scouts", "Adults"],
+      ["Students", "Adults"],
     );
     expect(allLines(layout).every((line) => line.kind === "blank")).toBe(true);
     expect(layout.pages).toHaveLength(2);
@@ -498,13 +498,13 @@ describe("name order and display", () => {
 
   test("numbers inside names sort numerically", () => {
     const layout = layoutAttendanceSheet(
-      [{ name: "Troop 10" }, { name: "Troop 9" }, { name: "Troop 100" }],
+      [{ name: "Group 10" }, { name: "Group 9" }, { name: "Group 100" }],
       options({ sort: "first_name", walkInLines: 0 }),
     );
     expect(allLines(layout).map((line) => line.name)).toEqual([
-      "Troop 9",
-      "Troop 10",
-      "Troop 100",
+      "Group 9",
+      "Group 10",
+      "Group 100",
     ]);
   });
 });

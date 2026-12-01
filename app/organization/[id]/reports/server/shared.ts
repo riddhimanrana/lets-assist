@@ -8,6 +8,7 @@ import {
   organizationSheetsGoogleBinding,
 } from "@/services/calendar";
 import type { ReportType } from "../actions";
+import type { SheetReportPeriod } from "@/lib/google-sheets/report-period";
 import type { ReportLayoutConfig } from "../report-layouts";
 import type { SheetDestinationProblem } from "./destination-probe";
 
@@ -33,6 +34,8 @@ export type SheetSyncStatus = {
     rangeA1?: string | null;
     reportType: ReportType;
     layoutConfig?: ReportLayoutConfig | null;
+    /** What period the synced sheet covers. Absent means the default. */
+    reportPeriod?: SheetReportPeriod;
     autoSync: boolean;
     syncIntervalMinutes: number;
     lastSyncedAt?: string | null;

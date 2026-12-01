@@ -12,6 +12,7 @@ import {
 } from "@/lib/projects/paper-signup/review-state";
 import {
   sessionEndPatch,
+  sessionTrimPatch,
   triageReviewRow,
   type ReviewBucket,
 } from "@/lib/projects/paper-signup/review-triage";
@@ -35,6 +36,10 @@ import type {
 
 export type ReviewFilter = ReviewBucket | "all";
 const BULK_CHUNK = 30;
+
+/** How lines with time outside the session are confirmed. */
+export type OutsideTimeChoice =
+  { kind: "reason"; reason: string } | { kind: "trim" };
 
 export function plural(count: number, word = "line") {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -217,25 +222,50 @@ export function useReviewBatch({
     }
   };
 
-  const confirmClean = async (reason: string | null) => {
-    const count = clean.length;
-    const ok = await runBulk(
-      "Confirming",
-      clean.map(({ row, triage }) => ({
+  /**
+   * Confirms every clean line. Lines with time outside the session either
+   * keep their written times with a reason on record, or are trimmed to the
+   * scheduled session so no one is credited beyond it.
+   */
+  const confirmClean = async (choice: OutsideTimeChoice) => {
+    const updates: BulkRowUpdate[] = [];
+    let leftOut = 0;
+    for (const { row, triage } of clean) {
+      const base = {
         rowId: row.id,
         expectedRevision: row.reviewRevision,
         confirm: true,
-        ...(triage.needsReason && reason
-          ? { timeExceptionReason: reason }
-          : {}),
-      })),
-    );
+      };
+      if (!triage.needsReason) updates.push(base);
+      else if (choice.kind === "reason")
+        updates.push({ ...base, timeExceptionReason: choice.reason });
+      else {
+        const patch = sessionTrimPatch(row, window);
+        if (patch)
+          updates.push({
+            ...base,
+            attendanceIntervals: patch.attendanceIntervals,
+          });
+        else leftOut++;
+      }
+    }
+    const ok = await runBulk("Confirming", updates);
     setDialog(null);
     if (ok) {
       toast.success(
-        `${plural(count)} confirmed. Save them when you are ready.`,
+        `${plural(updates.length)} confirmed. Save them when you are ready.${
+          leftOut > 0
+            ? ` ${plural(leftOut)} had no time inside the session and ${leftOut === 1 ? "still needs" : "still need"} a look.`
+            : ""
+        }`,
       );
-      setFilter(attention.length > 0 ? "attention" : "confirmed");
+      setFilter(
+        leftOut > 0
+          ? "clean"
+          : attention.length > 0
+            ? "attention"
+            : "confirmed",
+      );
     }
   };
 

@@ -29,6 +29,10 @@ for (const [scenario, description] of [
     "timezone-label",
     "the timezone label does not imply today's seasonal offset",
   ],
+  [
+    "roster",
+    "long sessions list needs review first, filter by bucket, and page in steps",
+  ],
 ]) {
   test(
     description,

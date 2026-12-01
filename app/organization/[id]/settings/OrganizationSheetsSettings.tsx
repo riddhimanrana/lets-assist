@@ -10,6 +10,7 @@ import {
   GOOGLE_OAUTH_CALLBACK_PARAMS,
   readGoogleOAuthCallbackNotice,
 } from "@/lib/auth/google-oauth-connection-messages";
+import { isSheetReportPeriod } from "@/lib/google-sheets/report-period";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -184,6 +185,21 @@ export default function OrganizationSheetsSettings({
       toast.error(result.error || "Failed to update interval");
     } else {
       toast.success("Sync interval updated");
+      await loadStatus();
+    }
+    setUpdatingSettings(false);
+  };
+
+  const handleReportPeriodChange = async (period: string | null) => {
+    if (!isSheetReportPeriod(period)) return;
+    setUpdatingSettings(true);
+    const result = await updateSheetSyncSettings(organizationId, {
+      reportPeriod: period,
+    });
+    if (!result.success) {
+      toast.error(result.error || "Failed to update report period");
+    } else {
+      toast.success("Report period updated");
       await loadStatus();
     }
     setUpdatingSettings(false);
@@ -460,6 +476,7 @@ export default function OrganizationSheetsSettings({
                 settingsDisabled={updatingSettings || ownerNeedsSheets}
                 onToggleAutoSync={handleToggleAutoSync}
                 onIntervalChange={handleIntervalChange}
+                onReportPeriodChange={handleReportPeriodChange}
                 autoSyncWorkerEnabled={autoSyncWorkerEnabled}
               />
             </div>

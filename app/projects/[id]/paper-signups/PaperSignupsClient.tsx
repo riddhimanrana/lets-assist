@@ -454,10 +454,11 @@ export function PaperSignupsClient({
                 onClick={() => {
                   setBatch(null);
                   setCommitSummary(null);
-                  setStep("slot");
+                  // More pages from the same session go straight to the camera.
+                  setStep(selectedSlot ? "capture" : "slot");
                 }}
               >
-                Scan another sheet
+                Scan more sheets
               </Button>
             </div>
           </CardContent>

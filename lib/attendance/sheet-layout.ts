@@ -16,7 +16,7 @@ export interface AttendanceSheetOptions {
   /** Pre-printed names, or empty lines people fill in themselves. */
   style: AttendanceSheetStyle;
   sort: AttendanceSheetSort;
-  /** Print each group (for example Scouts and Adults) as its own list. */
+  /** Print each group (for example Students and Adults) as its own list. */
   grouped: boolean;
   /** Roster style: empty lines printed after each list for walk-ins. */
   walkInLines: number;

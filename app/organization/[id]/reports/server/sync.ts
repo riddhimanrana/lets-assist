@@ -13,6 +13,13 @@ import {
   runOrganizationSheetSync,
   type OrganizationSheetSyncErrorCode,
 } from "@/lib/google-sheets/organization-report-sync";
+import {
+  isSheetReportPeriod,
+  readSheetReportPeriod,
+  stripSheetReportPeriod,
+  withSheetReportPeriod,
+  type SheetReportPeriod,
+} from "@/lib/google-sheets/report-period";
 import type { ReportType } from "../actions";
 import { validateLayout, type ReportLayoutConfig } from "../report-layouts";
 import {
@@ -114,7 +121,9 @@ export async function createSheetSync(
         tab_name: sheet.tabName,
         range_a1: rangeA1,
         report_type: reportType,
-        layout_config: layoutConfig ?? null,
+        // A new destination starts with the default period, as it starts with
+        // the default interval.
+        layout_config: stripSheetReportPeriod(layoutConfig),
         auto_sync: false,
         sync_interval_minutes: DEFAULT_SYNC_INTERVAL_MINUTES,
         updated_at: new Date().toISOString(),
@@ -205,7 +214,11 @@ export async function syncSheetNow(organizationId: string): Promise<{
 
 export async function updateSheetSyncSettings(
   organizationId: string,
-  updates: { autoSync?: boolean; syncIntervalMinutes?: number },
+  updates: {
+    autoSync?: boolean;
+    syncIntervalMinutes?: number;
+    reportPeriod?: SheetReportPeriod;
+  },
 ): Promise<{ success: boolean; error?: string }> {
   const access = await assertOrgAccess(organizationId);
   if (access.error || !access.userId) {
@@ -232,11 +245,17 @@ export async function updateSheetSyncSettings(
     }
   }
 
+  // The value arrives from the browser, so its type is not trusted.
+  const reportPeriod: unknown = updates.reportPeriod;
+  if (reportPeriod !== undefined && !isSheetReportPeriod(reportPeriod)) {
+    return { success: false, error: "Choose a report period from the list" };
+  }
+
   const serviceSupabase = getAdminClient();
 
   const { data: existingSync } = await serviceSupabase
     .from("organization_sheet_syncs")
-    .select("organization_id")
+    .select("organization_id, layout_config, updated_at")
     .eq("organization_id", organizationId)
     .maybeSingle();
 
@@ -247,6 +266,7 @@ export async function updateSheetSyncSettings(
   const updatePayload: {
     auto_sync?: boolean;
     sync_interval_minutes?: number;
+    layout_config?: Record<string, unknown> | null;
     updated_at: string;
   } = {
     updated_at: new Date().toISOString(),
@@ -260,14 +280,35 @@ export async function updateSheetSyncSettings(
     updatePayload.sync_interval_minutes = updates.syncIntervalMinutes;
   }
 
-  const { error: updateError } = await serviceSupabase
+  // The period shares the layout JSON, so the saved layout is kept as read.
+  if (reportPeriod !== undefined) {
+    updatePayload.layout_config = withSheetReportPeriod(
+      existingSync.layout_config,
+      reportPeriod,
+    );
+  }
+
+  let update = serviceSupabase
     .from("organization_sheet_syncs")
     .update(updatePayload)
     .eq("organization_id", organizationId);
+  // A layout saved since the read above is not overwritten with the old one.
+  if (reportPeriod !== undefined) {
+    update = update.eq("updated_at", existingSync.updated_at);
+  }
+  const { data: updatedRows, error: updateError } =
+    await update.select("organization_id");
 
   if (updateError) {
     safeConsole.error("Failed to update sheet sync settings:", updateError);
     return { success: false, error: "Failed to update sync settings" };
+  }
+
+  if (!updatedRows?.length) {
+    return {
+      success: false,
+      error: "The sheet settings changed while saving. Refresh and try again.",
+    };
   }
 
   return { success: true };
@@ -294,7 +335,7 @@ export async function updateSheetSyncConfig(
   const serviceSupabase = getAdminClient();
   const { data: existingSync } = await serviceSupabase
     .from("organization_sheet_syncs")
-    .select("organization_id, sheet_id, tab_name, created_by")
+    .select("organization_id, sheet_id, tab_name, created_by, layout_config")
     .eq("organization_id", organizationId)
     .maybeSingle();
 
@@ -357,7 +398,14 @@ export async function updateSheetSyncConfig(
       report_type: updates.reportType,
       tab_name: updates.tabName,
       range_a1: updates.rangeA1,
-      layout_config: updates.layoutConfig,
+      // A new layout keeps the saved report period.
+      layout_config:
+        updates.layoutConfig === undefined
+          ? undefined
+          : withSheetReportPeriod(
+              updates.layoutConfig,
+              readSheetReportPeriod(existingSync.layout_config),
+            ),
       updated_at: new Date().toISOString(),
     })
     .eq("organization_id", organizationId);

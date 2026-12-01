@@ -282,7 +282,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await page.goto(`/projects/${projectId}/hours`);
     await expect(
       page.getByRole("heading", {
-        name: "Manage volunteer hours",
+        name: "Volunteer hours",
         exact: true,
       }),
     ).toBeVisible();
@@ -570,9 +570,12 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/projects/${projectId}/hours`);
     await expect(
-      page.getByRole("row").filter({
-        has: page.getByText("Walk-in Fixture", { exact: true }),
-      }),
+      page
+        .getByRole("list", { name: "Volunteers" })
+        .getByRole("listitem")
+        .filter({
+          has: page.getByText("Walk-in Fixture", { exact: true }),
+        }),
     ).toBeVisible();
     const publicationDialog = page.getByRole("dialog", {
       name: "Publish volunteer hours",
@@ -586,7 +589,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await expect(async () => {
       if (!(await publicationDialog.isVisible())) {
         await page
-          .getByRole("button", { name: /Review and publish 1 volunteers?/ })
+          .getByRole("button", { name: /Publish hours for 1 volunteers?/ })
           .click({ timeout: Math.min(2_000, remainingOpenTime()) });
       }
       await expect(publicationDialog).toBeVisible({

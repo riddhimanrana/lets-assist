@@ -187,7 +187,7 @@ if (scenario === "empty" || scenario === "different-slot") {
   assert.ok(markup.includes("Photograph the sheets"));
   assert.ok(
     markup.includes(
-      "Add up to 10 pages, then scan. More pages than that? Scan them in rounds.",
+      "Add up to 30 pages, then scan. Every 10 pages are read and reviewed as one scan.",
     ),
   );
   assert.equal(requests.length, 0);

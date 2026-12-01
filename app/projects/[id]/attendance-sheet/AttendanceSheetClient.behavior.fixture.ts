@@ -340,13 +340,17 @@ if (scenario === "retry") {
   );
 } else if (scenario === "grouped") {
   harness.groupFields = [
-    { key: "unit", label: "Scout or adult?", options: ["Scouts", "Adults"] },
+    {
+      key: "unit",
+      label: "Student or adult?",
+      options: ["Students", "Adults"],
+    },
   ];
   harness.roster = {
     oneTime: [
       person("Maya Rivera", { unit: "Adults" }),
-      person("Alex Abbott", { unit: "Scouts" }),
-      person("Sam Stone", { unit: "Scouts" }),
+      person("Alex Abbott", { unit: "Students" }),
+      person("Sam Stone", { unit: "Students" }),
       person("Devon Park", { unit: "" }),
     ],
   };
@@ -361,7 +365,7 @@ if (scenario === "retry") {
   changeOptions({ walkInLines: 0 });
   // Lists follow the order of the question's options, then unanswered.
   assert.deepEqual(titles(printable().sheets[0]), [
-    "Scouts · 2",
+    "Students · 2",
     "Adults · 1",
     "Other · 1",
   ]);
@@ -369,8 +373,8 @@ if (scenario === "retry") {
 
   preparedRows.oneTime = [
     signupRow(1, "Maya Rivera", "Adults"),
-    signupRow(2, "Alex Abbott", "Scouts"),
-    signupRow(3, "Sam Stone", "Scouts"),
+    signupRow(2, "Alex Abbott", "Students"),
+    signupRow(3, "Sam Stone", "Students"),
     signupRow(4, "Devon Park", ""),
     signupRow(5, "Late Signup", "Adults"),
   ];
@@ -384,7 +388,7 @@ if (scenario === "retry") {
     groupFieldKey: "unit",
   });
   assert.deepEqual(titles(printable().sheets[0]), [
-    "Scouts · 2",
+    "Students · 2",
     "Adults · 2",
     "Other · 1",
   ]);
