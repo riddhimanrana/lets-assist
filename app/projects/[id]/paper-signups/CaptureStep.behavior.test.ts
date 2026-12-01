@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 for (const [scenario, description] of [
+  ["before-hydration", "saved scan controls wait for their click handlers"],
   [
     "oneTime-alias",
     "saved one-time alias retries its existing batch and preserves its session ID",
