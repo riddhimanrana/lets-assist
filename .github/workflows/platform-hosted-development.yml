@@ -1,0 +1,198 @@
+name: Platform hosted Development acceptance
+
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "attendance-hosted-development:<Development project ref>"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release-selection:
+    if: github.ref == 'refs/heads/development'
+    name: Select marked Development release
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.policy.outputs.should_run }}
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          fetch-depth: 1
+          ref: ${{ github.sha }}
+
+      - name: Apply the shared release predicate
+        id: policy
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "should_run=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          commit_message="$(git log -1 --format=%B)"
+          should_run="$(COMMIT_MESSAGE="${commit_message}" node --input-type=module --eval \
+            'import { isDevelopmentReleaseCommitMessage } from "./scripts/vercel-build-policy.mjs"; process.stdout.write(String(isDevelopmentReleaseCommitMessage(process.env.COMMIT_MESSAGE)));')"
+          echo "should_run=${should_run}" >> "${GITHUB_OUTPUT}"
+
+  hosted-acceptance:
+    name: Hosted platform attendance
+    # Serialize fixture writes with protected Development maintenance.
+    concurrency:
+      group: csf-hosted-development-acceptance
+      queue: max
+      cancel-in-progress: false
+    needs: release-selection
+    if: github.ref == 'refs/heads/development' && needs.release-selection.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    environment: development
+    permissions:
+      checks: read
+      contents: read
+      statuses: write
+    timeout-minutes: 45
+    env:
+      ACCEPTANCE_CONTEXT: platform-hosted-development-functional
+      ACCEPTED_SHA: ${{ github.sha }}
+      DEPLOYED_APP_SHA: ${{ github.sha }}
+      CONFIRMATION: ${{ github.event_name == 'push' && format('attendance-hosted-development:{0}', vars.CSF_DEVELOPMENT_SUPABASE_PROJECT_REF) || inputs.confirmation }}
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ env.ACCEPTED_SHA }}
+
+      - name: Verify exact Development head and confirmation
+        id: verify
+        env:
+          DEVELOPMENT_PROJECT_REF: ${{ vars.CSF_DEVELOPMENT_SUPABASE_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${ACCEPTED_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Development SHA must be a full lowercase commit SHA." >&2
+            exit 1
+          fi
+          if [[ ! "${DEVELOPMENT_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]; then
+            echo "Development Supabase project ref is missing or malformed." >&2
+            exit 1
+          fi
+          if [[ "${CONFIRMATION}" != "attendance-hosted-development:${DEVELOPMENT_PROJECT_REF}" ]]; then
+            echo "Hosted Development confirmation does not match the configured project." >&2
+            exit 1
+          fi
+          git fetch --no-tags origin development
+          if [[ "$(git rev-parse HEAD)" != "${ACCEPTED_SHA}" || "$(git rev-parse "origin/development")" != "${ACCEPTED_SHA}" ]]; then
+            echo "The requested SHA is not the current Development head." >&2
+            exit 1
+          fi
+          echo "verified=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Publish pending acceptance status
+        if: steps.verify.outputs.verified == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${ACCEPTED_SHA}" \
+            -f state=pending \
+            -f context="${ACCEPTANCE_CONTEXT}" \
+            -f description='Hosted Development acceptance is running' \
+            -f target_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+      - name: Require successful Vercel deployment for the SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/hosted-development/verify-vercel-preview.sh
+
+      - name: Require successful Supabase Development preview for the SHA
+        env:
+          DEVELOPMENT_PROJECT_REF: ${{ vars.CSF_DEVELOPMENT_SUPABASE_PROJECT_REF }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/hosted-development/verify-supabase-preview.sh
+
+      - name: Verify the Development branch domain before acceptance
+        env:
+          ACCEPTED_SHA: ${{ env.DEPLOYED_APP_SHA }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: bash scripts/hosted-development/verify-vercel-alias.sh
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Preflight hosted acceptance configuration
+        env:
+          HAS_PUBLISHABLE_KEY: ${{ secrets.CSF_DEVELOPMENT_SUPABASE_PUBLISHABLE_KEY != '' }}
+          HAS_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY != '' }}
+          HAS_VERCEL_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET != '' }}
+        run: |
+          set -euo pipefail
+          for variable in HAS_PUBLISHABLE_KEY HAS_SERVICE_ROLE_KEY HAS_VERCEL_BYPASS; do
+            if [[ "${!variable}" != "true" ]]; then
+              echo "The Development acceptance configuration is incomplete." >&2
+              exit 1
+            fi
+          done
+
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Run guarded hosted attendance acceptance
+        env:
+          ATTENDANCE_HOSTED_DEVELOPMENT: "1"
+          ATTENDANCE_APP_URL: https://dev.lets-assist.com/
+          ATTENDANCE_HOSTED_CONFIRMATION: attendance-hosted-development:${{ vars.CSF_DEVELOPMENT_SUPABASE_PROJECT_REF }}
+          EXPECTED_NON_PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.CSF_DEVELOPMENT_SUPABASE_PROJECT_REF }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.CSF_DEVELOPMENT_SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_URL: https://${{ vars.CSF_DEVELOPMENT_SUPABASE_PROJECT_REF }}.supabase.co
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: bunx playwright test --config=playwright.attendance-hosted.config.ts
+
+      - name: Verify the Development branch domain after acceptance
+        env:
+          ACCEPTED_SHA: ${{ env.DEPLOYED_APP_SHA }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: bash scripts/hosted-development/verify-vercel-alias.sh
+
+      - name: Recheck Development head
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin development
+          test "$(git rev-parse "origin/development")" = "${ACCEPTED_SHA}"
+
+      - name: Publish successful acceptance status
+        if: success() && steps.verify.outputs.verified == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${ACCEPTED_SHA}" \
+            -f state=success \
+            -f context="${ACCEPTANCE_CONTEXT}" \
+            -f description="Hosted platform attendance passed" \
+            -f target_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+      - name: Publish failed acceptance status
+        if: failure() && steps.verify.outputs.verified == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/statuses/${ACCEPTED_SHA}" \
+            -f state=failure \
+            -f context="${ACCEPTANCE_CONTEXT}" \
+            -f description='Hosted Development acceptance failed' \
+            -f target_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"

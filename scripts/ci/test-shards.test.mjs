@@ -250,9 +250,21 @@ describe("the test orchestrator's shards", () => {
   }, 30_000);
 
   test("the scoped inventories shard the same way", () => {
-    for (const scope of ["--application-only", "--private-only"]) {
+    for (const scope of [
+      "--application-only",
+      "--platform-only",
+      "--private-only",
+    ]) {
       const whole = list(scope);
       expect(whole.status, whole.stderr).toBe(0);
+      if (scope === "--platform-only") {
+        expect(
+          whole.files.some((file) => file.startsWith("lib/plugins/private/")),
+        ).toBe(false);
+        expect(
+          whole.files.some((file) => file.startsWith("lib/plugins/")),
+        ).toBe(true);
+      }
       const union = [
         ...list(scope, "--shard=1/2").files,
         ...list(scope, "--shard=2/2").files,

@@ -10,7 +10,7 @@ const source = readFileSync(
 const workflow = parse(source);
 
 test("registered workflow routes optional cutover without changing ordinary acceptance", () => {
-  assert.ok(workflow.on.push.branches.includes("development"));
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
   assert.equal(
     workflow.on.workflow_dispatch.inputs.cutover_phase.default,
     "none",
@@ -28,7 +28,7 @@ test("registered workflow routes optional cutover without changing ordinary acce
     );
   assert.ok(Object.keys(workflow.on.workflow_dispatch.inputs).length <= 10);
   assert.ok(
-    workflow.jobs["release-selection"].if.includes(
+    workflow.jobs["hosted-acceptance"].if.includes(
       "inputs.cutover_phase == 'none'",
     ),
   );

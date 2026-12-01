@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       hosted_development_sha:
-        description: "Exact Development SHA with a successful hosted CSF acceptance status"
+        description: "Exact Development SHA with a successful hosted platform acceptance status"
         required: true
         type: string
       hosted_acceptance_waiver:
@@ -57,8 +57,8 @@ env:
   SUPABASE_OTLP_HEADERS: ""
 
 jobs:
-  csf-release-gates:
-    name: CSF release gates
+  platform-release-gates:
+    name: Platform release gates
     needs: production-recovery-gate
     runs-on: ubuntu-latest
     steps:
@@ -141,12 +141,12 @@ jobs:
             exit 0
           fi
           status_record="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${ACCEPTED_SHA}/statuses?per_page=100" \
-            | jq -s '[.[][] | select(.context == "csf-hosted-development-functional")] | sort_by(.id) | last // {}')"
+            | jq -s '[.[][] | select(.context == "platform-hosted-development-functional")] | sort_by(.id) | last // {}')"
           status_state="$(jq -r '.state // empty' <<<"${status_record}")"
           status_creator="$(jq -r '.creator.login // empty' <<<"${status_record}")"
           status_target_url="$(jq -r '.target_url // empty' <<<"${status_record}")"
           if [[ "${status_state}" != "success" || "${status_creator}" != "github-actions[bot]" ]]; then
-            echo "The latest hosted Development functional acceptance status is not successful." >&2
+            echo "The latest hosted platform acceptance status is not successful." >&2
             exit 1
           fi
           expected_run_prefix="https://github.com/${GITHUB_REPOSITORY}/actions/runs/"
@@ -163,7 +163,7 @@ jobs:
             | jq -e \
               --arg repository "${GITHUB_REPOSITORY}" \
               --arg sha "${ACCEPTED_SHA}" \
-              '.path == ".github/workflows/csf-hosted-development-acceptance.yml"
+              '.path == ".github/workflows/platform-hosted-development.yml"
                and .head_sha == $sha
                and .head_branch == "development"
                and .repository.full_name == $repository
@@ -429,7 +429,7 @@ jobs:
     timeout-minutes: 120
     needs:
       [
-        csf-release-gates,
+        platform-release-gates,
         hosted-development-acceptance,
         production-recovery-gate,
         validate-migrations,

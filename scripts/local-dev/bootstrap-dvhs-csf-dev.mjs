@@ -371,7 +371,10 @@ async function runApp(workDir) {
   if (serverMode !== "development" && serverMode !== "production") {
     throw new Error(`Unknown isolated browser server mode: ${serverMode}`);
   }
-  const child = spawn(process.execPath, [APP_RUNNER], {
+  const args = process.argv.includes("--platform-only")
+    ? [APP_RUNNER, "--platform-only"]
+    : [APP_RUNNER];
+  const child = spawn(process.execPath, args, {
     cwd: REPO_ROOT,
     env: {
       ...positiveRuntimeEnvironment(),

@@ -77,7 +77,7 @@ describe("CI delivery modes", () => {
       [
         "unit",
         [
-          "run: bun run test --shard=",
+          "run: bun run test --platform-only --shard=",
           'run: bun run test:affected "$PR_BASE_SHA"',
         ],
       ],
@@ -109,7 +109,7 @@ describe("CI delivery modes", () => {
       join(import.meta.dir, "../../.github/workflows/deploy-schema.yml"),
       "utf8",
     );
-    const releaseGate = YAML.parse(release).jobs["csf-release-gates"];
+    const releaseGate = YAML.parse(release).jobs["platform-release-gates"];
     const verification = releaseGate.steps.at(-1).run;
     expect(verification).toContain(
       "node scripts/production/schema-release-ci-evidence.mjs --source-only",
@@ -142,14 +142,10 @@ describe("CI delivery modes", () => {
     ]) {
       expect(staticChecks).toContain(command);
     }
-    expect(staticChecks).toMatch(
-      new RegExp(
-        `- name: Check private application contracts\\n {8}if: ${SHORT_PATH.replaceAll("|", "\\|")}\\n`,
-        "u",
-      ),
+    expect(staticChecks).toContain(
+      "- name: Check private application contracts\n        run: bun run plugin:apps:contract",
     );
     for (const fullOnly of [
-      "Check independent plugin applications",
       "Build and test the versioned plugin SDK",
       "Test signed plugin release integration",
     ]) {
@@ -174,10 +170,10 @@ describe("CI delivery modes", () => {
       `- name: Test affected pull request units\n        if: ${SHORT_PATH}\n`,
     );
     expect(unit).toContain(
-      `- name: Root and plugin tests\n        if: ${FULL_PATH}\n`,
+      `- name: Platform and host plugin tests\n        if: ${FULL_PATH}\n`,
     );
     expect(unit).toContain(
-      "run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}\n",
+      "run: bun run test --platform-only --shard=${{ matrix.shard }}/${{ strategy.job-total }}\n",
     );
 
     expect(build).toContain(`    if: ${FULL_PATH}\n`);
@@ -193,12 +189,12 @@ describe("CI delivery modes", () => {
     expect(unit).toContain("fail-fast: false");
     // Both runners derive the share from the matrix, never from a literal that
     // could disagree with the number of runners.
-    expect(unit.match(/--shard=/gu)?.length).toBe(2);
+    expect(unit.match(/--shard=/gu)?.length).toBe(3);
     expect(
       unit.match(
         /--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/gu,
       )?.length,
-    ).toBe(2);
+    ).toBe(3);
   });
 
   test("database and browser validation runs only outside pull requests and queued merges", () => {
@@ -213,6 +209,46 @@ describe("CI delivery modes", () => {
     );
     expect(job("browser")).toContain("shard: [1, 2, 3, 4]");
     expect(job("browser")).toContain("fail-fast: false");
+  });
+
+  test("the full platform gate exercises the host and reserves club checks for explicit maintenance", () => {
+    const ci = YAML.parse(workflow);
+    const maintenance =
+      "github.event_name == 'workflow_dispatch' && inputs.csf_maintenance";
+    expect(ci.on.workflow_dispatch.inputs.csf_maintenance.default).toBe(false);
+    for (const [id, names] of Object.entries({
+      database: [
+        "Validate CSF database workflows",
+        "Validate CSF scale and cleanup",
+        "Replay the retired-class join-code backfill",
+        "Validate CSF decision release REST timeout and rollback",
+        "Rehearse the bounded points-first Production controller",
+        "Install private plugin application dependencies",
+      ],
+      browser: [
+        "Validate CSF browser workflows",
+        "Install private plugin application dependencies",
+      ],
+      unit: ["Private club unit tests"],
+      static: ["Check independent plugin applications"],
+    })) {
+      for (const name of names) {
+        expect(
+          ci.jobs[id].steps.find((step) => step.name === name)?.if,
+          name,
+        ).toBe(maintenance);
+      }
+    }
+    const platformBrowser = ci.jobs.browser.steps.find(
+      (step) => step.name === "Validate platform browser workflows",
+    );
+    expect(platformBrowser.if).toBeUndefined();
+    expect(platformBrowser.run).toContain("test:e2e:platform --shard=");
+    expect(
+      ci.jobs.browser.steps.find(
+        (step) => step.name === "Validate attendance match option refresh",
+      ).if,
+    ).toBe(maintenance + " && matrix.shard == 1");
   });
 
   test("queued merges run the short path and never the full one", () => {

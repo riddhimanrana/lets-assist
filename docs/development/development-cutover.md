@@ -133,7 +133,7 @@ The controller downloads the preparation artifact from its exact GitHub run, ver
 
 After the promoted application's readback passes, a catalog-checked transaction restores only `retain-cron-execution-history`. A mismatch rolls back that restoration. Other cron jobs and provider workers stay stopped. Migration `20261009090000` adds `process-project-statuses` after the 687 baseline. Applied during the hold, it stays paused, so project statuses do not advance until that job is restored with the attendance jobs. The controller reopens PostgREST writes and verifies a fresh zero-row mutation. It leaves the domain bound to the reserved branch and reports hosted acceptance as pending.
 
-Run the existing hosted acceptance workflow separately from `development` for the actual merged SHA with `cutover_phase=none` and `build_current_revision=false`. Its synthetic functional and performance checks remain required. Worker activation and restoration of automatic Development domain delivery require separate reviewed actions. Completion does not claim those actions occurred.
+Run the platform hosted Development workflow for the actual merged SHA. For club-specific maintenance, the separate manual CSF workflow can exercise member and officer journeys or load using `cutover_phase=none` and `build_current_revision=false`. Worker activation and restoration of automatic Development domain delivery require separate reviewed actions. Completion does not claim those actions occurred.
 
 ## Failure and recovery
 
