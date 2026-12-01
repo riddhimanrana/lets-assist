@@ -1070,19 +1070,12 @@ async function main() {
   if (serverMode !== "development" && serverMode !== "production") {
     throw new Error(`Unknown isolated browser server mode: ${serverMode}`);
   }
-  const dependencySetup = ensurePluginApplicationDependencies({
-    homeDirectory: path.join(isolated.workDir, "plugin-dependency-install"),
-  });
+  const includeClub = !process.argv.includes("--platform-only");
   const next =
     serverMode === "production"
       ? resolveNextProductionCommands(APP_PORT, REPO_ROOT)
       : { start: resolveNextDevCommand(APP_PORT, REPO_ROOT) };
-  const pluginNext = resolvePluginApplicationCommands(serverMode);
   const envFileKeys = discoverRepositoryEnvFileKeys(REPO_ROOT, serverMode);
-  const pluginEnvFileKeys = discoverRepositoryEnvFileKeys(
-    PLUGIN_APPLICATION_ROOT,
-    serverMode,
-  );
   const ledgerPath = path.join(
     isolated.workDir,
     "isolated-app-egress-ledger.jsonl",
@@ -1098,18 +1091,10 @@ async function main() {
     envFileKeys,
     serverMode,
   });
-  const pluginChildEnv = buildPluginApplicationChildEnvironment({
-    appEnv,
-    isolated,
-    ledgerPath,
-    envFileKeys: pluginEnvFileKeys,
-    serverMode,
-  });
-
   // Free before the claim, so an occupied port never even takes one.
   await Promise.all([
     assertPortFree(APP_PORT),
-    assertPortFree(LOCAL_PLUGIN_APPLICATION_PORT),
+    includeClub && assertPortFree(LOCAL_PLUGIN_APPLICATION_PORT),
   ]);
   const claim = claimAppPort();
   // Installed with the claim, not with the children: everything below this line
@@ -1123,7 +1108,7 @@ async function main() {
     // start nothing, and must give back only the claim this process took.
     await Promise.all([
       assertPortFree(APP_PORT),
-      assertPortFree(LOCAL_PLUGIN_APPLICATION_PORT),
+      includeClub && assertPortFree(LOCAL_PLUGIN_APPLICATION_PORT),
     ]);
 
     console.log("DVHS CSF isolated app runner");
@@ -1135,15 +1120,8 @@ async function main() {
     console.log(
       `  app              : http://127.0.0.1:${APP_PORT} (owned claim ${claim.claimPath})`,
     );
-    console.log(
-      `  plugin app       : http://127.0.0.1:${LOCAL_PLUGIN_APPLICATION_PORT}`,
-    );
-    console.log(
-      `  plugin deps      : ${dependencySetup.installed ? "installed from lockfile" : "already present"}`,
-    );
     console.log(`  child env keys   : ${Object.keys(childEnv).length}`);
     console.log(`  .env* keys shadowed: ${shadowedEnvFileKeys.length}`);
-    console.log(`  plugin .env* keys bounded: ${pluginEnvFileKeys.length}`);
     console.log(`  egress ledger    : ${ledgerPath}`);
 
     if ("build" in next) {
@@ -1167,31 +1145,53 @@ async function main() {
       console.log("  browser runtime  : development server");
     }
 
-    if ("build" in pluginNext) {
+    if (includeClub) {
       await supervisor.checkpoint();
-      const build = await supervisor.runOwnedBuild(
-        "plugin application build",
-        pluginNext.build.command,
-        pluginNext.build.args,
-        {
-          cwd: PLUGIN_APPLICATION_ROOT,
-          env: pluginChildEnv,
-        },
+      ensurePluginApplicationDependencies({
+        homeDirectory: path.join(isolated.workDir, "plugin-dependency-install"),
+      });
+      const pluginNext = resolvePluginApplicationCommands(serverMode);
+      const pluginChildEnv = buildPluginApplicationChildEnvironment({
+        appEnv,
+        isolated,
+        ledgerPath,
+        serverMode,
+        envFileKeys: discoverRepositoryEnvFileKeys(
+          PLUGIN_APPLICATION_ROOT,
+          serverMode,
+        ),
+      });
+      console.log(
+        `  plugin app       : http://127.0.0.1:${LOCAL_PLUGIN_APPLICATION_PORT}`,
       );
-      if (build.code !== 0) {
-        throw new Error(
-          `The isolated plugin application build exited with code ${build.code}.`,
+      if ("build" in pluginNext) {
+        await supervisor.checkpoint();
+        const build = await supervisor.runOwnedBuild(
+          "plugin application build",
+          pluginNext.build.command,
+          pluginNext.build.args,
+          {
+            cwd: PLUGIN_APPLICATION_ROOT,
+            env: pluginChildEnv,
+          },
         );
+        if (build.code !== 0) {
+          throw new Error(
+            `The isolated plugin application build exited with code ${build.code}.`,
+          );
+        }
       }
+
+      await supervisor.checkpoint();
+      supervisor.spawnOwnedChild(
+        "plugin application",
+        pluginNext.start.command,
+        pluginNext.start.args,
+        { cwd: PLUGIN_APPLICATION_ROOT, env: pluginChildEnv },
+      );
     }
 
     await supervisor.checkpoint();
-    supervisor.spawnOwnedChild(
-      "plugin application",
-      pluginNext.start.command,
-      pluginNext.start.args,
-      { cwd: PLUGIN_APPLICATION_ROOT, env: pluginChildEnv },
-    );
     supervisor.spawnOwnedChild(
       "platform application",
       next.start.command,

@@ -23,8 +23,16 @@ export function unitTestArguments(changedFiles, shard = null) {
       /^(?:app|components|services|lib)\//u.test(file) &&
       file !== "lib/plugins/private",
   );
+  const clubChange = changedFiles.some(
+    (file) =>
+      file === "lib/plugins/private" ||
+      file.startsWith("scripts/csf/") ||
+      (file.startsWith("tests/e2e/csf/") &&
+        !file.startsWith("tests/e2e/csf/platform-")),
+  );
   return [
     "scripts/run-tests.mjs",
+    ...(clubChange ? [] : ["--platform-only"]),
     ...(applicationOnly ? ["--application-only"] : []),
     // The orchestrator owns the partition. Every shard receives the same scope
     // from the same diff, so the shards of one run cover the same inventory.

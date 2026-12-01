@@ -463,7 +463,9 @@ describe("pinned Supabase CLI helper", () => {
     expect(browserStepEnd).toBeGreaterThan(browserStepStart);
     const csfBrowserStep = source.slice(browserStepStart, browserStepEnd);
     expect(csfBrowserStep).toContain("run: bun run csf:test:e2e");
-    expect(csfBrowserStep).not.toContain("if:");
+    expect(csfBrowserStep).toContain(
+      "if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance",
+    );
     expect(source.split("- name: Validate CSF browser workflows").length).toBe(
       2,
     );

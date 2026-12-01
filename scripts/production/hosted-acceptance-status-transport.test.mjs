@@ -17,7 +17,7 @@ const repository = "example/application";
 const sha = "a".repeat(40);
 const status = (patch = {}) => ({
   id: 10,
-  context: "csf-hosted-development-functional",
+  context: "platform-hosted-development-functional",
   state: "success",
   created_at: "2026-10-26T03:30:00Z",
   creator: { login: "github-actions[bot]" },
@@ -26,7 +26,7 @@ const status = (patch = {}) => ({
 });
 const run = (patch = {}) => ({
   id: 42,
-  path: ".github/workflows/csf-hosted-development-acceptance.yml",
+  path: ".github/workflows/platform-hosted-development.yml",
   head_sha: sha,
   head_branch: "development",
   repository: { full_name: repository },
@@ -108,6 +108,7 @@ test("latest numeric status wins across pages; an older success cannot mask fail
 test("context, creator, trusted URL and successful status remain mandatory", () => {
   for (const patch of [
     { context: "csf-hosted-development-acceptance" },
+    { context: "csf-hosted-development-functional" },
     { creator: { login: "someone" } },
     { creator: null },
     { state: "pending" },
@@ -129,6 +130,7 @@ test("the original exact successful workflow/source/repository provenance checks
     { head_sha: "b".repeat(40) },
     { head_branch: "main" },
     { path: ".github/workflows/untrusted.yml" },
+    { path: ".github/workflows/csf-hosted-development-acceptance.yml" },
     { status: "in_progress" },
     { conclusion: "failure" },
     { event: "pull_request" },

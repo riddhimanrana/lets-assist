@@ -225,11 +225,11 @@ describe("CI db-replay-validation uses the recovery topology and isolated seed",
       expect(step).toContain('CSF_BROWSER_SKIP_BUILD_TYPECHECK: "1"');
     }
     expect(job.match(/CSF_BROWSER_SKIP_BUILD_TYPECHECK: "1"/gu)?.length).toBe(
-      1,
+      2,
     );
     expect(
       ciWorkflowSource().match(/CSF_BROWSER_SKIP_BUILD_TYPECHECK/gu)?.length,
-    ).toBe(1);
+    ).toBe(2);
   });
 });
 
@@ -268,10 +268,10 @@ describe("CI runs mock-sensitive tests through the shared process orchestrator",
     const unit = ciJob("unit");
     const build = ciJob("build");
     expect(staticChecks).toContain("run: bun run format:check");
-    expect(unit).toContain("run: bun run test --shard=");
+    expect(unit).toContain("run: bun run test --platform-only --shard=");
     expect(build).toContain("run: bun run build");
     expect(unit).toContain(
-      `- name: Root and plugin tests\n        if: ${FULL_PATH}\n`,
+      `- name: Platform and host plugin tests\n        if: ${FULL_PATH}\n`,
     );
     // The build is its own job, so the whole job carries the condition.
     expect(build).toContain(`    if: ${FULL_PATH}\n`);
