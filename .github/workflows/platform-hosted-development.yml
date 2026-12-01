@@ -51,7 +51,7 @@ jobs:
     needs: release-selection
     if: github.ref == 'refs/heads/development' && needs.release-selection.outputs.should_run == 'true'
     runs-on: ubuntu-latest
-    environment: development
+    environment: platform-acceptance
     permissions:
       checks: read
       contents: read
