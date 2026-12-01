@@ -203,8 +203,10 @@ test("save as new draft moves subsequent autosave to the copy and preserves expl
   await expect(
     page.getByRole("combobox").filter({ hasText: "DVHS CSF" }),
   ).toBeVisible();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("creation"))
+    .toMatch(uuid);
   const creationId = new URL(page.url()).searchParams.get("creation");
-  expect(creationId).toMatch(uuid);
   const actionUrls: URL[] = [];
   const documentNavigations: URL[] = [];
   page.on("request", (request) => {
