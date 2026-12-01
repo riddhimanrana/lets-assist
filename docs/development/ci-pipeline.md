@@ -13,20 +13,20 @@ unit-tests (n/N)      +--> pr-quality or full-quality --+
 production-build     /     (the build is full path only) |
                                                          +--> ci-gate
 database-validation  \                                   |
-csf-browser (n/4)     +--> db-replay-validation ---------+
+platform-browser (n/4)     +--> db-replay-validation ---------+
                            (full path only)
 ```
 
-| Job id                 | Check name                     | Runs                                                                                                                                                                                                                                                                                     |
-| ---------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `static`               | `static-checks`                | Agent and tool audit, dependency audit, formatting, seed safety, lint, plugin and host boundary, plugin application contracts, type check, CI tooling tests. On the full path it also runs the plugin application gates, the plugin SDK tests, and the signed release integration tests. |
-| `unit`                 | `unit-tests (n/N)`             | One share of the unit tests. Two runners on the short path, three on the full path.                                                                                                                                                                                                      |
-| `build`                | `production-build`             | `bun run build`. Full path only.                                                                                                                                                                                                                                                         |
-| `quality`              | `pr-quality` or `full-quality` | No repository code. Fails unless `static`, `unit`, and (on the full path) `build` succeeded.                                                                                                                                                                                             |
-| `database`             | `database-validation`          | One isolated Supabase stack: release catalog check, pgTAP, decision release timeout, join-code backfill, hours lock concurrency, seed, CSF workflows, scale and cleanup, cron auth and shape. Full path only.                                                                            |
-| `browser`              | `csf-browser (n/4)`            | One isolated Supabase stack per runner, seeded the same way, then one quarter of the CSF Playwright suite. Full path only.                                                                                                                                                               |
-| `db-replay-validation` | `db-replay-validation`         | No repository code. Fails unless `database` and every `browser` shard succeeded. Full path only.                                                                                                                                                                                         |
-| `ci-gate`              | `ci-gate`                      | No repository code. Needs every job above and checks each result.                                                                                                                                                                                                                        |
+| Job id                 | Check name                     | Runs                                                                                                                                                                                                                                |
+| ---------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `static`               | `static-checks`                | Agent and tool audit, dependency audit, formatting, seed safety, lint, plugin and host boundary, plugin application contracts, type check, CI tooling tests. Full releases also test the plugin SDK and signed release integration. |
+| `unit`                 | `unit-tests (n/N)`             | One share of the unit tests. Two runners on the short path, three on the full path.                                                                                                                                                 |
+| `build`                | `production-build`             | `bun run build`. Full path only.                                                                                                                                                                                                    |
+| `quality`              | `pr-quality` or `full-quality` | No repository code. Fails unless `static`, `unit`, and (on the full path) `build` succeeded.                                                                                                                                        |
+| `database`             | `database-validation`          | An isolated Supabase migration replay, release catalog, pgTAP, security advisors, volunteer-hours concurrency, fixture seed, and cron auth and shape. Full path only.                                                               |
+| `browser`              | `platform-browser (n/4)`       | One isolated Supabase stack per runner, seeded the same way, then one quarter of the platform Playwright suite. Full path only.                                                                                                     |
+| `db-replay-validation` | `db-replay-validation`         | No repository code. Fails unless `database` and every `browser` shard succeeded. Full path only.                                                                                                                                    |
+| `ci-gate`              | `ci-gate`                      | No repository code. Needs every job above and checks each result.                                                                                                                                                                   |
 
 Every job that checks out code repeats the same opening steps: require the
 private submodule key, check out the root, check out the exact private gitlink
@@ -46,13 +46,13 @@ workflow without being added to the gate.
 
 ## What runs when
 
-| Event                                  | Path  | Jobs                                                                    |
-| -------------------------------------- | ----- | ----------------------------------------------------------------------- |
-| Pull request (not a draft)             | Short | `static`, `unit` (2 shards), `quality` as `pr-quality`, `ci-gate`       |
-| Draft pull request                     | None  | Every job is skipped, as before                                         |
-| Queued merge (`merge_group`)           | Short | The same jobs as a pull request                                         |
-| `workflow_dispatch`                    | Full  | Every job. `unit` uses 3 shards and `quality` reports as `full-quality` |
-| `workflow_call` (Production preflight) | Full  | The same as a manual dispatch                                           |
+| Event                                  | Path  | Jobs                                                                        |
+| -------------------------------------- | ----- | --------------------------------------------------------------------------- |
+| Pull request (not a draft)             | Short | `static`, `unit` (2 shards), `quality` as `pr-quality`, `ci-gate`           |
+| Draft pull request                     | None  | Every job is skipped, as before                                             |
+| Queued merge (`merge_group`)           | Short | The same jobs as a pull request                                             |
+| `workflow_dispatch`                    | Full  | Platform jobs. `unit` uses 3 shards and `quality` reports as `full-quality` |
+| `workflow_call` (Production preflight) | Full  | The same as a manual dispatch                                               |
 
 The workflow has no `push` trigger. A merge to `development` or `main` does not
 start it. The full path runs when someone dispatches `Code quality` for the
@@ -99,25 +99,9 @@ total can never disagree with the number of runners.
 
 ### Browser tests
 
-The `browser` job runs `bun run csf:test:e2e --shard=<n>/4`, which reaches
-Playwright's own `--shard`. Each runner allocates its own run identity, starts
-its own isolated stack, and loads the same fixtures. No two shards share a
-database. Inside a runner the suite still uses one worker and
-`fullyParallel: false`. Those settings were not raised, because the specs share
-one seeded dataset and nothing shows they are safe to run side by side on it.
+The `browser` job runs `bun run test:e2e:platform --shard=<n>/4`. Each runner owns a separate Supabase stack with a copy of the shared fictional seed and one compiled platform server. It covers landing, paper attendance, and the account, calendar, hours, and project flows that use these fixtures. Each shard runs one worker and stops its stack after the tests.
 
-Each shard writes evidence under its own `CSF_E2E_RUN_ID` and uploads it as
-`csf-browser-<run>-<attempt>-shard-<n>`. Each runner always stops its own stack.
-
-The two fixture checks that need only Chromium (account ownership review and
-attendance match options) run on shard 1.
-
-Splitting the suite across fresh stacks assumes no spec depends on rows left by
-a spec in another file. The specs create and clean up their own prefixed
-records, and several are written to tolerate other specs' leftovers, but this
-was read from the source and not proven by a run. The first full run after this
-change is the proof. If a spec fails only when sharded, move it next to the spec
-it depends on or make it create what it needs.
+The full unit suite includes root code and public host/plugin contracts. Pull requests that change the private gitlink or club test tooling also run private plugin units. To rehearse the standalone club app, select `csf_maintenance` on a manual `Code quality` run. This adds the club package build, private unit tests, workflow and scale fixtures, points-first controller rehearsal, and the four-shard club browser suite. The default platform browser run starts only the platform server.
 
 ## Local commands
 

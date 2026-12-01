@@ -40,6 +40,7 @@ jobs:
     timeout-minutes: 75
     concurrency:
       group: csf-hosted-development-acceptance
+      queue: max
       cancel-in-progress: false
     env:
       DEVELOPMENT_PROJECT_REF: ocbuygudvarsuxijxhau

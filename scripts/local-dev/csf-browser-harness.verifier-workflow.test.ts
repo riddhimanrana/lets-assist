@@ -377,7 +377,9 @@ describe("db-replay-validation CI job contract", () => {
       browser.indexOf("- name: Upload CSF browser evidence"),
       teardownStep,
     );
-    expect(upload).toContain("        if: ${{ always() }}\n");
+    expect(upload).toContain(
+      "if: always() && github.event_name == 'workflow_dispatch' && inputs.csf_maintenance",
+    );
     expect(browser.split("uses: actions/upload-artifact@").length - 1).toBe(1);
     const layoutAudit = workflowJob("layout-audit");
     expect(layoutAudit.split("uses: actions/upload-artifact@").length - 1).toBe(

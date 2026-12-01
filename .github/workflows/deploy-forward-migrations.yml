@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       hosted_development_sha:
-        description: "Full hosted-accepted Development SHA with identical tree (normal path)"
+        description: "Full platform-accepted Development SHA with identical tree (normal path)"
         required: false
         type: string
       production_app_sha:
@@ -20,11 +20,11 @@ on:
         required: false
         type: string
       performance_waiver_confirmation:
-        description: "Optional: waive-csf-performance:<release SHA>:<Development SHA>"
+        description: "Optional legacy performance waiver: waive-csf-performance:<release SHA>:<Development SHA>"
         required: false
         type: string
       performance_waiver_reason:
-        description: "Required with waiver: explain why hosted performance acceptance is waived (20-1000 characters)"
+        description: "Required with the legacy performance waiver: operator reason (20-1000 characters)"
         required: false
         type: string
       local_validation_confirmation:

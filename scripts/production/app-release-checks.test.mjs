@@ -51,14 +51,14 @@ test("release diagnostics expose only controller-owned failure messages", () => 
 });
 const repository = "example/application";
 const trustedStatus = {
-  context: "csf-hosted-development-functional",
+  context: "platform-hosted-development-functional",
   state: "success",
   creator: { login: "github-actions[bot]" },
   target_url: `https://github.com/${repository}/actions/runs/42`,
 };
 const trustedRun = {
   id: 42,
-  path: ".github/workflows/csf-hosted-development-acceptance.yml",
+  path: ".github/workflows/platform-hosted-development.yml",
   head_sha: sha,
   head_branch: "development",
   repository: { full_name: repository },
@@ -102,11 +102,19 @@ test("release SHA accepts only a full lowercase commit", () => {
   }
 });
 
-test("hosted acceptance is tied to trusted workflow, source, and repository", () => {
+test("hosted platform acceptance is tied to trusted workflow, source, and repository", () => {
   verifyAcceptance(trustedStatus, trustedRun, sha, repository);
   assert.throws(() =>
     verifyAcceptance(
       { ...trustedStatus, context: "csf-hosted-development-acceptance" },
+      trustedRun,
+      sha,
+      repository,
+    ),
+  );
+  assert.throws(() =>
+    verifyAcceptance(
+      { ...trustedStatus, context: "csf-hosted-development-functional" },
       trustedRun,
       sha,
       repository,
@@ -117,6 +125,7 @@ test("hosted acceptance is tied to trusted workflow, source, and repository", ()
     { conclusion: "failure" },
     { status: "in_progress" },
     { path: ".github/workflows/other.yml" },
+    { path: ".github/workflows/csf-hosted-development-acceptance.yml" },
     { head_branch: "main" },
     { event: "pull_request" },
     { head_repository: { full_name: "fork/application" } },
@@ -494,7 +503,7 @@ test("source verification pins clean Git trees and the required CI workflow", as
         {
           ...trustedStatus,
           id: 1,
-          context: "csf-hosted-development-functional",
+          context: "platform-hosted-development-functional",
         },
       ]);
     if (url.endsWith("/actions/runs/42"))
@@ -550,7 +559,7 @@ test("source verification pins clean Git trees and the required CI workflow", as
         {
           ...trustedStatus,
           id: 1,
-          context: "csf-hosted-development-functional",
+          context: "platform-hosted-development-functional",
         },
       ]);
     return fetcher(url);
@@ -580,13 +589,13 @@ test("source verification pins clean Git trees and the required CI workflow", as
             {
               ...trustedStatus,
               id: 1,
-              context: "csf-hosted-development-functional",
+              context: "platform-hosted-development-functional",
               ...patch,
             },
           ]);
         return waiverFetcher(url);
       }),
-      /trusted hosted acceptance/,
+      /trusted hosted platform acceptance/,
     );
   }
   const waived = await verifySource({ ...config, waiver }, waiverFetcher);

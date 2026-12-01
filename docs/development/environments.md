@@ -150,7 +150,7 @@ SUPABASE_URL='https://<target branch project ref>.supabase.co' \
 bun run csf:provision:hosted:load-fixtures
 ```
 
-The Development acceptance workflow runs this provisioner only after its
+The manual CSF Development acceptance workflow runs this provisioner only after its
 configuration preflight and exact Vercel Preview and Supabase Preview checks.
 The following browser load stays on `/organization/csf-load-fixture`. It never
 uses the real DVHS organization or real chapter rows.

@@ -1,9 +1,6 @@
 name: CSF hosted Development acceptance
 
 on:
-  push:
-    branches:
-      - development
   workflow_dispatch:
     inputs:
       development_sha:
@@ -60,6 +57,7 @@ on:
 
 concurrency:
   group: csf-hosted-development-acceptance
+  queue: max
   cancel-in-progress: false
 
 permissions:
@@ -120,37 +118,9 @@ jobs:
           overwrite: false
           retention-days: 7
 
-  release-selection:
-    if: inputs.cutover_phase == '' || inputs.cutover_phase == 'none'
-    name: Select marked Development release
-    runs-on: ubuntu-latest
-    outputs:
-      should_run: ${{ steps.policy.outputs.should_run }}
-    steps:
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
-        with:
-          fetch-depth: 1
-          ref: ${{ github.event_name == 'push' && github.sha || inputs.development_sha }}
-
-      - name: Apply the shared release predicate
-        id: policy
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
-            echo "should_run=true" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          commit_message="$(git log -1 --format=%B)"
-          should_run="$(COMMIT_MESSAGE="${commit_message}" node --input-type=module --eval \
-            'import { isDevelopmentReleaseCommitMessage } from "./scripts/vercel-build-policy.mjs"; process.stdout.write(String(isDevelopmentReleaseCommitMessage(process.env.COMMIT_MESSAGE)));')"
-          echo "should_run=${should_run}" >> "${GITHUB_OUTPUT}"
-
   preview-build:
     name: Build approved Development Preview
-    needs: release-selection
-    if: github.ref == 'refs/heads/development' && inputs.build_current_revision == true
+    if: github.ref == 'refs/heads/development' && inputs.build_current_revision == true && inputs.cutover_phase == 'none'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30
@@ -190,11 +160,11 @@ jobs:
 
   hosted-acceptance:
     name: Hosted CSF acceptance
-    needs: [release-selection, preview-build]
+    needs: preview-build
     if: >-
       always() && !cancelled() &&
       github.ref == 'refs/heads/development' &&
-      needs.release-selection.outputs.should_run == 'true' &&
+      inputs.cutover_phase == 'none' &&
       (needs.preview-build.result == 'success' || needs.preview-build.result == 'skipped')
     runs-on: ubuntu-latest
     environment: development
@@ -206,9 +176,9 @@ jobs:
     env:
       ACCEPTANCE_MODE: ${{ inputs.mode || 'functional' }}
       ACCEPTANCE_CONTEXT: ${{ inputs.mode == 'full' && 'csf-hosted-development-acceptance' || 'csf-hosted-development-functional' }}
-      ACCEPTED_SHA: ${{ github.event_name == 'push' && github.sha || inputs.development_sha }}
-      DEPLOYED_APP_SHA: ${{ inputs.deployed_app_sha || (github.event_name == 'push' && github.sha || inputs.development_sha) }}
-      CONFIRMATION: ${{ github.event_name == 'push' && format('load-hosted-development:{0}', vars.CSF_DEVELOPMENT_SUPABASE_PROJECT_REF) || inputs.confirmation }}
+      ACCEPTED_SHA: ${{ inputs.development_sha }}
+      DEPLOYED_APP_SHA: ${{ inputs.deployed_app_sha || inputs.development_sha }}
+      CONFIRMATION: ${{ inputs.confirmation }}
     steps:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
         with:
@@ -258,68 +228,13 @@ jobs:
         if: inputs.build_current_revision != true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 60); do
-            if gh api "repos/${GITHUB_REPOSITORY}/commits/${DEPLOYED_APP_SHA}/status" \
-              --jq '.statuses | any(.context == "Vercel" and .state == "success")' \
-              | grep -qx true; then
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "The exact Development SHA did not receive a successful Vercel check." >&2
-          exit 1
+        run: bash scripts/hosted-development/verify-vercel-preview.sh
 
       - name: Require successful Supabase Development preview for the SHA
         env:
           DEVELOPMENT_PROJECT_REF: ${{ vars.CSF_DEVELOPMENT_SUPABASE_PROJECT_REF }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${DEVELOPMENT_PROJECT_REF:-}" ]]; then
-            echo "The Development Supabase project reference is required." >&2
-            exit 1
-          fi
-          expected_details_url="https://supabase.com/dashboard/project/${DEVELOPMENT_PROJECT_REF}"
-          for attempt in $(seq 1 60); do
-            checks_json="$(
-              gh api \
-                -H "Accept: application/vnd.github+json" \
-                "repos/${GITHUB_REPOSITORY}/commits/${DEPLOYED_APP_SHA}/check-runs?filter=all&per_page=100"
-            )"
-            check_state="$(
-              jq -r \
-                --arg expected_details_url "${expected_details_url}" \
-                '[
-                  .check_runs[]
-                  | select(
-                      .name == "Supabase Preview"
-                      and .app.slug == "supabase"
-                      and .details_url == $expected_details_url
-                    )
-                ]
-                | sort_by(.id) | last
-                | if .status == "completed" and .conclusion == "success" then
-                    "success"
-                  elif . == null or .status != "completed" then
-                    "pending"
-                  else
-                    "failure"
-                  end' \
-                <<< "${checks_json}"
-            )"
-            if [[ "${check_state}" == "success" ]]; then
-              exit 0
-            fi
-            if [[ "${check_state}" == "failure" ]]; then
-              echo "The exact Development SHA received a failed Supabase Preview check for the configured Development project." >&2
-              exit 1
-            fi
-            sleep 10
-          done
-          echo "The exact Development SHA did not receive a successful Supabase Preview check for the configured Development project." >&2
-          exit 1
+        run: bash scripts/hosted-development/verify-supabase-preview.sh
 
       - name: Verify the Development branch domain before acceptance
         env:
@@ -366,18 +281,6 @@ jobs:
 
       - name: Install Playwright Chromium
         run: bunx playwright install --with-deps chromium
-
-      - name: Run guarded hosted attendance acceptance
-        env:
-          ATTENDANCE_HOSTED_DEVELOPMENT: "1"
-          ATTENDANCE_APP_URL: https://dev.lets-assist.com/
-          ATTENDANCE_HOSTED_CONFIRMATION: attendance-hosted-development:${{ vars.CSF_DEVELOPMENT_SUPABASE_PROJECT_REF }}
-          EXPECTED_NON_PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.CSF_DEVELOPMENT_SUPABASE_PROJECT_REF }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.CSF_DEVELOPMENT_SUPABASE_PUBLISHABLE_KEY }}
-          SUPABASE_URL: https://${{ vars.CSF_DEVELOPMENT_SUPABASE_PROJECT_REF }}.supabase.co
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-        run: bunx playwright test --config=playwright.attendance-hosted.config.ts
 
       - name: Run hosted CSF acceptance
         env:

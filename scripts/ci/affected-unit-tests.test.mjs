@@ -43,7 +43,11 @@ describe("pull request unit coverage", () => {
       },
       spawn(command, args) {
         expect(command).toBe(process.execPath);
-        expect(args).toEqual(["scripts/run-tests.mjs", "--application-only"]);
+        expect(args).toEqual([
+          "scripts/run-tests.mjs",
+          "--platform-only",
+          "--application-only",
+        ]);
         spawned = true;
         return { status: 0 };
       },
@@ -51,12 +55,22 @@ describe("pull request unit coverage", () => {
     });
     expect(spawned).toBe(true);
   });
-  test("tooling, lockfiles and private gitlinks retain all unit groups", () => {
+  test("tooling and lockfiles retain root and host coverage, and private changes also exercise the club", () => {
     for (const file of [
       "scripts/example.mjs",
       "bun.lock",
-      "lib/plugins/private",
       ".github/workflows/ci.yml",
+      "tests/e2e/csf/platform-hours.spec.ts",
+    ]) {
+      expect(unitTestArguments([file])).toEqual([
+        "scripts/run-tests.mjs",
+        "--platform-only",
+      ]);
+    }
+    for (const file of [
+      "lib/plugins/private",
+      "scripts/csf/probe.mjs",
+      "tests/e2e/csf/member-home.spec.ts",
     ]) {
       expect(unitTestArguments([file])).toEqual(["scripts/run-tests.mjs"]);
     }
@@ -65,8 +79,8 @@ describe("pull request unit coverage", () => {
   test("passes one shard of the same scope to the orchestrator", () => {
     const base = "b".repeat(40);
     for (const [changed, scope] of [
-      ["services/email.ts", ["--application-only"]],
-      ["scripts/example.mjs", []],
+      ["services/email.ts", ["--platform-only", "--application-only"]],
+      ["scripts/example.mjs", ["--platform-only"]],
     ]) {
       const spawned = [];
       for (const index of [1, 2]) {
@@ -88,6 +102,7 @@ describe("pull request unit coverage", () => {
     }
     expect(unitTestArguments(["app/page.tsx"])).toEqual([
       "scripts/run-tests.mjs",
+      "--platform-only",
       "--application-only",
     ]);
   });

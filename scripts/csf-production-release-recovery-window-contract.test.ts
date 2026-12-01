@@ -197,7 +197,7 @@ describe("CSF Production recovery window", () => {
     expect(priorRecoveryStep).not.toContain("VERCEL_TOKEN");
     expect(priorRecoveryStep).not.toContain("SUPABASE_ACCESS_TOKEN");
     for (const job of [
-      "csf-release-gates",
+      "platform-release-gates",
       "hosted-development-acceptance",
       "validate-migrations",
     ]) {

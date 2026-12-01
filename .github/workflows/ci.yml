@@ -18,6 +18,11 @@ on:
       - checks_requested
   workflow_dispatch:
     inputs:
+      csf_maintenance:
+        description: "Also run private club application, database and browser maintenance suites"
+        type: boolean
+        required: false
+        default: false
       layout_audit:
         description: "Capture fictional layouts on one owned isolated stack"
         type: boolean
@@ -52,7 +57,7 @@ env:
 # and the browser suites.
 #
 # Full path: workflow_dispatch and workflow_call (the reusable Production
-# preflight). It runs every job.
+# preflight). Club maintenance and layout capture require a manual opt-in.
 #
 # A queued merge takes the short path on purpose. The queue tests the exact
 # commit that will land, so the short gate proves the merged result still
@@ -71,7 +76,7 @@ env:
 #   production-build     /     (the build is full path only) |
 #                                                            +--> ci-gate
 #   database-validation  \                                   |
-#   csf-browser (n/4)     +--> db-replay-validation ---------+
+#   platform-browser (n/4)     +--> db-replay-validation ---------+
 #                              (full path only)
 #
 # full-quality and db-replay-validation are the two check names release
@@ -179,11 +184,10 @@ jobs:
       # The host verifies that ownership before excluding child sources from its
       # own compiler, linter, test discovery, and route inventory.
       - name: Check private application contracts
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: bun run plugin:apps:contract
 
       - name: Check independent plugin applications
-        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         run: bun run plugin:apps:check
 
       - name: Build and test the versioned plugin SDK
@@ -277,9 +281,13 @@ jobs:
       # installs global module mocks because Bun's module registry is per-process.
       # This is the same interface developers run. A shard keeps each file in the
       # process group it has unsharded.
-      - name: Root and plugin tests
+      - name: Platform and host plugin tests
         if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
-        run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: bun run test --platform-only --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Private club unit tests
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
+        run: bun run test:private-plugins --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Test affected pull request units
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -449,6 +457,7 @@ jobs:
         run: bun run plugin:submodules:check:strict
 
       - name: Require DVHS CSF private plugin and browser suite
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         run: |
           if [[ ! -f "lib/plugins/private/plugins/dvhs-csf/plugin.tsx" ]]; then
             echo "DVHS CSF private plugin is required for database and browser validation."
@@ -468,6 +477,7 @@ jobs:
       # The shared installer scrubs ambient credentials, uses a disposable
       # home/cache, and disables dependency lifecycle scripts.
       - name: Install private plugin application dependencies
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         run: bun run plugin:apps:check -- --install-only
 
       - name: Setup Supabase CLI
@@ -590,9 +600,11 @@ jobs:
         run: supabase db advisors --local --output-format json --fail-on warn --workdir "${CSF_ISOLATED_WORK_DIR}"
 
       - name: Validate CSF decision release REST timeout and rollback
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         run: node scripts/csf/check-decision-release-timeout.mjs
 
       - name: Replay the retired-class join-code backfill
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         run: bun run csf:test:retired-code-backfill
 
       - name: Validate volunteer-hours lock concurrency
@@ -612,9 +624,11 @@ jobs:
           CSF_LOCAL_TEST_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-CsfTest!
 
       - name: Validate CSF database workflows
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         run: bun run csf:test:workflows
 
       - name: Validate CSF scale and cleanup
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         run: |
           bun run csf:test:scale
           bun run csf:test:import:scale
@@ -644,11 +658,12 @@ jobs:
           fi
 
       - name: Rehearse the bounded points-first Production controller
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         timeout-minutes: 25
         run: node scripts/production/rehearse-points-first-rollout.mjs
 
       - name: Retain sanitized points-first controller rehearsal
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: points-first-controller-rehearsal-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -659,7 +674,7 @@ jobs:
           retention-days: 7
 
   browser:
-    name: csf-browser (${{ matrix.shard }}/${{ strategy.job-total }})
+    name: platform-browser (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # The browser suite is split across runners with Playwright's own --shard.
@@ -725,6 +740,7 @@ jobs:
         run: bun run plugin:submodules:check:strict
 
       - name: Require DVHS CSF private plugin and browser suite
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         run: |
           if [[ ! -f "lib/plugins/private/plugins/dvhs-csf/plugin.tsx" ]]; then
             echo "DVHS CSF private plugin is required for database and browser validation."
@@ -744,6 +760,7 @@ jobs:
       # The shared installer scrubs ambient credentials, uses a disposable
       # home/cache, and disables dependency lifecycle scripts.
       - name: Install private plugin application dependencies
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         run: bun run plugin:apps:check -- --install-only
 
       - name: Setup Supabase CLI
@@ -847,17 +864,23 @@ jobs:
           done
           bunx playwright install --with-deps chromium
 
+      - name: Validate platform browser workflows
+        run: bun run test:e2e:platform --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          CSF_BROWSER_SKIP_BUILD_TYPECHECK: "1"
+
       # The next two checks render fixtures in Chromium and never touch the
       # stack, so one runner is enough.
       - name: Validate account ownership review form
-        if: matrix.shard == 1
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance && matrix.shard == 1
         run: bun lib/plugins/private/plugins/dvhs-csf/tests/browser/account-ownership-review.browser.ts
 
       - name: Validate attendance match option refresh
-        if: matrix.shard == 1
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance && matrix.shard == 1
         run: bun scripts/local-dev/test-csf-attendance-match-options.ts
 
       - name: Validate CSF browser workflows
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         run: bun run csf:test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           CSF_LOCAL_TEST_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-CsfTest!
@@ -871,7 +894,7 @@ jobs:
           node scripts/local-dev/dv-local-env.mjs --csf-health
 
       - name: Validate retained CSF browser traces
-        if: ${{ always() }}
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         run: |
           artifact_dir=".artifacts/dvhs-csf-e2e/${CSF_E2E_RUN_ID}/playwright"
           if [[ ! -d "${artifact_dir}" ]]; then
@@ -888,7 +911,7 @@ jobs:
           exit "${invalid_trace}"
 
       - name: Upload CSF browser evidence
-        if: ${{ always() }}
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: csf-browser-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}

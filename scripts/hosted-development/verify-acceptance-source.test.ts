@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
   assertAcceptanceOnlyChanges,
@@ -90,20 +90,41 @@ describe("acceptance build reuse", () => {
 
 describe("Supabase environment-specific check selection", () => {
   const url = "https://supabase.com/dashboard/project/fictional-development";
-  const query = workflow
-    .match(/'\[\n([\s\S]*?)' \\\n\s+<<< "\$\{checks_json\}"/u)?.[0]
-    .split("' \\\n")[0]
-    .slice(1);
   function state(checks: object[]) {
-    if (!query) throw new Error("Workflow check selector missing");
-    return execFileSync(
-      "jq",
-      ["-r", "--arg", "expected_details_url", url, query],
+    // Run the deployed verifier. A pending check reaches its first retry delay.
+    const result = spawnSync(
+      "bash",
+      [
+        "-c",
+        [
+          "gh() { cat; }",
+          "sleep() { exit 75; }",
+          "source scripts/hosted-development/verify-supabase-preview.sh",
+        ].join("\n"),
+      ],
       {
         input: JSON.stringify({ check_runs: checks }),
         encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          NODE_ENV: "test",
+          DEVELOPMENT_PROJECT_REF: "fictional-development",
+          DEPLOYED_APP_SHA: deployed,
+          GITHUB_REPOSITORY: "example/app",
+        },
       },
-    ).trim();
+    );
+    if (result.status === 0) return "success";
+    if (result.status === 75) return "pending";
+    if (
+      result.status === 1 &&
+      result.stderr.includes("received a failed Supabase Preview check")
+    )
+      return "failure";
+    throw (
+      result.error ??
+      new Error(result.stderr || "Preview verifier exited unexpectedly")
+    );
   }
   const check = (id: number, conclusion: string, details_url = url) => ({
     id,
