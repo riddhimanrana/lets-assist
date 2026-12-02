@@ -11,6 +11,9 @@ const MAX_TIMEOUT_MS = 1_500;
 // Only these workers own an application heartbeat, each with its own
 // dedicated destination. There is no shared or fallback destination.
 const HEARTBEAT_ENV: Partial<Record<ObservedWorker, string>> = {
+  "generate-recurring-projects": "BETTERSTACK_RECURRING_PROJECTS_HEARTBEAT_URL",
+  "data-exports": "BETTERSTACK_DATA_EXPORTS_HEARTBEAT_URL",
+  "project-feedback-followups": "BETTERSTACK_PROJECT_FEEDBACK_HEARTBEAT_URL",
   "auto-publish-hours": "BETTERSTACK_AUTO_PUBLISH_HEARTBEAT_URL",
   "organization-calendar-sync": "BETTERSTACK_CALENDAR_SYNC_HEARTBEAT_URL",
   "organization-sheet-sync": "BETTERSTACK_SHEET_SYNC_HEARTBEAT_URL",
@@ -93,6 +96,19 @@ function heartbeatSignal(input: WorkerHeartbeatInput): HeartbeatSignal | null {
   if (outcome.outcome === "failed" || outcome.outcome === "partial")
     return { status: "failed_signaled", fail: true };
   if (input.responseOk !== true || Boolean(input.blocked)) return null;
+  const completion = confirmedWorkerCompletion(input.worker, outcome);
+  if (completion === "completed")
+    return { status: "work_completed", fail: false };
+  if (completion === "empty_queue")
+    return { status: "scheduler_completed_empty", fail: false };
+  return null;
+}
+
+// Shared by the scheduler heartbeat and the protected manual recovery workflow.
+export function confirmedWorkerCompletion(
+  worker: ObservedWorker,
+  outcome: WorkerOutcome,
+) {
   const unfinished =
     outcome.failed ||
     outcome.pending ||
@@ -103,10 +119,12 @@ function heartbeatSignal(input: WorkerHeartbeatInput): HeartbeatSignal | null {
   if (
     outcome.outcome === "processed" &&
     outcome.code === "completed" &&
-    outcome.completed > 0 &&
+    // A data-export cleanup can remove expired archives without processing new jobs.
+    // Its classifier keeps the archive-generation counters at zero in this case.
+    (outcome.completed > 0 || worker === "data-exports") &&
     outcome.attempted === outcome.completed
   )
-    return { status: "work_completed", fail: false };
+    return "completed";
   // The scheduler ran and found nothing to do. This is not provider evidence.
   if (
     outcome.outcome === "no_run" &&
@@ -114,7 +132,7 @@ function heartbeatSignal(input: WorkerHeartbeatInput): HeartbeatSignal | null {
     outcome.attempted === 0 &&
     outcome.completed === 0
   )
-    return { status: "scheduler_completed_empty", fail: false };
+    return "empty_queue";
   return null;
 }
 

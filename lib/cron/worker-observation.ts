@@ -14,6 +14,7 @@ import {
   type WorkerOutcome,
 } from "./worker-outcome";
 import {
+  confirmedWorkerCompletion,
   reportWorkerHeartbeat,
   workerHeartbeatStatuses,
   type WorkerHeartbeatInput,
@@ -143,6 +144,7 @@ function annotate(
   response: Response,
   committed: boolean,
   heartbeat: WorkerHeartbeatStatus,
+  completion: string,
 ) {
   try {
     response.headers.set(
@@ -150,6 +152,7 @@ function annotate(
       committed ? "committed" : "unavailable",
     );
     response.headers.set(HEARTBEAT_HEADER, heartbeat);
+    response.headers.set("x-lets-assist-worker-completion", completion);
   } catch {
     /* Monitoring headers cannot change a worker response. */
   }
@@ -277,10 +280,15 @@ export async function observeWorkerRun<T extends Response>(
       blocked = true;
     }
   }
+  const completion =
+    committed && response.ok && !blocked
+      ? confirmedWorkerCompletion(worker, outcome)
+      : null;
   annotate(
     response,
     committed,
     await heartbeat(outcome, response.ok, committed, blocked),
+    completion ? `${deps.environment}/${completion}` : "unconfirmed",
   );
   return response;
 }
