@@ -122,10 +122,36 @@ test("the organizer's QR checks a volunteer in and preserves checkout on reload"
       .eq("id", projectId);
     expect(active.error).toBeNull();
     await dashboard.reload();
+    const projectPath = `/projects/${projectId}`;
+    await dashboard.route(
+      (url) => url.pathname === projectPath,
+      async (route) => {
+        if (
+          route.request().method() === "POST" &&
+          route.request().headers()["next-action"]
+        ) {
+          await route.abort("failed");
+        } else {
+          await route.continue();
+        }
+      },
+    );
     await dashboard.getByRole("button", { name: "View QR codes" }).click();
-    const qrImage = dashboard
-      .getByRole("dialog")
-      .getByRole("img", { name: "Scan to check in to this session" });
+    const qrDialog = dashboard.getByRole("dialog", {
+      name: "QR code check-in",
+    });
+    await expect(
+      qrDialog.getByText("Scannable now", { exact: true }),
+    ).toBeVisible();
+    await expect(qrDialog.getByRole("alert")).toHaveText(
+      "Couldn’t load this QR code.",
+    );
+    await dashboard.unrouteAll({ behavior: "wait" });
+    await qrDialog.getByRole("button", { name: "Retry QR code" }).click();
+    const qrImage = qrDialog.getByRole("img", {
+      name: "Scan to check in to this session",
+    });
+    await expect(qrImage).toBeVisible();
     const wasm = requireFromTest.resolve("zxing-wasm/reader/zxing_reader.wasm");
     prepareZXingModule({ overrides: { wasmBinary: readFileSync(wasm) } });
     let scannedLink: URL | undefined;

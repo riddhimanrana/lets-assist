@@ -57,9 +57,11 @@ export function ProjectQRCodeModal({
     [open, project],
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [attendanceChallenges, setAttendanceChallenges] = useState<
-    Record<string, string>
-  >({});
+  const [attendanceChallenges, setAttendanceChallenges] = useState<Record<
+    string,
+    string
+  > | null>(null);
+  const [requestAttempt, setRequestAttempt] = useState(0);
   const printRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -103,14 +105,13 @@ export function ProjectQRCodeModal({
   });
 
   useEffect(() => {
-    if (!open || activeIds === "[]") {
-      setAttendanceChallenges({});
-      return;
-    }
+    setAttendanceChallenges(null);
+    if (!open || activeIds === "[]") return;
 
     let cancelled = false;
-    const refresh = () =>
-      void createProjectAttendanceQrChallenges(project.id).then((result) => {
+    const refresh = async () => {
+      try {
+        const result = await createProjectAttendanceQrChallenges(project.id);
         if (cancelled) return;
         if (result.success) {
           setAttendanceChallenges(result.challenges);
@@ -121,16 +122,19 @@ export function ProjectQRCodeModal({
           );
           setAttendanceChallenges({});
         }
-      });
+      } catch {
+        if (!cancelled) setAttendanceChallenges({});
+      }
+    };
 
-    refresh();
+    void refresh();
     // Long sessions outlive a challenge's 12-hour maximum lifetime.
     const timer = setInterval(refresh, 11 * 60 * 60 * 1000);
     return () => {
       clearInterval(timer);
       cancelled = true;
     };
-  }, [open, project.id, activeIds]);
+  }, [open, project.id, activeIds, requestAttempt]);
 
   const renderAvailabilityBadge = (session: (typeof sessions)[number]) => {
     const availability = getQrAvailability(session, now);
@@ -154,7 +158,7 @@ export function ProjectQRCodeModal({
   const token =
     selectedQRCode &&
     selectedAvailability === "scannable" &&
-    attendanceChallenges[selectedQRCode.scheduleId];
+    attendanceChallenges?.[selectedQRCode.scheduleId];
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://lets-assist.com";
   const qrUrl = token
     ? `${siteUrl}/attend/${project.id}/prepare?challenge=${encodeURIComponent(token)}`
@@ -239,6 +243,21 @@ export function ProjectQRCodeModal({
                     unoptimized
                     className="h-auto max-w-full [image-rendering:pixelated]"
                   />
+                ) : selectedAvailability === "scannable" &&
+                  attendanceChallenges !== null ? (
+                  <div className="flex size-45 flex-col items-center justify-center gap-3 p-4 text-center">
+                    <p role="alert" className="text-sm">
+                      Couldn’t load this QR code.
+                    </p>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        setRequestAttempt((attempt) => attempt + 1)
+                      }
+                    >
+                      Retry QR code
+                    </Button>
+                  </div>
                 ) : (
                   <div className="text-muted-foreground flex size-45 flex-col items-center justify-center gap-3 p-4 text-center">
                     <Lock className="size-6" aria-hidden="true" />

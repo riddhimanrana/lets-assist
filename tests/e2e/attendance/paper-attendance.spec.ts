@@ -445,7 +445,11 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
         .getByLabel("Filter attendance lines", { exact: true })
         .getByRole("button", { name: new RegExp(`^${label}\\s*${count}$`) });
     await page.goto(`/projects/${projectId}/paper-signups?mode=manual`);
-    await page.getByRole("radio").first().check();
+    const mainSession = page
+      .getByRole("radiogroup", { name: "Session for this sheet" })
+      .getByRole("radio", { name: /Main session/ });
+    await mainSession.click();
+    await expect(mainSession).toBeChecked();
     await page
       .getByRole("button", { name: "Add attendance manually", exact: true })
       .click();

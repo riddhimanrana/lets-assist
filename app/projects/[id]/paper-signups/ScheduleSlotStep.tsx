@@ -1,6 +1,7 @@
 "use client";
 
 import { CalendarClock } from "lucide-react";
+import { useHydrated } from "@/hooks/useHydrated";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -70,6 +71,7 @@ export function ScheduleSlotStep({
   manual = false,
   busy = false,
 }: ScheduleSlotStepProps) {
+  const hydrated = useHydrated();
   return (
     <Card>
       <CardHeader>
@@ -93,6 +95,7 @@ export function ScheduleSlotStep({
           </Empty>
         ) : (
           <RadioGroup
+            disabled={!hydrated || busy}
             value={selectedSlotId ?? ""}
             onValueChange={(value) => onSelect(String(value))}
             aria-label="Session for this sheet"
@@ -123,7 +126,7 @@ export function ScheduleSlotStep({
       </CardContent>
       <CardFooter>
         <Button
-          disabled={!selectedSlotId || busy}
+          disabled={!hydrated || !selectedSlotId || busy}
           onClick={onContinue}
           className="w-full sm:w-auto"
         >
