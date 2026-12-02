@@ -46,6 +46,10 @@ for (const [scenario, description] of [
     "300 printed rows revalidate per write boundary and reuse batched reference lookups",
   ],
   [
+    "printed-email-conflict",
+    "a validated row reference cannot override a different volunteer’s exact email",
+  ],
+  [
     "printed-without-candidate",
     "validated printed signup wins independently of fuzzy candidate presence",
   ],

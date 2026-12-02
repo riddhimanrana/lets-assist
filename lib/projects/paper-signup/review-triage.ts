@@ -32,6 +32,7 @@ export type ReviewIssueCode =
   | "no_match"
   | "no_email"
   | "weak_match"
+  | "printed_contact_conflict"
   | "ambiguous_match"
   | "duplicate"
   | "other_session"
@@ -155,6 +156,15 @@ export function triageReviewRow(
     ? describeDetail(row.outcomeDetail, rowLabel)
     : null;
   if (flagged) issues.push(flagged);
+  if (
+    !row.identityConfirmed &&
+    row.matchReasons.includes("printed_contact_conflict")
+  )
+    issues.push({
+      code: "printed_contact_conflict",
+      label:
+        "The email matches someone else on the list. Check the printed name and email against the photo before choosing a signup.",
+    });
   if (row.hints?.otherSession)
     issues.push({
       code: "other_session",

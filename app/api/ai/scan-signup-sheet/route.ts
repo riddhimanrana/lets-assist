@@ -3,6 +3,7 @@ import { extractImage, mapInOrder } from "./scan-extraction";
 import {
   createPrintedRosterResolver,
   indexSessionSignups,
+  printedEmailConflicts,
   newStagingState,
   stageExtractedPage,
   type ScanCandidate,
@@ -456,7 +457,15 @@ export async function POST(req: NextRequest) {
       referenceRows.forEach((row, index) => {
         const printed = printedMatches[index];
         if (!printed) row.outcome_detail = "printed_reference_needs_review";
-        else if (printed.signupId)
+        else if (printed.signupId) {
+          if (row.match_reasons.includes("printed_contact_conflict")) return;
+          if (printedEmailConflicts(printed, row.email, candidates)) {
+            row.decision = "pending";
+            row.match_reasons = ["exact_email", "printed_contact_conflict"];
+            if (row.raw_extraction.reviewHints)
+              row.raw_extraction.reviewHints.printedRoster = false;
+            return;
+          }
           Object.assign(row, {
             match_kind: "existing_signup",
             match_signup_id: printed.signupId,
@@ -465,6 +474,7 @@ export async function POST(req: NextRequest) {
             match_score: 1,
             match_reasons: [],
           });
+        }
       });
       await revalidateScanAccess(admin, batch.project_id, user.id);
       const { error: insertError } = await admin

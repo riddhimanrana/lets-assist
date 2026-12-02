@@ -10,6 +10,7 @@ import {
   matchPaperRow,
   nameTokenKey,
   normalizeEmail,
+  paperCandidateIdentity,
   type PaperMatchCandidate,
 } from "@/lib/projects/paper-signup/matching";
 import {
@@ -156,6 +157,22 @@ export function newStagingState(): StagingState {
   return { rows: [], seen: [], nextRowNumber: 1 };
 }
 
+/** A family email can match the printed person first and another volunteer later. */
+export function printedEmailConflicts(
+  printed: Pick<PaperMatchCandidate, "signupId" | "userId" | "anonymousId">,
+  email: string | null,
+  candidates: ScanCandidate[],
+) {
+  return (
+    email !== null &&
+    candidates.some(
+      (other) =>
+        normalizeEmail(other.email) === email &&
+        paperCandidateIdentity(other) !== paperCandidateIdentity(printed),
+    )
+  );
+}
+
 /** Stage every transcribed line of one photographed page for review. */
 export function stageExtractedPage(options: {
   state: StagingState;
@@ -215,6 +232,7 @@ export function stageExtractedPage(options: {
     // A typeset name that matches exactly one line of the printed snapshot
     // identifies that signup far more reliably than fuzzy name scoring.
     let printedRoster = false;
+    let contactConflict = false;
     // The snapshot the page was printed from is preferred. When glare hides
     // the sheet code, a name the model saw as typeset is checked against the
     // session's current roster instead; it must still match one person only.
@@ -231,7 +249,9 @@ export function stageExtractedPage(options: {
         printedSignups?.length === 1
           ? candidateBySignup.get(printedSignups[0])
           : undefined;
-      if (candidate) {
+      if (candidate && match.reasons.includes("exact_email"))
+        contactConflict = printedEmailConflicts(candidate, email, candidates);
+      if (candidate && !contactConflict) {
         printedRoster = true;
         match = {
           kind: "existing_signup",
@@ -272,6 +292,7 @@ export function stageExtractedPage(options: {
     const emailDoubtful =
       email !== null && row.email.confidence < EMAIL_AUTO_INCLUDE_CONFIDENCE;
     const autoInclude =
+      !contactConflict &&
       !duplicateOf &&
       !match.ambiguous &&
       !emailDoubtful &&
@@ -309,7 +330,9 @@ export function stageExtractedPage(options: {
       match_user_id: match.userId,
       match_anonymous_id: match.anonymousId,
       match_score: match.score > 0 ? match.score : null,
-      match_reasons: match.reasons,
+      match_reasons: contactConflict
+        ? [...match.reasons, "printed_contact_conflict"]
+        : match.reasons,
       decision: autoInclude ? "include" : "pending",
       // Two people who share a name are not a repeated line; say so first.
       outcome_detail: match.ambiguous

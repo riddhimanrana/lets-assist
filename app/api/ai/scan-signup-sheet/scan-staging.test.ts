@@ -185,6 +185,71 @@ describe("stageExtractedPage with a printed roster", () => {
     ]);
   });
 
+  for (const source of ["snapshot", "session fallback"] as const) {
+    test(`conflicting printed name and exact email require review with the ${source}`, () => {
+      const byName = new Map([[nameTokenKey(maya.name), [maya.signupId!]]]);
+      const [staged] = stage(
+        page([line({ namePrinted: true, email: field("Alex@example.test") })]),
+        {
+          candidates: [maya, { ...alex, email: "alex@example.test" }],
+          sessionSignupsByName: byName,
+          printed:
+            source === "snapshot"
+              ? { sheetId, inSession: true, signupsByName: byName }
+              : null,
+        },
+      ).rows;
+      expect(staged).toMatchObject({
+        match_signup_id: alex.signupId,
+        match_reasons: ["exact_email", "printed_contact_conflict"],
+        decision: "pending",
+        identity_confirmed: false,
+      });
+      expect(staged.raw_extraction.reviewHints?.printedRoster).toBe(false);
+    });
+  }
+
+  test("an email shared by two volunteers still needs review when its first match is the printed signup", () => {
+    const email = "family@example.test";
+    const [staged] = stage(
+      page([line({ namePrinted: true, email: field(email) })]),
+      {
+        candidates: [
+          { ...maya, email },
+          { ...alex, email },
+        ],
+        printed: roster([["Rivera, Maya", [maya.signupId!]]]),
+      },
+    ).rows;
+    expect(staged.decision).toBe("pending");
+    expect(staged.match_reasons).toContain("printed_contact_conflict");
+  });
+
+  test("a matching email for the same volunteer in two sessions keeps the printed signup", () => {
+    const email = "maya@example.test";
+    const [staged] = stage(
+      page([line({ namePrinted: true, email: field(email) })]),
+      {
+        candidates: [
+          {
+            ...maya,
+            email,
+            signupId: "earlier-session",
+            scheduleId: "earlier",
+          },
+          { ...maya, email },
+        ],
+        printed: roster([["Rivera, Maya", [maya.signupId!]]]),
+      },
+    ).rows;
+    expect(staged).toMatchObject({
+      match_signup_id: maya.signupId,
+      match_reasons: ["printed_roster"],
+      decision: "include",
+      outcome_detail: null,
+    });
+  });
+
   test("the snapshot settles a name that fuzzy matching alone finds ambiguous", () => {
     const elsewhere = candidate("signup-other-maya", "Maya Rivera", {
       scheduleId: "afternoon",

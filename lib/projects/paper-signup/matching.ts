@@ -231,6 +231,13 @@ function resultKind(candidate: PaperMatchCandidate): PaperMatchResult["kind"] {
   return "none";
 }
 
+/** Multiple session signups can belong to the same volunteer. */
+export function paperCandidateIdentity(
+  candidate: Pick<PaperMatchCandidate, "signupId" | "userId" | "anonymousId">,
+) {
+  return candidate.userId ?? candidate.anonymousId ?? candidate.signupId;
+}
+
 /**
  * Score a transcribed row against every candidate and return the best
  * proposal. Ties keep the earliest candidate, so callers should order the
@@ -248,12 +255,6 @@ export function matchPaperRow(
 
   let best: PaperMatchResult = NO_MATCH;
   let ties = 0;
-  const identityOf = (candidate: {
-    signupId: string | null;
-    userId: string | null;
-    anonymousId: string | null;
-  }) => candidate.userId ?? candidate.anonymousId ?? candidate.signupId;
-
   for (const candidate of candidates) {
     const scored = scoreCandidate(rowIdentity, {
       name: splitName(normalizeIdentityText(candidate.name)),
@@ -264,7 +265,7 @@ export function matchPaperRow(
     if (
       scored.score === best.score &&
       scored.score > 0 &&
-      identityOf(candidate) !== identityOf(best)
+      paperCandidateIdentity(candidate) !== paperCandidateIdentity(best)
     )
       ties += 1;
     if (scored.score > best.score) {

@@ -392,6 +392,28 @@ describe("triageReviewRow identity issues", () => {
     ).toEqual([]);
   });
 
+  test("a printed name and email conflict survives edits until the organizer verifies the identity", () => {
+    const conflicted = row({
+      matchReasons: ["exact_email", "printed_contact_conflict"],
+      hints: null,
+      matchScore: 1,
+      outcomeDetail: null,
+      decision: "include",
+      identityConfirmed: false,
+    });
+    const triage = triageReviewRow(conflicted, window);
+    expect(triage.bucket).toBe("attention");
+    expect(triage.issues.map((issue) => issue.code)).toEqual([
+      "printed_contact_conflict",
+    ]);
+    expect(
+      triageReviewRow(
+        { ...conflicted, reviewAcknowledged: true, identityConfirmed: true },
+        window,
+      ).bucket,
+    ).toBe("confirmed");
+  });
+
   test("two people sharing the name is one issue, not also a weak match", () => {
     const triage = triageReviewRow(
       row({

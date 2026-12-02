@@ -70,11 +70,19 @@ if (scenario.startsWith("revoked-")) {
   );
   assertNoCredit();
 } else if (
-  ["large-roster", "printed-batch", "printed-without-candidate"].includes(
-    scenario,
-  )
+  [
+    "large-roster",
+    "printed-batch",
+    "printed-without-candidate",
+    "printed-email-conflict",
+  ].includes(scenario)
 ) {
-  const total = scenario === "large-roster" ? 5000 : 1;
+  const total =
+    scenario === "large-roster"
+      ? 5000
+      : scenario === "printed-email-conflict"
+        ? 2
+        : 1;
   const reference = "c3000000-0000-4000-8000-000000000004";
   for (let index = 0; index < total; index++)
     tables.project_signups.push({
@@ -112,7 +120,9 @@ if (scenario.startsWith("revoked-")) {
   };
   // The handwriting deliberately disagrees with the exact stored roster mapping.
   printed.name = field("Unreadable Fictional Name");
-  printed.email = field(null);
+  printed.email = field(
+    scenario === "printed-email-conflict" ? "person-0@example.test" : null,
+  );
   if (scenario === "printed-batch") {
     for (let index = 0; index < 5; index++)
       photo(index + 1, extraction(Array.from({ length: 60 }, () => printed)));
@@ -151,8 +161,18 @@ if (scenario.startsWith("revoked-")) {
   }
   assert.equal((await scan()).status, 200);
   const first = tables.project_paper_scan_rows[0];
-  assert.equal(first.match_signup_id, target.id);
-  assert.equal(first.match_user_id, target.user_id);
+  if (scenario === "printed-email-conflict") {
+    assert.equal(first.match_signup_id, "signup-0");
+    assert.equal(first.match_user_id, "user-0");
+    assert.deepEqual(first.match_reasons, [
+      "exact_email",
+      "printed_contact_conflict",
+    ]);
+    assert.equal(first.decision, "pending");
+  } else {
+    assert.equal(first.match_signup_id, target.id);
+    assert.equal(first.match_user_id, target.user_id);
+  }
   assert.equal(first.match_score, 1);
   assert.equal(first.identity_confirmed, false);
   assert.equal(
