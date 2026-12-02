@@ -57,8 +57,8 @@ export interface TriageRow {
   fieldConfidence: {
     name: number;
     email: number;
-    timeIn: number;
-    timeOut: number;
+    timeIn: number | null;
+    timeOut: number | null;
   };
   attendanceIntervals: AttendanceInterval[];
   reviewAcknowledged: boolean;
@@ -188,10 +188,12 @@ export function triageReviewRow(
   const timeConfidences = [
     row.fieldConfidence.timeIn,
     row.fieldConfidence.timeOut,
-  ].filter((confidence) => confidence > 0);
+  ];
   if (
     inspection.problems.length === 0 &&
-    timeConfidences.some((confidence) => confidence < CLEAN_TIME_CONFIDENCE)
+    timeConfidences.some(
+      (confidence) => confidence !== null && confidence < CLEAN_TIME_CONFIDENCE,
+    )
   )
     issues.push({
       code: "unclear_time",

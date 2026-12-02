@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import type { Project } from "@/types";
+import { useHydrated } from "@/hooks/useHydrated";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -109,6 +110,7 @@ export function CreatorDashboardNotices({
   unpublishedSummary: string | null;
   onOpenQrCodes: () => void;
 }) {
+  const hydrated = useHydrated();
   const { isCancelled, isStartingSoon, isInProgress, isCompleted } = phase;
   const { isCheckInOpen } = phase;
   const method = project.verification_method;
@@ -121,7 +123,7 @@ export function CreatorDashboardNotices({
   }
 
   const qrButton = (label: string) => (
-    <Button variant="outline" onClick={onOpenQrCodes}>
+    <Button variant="outline" disabled={!hydrated} onClick={onOpenQrCodes}>
       <QrCode data-icon="inline-start" aria-hidden="true" />
       {label}
     </Button>

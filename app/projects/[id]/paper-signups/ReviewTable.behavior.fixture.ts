@@ -130,8 +130,11 @@ if (scenario === "triage") {
       },
     }),
     row({ ...walkIn, email: null }),
+    row({
+      fieldConfidence: { name: 1, email: 1, phone: 1, timeIn: 1, timeOut: 0 },
+    }),
   ];
-  const [inside, early, assumed, visitor] = server.rows;
+  const [inside, early, assumed, visitor, unclearTime] = server.rows;
   await render();
   assert.deepEqual(tabs()["Looks right"], [3, false]);
   assert.equal(hasButton("Save 0 confirmed lines"), false);
@@ -170,14 +173,14 @@ if (scenario === "triage") {
   ]);
   assert.equal(dialog("ConfirmCleanDialog").open, false);
   assert.deepEqual(stats(), {
-    "Lines read": 4,
+    "Lines read": 5,
     "Look right": 0,
-    "Need a look": 1,
+    "Need a look": 2,
     Confirmed: 3,
     Saved: 0,
   });
   // The lines that still need judgement come back into view.
-  assert.deepEqual(tabs()["Needs a look"], [1, true]);
+  assert.deepEqual(tabs()["Needs a look"], [2, true]);
   assert.equal(commits.length, 0, "Confirming is not saving");
 
   await act(button("Save 3 confirmed lines").onClick);
@@ -198,6 +201,10 @@ if (scenario === "triage") {
     "pending",
   );
   assert.equal(discardDisabled(), true, "Saved attendance cannot be discarded");
+  assert.equal(
+    server.rows.find((entry) => entry.id === unclearTime.id)!.outcome,
+    "pending",
+  );
 } else if (scenario === "confirm-trim") {
   // Arrived 20 minutes early and left 30 minutes late; one person was only
   // there after the session ended and cannot be trimmed into it.

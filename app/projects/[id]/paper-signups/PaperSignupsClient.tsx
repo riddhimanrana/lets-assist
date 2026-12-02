@@ -60,8 +60,8 @@ export interface PaperScanRowView {
     name: number;
     email: number;
     phone: number;
-    timeIn: number;
-    timeOut: number;
+    timeIn: number | null;
+    timeOut: number | null;
   };
   matchKind: string;
   matchSignupId: string | null;
