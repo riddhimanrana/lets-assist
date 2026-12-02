@@ -6,14 +6,16 @@ import { readFileSync } from "node:fs";
  * that declare `environment: production` wait for approval and are cancelled
  * by the next run, so they never execute unattended.
  */
-// Deployment approval controls when this cadence becomes live. The three
-// organization and hours jobs at the end are scheduled hourly at distinct
-// minutes; each route still checks its own enable flag at run time.
+// Deployment approval controls when this cadence becomes live. The recurring
+// route also requires an explicit Production execution flag. The three
+// organization and hours jobs are scheduled hourly at distinct minutes; each
+// route still checks its own enable flag at run time.
 const PRODUCTION_SCHEDULES = [
   { path: "/api/cron/csf-communications-dispatch", schedule: "* * * * *" },
   { path: "/api/cron/csf-class-workbook-refresh", schedule: "* * * * *" },
   { path: "/api/cron/csf-import-commit", schedule: "* * * * *" },
   { path: "/api/cron/csf-publication-notifications", schedule: "* * * * *" },
+  { path: "/api/cron/generate-recurring-projects", schedule: "10 1,13 * * *" },
   { path: "/api/cron/project-feedback-followups", schedule: "17 * * * *" },
   { path: "/api/cron/data-exports", schedule: "*/5 * * * *" },
   { path: "/api/cron/organization-calendar-sync", schedule: "12 * * * *" },
@@ -30,7 +32,6 @@ const SCHEDULED_WITH_MANUAL_FALLBACK = [
 const MANUAL_ONLY = [
   "paper-signup-notifications",
   "project-cancellations",
-  "generate-recurring-projects",
   "waiver-cleanup",
   "ai-moderation",
 ] as const;
@@ -97,6 +98,7 @@ describe("scheduled Production jobs", () => {
   test("no GitHub workflow schedules a Production-gated cron call", () => {
     for (const job of [
       ...SCHEDULED_WITH_MANUAL_FALLBACK,
+      "generate-recurring-projects",
       ...MANUAL_ONLY,
       ...HELD,
     ]) {

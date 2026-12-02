@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
  * no database or provider work.
  */
 
+mock.module("server-only", () => ({}));
 let workerCalls = 0;
+let heartbeatOwner: string | undefined;
 
 mock.module("@/services/project-feedback-worker", () => ({
   FEEDBACK_WORKER_MAX_BATCH_SIZE: 50,
@@ -28,7 +30,11 @@ mock.module("@/lib/cron/worker-observation", () => ({
   observeWorkerRun: async (
     worker: string,
     operation: () => Promise<Response>,
+    _classifier: unknown,
+    _dependencies: unknown,
+    options?: { heartbeatOwner?: string },
   ) => {
+    heartbeatOwner = options?.heartbeatOwner;
     observationCalls.push(worker);
     return operation();
   },
@@ -77,8 +83,12 @@ describe("project-feedback-followups auth grammar", () => {
     process.env.CRON_TOKEN = "legacy-manual-cron-token";
     process.env.CRON_SECRET = SECRET;
     const response = await GET(
-      request({ authorization: `Bearer ${SECRET}` }, "GET"),
+      request(
+        { authorization: `Bearer ${SECRET}`, "user-agent": "vercel-cron/1.0" },
+        "GET",
+      ),
     );
+    expect(heartbeatOwner).toBe("vercel_cron");
     expect(response.status).toBe(200);
     expect((await response.json()).enabled).toBe(true);
     expect(workerCalls).toBe(1);
@@ -94,6 +104,7 @@ describe("project-feedback-followups auth grammar", () => {
 
   test("a well-formed bearer token is accepted", async () => {
     const response = await POST(request({ authorization: `Bearer ${SECRET}` }));
+    expect(heartbeatOwner).toBe("manual");
     expect(response.status).toBe(200);
     expect(workerCalls).toBe(1);
     expect(observationCalls).toEqual(["project-feedback-followups"]);

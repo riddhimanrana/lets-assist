@@ -220,3 +220,52 @@ test("hours approval and discovery blockers are supplied to heartbeat policy", a
     expect(h.calls[0].blocked).toBe(true);
   }
 });
+
+test("manual recovery receives a scoped completion only for an acknowledged healthy recurring pass", async () => {
+  const healthy = {
+    checkedProjects: 2,
+    successfulProjects: 2,
+    processedProjects: 1,
+    failedParents: 0,
+    failedProjects: 0,
+    createdOccurrences: 1,
+  };
+  const empty = {
+    checkedProjects: 0,
+    successfulProjects: 0,
+    processedProjects: 0,
+    failedParents: 0,
+    failedProjects: 0,
+    createdOccurrences: 0,
+  };
+  for (const [body, failedPhase, expected] of [
+    [healthy, undefined, "production/completed"],
+    [empty, undefined, "production/empty_queue"],
+    [
+      {
+        ...healthy,
+        successfulProjects: 1,
+        failedParents: 1,
+        failedProjects: 2,
+      },
+      undefined,
+      "unconfirmed",
+    ],
+    [{ ...empty, failedProjects: 1 }, undefined, "unconfirmed"],
+    [{ message: "status", timestamp: "now" }, undefined, "unconfirmed"],
+    [healthy, "finish", "unconfirmed"],
+  ] as const) {
+    const h = harness(failedPhase);
+    const response = await observeWorkerRun(
+      "generate-recurring-projects",
+      async () => Response.json(body),
+      undefined,
+      h.deps,
+      { heartbeatOwner: "manual" },
+    );
+    expect(response.headers.get("x-lets-assist-worker-completion")).toBe(
+      expected,
+    );
+    expect(response.status).toBe(200);
+  }
+});

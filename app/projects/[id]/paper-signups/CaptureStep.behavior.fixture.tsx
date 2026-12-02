@@ -20,6 +20,10 @@ let startedFresh = false;
 const extracted: PaperScanBatchView[] = [];
 const scenario = process.argv[2];
 
+if (scenario !== "before-hydration") {
+  mock.module("@/hooks/useHydrated", () => ({ useHydrated: () => true }));
+}
+
 mock.module("@/components/ui/button", () => ({
   Button: (props: ButtonProps) => {
     buttons.push(props);
@@ -181,7 +185,11 @@ const markup = renderToStaticMarkup(
 const retry = buttons.find((button) =>
   renderToStaticMarkup(<>{button.children}</>).includes("Retry scan"),
 );
-if (scenario === "empty" || scenario === "different-slot") {
+if (scenario === "before-hydration") {
+  assert.ok(retry, "The server should render the saved scan");
+  assert.ok(buttons.length >= 3);
+  assert.ok(buttons.every((button) => button.disabled));
+} else if (scenario === "empty" || scenario === "different-slot") {
   assert.equal(retry, undefined);
   assert.equal(cameraInputs, 1);
   assert.ok(markup.includes("Photograph the sheets"));

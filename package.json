@@ -226,9 +226,10 @@
     "body-parser": "2.4.0",
     "brace-expansion": "5.0.12",
     "browserslist": "4.28.9",
+    "cross-spawn": "7.1.0",
     "deepmerge": "file:./vendor/deepmerge-compat",
     "dompurify": "3.4.17",
-    "engine.io": "6.6.11",
+    "engine.io": "6.6.12",
     "fast-glob": "file:./vendor/fast-glob-compat",
     "fast-uri": "3.1.9",
     "fflate": "0.4.9",
@@ -253,7 +254,7 @@
     "systeminformation": "5.33.16",
     "undici": "7.30.1",
     "uuid": "14.0.1",
-    "ws": "8.21.2",
+    "ws": "8.23.0",
     "zod": "4.6.6",
     "glob": "14.0.6"
   }

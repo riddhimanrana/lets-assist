@@ -26,6 +26,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/generate-recurring-projects",
+      "schedule": "10 1,13 * * *"
+    },
+    {
       "path": "/api/cron/project-feedback-followups",
       "schedule": "17 * * * *"
     },

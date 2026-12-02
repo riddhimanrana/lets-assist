@@ -24,6 +24,7 @@ import {
   PAPER_SCAN_MAX_IMAGES,
   PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE,
 } from "@/lib/ai/paper-signup-schema";
+import { useHydrated } from "@/hooks/useHydrated";
 
 import { createPaperScanBatch, queueOrphanedPaperScanUploads } from "./actions";
 import { CapturePhotoGrid, type PendingPhoto } from "./CapturePhotoGrid";
@@ -74,6 +75,7 @@ export function CaptureStep({
   onUseNewPhotos,
   onExtracted,
 }: CaptureStepProps) {
+  const hydrated = useHydrated();
   const [photos, setPhotos] = useState<PendingPhoto[]>([]);
   const [phase, setPhase] = useState<Phase>({ kind: "collecting" });
   const [pendingCleanup, setPendingCleanup] = useState<PendingCleanup | null>(
@@ -81,6 +83,7 @@ export function CaptureStep({
   );
   const [cleanupBusy, setCleanupBusy] = useState(false);
   const busy = phase.kind !== "collecting" || cleanupBusy;
+  const controlsDisabled = !hydrated || busy;
   const retryBatch =
     existingBatch &&
     paperScanSlotMatches(slot, existingBatch.scheduleId) &&
@@ -441,6 +444,7 @@ export function CaptureStep({
             type="button"
             variant="outline"
             onClick={() => window.location.reload()}
+            disabled={!hydrated}
           >
             Refresh status
           </Button>
@@ -486,7 +490,7 @@ export function CaptureStep({
           <Button
             type="button"
             variant="outline"
-            disabled={busy}
+            disabled={controlsDisabled}
             onClick={onUseNewPhotos}
           >
             Start with new photos
@@ -495,7 +499,8 @@ export function CaptureStep({
         {!retryBatch && (
           <PaperScanCameraInput
             disabled={
-              busy || photos.length >= PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE
+              controlsDisabled ||
+              photos.length >= PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE
             }
             onFiles={addFiles}
           />
@@ -504,7 +509,7 @@ export function CaptureStep({
         {photos.length > 0 && (
           <CapturePhotoGrid
             photos={photos}
-            busy={busy}
+            busy={controlsDisabled}
             roundSize={PAPER_SCAN_MAX_IMAGES}
             onRemove={removePhoto}
           />
@@ -532,14 +537,14 @@ export function CaptureStep({
         )}
       </CardContent>
       <CardFooter className="flex flex-col gap-2 sm:flex-row sm:justify-between">
-        <Button variant="ghost" onClick={onBack} disabled={busy}>
+        <Button variant="ghost" onClick={onBack} disabled={controlsDisabled}>
           <ArrowLeft data-icon="inline-start" aria-hidden="true" />
           Change session
         </Button>
         <Button
           onClick={scan}
           disabled={
-            busy ||
+            controlsDisabled ||
             (!retryBatch && (pendingCleanup !== null || photos.length === 0))
           }
           className="w-full sm:w-auto"
