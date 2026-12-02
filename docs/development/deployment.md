@@ -22,7 +22,7 @@ For an approved manual Preview build of the current Development revision, set
 `LETS_ASSIST_EXPLICIT_DEVELOPMENT_SHA` on that deployment to its full Git SHA.
 The build policy accepts it only for `VERCEL_ENV=preview`, branch `development`,
 and an exact SHA match. It does not change shared project settings or authorize
-Production. The hosted Development acceptance workflow exposes
+Production. The manual CSF maintenance workflow exposes
 `build_current_revision` for this recovery path. Its build job uses the protected
 Production environment's root-project credential because Development's credential
 belongs to the plugin project. The deployment target remains Preview, and the
@@ -82,23 +82,26 @@ migration, disable any still-enabled controls on the prior SHA as well as the
 new SHA and verify publication leases are drained; the migration transaction
 checks every release-control row, not just the publicly served SHA.
 
-Automatic marked Development releases use functional hosted acceptance. The
-existing `[deploy-development]` merge subject selects one exact-SHA Preview and
-one acceptance run; no second marker or performance waiver is required. A manual
-acceptance dispatch can still select `mode: full` for optional 100-session load
-and performance testing. Full runs keep their separate status context and do not
-stand in for the required functional receipt.
+A marked Development merge starts the platform hosted acceptance workflow automatically.
+Its GitHub environment, `platform-acceptance`, allows only the exact
+`development` branch and has no required reviewer. Its two environment secrets
+are the Development Supabase service role and the Vercel automation bypass.
+The publishable key and project reference come from repository configuration.
+It checks the exact Development revision, Vercel deployment, branch alias and
+Supabase Preview, then exercises paper attendance against the hosted app with
+fictional data. Production requires the successful
+`platform-hosted-development-functional` status from that workflow on the
+accepted SHA. The accepted commit must be reachable from Development and the
+release tree must match it. To retry an already deployed current Development
+head, dispatch `platform-hosted-development.yml` from `development` with
+`confirmation=attendance-hosted-development:<Development project ref>`.
+Full platform CI, database replay, live schema
+verification, protected environment review and rollback checks still apply.
 
-Production requires the trusted successful `csf-hosted-development-functional`
-status for the exact accepted SHA. Functional acceptance verifies the deployed
-application and alias, fictional member and officer sessions, attendance/browser
-workflows, persisted staff-view changes, review navigation and browser errors.
-It does not run or attest the 100-session load or performance thresholds. The
-accepted commit must remain Development-reachable, and the release must have the
-identical tree. Trusted quality and database replay CI, schema/catalog checks,
-private release verification, organization access, worker leases, protected
-reviews and recovery remain required. Ordinary CI and hosted functional acceptance
-are separate checks; this policy does not guarantee a fixed release duration.
+Run `CSF hosted Development acceptance` manually for club maintenance, including
+member and officer journeys or the optional 100-session load test. The existing
+club installation, its workers and its data continue to use their own runtime
+controls.
 
 The existing performance-waiver inputs remain compatible for older callers, but
 are no longer needed for normal releases. If supplied, their source-bound reason,

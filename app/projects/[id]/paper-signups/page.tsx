@@ -1,8 +1,8 @@
+import { scanPagesNeedingReview } from "@/lib/projects/paper-signup/scan-warnings";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Card } from "@/components/ui/card";
-import { z } from "zod";
 import { PROJECT_CLIENT_SELECT } from "@/lib/projects/client-projection";
 import { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
@@ -36,7 +36,7 @@ import { REVIEW_ROW_COLUMNS, paperRowView } from "./row-view";
 import {
   batchHistoryHref,
   loadBatchHistoryPage,
-  UNRESOLVED_BATCH_STATUSES,
+  loadAttendanceEntryBatch,
   type BatchHistoryParams,
 } from "./batch-history";
 
@@ -102,7 +102,8 @@ export default async function PaperSignupsPage({
 
   const { user, error: authError } = await getAuthUser();
   if (authError || !user) {
-    redirect(`/login?redirect=/projects/${projectId}/paper-signups`);
+    const target = batchHistoryHref(projectId, queryParams, {});
+    redirect(`/login?redirect=${encodeURIComponent(target)}`);
   }
 
   const supabase = await createClient();
@@ -139,28 +140,8 @@ export default async function PaperSignupsPage({
   }
 
   // The organizer's SELECT policies cover these reads; no admin client needed.
-  let batchQuery = supabase
-    .from("project_paper_scan_batches")
-    .select(
-      "id, schedule_id, status, image_count, extracted_row_count, created_at, input_method",
-    )
-    .eq("project_id", projectId)
-    .in(
-      "status",
-      queryParams.batch
-        ? ["draft", "extracting", "review", "failed", "committed"]
-        : UNRESOLVED_BATCH_STATUSES,
-    )
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(1);
-  if (
-    queryParams.batch &&
-    z.string().uuid().safeParse(queryParams.batch).success
-  )
-    batchQuery = batchQuery.eq("id", queryParams.batch);
-  const { data: batchRow } = await batchQuery.maybeSingle();
-  const [drafts, history] = await Promise.all([
+  const [batchRow, drafts, history] = await Promise.all([
+    loadAttendanceEntryBatch(supabase, projectId, queryParams),
     loadBatchHistoryPage(
       supabase,
       projectId,
@@ -175,6 +156,8 @@ export default async function PaperSignupsPage({
     ),
   ]);
 
+  if (queryParams.batch !== undefined && !batchRow) notFound();
+
   let openBatch: PaperScanBatchView | null = null;
   let rows: PaperScanRowView[] = [];
 
@@ -184,6 +167,9 @@ export default async function PaperSignupsPage({
       scheduleId: batchRow.schedule_id,
       status: batchRow.status as PaperScanBatchView["status"],
       imageCount: batchRow.image_count,
+      pagesNeedingReview: scanPagesNeedingReview(
+        batchRow.extraction_error?.split(",") ?? [],
+      ),
       inputMethod: batchRow.input_method,
     };
 
@@ -208,9 +194,7 @@ export default async function PaperSignupsPage({
   return (
     <>
       <PaperSignupsClient
-        key={
-          typeof queryParams.batch === "string" ? queryParams.batch : "current"
-        }
+        key={queryParams.batch ?? queryParams.mode ?? "current"}
         initialMode={queryParams.mode === "manual" ? "manual" : "scan"}
         projectId={projectId}
         projectTitle={project.title}

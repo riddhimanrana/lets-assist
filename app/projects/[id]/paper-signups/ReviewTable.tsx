@@ -230,6 +230,19 @@ export function ReviewTable({
       : "Missing time";
   return (
     <div className="grid gap-4 pb-6">
+      {!!batch.pagesNeedingReview?.length && (
+        <Alert variant="warning">
+          <AlertTitle>
+            Check {batch.pagesNeedingReview.length === 1 ? "page" : "pages"}{" "}
+            {batch.pagesNeedingReview.join(", ")}
+          </AlertTitle>
+          <AlertDescription>
+            Some attendance on the flagged pages may be missing or unclear.
+            Compare the review with the original sheet
+            {canEdit ? " and add any missed rows before saving." : "."}
+          </AlertDescription>
+        </Alert>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           variant="outline"

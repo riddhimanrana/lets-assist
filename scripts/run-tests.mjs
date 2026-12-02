@@ -8,6 +8,7 @@ import { selectShard, shardFromArguments } from "./ci/test-shards.mjs";
 
 const supportedArguments = new Set([
   "--root-only",
+  "--platform-only",
   "--plugins-only",
   "--private-only",
   "--application-only",
@@ -26,6 +27,7 @@ if (unknownArguments.length > 0) {
 }
 
 const applicationOnly = process.argv.includes("--application-only");
+const platformOnly = process.argv.includes("--platform-only");
 const rootOnly = process.argv.includes("--root-only");
 const pluginsOnly = process.argv.includes("--plugins-only");
 const privateOnly = process.argv.includes("--private-only");
@@ -35,7 +37,8 @@ const shard = shardFromArguments(process.argv.slice(2));
 const listOnly = process.argv.includes("--list");
 if (
   [rootOnly, pluginsOnly, privateOnly, applicationOnly].filter(Boolean).length >
-  1
+    1 ||
+  (platformOnly && (rootOnly || pluginsOnly || privateOnly))
 ) {
   throw new Error("Test scope arguments cannot be combined.");
 }
@@ -157,7 +160,9 @@ const ordinaryRootFiles = remainingRootFiles.filter(
 let discoveredPluginFiles = (
   await fg(testFilePatterns, {
     cwd: process.cwd(),
-    ignore: sharedDiscoveryIgnore,
+    ignore: platformOnly
+      ? [...sharedDiscoveryIgnore, "lib/plugins/private/**"]
+      : sharedDiscoveryIgnore,
     onlyFiles: true,
     unique: true,
   })

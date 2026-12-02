@@ -8,7 +8,9 @@ Use the narrowest focused regression first, then expand to the appropriate gate.
 
 1. While coding, run the focused regression for the behavior you changed. Add the relevant static check when the change affects types, lint rules, formatting, dependencies, migrations, or agent configuration.
 2. Before updating the integration pull request, run all focused checks for that deliverable locally. `bun run ci:preflight` runs the pull request gate's own steps on your machine, and `bun run ci:pins` reports every hand-maintained pin that is out of date. The hosted pull-request `ci-gate` remains short and deterministic. See [CI pipeline](ci-pipeline.md).
-3. After the coherent candidate is integrated, dispatch `Code quality` once. That manual run owns the full tests, production build, isolated database replay, scale checks, and browser suites used by release verification.
+3. After the coherent candidate is integrated, dispatch `Code quality` once. That manual run owns the full tests, production build, isolated database replay, and platform browser suites used by release verification.
+
+For club-specific maintenance, dispatch `Code quality` with `csf_maintenance` enabled. Run the separate manual CSF hosted workflow when a club change needs hosted member or officer verification.
 
 Do not use a new pull request as a retry mechanism. Fix a failed local or hosted check on the same branch and update the same pull request.
 
@@ -43,7 +45,7 @@ The orchestrator keeps safety-sensitive groups explicit, discovers all remaining
 - `bun run source:check:organization`
 - `bun run agent:check`
 
-The pull-request gate runs these static checks, seed safety, dependency audits for every independent lockfile, plugin contract validation, and CI tooling tests. Application changes run root application and embedded plugin unit tests through `bun run test:affected <base-sha>`. Tooling, configuration, dependency, or gitlink changes run every unit group, including harness contracts. Documentation-only changes skip that unit pass. Selection is conservative because filesystem and subprocess contracts are not visible in an import graph. The existing runner still isolates global module mocks.
+The pull-request gate runs these static checks, seed safety, dependency audits for every independent lockfile, plugin contract validation, and CI tooling tests. Application changes run platform application and host-plugin unit tests through `bun run test:affected <base-sha>`. Tooling, configuration and dependency changes also exercise the platform harness contracts. Changes to the private gitlink or club-specific test tooling include private unit tests. Documentation-only changes skip that unit pass. Selection is conservative because filesystem and subprocess contracts are not visible in an import graph. The existing runner still isolates global module mocks.
 
 `bun run security:audit` audits all dependencies in the root, standalone SDK, and every private package without installing or running package scripts. It requires the exact initialized private checkout. The daily `Dependency security` workflow scans both protected branches even when no pull requests are open. An advisory or registry failure blocks the audit; there are no ignored advisories. See [dependency security](dependency-security.md) for the patch rationale and open upstream blocker.
 

@@ -1,5 +1,37 @@
 # Repository cleanup register
 
+## Product walkthrough, November 30, 2026
+
+| Finding                                                                                                                  | Local verification                                                                                                                                                                                                 | Hosted status                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| QA-20261130-RECURRENCE (P1). A transient lookup or insert failure could permanently skip one occurrence.                 | Two-run worker tests cover recovery and isolation between series. Create and edit controls use the same numeric limits as schedule validation. Previously missing occurrences have not been reconciled.            | Production accepted an unlisted recurring parent. Worker recovery awaits deployment.                     |
+| QA-20261130-SCAN (P2). An unreadable batch blocked replacement photos, and a partially readable batch hid page warnings. | Scan regressions cover replacement, page warnings, preview fallback and resource cleanup. The isolated attendance journey passed through photo selection, hours publication, export, correction and guest linking. | Production OCR read a fictional volunteer and visit into review. Recovery and warnings await deployment. |
+| QA-20261130-LOGIN (P2). Signed-in login links lost their project or invitation destination.                              | Request tests exercise the proxy and the login page retains destination validation.                                                                                                                                | Hosted verification of the repair is pending.                                                            |
+| QA-20261130-LANDING (P2). Three navigation links exposed button semantics.                                               | All 14 landing browser checks passed at 390 and 1440 px.                                                                                                                                                           | On the prior Production app, 12 passed and the link-role check failed at both widths.                    |
+
+Production walkthroughs also covered signup, inbox verification, login, onboarding, account preferences, a saved dashboard goal, project visibility and recurrence controls, A4 attendance printing, OCR, and reopening the review. A signed-in coordinator could reproduce one additional P2 defect: choosing manual entry with an unfinished scan reopened that scan. Explicit scan and manual entry must start with session selection, while a saved batch link must reopen its exact batch. The live QA project remained unlisted and its fictional attendance rows stayed uncredited. Automatic creation of the next occurrence has not been observed in Production.
+
+## Dependency advisories, November 17, 2026
+
+`DEPS-NEXT-PICOMATCH-20261117`, P1, dependency security, fixed locally,
+release pending. New Next.js (GHSA-mfr8-8qww-v76h, GHSA-vc7v-qv4w-wrv8) and
+picomatch (GHSA-fc5q-39xc-vjpf, no upstream fix) advisories failed every
+dependency audit and blocked all pull requests. Next.js moves to 16.4.5 and
+both graphs install the vendored picomatch repair; see
+[dependency security](dependency-security.md#november-17-advisories). The
+private repair merges first, then the root gitlink moves to it.
+
+## Organization admin discovery, November 17, 2026
+
+`QA-20261117-ADMIN-UNLISTED`, P2, fixed locally, release pending. The
+QA-20261112-UNLISTED repair hid unlisted projects from every organization page
+viewer, including that organization's own admins and staff, so a new
+organization whose projects were all unlisted showed no projects to the people
+who run it. Admins and staff now see their organization's published unlisted
+projects; ordinary members keep the link-only contract (Troop 941's member
+opt-in is unchanged) and nonmembers stay public-only. Caller RLS still controls
+direct access. Focused regressions: `organization-project-read.test.ts`.
+
 ## Current testing report release status, November 13, 2026
 
 | Area                 | Deployed and verified                                                                                                                                                                                                                                              | Remaining work                                                                                                                                                                                                                                                                                                                                                                   |

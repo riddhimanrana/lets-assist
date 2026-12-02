@@ -127,7 +127,7 @@ for publication and deployment.
 - Check for an existing branch or pull request for the same deliverable before creating one. Put review fixes and failing-check repairs in that branch and pull request.
 - During implementation, run the narrowest test that proves the changed behavior, plus the static checks affected by the change. Record the command and result before switching scope.
 - Pull requests run the short `ci-gate`: repository policy, dependency audit, formatting, seed safety, lint, plugin contracts, type checking, and CI tooling tests. They do not run the isolated database or browser suites.
-- Run `Code quality` manually once for the integrated release candidate. Reusable Production preflight calls run the same full tests, build, isolated database replay, scale checks, and browser suites.
+- Run `Code quality` manually once for the integrated release candidate. Reusable Production preflight calls run the same full tests, build, isolated database replay, and platform browser suites.
 - Treat a failed check as work on the current deliverable. Diagnose it and update the same pull request. Create another pull request only for an independent product or release boundary.
 - Use subagents only for independent work that can proceed in parallel. Give each one an owned path or question, and keep integration ownership in the parent task.
 

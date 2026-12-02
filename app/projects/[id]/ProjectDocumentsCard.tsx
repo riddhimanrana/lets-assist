@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ProjectDocument } from "@/types";
 import { formatBytes } from "@/lib/utils";
+import { useHydrated } from "@/hooks/useHydrated";
 
 const getFileIcon = (type: string) => {
   if (type.includes("pdf")) return <FileText className="size-4" />;
@@ -45,6 +46,7 @@ export function ProjectDocumentsCard({
   documents: ProjectDocument[];
   onPreview: (url: string, fileName: string, fileType: string) => void;
 }) {
+  const hydrated = useHydrated();
   return (
     <Card>
       <CardHeader>
@@ -75,6 +77,7 @@ export function ProjectDocumentsCard({
                     variant="ghost"
                     size="icon"
                     aria-label={`Preview ${doc.name}`}
+                    disabled={!hydrated}
                     onClick={() => onPreview(doc.url, doc.name, doc.type)}
                   >
                     <Eye aria-hidden="true" />
@@ -84,6 +87,7 @@ export function ProjectDocumentsCard({
                   variant="ghost"
                   size="icon"
                   aria-label={`Download ${doc.name}`}
+                  disabled={!hydrated}
                   onClick={() => downloadFile(doc.url, doc.name)}
                 >
                   <Download aria-hidden="true" />

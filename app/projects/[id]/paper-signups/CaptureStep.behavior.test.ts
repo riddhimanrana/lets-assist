@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 for (const [scenario, description] of [
+  ["before-hydration", "saved scan controls wait for their click handlers"],
   [
     "oneTime-alias",
     "saved one-time alias retries its existing batch and preserves its session ID",
@@ -30,6 +31,10 @@ for (const [scenario, description] of [
   [
     "refused",
     "failed retry refreshes durable state and retains registered photos",
+  ],
+  [
+    "partial",
+    "partial scans carry distinct one-based page warnings into review",
   ],
   ["empty", "batch without saved photos still offers photo capture"],
   [

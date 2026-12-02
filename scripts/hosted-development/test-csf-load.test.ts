@@ -13,6 +13,21 @@ const workflow = readFileSync(
   ),
   "utf8",
 );
+const platformWorkflow = readFileSync(
+  new URL(
+    "../../.github/workflows/platform-hosted-development.yml",
+    import.meta.url,
+  ),
+  "utf8",
+);
+const vercelPreview = readFileSync(
+  new URL("./verify-vercel-preview.sh", import.meta.url),
+  "utf8",
+);
+const supabasePreview = readFileSync(
+  new URL("./verify-supabase-preview.sh", import.meta.url),
+  "utf8",
+);
 const aliasVerifier = readFileSync(
   new URL("./verify-vercel-alias.sh", import.meta.url),
   "utf8",
@@ -34,7 +49,8 @@ type HostedWorkflow = {
     {
       if: string;
       environment: string;
-      needs: string[];
+      needs: string;
+      env: Record<string, string>;
       steps: WorkflowStep[];
     }
   >;
@@ -44,20 +60,24 @@ function assertHostedAttendanceBoundary(config: HostedWorkflow) {
   expect(Object.keys(config.on).sort()).toEqual(["push", "workflow_dispatch"]);
   expect(config.on.push.branches).toEqual(["development"]);
   const job = config.jobs["hosted-acceptance"];
-  expect(job.environment).toBe("development");
-  expect(job.needs).toEqual(["release-selection", "preview-build"]);
+  expect(job.environment).toBe("platform-acceptance");
+  expect(job.needs).toBe("release-selection");
+  expect(job.env.ACCEPTED_SHA).toBe("${{ github.sha }}");
+  expect(job.env.DEPLOYED_APP_SHA).toBe("${{ github.sha }}");
+  expect(job.env.ACCEPTANCE_CONTEXT).toBe(
+    "platform-hosted-development-functional",
+  );
   expect(job.if.replace(/\s+/gu, " ").trim()).toBe(
-    "always() && !cancelled() && github.ref == 'refs/heads/development' && needs.release-selection.outputs.should_run == 'true' && (needs.preview-build.result == 'success' || needs.preview-build.result == 'skipped')",
+    "github.ref == 'refs/heads/development' && needs.release-selection.outputs.should_run == 'true'",
   );
   expect(job.steps[0].with?.ref).toBe("${{ env.ACCEPTED_SHA }}");
   expect(job.steps[0].with?.["fetch-depth"]).toBe(0);
   const guardNames = [
     "Verify exact Development head and confirmation",
-    "Verify unchanged application before build reuse",
+    "Require successful Vercel deployment for the SHA",
     "Require successful Supabase Development preview for the SHA",
     "Verify the Development branch domain before acceptance",
     "Preflight hosted acceptance configuration",
-    "Provision the fixed synthetic CSF fixture",
     "Run guarded hosted attendance acceptance",
   ];
   let previousIndex = 0;
@@ -75,7 +95,7 @@ function assertHostedAttendanceBoundary(config: HostedWorkflow) {
   expect(verify.name).toBe(guardNames[0]);
   expect(verify.run).toContain("set -euo pipefail");
   expect(verify.run).toContain(
-    '"${CONFIRMATION}" != "load-hosted-development:${DEVELOPMENT_PROJECT_REF}"',
+    '"${CONFIRMATION}" != "attendance-hosted-development:${DEVELOPMENT_PROJECT_REF}"',
   );
   expect(verify.run).toContain(
     '"$(git rev-parse HEAD)" != "${ACCEPTED_SHA}" || "$(git rev-parse "origin/development")" != "${ACCEPTED_SHA}"',
@@ -137,7 +157,7 @@ test("attendance secret exception rejects weakened Development gates", () => {
     },
   ];
   for (const weaken of cases) {
-    const config: HostedWorkflow = parse(workflow);
+    const config: HostedWorkflow = parse(platformWorkflow);
     weaken(config);
     expect(() => assertHostedAttendanceBoundary(config)).toThrow();
   }
@@ -379,27 +399,36 @@ describe("hosted CSF load acceptance", () => {
     const hostedJob = workflow.slice(workflow.indexOf("  hosted-acceptance:"));
     expect(hostedJob).toContain("    permissions:\n      checks: read");
     expect(hostedJob).toContain("      statuses: write");
-    expect(workflow).toContain("push:");
-    expect(workflow).toContain("isDevelopmentReleaseCommitMessage");
-    expect(workflow).toContain("needs: [release-selection, preview-build]");
+    expect(Object.keys(parse(workflow).on)).toEqual(["workflow_dispatch"]);
+    expect(workflow).toContain("needs: preview-build");
     expect(workflow).toContain("environment: development");
     expect(workflow).not.toContain("core.getIDToken()");
     expect(workflow).not.toContain("VERCEL_TRUSTED_OIDC_TOKEN");
     expect(workflow).toContain("bun run csf:test:hosted:load");
     expect(workflow).toContain("csf-hosted-development-acceptance");
-    expect(workflow).toContain("commits/${DEPLOYED_APP_SHA}/status");
-    expect(workflow).toContain('.context == "Vercel" and .state == "success"');
-    expect(workflow).toContain(
+    for (const pipeline of [workflow, platformWorkflow]) {
+      expect(pipeline).toContain(
+        "run: bash scripts/hosted-development/verify-vercel-preview.sh",
+      );
+      expect(pipeline).toContain(
+        "run: bash scripts/hosted-development/verify-supabase-preview.sh",
+      );
+    }
+    expect(vercelPreview).toContain("commits/${DEPLOYED_APP_SHA}/status");
+    expect(vercelPreview).toContain('.context == "Vercel"');
+    expect(supabasePreview).toContain(
       "commits/${DEPLOYED_APP_SHA}/check-runs?filter=all&per_page=100",
     );
-    expect(workflow).toContain('.name == "Supabase Preview"');
-    expect(workflow).toContain('.app.slug == "supabase"');
-    expect(workflow).toContain(
+    expect(supabasePreview).toContain('.name == "Supabase Preview"');
+    expect(supabasePreview).toContain('.app.slug == "supabase"');
+    expect(supabasePreview).toContain(
       'expected_details_url="https://supabase.com/dashboard/project/${DEVELOPMENT_PROJECT_REF}"',
     );
-    expect(workflow).toContain('[[ -z "${DEVELOPMENT_PROJECT_REF:-}" ]]');
-    expect(workflow).toContain(".details_url == $expected_details_url");
-    expect(workflow).toContain(
+    expect(supabasePreview).toContain(
+      '[[ -z "${DEVELOPMENT_PROJECT_REF:-}" ]]',
+    );
+    expect(supabasePreview).toContain(".details_url == $expected_details_url");
+    expect(supabasePreview).toContain(
       '.status == "completed" and .conclusion == "success"',
     );
     const previewStep = workflow.slice(
@@ -430,7 +459,6 @@ describe("hosted CSF load acceptance", () => {
     ]);
     const allowedDatabaseSteps = new Set([
       "hosted-acceptance/Provision the fixed synthetic CSF fixture",
-      "hosted-acceptance/Run guarded hosted attendance acceptance",
       "development-cutover/Run fixed Development coordinator",
     ]);
     const foundProviderSteps: string[] = [];
@@ -454,7 +482,7 @@ describe("hosted CSF load acceptance", () => {
     }
     expect(foundProviderSteps.sort()).toEqual([...allowedProviderSteps].sort());
     expect(foundDatabaseSteps.sort()).toEqual([...allowedDatabaseSteps].sort());
-    assertHostedAttendanceBoundary(parse(workflow));
+    assertHostedAttendanceBoundary(parse(platformWorkflow));
     expect(jobs["development-cutover"].environment).toBe("development");
     expect(jobs["development-cutover"].if).toBe(
       "github.event_name == 'workflow_dispatch' && inputs.cutover_phase != 'none' && inputs.cutover_phase != ''",
@@ -567,7 +595,7 @@ describe("hosted CSF load acceptance", () => {
       hostedJob.match(
         /VERCEL_AUTOMATION_BYPASS_SECRET: \$\{\{ secrets\.VERCEL_AUTOMATION_BYPASS_SECRET \}\}/gu,
       ) ?? [],
-    ).toHaveLength(4);
+    ).toHaveLength(3);
     expect(provisionStep).not.toContain("VERCEL_AUTOMATION_BYPASS_SECRET");
     expect(
       workflow.slice(
@@ -577,23 +605,7 @@ describe("hosted CSF load acceptance", () => {
     ).not.toContain(
       "SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}",
     );
-    const attendanceStart = workflow.indexOf(
-      "- name: Run guarded hosted attendance acceptance",
-    );
-    expect(attendanceStart).toBeGreaterThan(provisionStepEnd);
-    expect(attendanceStart).toBeLessThan(hostedLoadStepStart);
-    const attendanceStep = workflow.slice(attendanceStart, hostedLoadStepStart);
-    expect(attendanceStep).toContain("playwright.attendance-hosted.config.ts");
-    expect(attendanceStep).toContain('ATTENDANCE_HOSTED_DEVELOPMENT: "1"');
-    expect(attendanceStep).toContain(
-      "attendance-hosted-development:${{ vars.CSF_DEVELOPMENT_SUPABASE_PROJECT_REF }}",
-    );
-    expect(attendanceStep).toContain(
-      "SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}",
-    );
-    expect(workflow.slice(provisionStepEnd, attendanceStart)).not.toContain(
-      "SUPABASE_SERVICE_ROLE_KEY",
-    );
+    expect(workflow).not.toContain("playwright.attendance-hosted.config.ts");
     expect(hostedLoadStep).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
     expect(workflow.slice(hostedLoadStepEnd)).not.toContain(
       "SUPABASE_SERVICE_ROLE_KEY",
@@ -641,4 +653,71 @@ test("functional release mode keeps deployment fences and uses a separate receip
   expect(source).toContain(
     "result.ok = passesHostedFunctionalAcceptance(result)",
   );
+});
+
+test("platform acceptance runs only platform checks on the exact served revision", () => {
+  const config = parse(platformWorkflow);
+  assertHostedAttendanceBoundary(config);
+  expect(platformWorkflow).not.toMatch(
+    /csf:provision|csf:test|CSF_HOSTED_LOAD/u,
+  );
+  expect(Object.keys(config.jobs).sort()).toEqual([
+    "hosted-acceptance",
+    "release-selection",
+  ]);
+  expect(config.permissions).toEqual({ contents: "read" });
+  const job = config.jobs["hosted-acceptance"];
+  expect(config.concurrency).toBeUndefined();
+  expect(job.concurrency).toEqual({
+    group: "csf-hosted-development-acceptance",
+    queue: "max",
+    "cancel-in-progress": false,
+  });
+  expect(parse(workflow).concurrency).toEqual(job.concurrency);
+  const membership = parse(
+    readFileSync(
+      new URL(
+        "../../.github/workflows/deploy-membership-display.yml",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  expect(
+    Object.values(membership.jobs)
+      .filter(
+        (other) =>
+          (other as { concurrency?: { group: string } }).concurrency?.group ===
+          job.concurrency.group,
+      )
+      .map((other) => (other as { concurrency: unknown }).concurrency),
+  ).toEqual([job.concurrency]);
+  expect(job.permissions).toEqual({
+    checks: "read",
+    contents: "read",
+    statuses: "write",
+  });
+  const roles = job.steps.filter((step: WorkflowStep) =>
+    Object.values(step.env ?? {}).includes(
+      "${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}",
+    ),
+  );
+  expect(roles.map((step: WorkflowStep) => step.name)).toEqual([
+    "Run guarded hosted attendance acceptance",
+  ]);
+  const ordered = [
+    "Publish pending acceptance status",
+    "Require successful Vercel deployment for the SHA",
+    "Require successful Supabase Development preview for the SHA",
+    "Verify the Development branch domain before acceptance",
+    "Run guarded hosted attendance acceptance",
+    "Verify the Development branch domain after acceptance",
+    "Recheck Development head",
+    "Publish successful acceptance status",
+  ];
+  expect(
+    job.steps
+      .map((step: WorkflowStep) => step.name)
+      .filter((name: string) => ordered.includes(name)),
+  ).toEqual(ordered);
 });

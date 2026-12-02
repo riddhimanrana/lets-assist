@@ -752,10 +752,18 @@ test.describe("expired email verification recovery", () => {
       expect(expired.searchParams.get("email")).toBe(recoveryEmail);
       expect(expired.searchParams.get("redirectAfterAuth")).toBe(connectPath);
       await expect(
-        page.getByText("Verification link no longer works", { exact: true }),
+        page.getByRole("heading", {
+          level: 1,
+          name: "Request a new verification link",
+          exact: true,
+        }),
       ).toHaveCount(1);
       await expect(
-        page.getByText("Verification link no longer works", { exact: true }),
+        page.getByRole("heading", {
+          level: 1,
+          name: "Request a new verification link",
+          exact: true,
+        }),
       ).toBeVisible();
       await expect(
         page.getByRole("button", {
@@ -883,16 +891,23 @@ test.describe("expired email verification recovery", () => {
     );
     await page.waitForURL((url) => url.pathname === "/auth/email-expired");
     await expect(
-      page.getByText("Verification link no longer works", { exact: true }),
+      page.getByRole("heading", {
+        level: 1,
+        name: "Continue to sign in",
+        exact: true,
+      }),
     ).toHaveCount(1);
     await expect(
-      page.getByText("Verification link no longer works", { exact: true }),
+      page.getByRole("heading", {
+        level: 1,
+        name: "Continue to sign in",
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
-      page.getByText(
-        "The link does not include an email address. Sign in with the account you used to join.",
-        { exact: true },
-      ),
+      page.getByText("Sign in with the account you used to join.", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /Resend/i })).toHaveCount(0);
     await expect(

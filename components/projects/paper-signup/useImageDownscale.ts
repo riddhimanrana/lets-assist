@@ -52,6 +52,28 @@ async function decodeWithOrientation(
   });
 }
 
+export async function drawPaperPhotoPreview(
+  file: File,
+  canvas: HTMLCanvasElement,
+  signal: AbortSignal,
+) {
+  const source = await decodeWithOrientation(file);
+  try {
+    if (signal.aborted) return;
+    const width = "naturalWidth" in source ? source.naturalWidth : source.width;
+    const height =
+      "naturalHeight" in source ? source.naturalHeight : source.height;
+    const scale = Math.min(1, 800 / Math.max(width, height));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Preview unavailable");
+    context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  } finally {
+    if ("close" in source) source.close();
+  }
+}
+
 async function encodeCanvas(
   source: ImageBitmap | HTMLImageElement,
   width: number,

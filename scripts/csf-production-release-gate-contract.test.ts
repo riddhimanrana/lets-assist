@@ -18,6 +18,10 @@ const hostedDevelopmentWorkflow = readFileSync(
   ),
   "utf8",
 );
+const platformHostedWorkflow = readFileSync(
+  join(repositoryRoot, ".github/workflows/platform-hosted-development.yml"),
+  "utf8",
+);
 const productionRecoveryWorkflow = readFileSync(
   join(repositoryRoot, ".github/workflows/production-release-recovery.yml"),
   "utf8",
@@ -134,7 +138,15 @@ describe("CSF Production release preflight", () => {
       {
         source: hostedDevelopmentWorkflow,
         counts: {
-          "actions/checkout": 4,
+          "actions/checkout": 3,
+          "oven-sh/setup-bun": 1,
+          "supabase/setup-cli": 0,
+        },
+      },
+      {
+        source: platformHostedWorkflow,
+        counts: {
+          "actions/checkout": 2,
           "oven-sh/setup-bun": 1,
           "supabase/setup-cli": 0,
         },
@@ -181,7 +193,7 @@ describe("CSF Production release preflight", () => {
   });
 
   test("the confirmed Production workflow verifies successful full CI evidence", () => {
-    const preflight = jobBlock(deploymentWorkflow, "csf-release-gates");
+    const preflight = jobBlock(deploymentWorkflow, "platform-release-gates");
 
     expect(ciWorkflow).toContain("  workflow_call:");
     expect(preflight).toContain(
@@ -1042,7 +1054,7 @@ describe("CSF Production release preflight", () => {
       "schema-release-ci-evidence.mjs --source-only",
     );
     expect(acceptance).toContain(
-      'select(.context == "csf-hosted-development-functional")',
+      'select(.context == "platform-hosted-development-functional")',
     );
     expect(acceptance).toContain("gh api --paginate");
     expect(acceptance).toContain("jq -s");
@@ -1058,7 +1070,7 @@ describe("CSF Production release preflight", () => {
     );
     expect(acceptance).toContain("actions/runs/${run_id}");
     expect(acceptance).toContain(
-      '.path == ".github/workflows/csf-hosted-development-acceptance.yml"',
+      '.path == ".github/workflows/platform-hosted-development.yml"',
     );
     expect(acceptance).toContain(".head_sha == $sha");
     expect(acceptance).toContain('.head_branch == "development"');
@@ -1068,7 +1080,7 @@ describe("CSF Production release preflight", () => {
     expect(acceptance).toContain('.conclusion == "success"');
   });
 
-  test("the reusable preflight includes root, plugin, build, scale, and browser gates", () => {
+  test("the reusable preflight requires platform units, host contracts, build, database and browser gates", () => {
     // Each gate runs in its own job. The two checks release verification reads
     // (full-quality and db-replay-validation) need every one of those jobs and
     // fail unless each succeeded, so the preflight still requires all of them.
@@ -1078,11 +1090,11 @@ describe("CSF Production release preflight", () => {
     const replay = jobBlock(ciWorkflow, "db-replay-validation");
 
     expect(jobBlock(ciWorkflow, "unit")).toContain(
-      `- name: Root and plugin tests\n        if: ${full}\n        run: bun run test --shard=`,
+      `- name: Platform and host plugin tests\n        if: ${full}\n        run: bun run test --platform-only --shard=`,
     );
     expect(jobBlock(ciWorkflow, "build")).toContain("run: bun run build");
     expect(jobBlock(ciWorkflow, "static")).toContain(
-      `- name: Check independent plugin applications\n        if: ${full}\n        run: bun run plugin:apps:check\n`,
+      "- name: Check private application contracts\n        run: bun run plugin:apps:contract\n",
     );
     expect(quality).toContain("'pr-quality' || 'full-quality'");
     expect(quality).toContain("      - static\n      - unit\n      - build\n");
@@ -1091,11 +1103,10 @@ describe("CSF Production release preflight", () => {
     }
 
     const database = jobBlock(ciWorkflow, "database");
-    expect(database).toContain("run: bun run csf:test:workflows");
-    expect(database).toContain("bun run csf:test:scale");
-    expect(database).toContain("bun run csf:test:import:scale");
+    expect(database).toContain("supabase test db");
+    expect(database).toContain("bun run db:test:hours-concurrency");
     expect(jobBlock(ciWorkflow, "browser")).toContain(
-      "run: bun run csf:test:e2e",
+      "run: bun run test:e2e:platform",
     );
     expect(replay).toContain("    name: db-replay-validation\n");
     expect(replay).toContain("      - database\n      - browser\n");

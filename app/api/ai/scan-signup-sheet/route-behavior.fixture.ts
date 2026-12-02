@@ -527,6 +527,7 @@ if (scenario.startsWith("revoked-")) {
   const response = await scan();
   assert.equal(response.status, 200);
   assert.deepEqual((await response.json()).warnings, ["image_2_unreadable"]);
+  assert.equal(batch.extraction_error, "image_2_unreadable");
   assert.equal(batch.status, "review");
   assert.equal(tables.project_paper_scan_rows.length, 1);
   assert.equal(tables.project_paper_scan_rows[0].image_id, first.id);

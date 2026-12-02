@@ -5,6 +5,7 @@ import {
   UNRESOLVED_BATCH_STATUSES,
   batchHistoryHref,
   loadBatchHistoryPage,
+  loadAttendanceEntryBatch,
   readBatchHistoryCursor,
   type BatchHistoryRow,
 } from "./batch-history";
@@ -45,7 +46,8 @@ function fixture(rows: StoredRow[], fail = false) {
           let selected = rows.filter(
             (item) =>
               `eq.${item.project_id}` === params.get("project_id") &&
-              statuses.includes(item.status),
+              statuses.includes(item.status) &&
+              (!params.has("id") || params.get("id") === `eq.${item.id}`),
           );
           selected.sort(
             (a, b) =>
@@ -192,16 +194,47 @@ test("query failures do not masquerade as an empty draft list", async () => {
 test("page authorizes before discovery and retains explicit batch scope and active edit key", async () => {
   const source = await Bun.file(new URL("./page.tsx", import.meta.url)).text();
   expect(source.indexOf("!canManageProjectAccess({")).toBeLessThan(
-    source.indexOf("const [drafts, history] = await Promise.all"),
-  );
-  expect(source).toContain('.eq("project_id", projectId)');
-  expect(source).toContain(
-    'batchQuery = batchQuery.eq("id", queryParams.batch)',
+    source.indexOf(
+      "loadAttendanceEntryBatch(supabase, projectId, queryParams)",
+    ),
   );
   expect(source).toContain(
-    'typeof queryParams.batch === "string" ? queryParams.batch : "current"',
+    'key={queryParams.batch ?? queryParams.mode ?? "current"}',
   );
   expect(source).toContain('aria-label="Saved attendance batches"');
   expect(source).toContain('title: "Unfinished attendance drafts"');
   expect(source).toContain('title: "Saved attendance history"');
+});
+
+test("new manual and photo entries always begin at session selection", async () => {
+  const { client, requests } = fixture([row(1, "review"), row(2, "failed")]);
+  for (const mode of ["scan", "manual"]) {
+    expect(
+      await loadAttendanceEntryBatch(client, projectId, { mode }),
+    ).toBeNull();
+  }
+  expect(requests).toHaveLength(0);
+});
+
+test("ordinary entry resumes the latest unresolved draft and explicit links open only their project batch", async () => {
+  const draft = row(1, "review");
+  const completed = row(3, "committed");
+  const other = row(4, "review", otherProjectId);
+  const { client } = fixture([draft, completed, other]);
+  expect((await loadAttendanceEntryBatch(client, projectId, {}))?.id).toBe(
+    draft.id,
+  );
+  expect(
+    (
+      await loadAttendanceEntryBatch(client, projectId, {
+        mode: "scan",
+        batch: completed.id,
+      })
+    )?.id,
+  ).toBe(completed.id);
+  for (const batch of [other.id, "invalid", ""]) {
+    expect(
+      await loadAttendanceEntryBatch(client, projectId, { batch }),
+    ).toBeNull();
+  }
 });

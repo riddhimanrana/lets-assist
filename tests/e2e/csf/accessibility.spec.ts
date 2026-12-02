@@ -172,36 +172,38 @@ test.describe("DVHS CSF accessibility acceptance", () => {
     });
   }
 
-  test("the login form is reachable and ordered for keyboard-only use", async ({
-    page,
-  }) => {
-    const failures = watchBrowserFailures(page);
-    await page.goto("/login");
-    const main = page.getByRole("main");
-    await expect(main.locator('form[data-hydrated="true"]')).toBeVisible();
-    await expect(
-      main.getByText("Secure check ready", { exact: true }),
-    ).toBeVisible();
+  test(
+    "the login form is reachable and ordered for keyboard-only use",
+    { tag: "@platform" },
+    async ({ page }) => {
+      const failures = watchBrowserFailures(page);
+      await page.goto("/login");
+      const main = page.getByRole("main");
+      await expect(main.locator('form[data-hydrated="true"]')).toBeVisible();
+      await expect(
+        main.getByText("Secure check ready", { exact: true }),
+      ).toBeVisible();
 
-    const email = main.getByRole("textbox", { name: "Email" });
-    const password = main.getByLabel("Password");
-    const login = main.getByRole("button", { name: "Login", exact: true });
+      const email = main.getByRole("textbox", { name: "Email" });
+      const password = main.getByLabel("Password");
+      const login = main.getByRole("button", { name: "Login", exact: true });
 
-    // Forward traversal reaches every control of the real form in reading
-    // order: Email, then Password, then the Login action.
-    await pressTabUntil(page, email, "the Email field");
-    await expect(email).toBeFocused();
-    await pressTabUntil(page, password, "the Password field");
-    await expect(password).toBeFocused();
-    await pressTabUntil(page, login, "the Login button");
-    await expect(login).toBeFocused();
+      // Forward traversal reaches every control of the real form in reading
+      // order: Email, then Password, then the Login action.
+      await pressTabUntil(page, email, "the Email field");
+      await expect(email).toBeFocused();
+      await pressTabUntil(page, password, "the Password field");
+      await expect(password).toBeFocused();
+      await pressTabUntil(page, login, "the Login button");
+      await expect(login).toBeFocused();
 
-    // Reverse traversal returns along the same order.
-    await page.keyboard.press("Shift+Tab");
-    await expect(password).toBeFocused();
+      // Reverse traversal returns along the same order.
+      await page.keyboard.press("Shift+Tab");
+      await expect(password).toBeFocused();
 
-    expectNoBrowserFailures(failures);
-  });
+      expectNoBrowserFailures(failures);
+    },
+  );
 
   test("keyboard activation opens the submission dialog and restores focus", async ({
     page,
@@ -349,32 +351,34 @@ test.describe("DVHS CSF accessibility acceptance", () => {
     expectNoBrowserFailures(failures);
   });
 
-  test("reduced motion disables the landing hero animation in the browser", async ({
-    page,
-  }) => {
-    // Non-vacuous baseline first: with full motion the hero letters really
-    // animate, so the reduced-motion assertion cannot pass by absence.
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/", { waitUntil: "domcontentloaded" });
-    const heading = page.getByRole("heading", {
-      level: 1,
-      name: "The modern way to do volunteering",
-    });
-    await expect(heading).toBeVisible();
-    const letters = heading.locator(".la-hero-letter");
-    await expect(letters.first()).toBeAttached();
-    await expect(letters.first()).toHaveCSS(
-      "animation-name",
-      "la-hero-letter-in",
-    );
-    await expect(letters.first()).not.toHaveCSS("animation-duration", "0s");
+  test(
+    "reduced motion disables the landing hero animation in the browser",
+    { tag: "@platform" },
+    async ({ page }) => {
+      // Non-vacuous baseline first: with full motion the hero letters really
+      // animate, so the reduced-motion assertion cannot pass by absence.
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      const heading = page.getByRole("heading", {
+        level: 1,
+        name: "The modern way to do volunteering",
+      });
+      await expect(heading).toBeVisible();
+      const letters = heading.locator(".la-hero-letter");
+      await expect(letters.first()).toBeAttached();
+      await expect(letters.first()).toHaveCSS(
+        "animation-name",
+        "la-hero-letter-in",
+      );
+      await expect(letters.first()).not.toHaveCSS("animation-duration", "0s");
 
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(heading).toBeVisible();
-    await expect(letters.first()).toBeAttached();
-    await expect(letters.first()).toHaveCSS("animation-name", "none");
-    await expect(letters.first()).toHaveCSS("opacity", "1");
-    await expect(letters.first()).toHaveCSS("transform", "none");
-  });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(heading).toBeVisible();
+      await expect(letters.first()).toBeAttached();
+      await expect(letters.first()).toHaveCSS("animation-name", "none");
+      await expect(letters.first()).toHaveCSS("opacity", "1");
+      await expect(letters.first()).toHaveCSS("transform", "none");
+    },
+  );
 });

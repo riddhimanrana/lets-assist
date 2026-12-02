@@ -157,7 +157,7 @@ describe("Vercel build policy", () => {
       ignoreCommand?: string;
     };
     const acceptance = readRepositoryFile(
-      ".github/workflows/csf-hosted-development-acceptance.yml",
+      ".github/workflows/platform-hosted-development.yml",
     );
     const deploymentGuide = readRepositoryFile(
       "docs/development/deployment.md",

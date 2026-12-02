@@ -16,8 +16,13 @@ const requests: Array<{ url: string; body: unknown }> = [];
 const recoveryFilters: Array<[string, unknown]> = [];
 let reloads = 0;
 let cameraInputs = 0;
+let startedFresh = false;
 const extracted: PaperScanBatchView[] = [];
 const scenario = process.argv[2];
+
+if (scenario !== "before-hydration") {
+  mock.module("@/hooks/useHydrated", () => ({ useHydrated: () => true }));
+}
 
 mock.module("@/components/ui/button", () => ({
   Button: (props: ButtonProps) => {
@@ -32,6 +37,7 @@ mock.module("@/components/projects/paper-signup/PaperScanCameraInput", () => ({
   },
 }));
 mock.module("@/components/projects/paper-signup/useImageDownscale", () => ({
+  drawPaperPhotoPreview: () => {},
   downscaleImageFiles: () => {
     throw new Error("A saved scan must not compress or upload photos again");
   },
@@ -90,6 +96,13 @@ Object.defineProperty(globalThis, "window", {
     },
     clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
     location: {
+      replace: (url: string) => {
+        assert.equal(
+          url,
+          "/projects/fictional-project/paper-signups?batch=saved-batch",
+        );
+        reloads++;
+      },
       reload: () => {
         reloads++;
       },
@@ -109,6 +122,12 @@ Object.defineProperty(globalThis, "fetch", {
         { error: "No readable attendance rows were found." },
         { status: 422 },
       );
+    if (scenario === "partial")
+      return Response.json({
+        rowCount: 2,
+        imagesProcessed: 1,
+        warnings: ["image_0_escalated", "image_1_illegible", "image_1_no_rows"],
+      });
     return Response.json({ rowCount: 2, imagesProcessed: 2 });
   },
   configurable: true,
@@ -149,13 +168,20 @@ const markup = renderToStaticMarkup(
     slot={slot}
     existingBatch={batch}
     onBack={() => {}}
+    onUseNewPhotos={() => {
+      startedFresh = true;
+    }}
     onExtracted={(result) => extracted.push(result)}
   />,
 );
 const retry = buttons.find((button) =>
   renderToStaticMarkup(<>{button.children}</>).includes("Retry scan"),
 );
-if (scenario === "empty" || scenario === "different-slot") {
+if (scenario === "before-hydration") {
+  assert.ok(retry, "The server should render the saved scan");
+  assert.ok(buttons.length >= 3);
+  assert.ok(buttons.every((button) => button.disabled));
+} else if (scenario === "empty" || scenario === "different-slot") {
   assert.equal(retry, undefined);
   assert.equal(cameraInputs, 1);
   assert.ok(markup.includes("Photograph the sheet"));
@@ -177,6 +203,15 @@ if (scenario === "empty" || scenario === "different-slot") {
     "Saved retry should not ask for another upload",
   );
   assert.ok(markup.includes("2 uploaded photos are saved"));
+  const useNew = buttons.find((button) =>
+    renderToStaticMarkup(<>{button.children}</>).includes(
+      "Start with new photos",
+    ),
+  );
+  assert.ok(useNew?.onClick);
+  useNew.onClick();
+  assert.equal(startedFresh, true);
+  assert.equal(requests.length, 0);
   assert.ok(retry.onClick);
   await retry.onClick();
   assert.deepEqual(requests, [
@@ -201,6 +236,7 @@ if (scenario === "empty" || scenario === "different-slot") {
         scheduleId: batch.scheduleId,
         status: "review",
         imageCount: 2,
+        ...(scenario === "partial" ? { pagesNeedingReview: [2] } : {}),
       },
     ]);
     assert.equal(errors.length, 0);

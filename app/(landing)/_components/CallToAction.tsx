@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Play, HeartHandshake } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -38,13 +39,15 @@ export const CallToAction = () => {
               Who will you help today?
             </h2>
             <div className="flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
-              <Button
-                asChild
-                size="lg"
-                className="w-full rounded-full px-6 sm:w-auto"
+              <Link
+                href="/signup"
+                className={cn(
+                  buttonVariants({ size: "lg" }),
+                  "w-full rounded-full px-6 sm:w-auto",
+                )}
               >
-                <Link href="/signup">Make a difference</Link>
-              </Button>
+                Make a difference
+              </Link>
 
               <Dialog open={open} onOpenChange={setOpen}>
                 <DialogTrigger

@@ -16,6 +16,6 @@ Use a tight local loop:
 3. Run only the static checks affected by the change.
 4. Record exact local evidence before integration.
 
-The pull-request `ci-gate` is a short independent check. It does not replace local focused tests. Run the full `Code quality` workflow once for the integrated release candidate or through the reusable Production preflight. That full run owns the build, full tests, isolated database replay, scale checks, and browser suites.
+The pull-request `ci-gate` is a short independent check. It does not replace local focused tests. Run the full `Code quality` workflow once for the integrated release candidate or through the reusable Production preflight. That full run owns the build, full tests, isolated database replay, and platform browser suites.
 
 For private-plugin work, finish the private repository change first, then update the root gitlink once. Keep local, hosted Development, and Production evidence separate.

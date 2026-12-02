@@ -7,6 +7,7 @@ import { acceptedCatalogQuery } from "./app-release-catalog.mjs";
 import { verifyLocalValidationEnvelope } from "./local-validation-evidence.mjs";
 
 export const productionRef = "fotdmeakexgrkronxlof";
+const hostedPlatformStatus = "platform-hosted-development-functional";
 const shaPattern = /^[0-9a-f]{40}$/u;
 export class ReleaseCheckError extends Error {}
 
@@ -47,12 +48,12 @@ export async function readJson(url, options, fetcher = fetch) {
 
 export function verifyAcceptance(status, run, sha, repository) {
   if (
-    status?.context !== "csf-hosted-development-functional" ||
+    status?.context !== hostedPlatformStatus ||
     status?.state !== "success" ||
     status?.creator?.login !== "github-actions[bot]" ||
     status?.target_url !==
       `https://github.com/${repository}/actions/runs/${run?.id}` ||
-    run?.path !== ".github/workflows/csf-hosted-development-acceptance.yml" ||
+    run?.path !== ".github/workflows/platform-hosted-development.yml" ||
     run?.head_sha !== sha ||
     run?.head_branch !== "development" ||
     run?.repository?.full_name !== repository ||
@@ -62,7 +63,7 @@ export function verifyAcceptance(status, run, sha, repository) {
     !["push", "workflow_dispatch"].includes(run?.event)
   )
     throw new ReleaseCheckError(
-      "The application has no trusted hosted acceptance.",
+      "The application has no trusted hosted platform acceptance.",
     );
 }
 
@@ -384,7 +385,7 @@ export async function verifySource(
           "Hosted acceptance status inventory is invalid.",
         );
       const status = statusPayload
-        .filter((item) => item.context === "csf-hosted-development-functional")
+        .filter((item) => item.context === hostedPlatformStatus)
         .sort((a, b) => b.id - a.id)[0];
       const runId = status?.target_url?.startsWith(prefix)
         ? status.target_url.slice(prefix.length)
