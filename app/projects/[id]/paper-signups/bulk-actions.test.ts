@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 type RpcResult = { data: unknown; error: { code: string } | null };
 let allowed = true;
 /** What the single-row RPC answers for a row; "updated" unless set. */
-let outcomes: Record<string, RpcResult> = {};
+let outcomes: Record<string, RpcResult | Error> = {};
 const accessChecks: string[] = [];
 const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
 mock.module("./access", () => ({
@@ -17,8 +17,10 @@ mock.module("./access", () => ({
           admin: {
             rpc: async (name: string, args: Record<string, unknown>) => {
               calls.push({ name, args });
+              const result = outcomes[String(args.p_row_id)];
+              if (result instanceof Error) throw result;
               return (
-                outcomes[String(args.p_row_id)] ?? {
+                result ?? {
                   data: "updated",
                   error: null,
                 }
@@ -246,6 +248,9 @@ describe("bulkUpdatePaperScanRows outcomes", () => {
   test("a batch that left review stops the run with an error", async () => {
     outcomes[rowId(3)] = { data: "not_review", error: null };
     expect(await send(five)).toEqual({
+      updated: [rowId(1), rowId(2)],
+      conflicts: [],
+      failed: [],
       error: "This batch is no longer in review.",
     });
     expect(calls.map((call) => call.args.p_row_id)).toEqual([
@@ -253,6 +258,18 @@ describe("bulkUpdatePaperScanRows outcomes", () => {
       rowId(2),
       rowId(3),
     ]);
+  });
+
+  test("a lost RPC response preserves earlier acknowledgments", async () => {
+    outcomes[rowId(3)] = new Error("connection lost");
+    expect(await send(five)).toEqual({
+      updated: [rowId(1), rowId(2)],
+      conflicts: [],
+      failed: [],
+      error:
+        "The last change could not be confirmed. Refresh before trying again.",
+    });
+    expect(calls).toHaveLength(3);
   });
 
   test("revoked access changes nothing", async () => {

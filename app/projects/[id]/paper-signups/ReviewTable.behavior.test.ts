@@ -22,6 +22,10 @@ for (const [scenario, description] of [
     "bulk confirmation is sent in chunks, reports conflicts, and stops on a refused request",
   ],
   [
+    "interrupted-bulk",
+    "interrupted requests retain acknowledged counts and a failed reload releases the controls",
+  ],
+  [
     "fill-time-out",
     "missing times out are set to the session end only by explicit choice and are not confirmed by it",
   ],

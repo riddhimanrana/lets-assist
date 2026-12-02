@@ -77,6 +77,8 @@ const toasts: Array<[kind: string, message: string]> = [];
 const review = {
   bulkConflicts: new Set<string>(),
   bulkError: null as string | null,
+  throwOnChunk: 0,
+  reloadUnavailable: false,
   commitFailures: [] as CommitSummary["failed"],
   // Rows the fake server saves without hours (no email and no signup match).
   rosterOnlyRowIds: new Set<string>(),
@@ -151,6 +153,8 @@ mock.module("./bulk-actions", () => ({
     updates: BulkRowUpdate[];
   }) => {
     bulkCalls.push(updates);
+    if (review.throwOnChunk === bulkCalls.length)
+      throw new Error("Request interrupted");
     if (review.bulkError) return { error: review.bulkError };
     const updated: string[] = [];
     const conflicts: string[] = [];
@@ -183,6 +187,7 @@ mock.module("./manual-actions", () => ({
   combineAttendanceReviewRows: async () => ({}),
   loadAttendanceReview: async () => {
     review.reviewLoads += 1;
+    if (review.reloadUnavailable) throw new Error("Reload interrupted");
     return { rows: structuredClone(server.rows), status: server.status };
   },
   loadAttendanceCandidates: async () => ({

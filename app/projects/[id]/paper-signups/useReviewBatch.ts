@@ -45,6 +45,23 @@ export function plural(count: number, word = "line") {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
+function showPartialResult(
+  result: { updated: number; total: number; error?: string },
+  outcome: string,
+  extra = "",
+) {
+  if (result.updated === 0 && result.error) {
+    toast.error([result.error, extra].filter(Boolean).join(" "));
+    return;
+  }
+  const count = `${result.updated} of ${result.total} ${outcome}.`;
+  toast.warning(
+    [count, result.error ?? "Review the remaining lines.", extra]
+      .filter(Boolean)
+      .join(" "),
+  );
+}
+
 /** State and reviewed actions for one attendance batch under review. */
 export function useReviewBatch({
   projectId,
@@ -138,10 +155,10 @@ export function useReviewBatch({
     : "the session";
   const endLabel = window ? clock.format(window.endsAt) : "";
 
-  const reload = async () => {
+  const reload = async (notifyError = true) => {
     const result = await loadAttendanceReview({ projectId, batchId: batch.id });
     if ("error" in result) {
-      toast.error(result.error);
+      if (notifyError) toast.error(result.error);
       return null;
     }
     setBatchStatus(result.status);
@@ -181,13 +198,13 @@ export function useReviewBatch({
     };
   }, [projectId, batch.id]);
 
-  /** Send reviewed changes a few lines at a time so progress stays visible. */
+  /** Count only acknowledged writes, including those made before a batch closed. */
   const runBulk = async (label: string, updates: BulkRowUpdate[]) => {
-    if (!canEdit || busy || updates.length === 0) return false;
+    if (!canEdit || busy || updates.length === 0) return null;
     setBusy(true);
     setProgress({ label, done: 0, total: updates.length });
-    let done = 0;
-    let unsaved = 0;
+    let updated = 0;
+    let error: string | undefined;
     try {
       for (let offset = 0; offset < updates.length; offset += BULK_CHUNK) {
         const result = await bulkUpdatePaperScanRows({
@@ -195,31 +212,31 @@ export function useReviewBatch({
           batchId: batch.id,
           updates: updates.slice(offset, offset + BULK_CHUNK),
         });
-        if ("error" in result) {
-          toast.error(result.error);
-          return false;
+        if ("updated" in result) updated += result.updated.length;
+        if (result.error) {
+          error = result.error;
+          break;
         }
-        done += result.updated.length;
-        unsaved += result.conflicts.length + result.failed.length;
         setProgress({
           label,
           done: Math.min(offset + BULK_CHUNK, updates.length),
           total: updates.length,
         });
       }
-      if (unsaved > 0)
-        toast.warning(
-          `${plural(unsaved)} changed in another window or could not be updated. They are still waiting for you.`,
-        );
-      return done > 0;
     } catch {
-      toast.error("Some lines may not have been updated. Check the list.");
-      return false;
+      error =
+        "The request was interrupted. Check the remaining lines before trying again.";
     } finally {
-      await reload();
+      try {
+        if (!(await reload(false)))
+          error ??= "Refresh to see the latest attendance.";
+      } catch {
+        error ??= "Refresh to see the latest attendance.";
+      }
       setProgress(null);
       setBusy(false);
     }
+    return { updated, total: updates.length, error };
   };
 
   /**
@@ -249,29 +266,40 @@ export function useReviewBatch({
         else leftOut++;
       }
     }
-    const ok = await runBulk("Confirming", updates);
+    const result = await runBulk("Confirming", updates);
     setDialog(null);
-    if (ok) {
+    const outside =
+      leftOut > 0
+        ? `${plural(leftOut)} had no time inside the session and ${leftOut === 1 ? "still needs" : "still need"} a look.`
+        : "";
+    if (!result) {
+      if (outside) {
+        toast.warning(outside);
+        setFilter("clean");
+      }
+      return;
+    }
+    const complete = result.updated === result.total && !result.error;
+    if (complete) {
       toast.success(
-        `${plural(updates.length)} confirmed. Save them when you are ready.${
-          leftOut > 0
-            ? ` ${plural(leftOut)} had no time inside the session and ${leftOut === 1 ? "still needs" : "still need"} a look.`
-            : ""
-        }`,
+        [
+          `${plural(result.updated)} confirmed. Save them when you are ready.`,
+          outside,
+        ]
+          .filter(Boolean)
+          .join(" "),
       );
       setFilter(
-        leftOut > 0
-          ? "clean"
-          : attention.length > 0
-            ? "attention"
-            : "confirmed",
+        leftOut ? "clean" : attention.length ? "attention" : "confirmed",
       );
+    } else {
+      showPartialResult(result, "lines confirmed", outside);
+      setFilter("all");
     }
   };
 
   const fillTimeOut = async () => {
-    const count = missingTimeOut.length;
-    const ok = await runBulk(
+    const result = await runBulk(
       "Setting times out",
       missingTimeOut.flatMap(({ row }) => {
         const patch = sessionEndPatch(row, window);
@@ -287,10 +315,15 @@ export function useReviewBatch({
       }),
     );
     setDialog(null);
-    if (ok)
+    if (!result) return;
+    if (result.updated === result.total && !result.error) {
       toast.success(
-        `${count === 1 ? "1 time out" : `${count} times out`} set to ${endLabel}.`,
+        `${result.updated === 1 ? "1 time out" : `${result.updated} times out`} set to ${endLabel}.`,
       );
+    } else {
+      showPartialResult(result, `times out set to ${endLabel}`);
+      setFilter("all");
+    }
   };
 
   const add = async () => {

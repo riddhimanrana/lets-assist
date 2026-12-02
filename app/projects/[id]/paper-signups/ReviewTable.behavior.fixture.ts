@@ -279,12 +279,10 @@ if (scenario === "triage") {
     bulkCalls.flat().every((update) => !("timeExceptionReason" in update)),
   );
   assert.deepEqual(toasts, [
-    [
-      "warning",
-      "2 lines changed in another window or could not be updated. They are still waiting for you.",
-    ],
-    ["success", "65 lines confirmed. Save them when you are ready."],
+    ["warning", "63 of 65 lines confirmed. Review the remaining lines."],
   ]);
+  assert.deepEqual(tabs().All, [65, true]);
+  assert.equal(lines().filter((line) => line.bucket === "clean").length, 2);
   assert.equal(stats().Confirmed, 63);
   assert.equal(
     stats()["Look right"],
@@ -302,6 +300,26 @@ if (scenario === "triage") {
   assert.deepEqual(toasts, [["error", "This batch is no longer in review."]]);
   assert.equal(stats().Confirmed, 63);
   assert.equal(button("Confirm 2 lines that look right").disabled, false);
+} else if (scenario === "interrupted-bulk") {
+  server.rows = Array.from({ length: 32 }, () => row());
+  await render();
+  review.throwOnChunk = 2;
+  await act(button("Confirm 32 lines that look right").onClick);
+  await act(button("Confirm 32 lines").onClick);
+  assert.deepEqual(toasts.at(-1), [
+    "warning",
+    "30 of 32 lines confirmed. The request was interrupted. Check the remaining lines before trying again.",
+  ]);
+  assert.deepEqual(tabs().All, [32, true]);
+  assert.equal(stats().Confirmed, 30);
+  review.reloadUnavailable = true;
+  await act(button("Confirm 2 lines that look right").onClick);
+  await act(button("Confirm 2 lines").onClick);
+  assert.deepEqual(toasts.at(-1), [
+    "warning",
+    "2 of 2 lines confirmed. Refresh to see the latest attendance.",
+  ]);
+  assert.equal(button("Refresh").disabled, false);
 } else if (scenario === "fill-time-out") {
   server.rows = [row(noTimeOut), row(), row({ ...walkIn, ...noTimeOut })];
   const [first, , third] = server.rows;
@@ -331,6 +349,21 @@ if (scenario === "triage") {
   assert.equal(stats().Confirmed, 0);
   assert.equal(stats()["Look right"], 2);
   assert.equal(stats()["Need a look"], 1);
+
+  server.rows = [row(noTimeOut), row(noTimeOut)];
+  review.bulkConflicts = new Set([server.rows[1].id]);
+  remount();
+  await render();
+  await act(button(`Set 2 missing times out to ${endLabel}`).onClick);
+  await act(button(`Set to ${endLabel}`).onClick);
+  assert.deepEqual(toasts.at(-1), [
+    "warning",
+    `1 of 2 times out set to ${endLabel}. Review the remaining lines.`,
+  ]);
+  assert.deepEqual(tabs().All, [2, true]);
+  assert.equal(server.rows[0].checkOutTime, sessionEnd);
+  assert.equal(server.rows[1].checkOutTime, null);
+  assert.equal(stats().Confirmed, 0);
 
   // Without a known session there is no end time to offer.
   server.rows = [row(noTimeOut)];

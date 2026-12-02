@@ -166,6 +166,38 @@ describe("choosing the report period", () => {
     expect(row.layout_config).toEqual({ reportPeriod: "last_24_months" });
   });
 
+  test("immediate successive writes each advance the settings version", async () => {
+    const initial = "2099-01-01T00:00:00.000Z";
+    row.updated_at = initial;
+    expect(
+      await updateSheetSyncSettings("org-1", { reportPeriod: "all_time" }),
+    ).toEqual({ success: true });
+    const afterPeriod = row.updated_at as string;
+    expect(Date.parse(afterPeriod)).toBeGreaterThan(Date.parse(initial));
+    expect(
+      await updateSheetSyncConfig("org-1", { layoutConfig: layout }),
+    ).toEqual({ success: true });
+    expect(Date.parse(row.updated_at as string)).toBeGreaterThan(
+      Date.parse(afterPeriod),
+    );
+  });
+
+  test("a concurrent period edit survives a stale layout save", async () => {
+    row.layout_config = { reportPeriod: "all_time" };
+    beforeWrite = () => {
+      row.updated_at = "2026-10-11T00:00:01.000Z";
+      row.layout_config = { reportPeriod: "last_24_months" };
+    };
+    expect(
+      await updateSheetSyncConfig("org-1", { layoutConfig: layout }),
+    ).toEqual({
+      success: false,
+      error: "The sheet settings changed while saving. Refresh and try again.",
+    });
+    expect(row.layout_config).toEqual({ reportPeriod: "last_24_months" });
+    expect(writes).toEqual([]);
+  });
+
   test("a period sent inside a layout is ignored in favour of the saved one", async () => {
     row.layout_config = { reportPeriod: "this_calendar_year" };
     await updateSheetSyncConfig("org-1", {

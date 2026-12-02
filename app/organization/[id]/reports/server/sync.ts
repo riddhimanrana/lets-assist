@@ -212,6 +212,11 @@ export async function syncSheetNow(organizationId: string): Promise<{
   });
 }
 
+// Both edits use updated_at as their version, even if they land in the same millisecond.
+function nextSettingsVersion(previous: string) {
+  return new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
+}
+
 export async function updateSheetSyncSettings(
   organizationId: string,
   updates: {
@@ -269,7 +274,7 @@ export async function updateSheetSyncSettings(
     layout_config?: Record<string, unknown> | null;
     updated_at: string;
   } = {
-    updated_at: new Date().toISOString(),
+    updated_at: nextSettingsVersion(existingSync.updated_at),
   };
 
   if (typeof updates.autoSync === "boolean") {
@@ -335,7 +340,9 @@ export async function updateSheetSyncConfig(
   const serviceSupabase = getAdminClient();
   const { data: existingSync } = await serviceSupabase
     .from("organization_sheet_syncs")
-    .select("organization_id, sheet_id, tab_name, created_by, layout_config")
+    .select(
+      "organization_id, sheet_id, tab_name, created_by, layout_config, updated_at",
+    )
     .eq("organization_id", organizationId)
     .maybeSingle();
 
@@ -392,7 +399,7 @@ export async function updateSheetSyncConfig(
     }
   }
 
-  const { error: updateError } = await serviceSupabase
+  const { data: updatedRows, error: updateError } = await serviceSupabase
     .from("organization_sheet_syncs")
     .update({
       report_type: updates.reportType,
@@ -406,14 +413,22 @@ export async function updateSheetSyncConfig(
               updates.layoutConfig,
               readSheetReportPeriod(existingSync.layout_config),
             ),
-      updated_at: new Date().toISOString(),
+      updated_at: nextSettingsVersion(existingSync.updated_at),
     })
-    .eq("organization_id", organizationId);
+    .eq("organization_id", organizationId)
+    .eq("updated_at", existingSync.updated_at)
+    .select("organization_id");
 
   if (updateError) {
     safeConsole.error("Failed to update sheet sync config:", updateError);
     return { success: false, error: "Failed to update sheet config" };
   }
+
+  if (!updatedRows?.length)
+    return {
+      success: false,
+      error: "The sheet settings changed while saving. Refresh and try again.",
+    };
 
   return { success: true };
 }

@@ -51,7 +51,7 @@ export async function bulkUpdatePaperScanRows(input: {
   batchId: string;
   updates: BulkRowUpdate[];
 }): Promise<
-  | { updated: string[]; conflicts: string[]; failed: string[] }
+  | { updated: string[]; conflicts: string[]; failed: string[]; error?: string }
   | { error: string }
 > {
   const parsed = bulkSchema.safeParse(input);
@@ -80,20 +80,34 @@ export async function bulkUpdatePaperScanRows(input: {
       patch.identityConfirmed = update.confirm;
       if (update.confirm) patch.decision = "include";
     }
-    const { data: outcome, error } = await access.admin.rpc(
-      "update_paper_scan_review_row",
-      {
+    let response;
+    try {
+      response = await access.admin.rpc("update_paper_scan_review_row", {
         p_batch_id: batchId,
         p_project_id: projectId,
         p_row_id: update.rowId,
         p_actor_id: access.userId,
         p_patch: patch,
-      },
-    );
+      });
+    } catch {
+      return {
+        updated,
+        conflicts,
+        failed,
+        error:
+          "The last change could not be confirmed. Refresh before trying again.",
+      };
+    }
+    const { data: outcome, error } = response;
     if (error?.code === "PT409") conflicts.push(update.rowId);
     else if (error || outcome !== "updated") {
       if (outcome === "not_review")
-        return { error: "This batch is no longer in review." };
+        return {
+          updated,
+          conflicts,
+          failed,
+          error: "This batch is no longer in review.",
+        };
       failed.push(update.rowId);
     } else updated.push(update.rowId);
   }
