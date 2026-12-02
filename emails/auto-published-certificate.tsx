@@ -118,7 +118,7 @@ export default function AutoPublishedCertificate({
             <Section style={content}>
               <Heading style={heading1}>Your Certificate is Ready!</Heading>
 
-              <Text style={paragraph}>Hi {volunteerName},</Text>
+              <Text style={paragraph}>{`Hi ${volunteerName},`}</Text>
 
               <Text style={paragraph}>
                 Your volunteer certificate for <strong>{projectTitle}</strong>{" "}

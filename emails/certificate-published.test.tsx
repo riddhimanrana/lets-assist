@@ -74,3 +74,12 @@ test("both delivery paths forward canonical totals while prepared durable payloa
     /sendEmail\(/,
   );
 });
+
+test("the plain-text greeting has no stray space before its comma", async () => {
+  const text = await render(
+    <CertificatePublished {...common} creditedMinutes={60} />,
+    { plainText: true },
+  );
+  assert.match(text, /Hi Volunteer Example,/);
+  assert.doesNotMatch(text, /Volunteer Example ,/);
+});

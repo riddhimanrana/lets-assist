@@ -67,7 +67,7 @@ export default function AccountAccessUpdateEmail({
 
             <Section style={content}>
               <Heading style={heading}>{copy.heading}</Heading>
-              <Text style={paragraph}>Hi {userName},</Text>
+              <Text style={paragraph}>{`Hi ${userName},`}</Text>
               <Text style={paragraph}>{copy.intro}</Text>
 
               <Section
