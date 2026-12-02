@@ -250,6 +250,12 @@ describe("layoutAttendanceSheet groups", () => {
     expect(sheetGroups([])).toEqual([]);
   });
 
+  test("repeated option values cannot duplicate printed names", () => {
+    expect(sheetGroups(roster, ["Students", "Students", "Adults", ""])).toEqual(
+      ["Students", "Adults", "Leaders", ""],
+    );
+  });
+
   test("each list starts on a new page with a count in its title", () => {
     const layout = layoutAttendanceSheet(
       roster,

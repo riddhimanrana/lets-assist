@@ -283,14 +283,14 @@ test("grouped sheets carry each signup's printed group label", async () => {
       rowNumber: 1,
       rowKind: "signup",
       name: "First volunteer",
-      group: "Students",
+      group: "students",
     },
     {
       rowReference: "000000000001",
       rowNumber: 2,
       rowKind: "signup",
       name: "Second volunteer",
-      group: "Adults",
+      group: "adults",
     },
     // An answer that is no longer an option never becomes a heading.
     {

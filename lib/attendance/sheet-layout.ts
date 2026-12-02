@@ -1,3 +1,5 @@
+import type { AttendanceGroupOption } from "./print-types";
+
 /**
  * Pure layout for printable attendance sheets.
  *
@@ -159,21 +161,41 @@ function sortPeople(
     .map((entry) => entry.person);
 }
 
+function groupValue(raw: string | undefined, known: ReadonlySet<string>) {
+  const value = raw ?? "";
+  return known.has(value) ? value : value.trim();
+}
+
+/** Bound the printed heading while keeping identifying suffixes on long options. */
+function printGroupHeading(label: string) {
+  const letters = Array.from(label.trim());
+  return letters.length <= 40
+    ? letters.join("")
+    : letters.slice(0, 24).join("").trimEnd() +
+        "…" +
+        letters.slice(-15).join("").trimStart();
+}
+
 /**
- * Distinct group labels in print order. `preferred` is the order the organizer
+ * Distinct group values in print order. `preferred` is the order the organizer
  * defined (the signup question's options); anything else follows alphabetically
  * and people without a group come last.
  */
 export function sheetGroups(
   people: AttendanceSheetPerson[],
-  preferred: string[] = [],
+  preferred: Iterable<string> = [],
 ): string[] {
-  const present = new Set(people.map((person) => person.group?.trim() ?? ""));
-  const ordered = preferred.filter((label) => present.has(label));
-  const rest = [...present]
-    .filter((label) => label !== "" && !ordered.includes(label))
-    .sort(collator.compare);
-  return [...ordered, ...rest, ...(present.has("") ? [""] : [])];
+  const known = new Set(preferred);
+  const present = new Set(
+    people.map((person) => groupValue(person.group, known)),
+  );
+  const ungrouped = present.delete("");
+  const ordered = [...known].filter((value) => present.delete(value));
+  return [
+    ...ordered,
+    ...[...present].sort(collator.compare),
+    ...(ungrouped ? [""] : []),
+  ];
 }
 
 function bodyHeightMm(paper: AttendanceSheetPaper) {
@@ -211,7 +233,7 @@ const MIN_ROWS_TO_START_BLOCK = 3;
 export function layoutAttendanceSheet(
   people: AttendanceSheetPerson[],
   options: AttendanceSheetOptions,
-  preferredGroups: string[] = [],
+  preferredGroups: ReadonlyArray<string | AttendanceGroupOption> = [],
 ): AttendanceSheetLayout {
   const g = ATTENDANCE_SHEET_GEOMETRY;
   const rowMm = g.rowMm[options.density];
@@ -240,13 +262,21 @@ export function layoutAttendanceSheet(
       Math.max(options.walkInLines, ATTENDANCE_SHEET_LIMITS.walkInLines.min),
       ATTENDANCE_SHEET_LIMITS.walkInLines.max,
     );
-    const groups = options.grouped ? sheetGroups(people, preferredGroups) : [];
+    const labels = new Map(
+      preferredGroups.map((option) =>
+        typeof option === "string"
+          ? ([option, option] as const)
+          : ([option.value, option.label] as const),
+      ),
+    );
+    const values = new Set(labels.keys());
+    const groups = options.grouped ? sheetGroups(people, values) : [];
     const useGroups = groups.length > 1;
     const lists = useGroups
-      ? groups.map((label) => ({
-          label: label || "Other",
+      ? groups.map((value) => ({
+          label: printGroupHeading(labels.get(value) ?? value) || "Other",
           people: people.filter(
-            (person) => (person.group?.trim() ?? "") === label,
+            (person) => groupValue(person.group, values) === value,
           ),
         }))
       : [{ label: "", people }];

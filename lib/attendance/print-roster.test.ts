@@ -1,10 +1,14 @@
 import { describe, expect, mock, test } from "bun:test";
+import {
+  DEFAULT_ATTENDANCE_SHEET_OPTIONS,
+  layoutAttendanceSheet,
+} from "./sheet-layout";
 import type { FormFieldDefinition, FormSchema } from "@/lib/forms/engine";
 
 // The module is server-only; the marker throws outside Next's server runtime.
 mock.module("server-only", () => ({}));
 
-const { attendanceGroupFields, attendanceGroupLabel } =
+const { attendanceGroupFields, attendanceGroupValue } =
   await import("./print-roster");
 
 function schema(...sections: FormFieldDefinition[][]): FormSchema {
@@ -36,12 +40,12 @@ describe("attendanceGroupFields", () => {
       {
         key: "unit",
         label: "Student or adult?",
-        options: ["Students", "Adults"],
+        options: options("Students", "Adults"),
       },
       {
         key: "shirt",
         label: "Shirt size",
-        options: ["Small", "Medium", "Large"],
+        options: options("Small", "Medium", "Large"),
       },
     ]);
   });
@@ -102,7 +106,7 @@ describe("attendanceGroupFields", () => {
     ).toEqual([]);
   });
 
-  test("trims option labels and caps them at forty characters", () => {
+  test("keeps option values and the complete trimmed label until layout", () => {
     const long = "Adult leaders and registered club committee members";
     const [field] = attendanceGroupFields(
       schema([
@@ -117,8 +121,10 @@ describe("attendanceGroupFields", () => {
         },
       ]),
     );
-    expect(field.options).toEqual(["Students", long.slice(0, 40)]);
-    expect(field.options[1]).toHaveLength(40);
+    expect(field.options).toEqual([
+      { value: "padded", label: "Students" },
+      { value: "long", label: long },
+    ]);
   });
 
   test("returns nothing without a usable schema", () => {
@@ -131,61 +137,78 @@ describe("attendanceGroupFields", () => {
   });
 });
 
-describe("attendanceGroupLabel", () => {
+describe("attendanceGroupValue", () => {
   const form = schema([
     unit,
     shirt,
     { key: "nickname", label: "Nickname", type: "text" },
   ]);
 
-  test("prints the option label for an answer stored by value or by label", () => {
-    expect(attendanceGroupLabel(form, "unit", { unit: "students" })).toBe(
-      "Students",
+  test("resolves answers stored by value or by label to the same stable value", () => {
+    expect(attendanceGroupValue(form, "unit", { unit: "students" })).toBe(
+      "students",
     );
-    expect(attendanceGroupLabel(form, "unit", { unit: "Adults" })).toBe(
-      "Adults",
+    expect(attendanceGroupValue(form, "unit", { unit: "Adults" })).toBe(
+      "adults",
     );
     expect(
-      attendanceGroupLabel(form, "shirt", {
+      attendanceGroupValue(form, "shirt", {
         unit: "students",
         shirt: "medium",
       }),
-    ).toBe("Medium");
+    ).toBe("medium");
+  });
+
+  test("an exact stored value wins; an ambiguous historical label stays ungrouped", () => {
+    const form = schema([
+      {
+        ...unit,
+        options: [
+          { value: "first", label: "second" },
+          { value: "second", label: "Volunteers" },
+          { value: "third", label: "Volunteers" },
+        ],
+      },
+    ]);
+    expect(attendanceGroupValue(form, "unit", { unit: "second" })).toBe(
+      "second",
+    );
+    expect(attendanceGroupValue(form, "unit", { unit: "Volunteers" })).toBe("");
   });
 
   test("an answer that is no longer an option is not printed", () => {
-    expect(attendanceGroupLabel(form, "unit", { unit: "Venturers" })).toBe("");
-    expect(attendanceGroupLabel(form, "unit", { unit: "STUDENTS" })).toBe("");
+    expect(attendanceGroupValue(form, "unit", { unit: "Venturers" })).toBe("");
+    expect(attendanceGroupValue(form, "unit", { unit: "STUDENTS" })).toBe("");
   });
 
   test("a free-text answer never becomes a heading", () => {
     expect(
-      attendanceGroupLabel(form, "nickname", { nickname: "Fictional Text" }),
+      attendanceGroupValue(form, "nickname", { nickname: "Fictional Text" }),
     ).toBe("");
   });
 
   test("missing, blank and non-text answers yield no label", () => {
-    expect(attendanceGroupLabel(form, "unit", {})).toBe("");
-    expect(attendanceGroupLabel(form, "unit", { unit: "" })).toBe("");
-    expect(attendanceGroupLabel(form, "unit", { unit: "   " })).toBe("");
-    expect(attendanceGroupLabel(form, "unit", { unit: ["students"] })).toBe("");
-    expect(attendanceGroupLabel(form, "unit", { unit: 1 })).toBe("");
-    expect(attendanceGroupLabel(form, "unit", { unit: null })).toBe("");
+    expect(attendanceGroupValue(form, "unit", {})).toBe("");
+    expect(attendanceGroupValue(form, "unit", { unit: "" })).toBe("");
+    expect(attendanceGroupValue(form, "unit", { unit: "   " })).toBe("");
+    expect(attendanceGroupValue(form, "unit", { unit: ["students"] })).toBe("");
+    expect(attendanceGroupValue(form, "unit", { unit: 1 })).toBe("");
+    expect(attendanceGroupValue(form, "unit", { unit: null })).toBe("");
   });
 
   test("missing schema, response data or question yield no label", () => {
-    expect(attendanceGroupLabel(null, "unit", { unit: "students" })).toBe("");
-    expect(attendanceGroupLabel(undefined, "unit", { unit: "students" })).toBe(
+    expect(attendanceGroupValue(null, "unit", { unit: "students" })).toBe("");
+    expect(attendanceGroupValue(undefined, "unit", { unit: "students" })).toBe(
       "",
     );
-    expect(attendanceGroupLabel(form, "unit", null)).toBe("");
-    expect(attendanceGroupLabel(form, "unit", "students")).toBe("");
-    expect(attendanceGroupLabel(form, "removed", { removed: "students" })).toBe(
+    expect(attendanceGroupValue(form, "unit", null)).toBe("");
+    expect(attendanceGroupValue(form, "unit", "students")).toBe("");
+    expect(attendanceGroupValue(form, "removed", { removed: "students" })).toBe(
       "",
     );
   });
 
-  test("the printed label is trimmed and capped like the group options", () => {
+  test("long and padded labels do not alter the option identity", () => {
     const long = "Adult leaders and registered club committee members";
     const padded = schema([
       {
@@ -198,8 +221,47 @@ describe("attendanceGroupLabel", () => {
         ],
       },
     ]);
-    const label = attendanceGroupLabel(padded, "unit", { unit: "leaders" });
-    expect(label).toBe(long.slice(0, 40));
-    expect(attendanceGroupFields(padded)[0].options).toContain(label);
+    const value = attendanceGroupValue(padded, "unit", { unit: "leaders" });
+    expect(value).toBe("leaders");
+    expect(attendanceGroupFields(padded)[0].options[0]).toEqual({
+      value,
+      label: long,
+    });
   });
+});
+
+test("options sharing the first 40 characters print each volunteer on just their own list", () => {
+  const prefix = "Community volunteering team for the annual trail cleanup";
+  const choices = [
+    { value: "west", label: prefix + " West" },
+    { value: "east", label: prefix + " East" },
+  ];
+  const form = schema([{ ...unit, options: choices }]);
+  const [field] = attendanceGroupFields(form);
+  const people = [
+    {
+      name: "East Volunteer",
+      group: attendanceGroupValue(form, unit.key, { unit: choices[1].label }),
+    },
+    {
+      name: "West Volunteer",
+      group: attendanceGroupValue(form, unit.key, { unit: choices[0].value }),
+    },
+  ];
+  const layout = layoutAttendanceSheet(
+    people,
+    {
+      ...DEFAULT_ATTENDANCE_SHEET_OPTIONS,
+      grouped: true,
+      walkInLines: 0,
+      sort: "first_name",
+    },
+    field.options,
+  );
+  expect(layout.nameLines).toBe(2);
+  expect(
+    layout.pages.map((page) => page.blocks[0].lines.map((line) => line.name)),
+  ).toEqual([["West Volunteer"], ["East Volunteer"]]);
+  expect(layout.pages[0].blocks[0].title).toEndWith("West · 1");
+  expect(layout.pages[1].blocks[0].title).toEndWith("East · 1");
 });

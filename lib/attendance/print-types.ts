@@ -10,7 +10,7 @@ export type AttendancePrintRow = {
   rowNumber: number;
   rowKind: "signup" | "walk_in" | "continuation";
   name: string;
-  /** Answer to the organizer's chosen grouping question, when there is one. */
+  /** Option value for the organizer's chosen grouping question, when there is one. */
   group?: string;
 };
 
@@ -25,11 +25,13 @@ export type AttendancePrintSheet = {
 };
 
 /** A signup-form question whose answer can split the roster into lists. */
+export type AttendanceGroupOption = { value: string; label: string };
+
 export type AttendanceGroupField = {
   key: string;
   label: string;
-  /** Option labels in the order the organizer defined them. */
-  options: string[];
+  /** Stable values and display labels in form order. */
+  options: AttendanceGroupOption[];
 };
 
 /** Names shown in the live preview before a sheet is prepared. */

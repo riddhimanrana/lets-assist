@@ -7,7 +7,7 @@ import {
 } from "@/lib/attendance/print-manifest";
 import {
   attendanceGroupFields,
-  loadSignupGroupLabels,
+  loadSignupGroupValues,
 } from "@/lib/attendance/print-roster";
 import type {
   AttendancePrintRow,
@@ -122,7 +122,7 @@ export async function createAttendancePrintSheets(
     let groups = new Map<string, string>();
     if (groupFieldKey) {
       try {
-        groups = await loadSignupGroupLabels(
+        groups = await loadSignupGroupValues(
           access.admin,
           access.project,
           groupFieldKey,

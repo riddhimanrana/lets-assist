@@ -346,14 +346,17 @@ if (scenario === "retry") {
     {
       key: "unit",
       label: "Student or adult?",
-      options: ["Students", "Adults"],
+      options: [
+        { value: "students", label: "Students" },
+        { value: "adults", label: "Adults" },
+      ],
     },
   ];
   harness.roster = {
     oneTime: [
-      person("Maya Rivera", { unit: "Adults" }),
-      person("Alex Abbott", { unit: "Students" }),
-      person("Sam Stone", { unit: "Students" }),
+      person("Maya Rivera", { unit: "adults" }),
+      person("Alex Abbott", { unit: "students" }),
+      person("Sam Stone", { unit: "students" }),
       person("Devon Park", { unit: "" }),
     ],
   };
@@ -375,11 +378,11 @@ if (scenario === "retry") {
   assert.equal(printButton().label, "Print 3 pages");
 
   preparedRows.oneTime = [
-    signupRow(1, "Maya Rivera", "Adults"),
-    signupRow(2, "Alex Abbott", "Students"),
-    signupRow(3, "Sam Stone", "Students"),
+    signupRow(1, "Maya Rivera", "adults"),
+    signupRow(2, "Alex Abbott", "students"),
+    signupRow(3, "Sam Stone", "students"),
     signupRow(4, "Devon Park", ""),
-    signupRow(5, "Late Signup", "Adults"),
+    signupRow(5, "Late Signup", "adults"),
   ];
   await printButton().click();
   assert.deepEqual(requests[0], {

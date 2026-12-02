@@ -14,7 +14,6 @@ type AdminClient = ReturnType<typeof getAdminClient>;
 
 const ROSTER_PAGE_SIZE = 500;
 const ROSTER_MAX_ROWS = 5000;
-const GROUP_LABEL_MAX_LENGTH = 40;
 
 /**
  * Signup questions that can split a roster into separate printed lists, such
@@ -35,14 +34,15 @@ export function attendanceGroupFields(
     .map((field) => ({
       key: field.key,
       label: field.label,
-      options: (field.options ?? []).map((option) =>
-        option.label.trim().slice(0, GROUP_LABEL_MAX_LENGTH),
-      ),
+      options: (field.options ?? []).map(({ value, label }) => ({
+        value,
+        label: label.trim(),
+      })),
     }));
 }
 
-/** The printed group label for one signup's answer, or "" when unanswered. */
-export function attendanceGroupLabel(
+/** The stable group value for one signup's answer, or "" when unanswered. */
+export function attendanceGroupValue(
   schema: FormSchema | null | undefined,
   fieldKey: string,
   responseData: unknown,
@@ -51,12 +51,13 @@ export function attendanceGroupLabel(
   const answer = (responseData as Record<string, unknown>)[fieldKey];
   if (typeof answer !== "string" || answer.trim() === "") return "";
   const field = getAllFields(schema).find((entry) => entry.key === fieldKey);
-  const option = field?.options?.find(
-    (entry) => entry.value === answer || entry.label === answer,
-  );
-  // An answer that is no longer one of the question's options is not printed:
-  // a stale free-text value must not become a heading on a public sheet.
-  return option ? option.label.trim().slice(0, GROUP_LABEL_MAX_LENGTH) : "";
+  if (field?.type !== "radio" && field?.type !== "select") return "";
+  const options = field.options ?? [];
+  const exact = options.find((option) => option.value === answer);
+  if (exact) return exact.value;
+  // Some older signups stored a label. Only a unique match identifies an option.
+  const matches = options.filter((option) => option.label === answer);
+  return matches.length === 1 ? matches[0].value : "";
 }
 
 type RosterSignup = {
@@ -116,7 +117,7 @@ export async function loadAttendanceRosterPreview(
         groups: Object.fromEntries(
           groupFields.map((field) => [
             field.key,
-            attendanceGroupLabel(
+            attendanceGroupValue(
               project.signup_form_schema,
               field.key,
               row.response_data,
@@ -131,14 +132,14 @@ export async function loadAttendanceRosterPreview(
   return preview;
 }
 
-/** Group label per signup id for a prepared sheet's rows. */
-export async function loadSignupGroupLabels(
+/** Group value per signup id for a prepared sheet's rows. */
+export async function loadSignupGroupValues(
   admin: AdminClient,
   project: Project,
   fieldKey: string,
   signupIds: string[],
 ): Promise<Map<string, string>> {
-  const labels = new Map<string, string>();
+  const values = new Map<string, string>();
   for (let offset = 0; offset < signupIds.length; offset += 200) {
     const { data, error } = await admin
       .from("project_signups")
@@ -147,14 +148,14 @@ export async function loadSignupGroupLabels(
       .in("id", signupIds.slice(offset, offset + 200));
     if (error) throw new Error(`Failed to load signup answers: ${error.code}`);
     for (const row of data ?? [])
-      labels.set(
+      values.set(
         row.id,
-        attendanceGroupLabel(
+        attendanceGroupValue(
           project.signup_form_schema,
           fieldKey,
           row.response_data,
         ),
       );
   }
-  return labels;
+  return values;
 }
