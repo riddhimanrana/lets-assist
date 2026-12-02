@@ -21,7 +21,7 @@ jobs:
       CRON_BASE_URL: ${{ secrets.CRON_BASE_URL }}
       CRON_TOKEN: ${{ secrets.CRON_SECRET }}
       VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET || secrets.VERCEL_BYPASS_SECRET }}
-      BETTERSTACK_HEARTBEAT_URL: ${{ secrets['BETTERSTACK_PROJECT_FEEDBACK_HEARTBEAT_URL'] || secrets['BETTERSTACK_HEARTBEAT_URL'] }}
+      BETTERSTACK_HEARTBEAT_URL: ${{ secrets['BETTERSTACK_PROJECT_FEEDBACK_HEARTBEAT_URL'] }}
       ENDPOINT_PATH: /api/cron/project-feedback-followups
       HTTP_METHOD: POST
     steps:
@@ -74,6 +74,11 @@ jobs:
                 exit 1
               fi
 
+              if ! grep -Eiq '^x-lets-assist-worker-completion:[[:blank:]]*production/(completed|empty_queue)[[:space:]]*$' "$headers_file"; then
+                echo "Production worker completion was not confirmed."
+                rm -f "$headers_file" "$body_file"
+                exit 1
+              fi
               rm -f "$headers_file" "$body_file"
               echo "Cron endpoint succeeded."
               exit 0

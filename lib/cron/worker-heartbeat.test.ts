@@ -151,6 +151,11 @@ test("blocked, unsuccessful, inconsistent and invalid healthy passes cannot send
 test("each worker uses its dedicated existing variable without generic fallback", async () => {
   for (const [worker, key] of [
     ["auto-publish-hours", "BETTERSTACK_AUTO_PUBLISH_HEARTBEAT_URL"],
+    ["data-exports", "BETTERSTACK_DATA_EXPORTS_HEARTBEAT_URL"],
+    [
+      "project-feedback-followups",
+      "BETTERSTACK_PROJECT_FEEDBACK_HEARTBEAT_URL",
+    ],
     ["organization-calendar-sync", "BETTERSTACK_CALENDAR_SYNC_HEARTBEAT_URL"],
     ["organization-sheet-sync", "BETTERSTACK_SHEET_SYNC_HEARTBEAT_URL"],
   ] as const) {
@@ -244,4 +249,26 @@ test("a nonsettling transport has a bounded deadline", async () => {
   expect(status).toBe("delivery_failed");
   expect(Date.now() - started).toBeLessThan(500);
   expect((signal as AbortSignal | null)?.aborted).toBe(true);
+});
+
+test("an export cleanup-only pass confirms completed maintenance", async () => {
+  const h = harness();
+  h.deps.env.BETTERSTACK_DATA_EXPORTS_HEARTBEAT_URL = URL;
+  const { classifyDataExportResponse } = await import("./data-export-outcome");
+  const clean = classifyDataExportResponse(200, {
+    ok: true,
+    processed: 0,
+    completed: 0,
+    failed: 0,
+    skipped: 0,
+    removed: 2,
+    cleanupFailed: false,
+  });
+  expect(
+    await reportWorkerHeartbeat(
+      { ...input(clean), worker: "data-exports" },
+      h.deps,
+    ),
+  ).toBe("work_completed");
+  expect(h.calls.map((call) => call.url)).toEqual([URL]);
 });

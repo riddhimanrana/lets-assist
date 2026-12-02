@@ -4,6 +4,7 @@ import { cronTokens, isCronBearerAuthorized } from "@/lib/cron/cron-auth";
 import { processPendingDataExportJobs } from "@/lib/supabase/data-export-jobs";
 import { logError } from "@/lib/logger";
 import { cronAuthShapeProbe } from "@/lib/cron/auth-shape-probe";
+import { workerHeartbeatOwner } from "@/lib/cron/worker-heartbeat";
 import { observeWorkerRun } from "@/lib/cron/worker-observation";
 import { classifyDataExportResponse } from "@/lib/cron/data-export-outcome";
 
@@ -63,6 +64,8 @@ async function runProcessor(request: NextRequest) {
       }
     },
     classifyDataExportResponse,
+    undefined,
+    { heartbeatOwner: workerHeartbeatOwner(request) },
   );
 }
 
