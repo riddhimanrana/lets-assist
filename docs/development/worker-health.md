@@ -131,11 +131,20 @@ sends the heartbeat in the application. A manual workflow sends its own
 heartbeat after checking the Production completion header. Disabled workers
 and unconfirmed receipts cannot report a healthy pass.
 
-The recurring-project recovery workflow uses
-`BETTERSTACK_RECURRING_PROJECTS_HEARTBEAT_URL`. It remains manual and has
-no Vercel schedule. Its successful recovery signal confirms that invocation
-only. Check provider scheduling separately before enabling missed-run alerts
-for this worker.
+Vercel calls recurring-project generation at 01:10 and 13:10 UTC. Scheduled
+execution is paused by default. To activate it, set
+`RECURRING_PROJECTS_WORKER_ENABLED=true` in the Vercel Production environment
+and deploy that configuration. Set `BETTERSTACK_RECURRING_PROJECTS_HEARTBEAT_URL`
+for the scheduled worker and, separately, for its protected manual workflow if
+used. Keep the missed-run alert paused while scheduled execution is paused.
+The authenticated `GET ?status=1` response reports the effective switch.
+An authenticated manual POST still performs real work while the schedule is paused.
+
+The first enabled pass can create future project occurrences through the next
+four weeks for eligible, published series. Each series keeps its own timezone
+and end condition. Generation begins after today and the latest recorded
+occurrence. Older gaps require separate review. Verify the first committed run
+and its heartbeat before enabling missed-run alerts.
 
 ## Validation and rollout
 

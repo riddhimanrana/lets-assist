@@ -151,6 +151,10 @@ test("blocked, unsuccessful, inconsistent and invalid healthy passes cannot send
 test("each worker uses its dedicated existing variable without generic fallback", async () => {
   for (const [worker, key] of [
     ["auto-publish-hours", "BETTERSTACK_AUTO_PUBLISH_HEARTBEAT_URL"],
+    [
+      "generate-recurring-projects",
+      "BETTERSTACK_RECURRING_PROJECTS_HEARTBEAT_URL",
+    ],
     ["data-exports", "BETTERSTACK_DATA_EXPORTS_HEARTBEAT_URL"],
     [
       "project-feedback-followups",
@@ -271,4 +275,31 @@ test("an export cleanup-only pass confirms completed maintenance", async () => {
     ),
   ).toBe("work_completed");
   expect(h.calls.map((call) => call.url)).toEqual([URL]);
+});
+
+test("recurring parent failures send only the dedicated failure signal", async () => {
+  const { classifyWorkerResponse, validateWorkerOutcome } =
+    await import("./worker-outcome");
+  const outcome = validateWorkerOutcome(
+    classifyWorkerResponse("generate-recurring-projects", 200, {
+      processedProjects: 1,
+      checkedProjects: 2,
+      successfulProjects: 1,
+      failedParents: 1,
+      createdOccurrences: 3,
+      failedProjects: 2,
+    }),
+  );
+  const h = harness();
+  h.deps.env.BETTERSTACK_RECURRING_PROJECTS_HEARTBEAT_URL = URL;
+  expect(
+    await reportWorkerHeartbeat(
+      {
+        ...input(outcome),
+        worker: "generate-recurring-projects",
+      },
+      h.deps,
+    ),
+  ).toBe("failed_signaled");
+  expect(h.calls.map((call) => call.url)).toEqual([`${URL}/fail`]);
 });

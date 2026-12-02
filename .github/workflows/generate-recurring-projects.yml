@@ -1,7 +1,7 @@
 name: Generate Recurring Projects
 
 on:
-  # Manual Production recovery. Recurring generation has no Vercel schedule.
+  # Manual Production recovery. The scheduled Vercel GET checks its own enable flag.
   workflow_dispatch:
 
 permissions:

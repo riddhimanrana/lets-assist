@@ -11,6 +11,7 @@ const MAX_TIMEOUT_MS = 1_500;
 // Only these workers own an application heartbeat, each with its own
 // dedicated destination. There is no shared or fallback destination.
 const HEARTBEAT_ENV: Partial<Record<ObservedWorker, string>> = {
+  "generate-recurring-projects": "BETTERSTACK_RECURRING_PROJECTS_HEARTBEAT_URL",
   "data-exports": "BETTERSTACK_DATA_EXPORTS_HEARTBEAT_URL",
   "project-feedback-followups": "BETTERSTACK_PROJECT_FEEDBACK_HEARTBEAT_URL",
   "auto-publish-hours": "BETTERSTACK_AUTO_PUBLISH_HEARTBEAT_URL",
