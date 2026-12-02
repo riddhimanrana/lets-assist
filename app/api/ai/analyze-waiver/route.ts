@@ -12,6 +12,8 @@ import { detectCandidateAreas } from "@/lib/waiver/candidate-detection";
 import { detectPdfWidgets } from "@/lib/waiver/pdf-field-detect";
 import type { CandidateArea } from "@/lib/waiver/candidate-detection";
 import type { DetectedPdfField } from "@/lib/waiver/pdf-field-detect";
+import * as detection from "@/lib/waiver/detection-backfill";
+import { getRelevantSignerRole } from "@/lib/waiver/signer-role-match";
 import { AI_MODEL_FAST, AI_MODEL_FALLBACK_CHAIN } from "@/lib/ai/models";
 import { prepareTrackedAiCall } from "@/lib/ai/with-ai-tracking";
 import {
@@ -198,7 +200,7 @@ export interface SelectableCandidate {
   };
   typeHint: string;
   score: number;
-  source: "widget" | "underscore" | "right_of_label";
+  source: "widget" | "underscore" | "right_of_label" | "checkbox";
   nearbyLabelTypes?: string[];
   required?: boolean;
   label?: string;
@@ -393,6 +395,7 @@ const LABEL_TYPE_TO_FIELD_TYPE: Record<string, (typeof FIELD_TYPES)[number]> = {
   address: "address",
   parent_guardian: "signature",
   witness: "signature",
+  checkbox: "checkbox",
 };
 
 const MAX_FIELDS_PER_PAGE_TYPE = 3;
@@ -409,7 +412,7 @@ const FIELD_TYPE_TO_LABEL_TYPES: Record<
   phone: ["phone"],
   address: ["address"],
   text: [],
-  checkbox: [],
+  checkbox: ["checkbox"],
   radio: [],
   dropdown: [],
 };
@@ -882,56 +885,6 @@ function ensurePageCoverageForLabels({
     pageDimensions,
     pageCount,
   );
-}
-
-function getRelevantSignerRole(
-  labelType: string,
-  roles: ParsedRole[],
-  defaultRole: string,
-): string {
-  if (roles.length <= 1) return defaultRole;
-
-  const normalizedType = labelType.toLowerCase();
-
-  // Parent/Guardian roles
-  const parentTriggers = [
-    "parent",
-    "guardian",
-    "father",
-    "mother",
-    "representative",
-    "legal",
-  ];
-  const isParentLabel = parentTriggers.some((t) => normalizedType.includes(t));
-
-  if (isParentLabel) {
-    const parentRole = roles.find((r) =>
-      parentTriggers.some(
-        (t) =>
-          r.roleKey.toLowerCase().includes(t) ||
-          r.label.toLowerCase().includes(t),
-      ),
-    );
-    if (parentRole) return parentRole.roleKey;
-  }
-
-  // Witness roles
-  const witnessTriggers = ["witness"];
-  const isWitnessLabel = witnessTriggers.some((t) =>
-    normalizedType.includes(t),
-  );
-  if (isWitnessLabel) {
-    const witnessRole = roles.find((r) =>
-      witnessTriggers.some(
-        (t) =>
-          r.roleKey.toLowerCase().includes(t) ||
-          r.label.toLowerCase().includes(t),
-      ),
-    );
-    if (witnessRole) return witnessRole.roleKey;
-  }
-
-  return defaultRole;
 }
 
 function buildSelectableCandidates(
@@ -1492,7 +1445,12 @@ export async function POST(request: NextRequest) {
     const widgets = widgetDetection.success ? widgetDetection.fields : [];
 
     // Phase 5: Build unified selectable candidates (widgets first, then inferred line/box candidates)
-    const selectableCandidates = buildSelectableCandidates(candidates, widgets);
+    const checkboxes = detection.detectPdfCheckboxes(textExtraction);
+    const selectableCandidates: SelectableCandidate[] = [
+      ...buildSelectableCandidates(candidates, widgets),
+      ...detection.checkboxSelectableCandidates(checkboxes),
+    ];
+    const fieldCoverageLabels = detection.coverageLabels(labels, checkboxes);
 
     const diagnostics = {
       includeDiagnostics,
@@ -1565,6 +1523,7 @@ export async function POST(request: NextRequest) {
           nearbyLabelTypes: c.nearbyLabelTypes ?? [],
           score: c.score,
           source: c.source,
+          ...(c.source === "checkbox" && c.label ? { text: c.label } : {}),
           rectInPoints: {
             x: Math.round(c.rect.x),
             y: Math.round(c.rect.y),
@@ -1639,6 +1598,7 @@ ${structuredInput}
    - initial: Initial boxes
   - email: Email input fields
   - phone: Cell/phone input fields
+   - checkbox: A consent box (candidate source "checkbox"), such as a photo release. Select every checkbox candidate whose text asks the signer to agree to something; use its text as the label and set required to false unless the waiver says it must be checked
    - Assign appropriate signerRole (volunteer, parent, guardian, witness)
 
 5. **Signer-role coverage requirements**:
@@ -1647,6 +1607,8 @@ ${structuredInput}
   - If witness sections exist, include witness role
   - For each role, include at least one primary field (signature/name/date) when present
   - Do not collapse multiple signer sections into one generic role
+  - Mark a parent/guardian role required: false when the waiver says it applies only to minors (for example "If the volunteer is under 18"). Keep it required when no such condition is written
+  - Select the parent/guardian printed-name line as a name field for that role, not as a signature
 
 6. **If no good candidates exist**:
    - Return empty selectedFields array
@@ -1925,8 +1887,24 @@ Return only high-confidence fields that you can clearly see in the PDF.`,
       }
     }
 
-    normalizedFields = ensurePageCoverageForLabels({
+    const completed = detection.completeDetection({
+      fields: normalizedFields,
+      roles: normalizedSignerRoles,
+      textItems,
+      candidates,
       labels,
+      checkboxes,
+      defaultRole: defaultSignerRole,
+    });
+    normalizedSignerRoles = completed.roles;
+    normalizedFields = normalizeFieldsForOverlay(
+      completed.fields,
+      pageDimensions,
+      pageCount,
+    );
+
+    normalizedFields = ensurePageCoverageForLabels({
+      labels: fieldCoverageLabels,
       selectableCandidates,
       existingFields: normalizedFields,
       pageDimensions,
@@ -1937,7 +1915,7 @@ Return only high-confidence fields that you can clearly see in the PDF.`,
 
     normalizedFields = pruneFieldsByLabelCoverage({
       fields: normalizedFields,
-      labels,
+      labels: fieldCoverageLabels,
       selectableCandidates,
       pageCount,
     });

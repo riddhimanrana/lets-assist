@@ -1,4 +1,5 @@
 import { safeConsole } from "@/lib/safe-console";
+import { collectSmallBoxes, type PdfBox } from "./checkbox-detection";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 
 // Configure PDF.js worker (same pattern as pdf-field-detect.ts)
@@ -61,6 +62,8 @@ export interface PdfTextItem {
 export interface PdfTextExtractionResult {
   success: boolean;
   textItems: PdfTextItem[];
+  /** Small drawn squares, such as printed checkboxes. */
+  boxes?: PdfBox[];
   pageCount: number;
   error?: string;
 }
@@ -112,11 +115,20 @@ export async function extractPdfTextWithPositions(
     const pageCount = pdfDocument.numPages;
 
     const allTextItems: PdfTextItem[] = [];
+    const allBoxes: PdfBox[] = [];
 
     // Process each page
     for (let pageNum = 1; pageNum <= pageCount; pageNum++) {
       const page = await pdfDocument.getPage(pageNum);
       const textContent = await page.getTextContent();
+      try {
+        const operatorList = await page.getOperatorList();
+        allBoxes.push(
+          ...collectSmallBoxes(operatorList, pdfjsLib.OPS, pageNum - 1),
+        );
+      } catch {
+        // Drawn boxes only add checkbox hints; text extraction still works.
+      }
       const viewport = page.getViewport({ scale: 1 });
       const pageWidth = viewport.width;
       const pageHeight = viewport.height;
@@ -231,6 +243,7 @@ export async function extractPdfTextWithPositions(
     return {
       success: true,
       textItems: allTextItems,
+      boxes: allBoxes,
       pageCount,
     };
   } catch (error) {

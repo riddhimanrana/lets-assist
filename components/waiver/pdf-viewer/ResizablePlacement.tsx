@@ -8,7 +8,10 @@ import { PdfRect } from "@/lib/waiver/pdf-field-detect";
 import { convertPdfRectToViewport } from "@/lib/waiver/pdf-viewport";
 import type { CustomPlacement } from "./types";
 import type { SignerData } from "@/types/waiver-definitions";
-import { WaiverPlacementValue } from "./WaiverPlacementValue";
+import {
+  placementHasValue,
+  WaiverPlacementValue,
+} from "./WaiverPlacementValue";
 
 interface ResizablePlacementProps {
   placement: CustomPlacement;
@@ -257,13 +260,23 @@ export function ResizablePlacement({
     : "bg-info border-info";
 
   const isEditable = mode === "edit" && typeof onPlacementResize === "function";
+  const labelText =
+    placement.label || (isSignature ? "Signature" : placement.fieldType);
+  // A filled box shows only its value. The printed PDF label already names
+  // it, and the tag would sit on top of what the signer typed or drew.
+  const filled = placementHasValue(placement, fieldValue, signature);
 
   return (
     <div
       style={style}
       className={cn(
         "border-2 absolute hover:bg-opacity-30 transition-colors z-20 select-none rounded-sm",
-        isSignature ? "border-primary bg-primary/20" : "border-info bg-info/20",
+        isSignature ? "border-primary" : "border-info",
+        filled
+          ? "bg-transparent"
+          : isSignature
+            ? "bg-primary/20"
+            : "bg-info/20",
         isSelected &&
           (isSignature
             ? "ring-2 ring-primary ring-offset-2 border-primary bg-primary/30"
@@ -280,18 +293,23 @@ export function ResizablePlacement({
         onPlacementClick(placement.id);
       }}
       onMouseDown={isEditable ? handleDragStart : undefined}
+      title={filled ? labelText : undefined}
     >
       {/* Label */}
-      <div
-        className={cn(
-          "absolute left-1 top-1 text-xs leading-none px-1.5 py-0.5 rounded-sm truncate max-w-[calc(100%-0.5rem)] pointer-events-none font-medium",
-          isSignature
-            ? "bg-primary text-primary-foreground"
-            : "bg-info text-background",
-        )}
-      >
-        {placement.label || (isSignature ? "Signature" : placement.fieldType)}
-      </div>
+      {filled ? (
+        <span className="sr-only">{labelText}</span>
+      ) : (
+        <div
+          className={cn(
+            "absolute left-1 top-1 text-xs leading-none px-1.5 py-0.5 rounded-sm truncate max-w-[calc(100%-0.5rem)] pointer-events-none font-medium",
+            isSignature
+              ? "bg-primary text-primary-foreground"
+              : "bg-info text-background",
+          )}
+        >
+          {labelText}
+        </div>
+      )}
 
       {/* Value overlay */}
       <div className="absolute inset-0 flex items-center justify-center px-1.5 py-1 pointer-events-none">

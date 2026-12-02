@@ -23,6 +23,16 @@ describe("AI placement minimum sizes", () => {
     expect(rect.width).toBeGreaterThanOrEqual(86);
   });
 
+  test("a printed checkbox keeps its mark centred on the box", () => {
+    const rect = ensureRectMeetsFieldMinimums(
+      { x: 56, y: 468, width: 11, height: 11 },
+      "checkbox",
+    );
+    expect(rect.x + rect.width / 2).toBe(61.5);
+    expect(rect.y + rect.height / 2).toBe(473.5);
+    expect(rect.width).toBe(28);
+  });
+
   test("boxes that already meet the minimums are unchanged", () => {
     const original = { x: 157, y: 400, width: 240, height: 50 };
     expect(ensureRectMeetsFieldMinimums(original, "signature")).toBe(original);

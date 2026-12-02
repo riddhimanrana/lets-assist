@@ -151,14 +151,16 @@ export function ensureRectMeetsFieldMinimums(
   }
 
   const centerY = rect.y + rect.height / 2;
-
+  const width = Math.max(rect.width, minWidth);
   // Detected boxes start where the blank line starts, just right of its
   // label, and values are drawn from the left edge. Widen to the right so a
-  // short "Date:" or "Phone:" box never grows back over its own label.
+  // short "Date:" or "Phone:" box never grows back over its own label. A
+  // checkbox mark is drawn at the centre, so it stays on the printed box.
+  const centered = normalizeCustomPlacementFieldType(fieldType) === "checkbox";
   return {
-    x: Math.max(0, rect.x),
+    x: Math.max(0, centered ? rect.x + rect.width / 2 - width / 2 : rect.x),
     y: Math.max(0, centerY - Math.max(rect.height, minHeight) / 2),
-    width: Math.max(rect.width, minWidth),
+    width,
     height: Math.max(rect.height, minHeight),
   };
 }
