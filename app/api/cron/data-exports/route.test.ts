@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 mock.module("server-only", () => ({}));
 let probe = false;
 let observations = 0;
+let heartbeatOwner: string | undefined;
 let calls: number[] = [];
 let fail = false;
 mock.module("@/lib/cron/auth-shape-probe", () => ({
@@ -13,7 +14,11 @@ mock.module("@/lib/cron/worker-observation", () => ({
   observeWorkerRun: async (
     _worker: string,
     operation: () => Promise<Response>,
+    _classifier: unknown,
+    _dependencies: unknown,
+    options?: { heartbeatOwner?: string },
   ) => {
+    heartbeatOwner = options?.heartbeatOwner;
     observations++;
     return operation();
   },
@@ -89,4 +94,19 @@ test("worker exceptions stay generic in the HTTP response", async () => {
     error: "Data export processing could not be confirmed",
   });
   expect(observations).toBe(1);
+});
+
+test("the authenticated scheduled GET owns its heartbeat and a manual POST does not", async () => {
+  for (const method of ["GET", "POST"]) {
+    const r = new NextRequest("http://localhost/api/cron/data-exports", {
+      method,
+      headers: {
+        authorization: "Bearer synthetic-cron-token",
+        "user-agent": "vercel-cron/1.0",
+      },
+    });
+    const response = await (method === "GET" ? GET : POST)(r);
+    expect(response.status).toBe(200);
+    expect(heartbeatOwner).toBe(method === "GET" ? "vercel_cron" : "manual");
+  }
 });

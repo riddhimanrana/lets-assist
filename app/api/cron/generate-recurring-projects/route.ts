@@ -1,3 +1,4 @@
+import { workerHeartbeatOwner } from "@/lib/cron/worker-heartbeat";
 import { observeWorkerRun } from "@/lib/cron/worker-observation";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -38,30 +39,50 @@ function authorizeCronRequest(
   return { ok: true };
 }
 
+function scheduledExecutionEnabled() {
+  return (
+    process.env.VERCEL_ENV === "production" &&
+    process.env.RECURRING_PROJECTS_WORKER_ENABLED === "true"
+  );
+}
+
 export async function POST(request: NextRequest) {
   try {
     const auth = authorizeCronRequest(request);
     if (!auth.ok) return auth.response;
 
-    return await observeWorkerRun("generate-recurring-projects", async () => {
-      const startTime = Date.now();
-      const result = await processRecurringProjects();
-      const executionTime = Date.now() - startTime;
+    const heartbeatOwner = workerHeartbeatOwner(request);
+    if (heartbeatOwner === "vercel_cron" && !scheduledExecutionEnabled()) {
+      return NextResponse.json({
+        enabled: false,
+        message: "Scheduled recurring generation is paused.",
+      });
+    }
+    return await observeWorkerRun(
+      "generate-recurring-projects",
+      async () => {
+        const startTime = Date.now();
+        const result = await processRecurringProjects();
+        const executionTime = Date.now() - startTime;
 
-      return NextResponse.json(
-        {
-          message: "Recurring projects processed",
-          processedProjects: result.processedProjects,
-          checkedProjects: result.checkedProjects,
-          successfulProjects: result.successfulProjects,
-          failedParents: result.failedParents,
-          createdOccurrences: result.createdOccurrences,
-          failedProjects: result.errors.length,
-          executionTimeMs: executionTime,
-        },
-        { status: 200 },
-      );
-    });
+        return NextResponse.json(
+          {
+            message: "Recurring projects processed",
+            processedProjects: result.processedProjects,
+            checkedProjects: result.checkedProjects,
+            successfulProjects: result.successfulProjects,
+            failedParents: result.failedParents,
+            createdOccurrences: result.createdOccurrences,
+            failedProjects: result.errors.length,
+            executionTimeMs: executionTime,
+          },
+          { status: 200 },
+        );
+      },
+      undefined,
+      undefined,
+      { heartbeatOwner },
+    );
   } catch {
     return NextResponse.json(
       { error: "Internal server error" },
@@ -78,6 +99,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       message: "Recurring projects cron service is running",
       timestamp: new Date().toISOString(),
+      scheduledExecutionEnabled: scheduledExecutionEnabled(),
     });
   }
 

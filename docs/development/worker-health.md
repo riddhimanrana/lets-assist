@@ -119,6 +119,33 @@ missed-run alert remains an operational gap. Vercel logs alone do not notify an
 owner of an invocation that never happened. Only mark monitoring ready after
 provider readback and the independent alert test are recorded.
 
+### Platform heartbeat wiring
+
+The Production Vercel schedules for data exports (every five minutes) and
+project feedback (hourly at minute 17 UTC) use dedicated Better Stack heartbeat
+URLs. Set `BETTERSTACK_DATA_EXPORTS_HEARTBEAT_URL` and
+`BETTERSTACK_PROJECT_FEEDBACK_HEARTBEAT_URL` on the host Production project.
+Configure the corresponding secret in GitHub's Production environment if its
+manual recovery workflow should notify that same monitor. A Vercel invocation
+sends the heartbeat in the application. A manual workflow sends its own
+heartbeat after checking the Production completion header. Disabled workers
+and unconfirmed receipts cannot report a healthy pass.
+
+Vercel calls recurring-project generation at 01:10 and 13:10 UTC. Scheduled
+execution is paused by default. To activate it, set
+`RECURRING_PROJECTS_WORKER_ENABLED=true` in the Vercel Production environment
+and deploy that configuration. Set `BETTERSTACK_RECURRING_PROJECTS_HEARTBEAT_URL`
+for the scheduled worker and, separately, for its protected manual workflow if
+used. Keep the missed-run alert paused while scheduled execution is paused.
+The authenticated `GET ?status=1` response reports the effective switch.
+An authenticated manual POST still performs real work while the schedule is paused.
+
+The first enabled pass can create future project occurrences through the next
+four weeks for eligible, published series. Each series keeps its own timezone
+and end condition. Generation begins after today and the latest recorded
+occurrence. Older gaps require separate review. Verify the first committed run
+and its heartbeat before enabling missed-run alerts.
+
 ## Validation and rollout
 
 Deploy migrations `20261007051000_worker_run_health_receipts.sql` and
