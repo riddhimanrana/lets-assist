@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { generateText, Output } from "ai";
 import { z } from "zod";
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { PDFDocument } from "pdf-lib";
 import { extractPdfTextWithPositions } from "@/lib/waiver/pdf-text-extract";
@@ -1270,7 +1271,7 @@ export async function POST(request: NextRequest) {
 
     if (!isE2EBypassEnabled) {
       const authResult = await getAuthUser({ sensitive: true });
-      if (authResult.error) {
+      if (authResult.error && !isAuthSessionMissingError(authResult.error)) {
         return NextResponse.json(
           {
             error:

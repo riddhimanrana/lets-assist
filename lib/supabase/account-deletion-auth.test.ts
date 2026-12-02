@@ -40,26 +40,3 @@ test("real auth helper denies pending accounts and limits the resume bypass to f
   expect(result.stderr).toBe("");
   expect(result.status).toBe(0);
 });
-
-test("an empty Supabase session resolves to a signed-out user", () => {
-  const script = `
-    import { mock } from "bun:test";
-    import assert from "node:assert/strict";
-    import { createClient } from "@supabase/supabase-js";
-    const supabase = createClient("http://localhost:54321", "synthetic-test-key", {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      global: { fetch: () => { throw new Error("Signed-out lookup made a network request"); } },
-    });
-    mock.module("./lib/supabase/server", () => ({ createClient: async () => supabase }));
-    const { getAuthUser } = await import("./lib/supabase/auth-helpers");
-    for (const sensitive of [true, false]) {
-      assert.deepEqual(await getAuthUser({ sensitive }), { user: null, error: null });
-    }
-  `;
-  const result = spawnSync(process.execPath, ["--eval", script], {
-    cwd: process.cwd(),
-    encoding: "utf8",
-  });
-  expect(result.stderr).toBe("");
-  expect(result.status).toBe(0);
-});

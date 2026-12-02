@@ -3,7 +3,7 @@ import { safeConsole } from "@/lib/safe-console";
 
 import { createClient } from "./server";
 import type { AuthUser } from "./types";
-import { AuthError, isAuthSessionMissingError } from "@supabase/supabase-js";
+import { AuthError } from "@supabase/supabase-js";
 import { type MfaListFactorsLike } from "@/lib/auth/mfa";
 import { resolveMfaSessionState } from "@/lib/auth/mfa-session-state";
 import {
@@ -74,10 +74,7 @@ async function resolveAuthUser(
     } = await retryTransientAuthRead(() => supabase.auth.getUser());
 
     if (error) {
-      if (
-        isAuthSessionMissingError(error) ||
-        isStaleSupabaseAuthUserError(error)
-      ) {
+      if (isStaleSupabaseAuthUserError(error)) {
         return { user: null, error: null };
       }
 
@@ -137,10 +134,7 @@ async function resolveAuthUser(
   );
 
   if (error) {
-    return {
-      user: null,
-      error: isAuthSessionMissingError(error) ? null : error,
-    };
+    return { user: null, error };
   }
 
   if (!claimsData?.claims) {
