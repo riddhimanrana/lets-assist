@@ -1,7 +1,7 @@
 "use client";
 import { safeConsole } from "@/lib/safe-console";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Project } from "@/types";
-import { QRCode } from "react-qrcode-logo";
+import Image from "next/image";
+import qrcode from "qrcode-generator";
 import { Button } from "@/components/ui/button";
 import {
   differenceInHours,
@@ -255,7 +256,18 @@ export function ProjectQRCodeModal({
     }
   };
 
-  const canPrint = Boolean(selectedQRCode?.isAvailable && selectedQRCode.qrUrl);
+  const qrUrl = selectedQRCode?.isAvailable ? selectedQRCode.qrUrl : "";
+  const qrImage = useMemo(() => {
+    if (!qrUrl) return null;
+    const qr = qrcode(0, "M");
+    qr.addData(qrUrl);
+    qr.make();
+    // Four pixels per module and a four-module white margin also survive printing.
+    return {
+      src: qr.createDataURL(4, 16),
+      size: (qr.getModuleCount() + 8) * 4,
+    };
+  }, [qrUrl]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -309,22 +321,18 @@ export function ProjectQRCodeModal({
               <div
                 ref={printRef}
                 className={cn(
-                  "rounded-xl border p-3",
-                  canPrint ? "bg-white" : "bg-muted/50",
+                  "min-w-0 max-w-full rounded-xl border p-3",
+                  qrImage ? "bg-white" : "bg-muted/50",
                 )}
               >
-                {canPrint ? (
-                  <QRCode
-                    value={selectedQRCode.qrUrl}
-                    size={180}
-                    logoImage="/logo.png"
-                    qrStyle="dots"
-                    eyeRadius={{ outer: 8, inner: 1 }}
-                    fgColor="#000000"
-                    bgColor="#FFFFFF"
-                    removeQrCodeBehindLogo
-                    logoPadding={2}
-                    ecLevel="L"
+                {qrImage ? (
+                  <Image
+                    src={qrImage.src}
+                    width={qrImage.size}
+                    height={qrImage.size}
+                    alt="Scan to check in to this session"
+                    unoptimized
+                    className="h-auto max-w-full [image-rendering:pixelated]"
                   />
                 ) : (
                   <div className="text-muted-foreground flex size-45 flex-col items-center justify-center gap-3 p-4 text-center">
@@ -359,7 +367,7 @@ export function ProjectQRCodeModal({
             onClick={() => {
               void handlePrint();
             }}
-            disabled={!canPrint}
+            disabled={!qrImage}
           >
             <Printer data-icon="inline-start" aria-hidden="true" />
             Print QR code

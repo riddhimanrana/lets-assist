@@ -76,6 +76,7 @@ export function useSessionProgress({
 
   // Update progress and remaining time smoothly using requestAnimationFrame
   useEffect(() => {
+    if (sessionHasEnded) return;
     // Ensure checkInTime is valid *before* proceeding
     if (
       !checkInTime ||
@@ -149,7 +150,7 @@ export function useSessionProgress({
         setProgressPercentage(newProgress);
 
         // Check if session has ended (reached 100%)
-        if (newProgress >= 100 && !sessionHasEnded) {
+        if (newProgress >= 100) {
           setSessionHasEnded(true);
         }
       } catch (error) {
