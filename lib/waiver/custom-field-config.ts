@@ -40,7 +40,8 @@ const CUSTOM_PLACEMENT_FIELD_SIZES: Record<
     width: 180,
     height: 50,
     minWidth: 140,
-    minHeight: 40,
+    // Printed signature lines can sit only 30 PDF points below a name.
+    minHeight: 18,
   },
   initial: {
     width: 84,

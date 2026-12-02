@@ -7,6 +7,7 @@ import { z } from "zod";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { PDFDocument } from "pdf-lib";
 import { extractPdfTextWithPositions } from "@/lib/waiver/pdf-text-extract";
+import { getCustomPlacementFieldSize } from "@/lib/waiver/custom-field-config";
 import { findLabels } from "@/lib/waiver/label-detection";
 import { detectCandidateAreas } from "@/lib/waiver/candidate-detection";
 import { detectPdfWidgets } from "@/lib/waiver/pdf-field-detect";
@@ -1190,7 +1191,7 @@ function normalizeFieldsForOverlay(
           : 24;
     const minHeight =
       field.fieldType === "signature"
-        ? 18
+        ? getCustomPlacementFieldSize("signature").minHeight
         : field.fieldType === "checkbox"
           ? 10
           : 12;

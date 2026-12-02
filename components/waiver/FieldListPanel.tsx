@@ -263,8 +263,7 @@ export function FieldListPanel({
             <AccordionContent className="pt-2">
               {signatureFields.length === 0 ? (
                 <div className="text-sm text-muted-foreground p-4 text-center">
-                  No signature fields detected. Use the custom placements
-                  section below to add signature boxes.
+                  This PDF has no embedded signature fields.
                 </div>
               ) : (
                 signatureFields.map(renderFieldItem)

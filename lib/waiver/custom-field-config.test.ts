@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { ensureRectMeetsFieldMinimums } from "./custom-field-config";
+import {
+  createRectFromCenter,
+  ensureRectMeetsFieldMinimums,
+} from "./custom-field-config";
+
+import {
+  mapCustomPlacementsForDb,
+  mapDetectedFieldsForDb,
+} from "./map-definition-input";
 
 describe("AI placement minimum sizes", () => {
   test("a short detected box widens to the right, keeping its left edge off the label", () => {
@@ -31,6 +39,29 @@ describe("AI placement minimum sizes", () => {
     expect(rect.x + rect.width / 2).toBe(61.5);
     expect(rect.y + rect.height / 2).toBe(473.5);
     expect(rect.width).toBe(28);
+  });
+
+  test("a guardian signature below a printed name fits both before and after saving", () => {
+    const printedName = ensureRectMeetsFieldMinimums(
+      { x: 205, y: 430, width: 216, height: 18 },
+      "name",
+    );
+    const signature = { x: 205, y: 400, width: 150, height: 18 };
+    const field = {
+      fieldKey: "guardian-signature",
+      fieldType: "signature",
+      pageIndex: 0,
+      rect: ensureRectMeetsFieldMinimums(signature, "signature"),
+    };
+    for (const rect of [
+      field.rect,
+      mapCustomPlacementsForDb("test", [field])[0].rect,
+      mapDetectedFieldsForDb("test", [field])[0].rect,
+    ]) {
+      expect(rect).toEqual(signature);
+      expect(rect.y + rect.height).toBeLessThan(printedName.y);
+    }
+    expect(createRectFromCenter(200, 200, "signature").height).toBe(50);
   });
 
   test("boxes that already meet the minimums are unchanged", () => {
