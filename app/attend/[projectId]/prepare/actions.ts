@@ -1,6 +1,7 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { getQrAvailability } from "@/lib/attendance/schedule";
 import { z } from "zod";
 
 import {
@@ -79,8 +80,7 @@ export async function redeemAttendanceChallenge(
   const now = Date.now();
   if (
     !scheduleWindow ||
-    now < scheduleWindow.startsAt - 2 * 60 * 60 * 1000 ||
-    now >= scheduleWindow.endsAt
+    getQrAvailability(scheduleWindow, now) !== "scannable"
   ) {
     return { success: false, error: "This attendance session is not active." };
   }

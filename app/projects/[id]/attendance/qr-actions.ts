@@ -1,12 +1,12 @@
 "use server";
 
+import {
+  getQrAvailability,
+  listAttendanceSessions,
+} from "@/lib/attendance/schedule";
 import { z } from "zod";
 
-import {
-  createAttendanceQrChallenge,
-  getAttendanceScheduleWindow,
-  listAttendanceScheduleIds,
-} from "@/lib/attendance/challenge";
+import { createAttendanceQrChallenge } from "@/lib/attendance/challenge";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type { Project } from "@/types";
@@ -77,13 +77,8 @@ export async function createProjectAttendanceQrChallenges(
 
   const challenges: Record<string, string> = {};
   const now = Date.now();
-  for (const scheduleId of listAttendanceScheduleIds(typedProject)) {
-    const window = getAttendanceScheduleWindow(typedProject, scheduleId);
-    if (
-      !window ||
-      now < window.startsAt - 2 * 60 * 60 * 1000 ||
-      now >= window.endsAt
-    ) {
+  for (const window of listAttendanceSessions(typedProject)) {
+    if (getQrAvailability(window, now) !== "scannable") {
       continue;
     }
 

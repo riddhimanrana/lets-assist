@@ -19,14 +19,23 @@ test("the organizer's QR checks a volunteer in and preserves checkout on reload"
   if (!baseURL || new URL(baseURL).hostname !== "localhost")
     throw new Error("QR acceptance requires the owned local app.");
 
-  // Keep midnight outside the session for runs at any hour of the day.
-  const timezoneId =
-    new Date().getUTCHours() < 6 || new Date().getUTCHours() >= 18
-      ? "Pacific/Fiji"
-      : "UTC";
-  const date = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezoneId,
-  }).format(new Date());
+  // Center a short, publishable shift around now without crossing project midnight.
+  const now = new Date();
+  const projectZone =
+    now.getUTCHours() < 6 || now.getUTCHours() >= 18 ? "Pacific/Fiji" : "UTC";
+  const timezoneId = projectZone === "UTC" ? "Pacific/Fiji" : "UTC";
+  const projectDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: projectZone,
+  });
+  const date = projectDate.format(now);
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    timeZone: projectZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const startTime = clock.format(now.getTime() - 30 * 60000);
+  const endTime = clock.format(now.getTime() + 90 * 60000);
   const organizer = await browser.newContext({ baseURL, timezoneId });
   const volunteer = await browser.newContext({
     ...devices["iPhone 13"],
@@ -74,9 +83,14 @@ test("the organizer's QR checks a volunteer in and preserves checkout on reload"
       verification_method: "qr-code",
       event_type: "oneTime",
       schedule: {
-        oneTime: { date, startTime: "00:00", endTime: "23:59", volunteers: 2 },
+        oneTime: {
+          date: projectDate.format(now.getTime() + 3 * 86400000),
+          startTime,
+          endTime,
+          volunteers: 2,
+        },
       },
-      project_timezone: timezoneId,
+      project_timezone: projectZone,
       status: "in-progress",
       workflow_status: "published",
       visibility: "unlisted",
@@ -93,6 +107,21 @@ test("the organizer's QR checks a volunteer in and preserves checkout on reload"
 
     const dashboard = await organizer.newPage();
     await dashboard.goto(`/projects/${projectId}`);
+    await dashboard.getByRole("button", { name: "Preview QR codes" }).click();
+    await expect(
+      dashboard.getByRole("dialog").getByText(/^Scannable in/),
+    ).toBeVisible();
+    await expect(
+      dashboard.getByRole("button", { name: "Print QR code" }),
+    ).toBeDisabled();
+    const active = await admin
+      .from("projects")
+      .update({
+        schedule: { oneTime: { date, startTime, endTime, volunteers: 2 } },
+      })
+      .eq("id", projectId);
+    expect(active.error).toBeNull();
+    await dashboard.reload();
     await dashboard.getByRole("button", { name: "View QR codes" }).click();
     const qrImage = dashboard
       .getByRole("dialog")
@@ -130,6 +159,8 @@ test("the organizer's QR checks a volunteer in and preserves checkout on reload"
       exact: true,
     });
     await expect(leave).toBeVisible();
+    // Allow time for cold compilation while ruling out a viewer-zone end time.
+    await expect(phone.getByText(/^1h (?:2\d|30)m remaining$/)).toBeVisible();
     await phone.reload();
     await leave.click();
     await phone

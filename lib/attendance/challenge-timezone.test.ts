@@ -4,6 +4,12 @@ import {
   getAttendanceScheduleWindow,
   listAttendanceScheduleIds,
 } from "./challenge";
+import {
+  getAttendanceSession,
+  getQrAvailability,
+  listAttendanceSessions,
+} from "./schedule";
+import { getSessionProgress } from "@/app/attend/[projectId]/_components/attendance-session";
 import type { Project } from "@/types";
 
 // ---------------------------------------------------------------------------
@@ -264,5 +270,90 @@ describe("legacy attendance session windows", () => {
     expect(getAttendanceScheduleWindow(project, "Setup")?.startsAt).toBe(
       Date.parse("2026-09-15T20:00:00Z"),
     );
+  });
+});
+
+describe("QR availability for an overnight role in the project timezone", () => {
+  const project = oneTimeProject({
+    event_type: "sameDayMultiArea",
+    project_timezone: "Pacific/Honolulu",
+    schedule: {
+      sameDayMultiArea: {
+        date: "2026-12-01",
+        overallStart: "08:00",
+        overallEnd: "23:30",
+        roles: [
+          {
+            name: "Setup",
+            startTime: "08:00",
+            endTime: "10:00",
+            volunteers: 2,
+          },
+          {
+            name: "Night",
+            startTime: "23:00",
+            endTime: "01:30",
+            volunteers: 2,
+          },
+        ],
+      },
+    },
+  });
+  const startsAt = Date.parse("2026-12-02T09:00:00Z");
+  const endsAt = Date.parse("2026-12-02T11:30:00Z");
+
+  test("positional role aliases supply the same details and instants to the volunteer and organizer", () => {
+    const night = listAttendanceSessions(project).find(
+      (session) => session.name === "Night",
+    );
+    expect(night).toEqual({
+      name: "Night",
+      scheduleId: "Night",
+      date: "2026-12-01",
+      startTime: "23:00",
+      endTime: "01:30",
+      startsAt,
+      endsAt,
+    });
+    expect(getAttendanceSession(project, "role-1")).toEqual(night ?? null);
+  });
+
+  test("opens preview at seven days and scanning at two hours, closing at the exact end", () => {
+    const session = getAttendanceSession(project, "Night")!;
+    const preview = startsAt - 7 * 86400000;
+    const scan = startsAt - 2 * 3600000;
+    for (const [time, expected] of [
+      [preview - 1, "upcoming"],
+      [preview, "preview"],
+      [scan - 1, "preview"],
+      [scan, "scannable"],
+      [endsAt - 1, "scannable"],
+      [endsAt, "ended"],
+    ] as const)
+      expect(getQrAvailability(session, time)).toBe(expected);
+  });
+
+  test("keeps progress active through the last millisecond and caps elapsed time at the overnight end", () => {
+    const { endsAt: end } = getAttendanceSession(project, "role-1")!;
+    const checkIn = end - 90500;
+    expect(
+      getSessionProgress(checkIn, end, checkIn - 1).progressPercentage,
+    ).toBe(0);
+    expect(
+      getSessionProgress(checkIn, end, checkIn + 45250).progressPercentage,
+    ).toBe(50);
+    const last = getSessionProgress(checkIn, end, end - 1);
+    expect(last.ended).toBe(false);
+    expect(last.progressPercentage).toBeLessThan(100);
+    expect(last.remainingTimeFormatted).toBe("1m");
+    for (const now of [end, end + 86400000]) {
+      expect(getSessionProgress(checkIn, end, now)).toEqual({
+        ended: true,
+        elapsedMs: 90500,
+        progressPercentage: 100,
+        remainingTimeFormatted: "Session ended",
+      });
+    }
+    expect(getSessionProgress(end, end, end).progressPercentage).toBe(100);
   });
 });

@@ -14,22 +14,19 @@ import { Project } from "@/types";
 import Image from "next/image";
 import qrcode from "qrcode-generator";
 import { Button } from "@/components/ui/button";
-import {
-  differenceInHours,
-  parseISO,
-  format,
-  isBefore,
-  subHours,
-} from "date-fns";
+import { format, parseISO } from "date-fns";
 import { Printer, Lock } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatTimeTo12Hour } from "@/lib/utils";
 import { useReactToPrint } from "react-to-print";
 import { cn } from "@/lib/utils";
-import { getMultiDaySlotDisplayName } from "@/utils/project";
+import {
+  listAttendanceSessions,
+  getQrAvailability,
+  QR_EARLY_WINDOW_MS,
+  QR_PREVIEW_WINDOW_MS,
+} from "@/lib/attendance/schedule";
 import { createProjectAttendanceQrChallenges } from "./attendance/qr-actions";
-
-// Remove the complex token generation function - we'll use cookies/sessions instead
 
 interface ProjectQRCodeModalProps {
   project: Project;
@@ -37,16 +34,16 @@ interface ProjectQRCodeModalProps {
   onOpenChange: (open: boolean) => void;
 }
 
-interface SessionInfo {
-  id: string;
-  name: string;
-  date: string;
-  startTime: string;
-  endTime: string;
-  isAvailable: boolean;
-  isVisible: boolean;
-  hoursUntilStart: number;
-  qrUrl: string;
+function countdown(until: number, now: number) {
+  const totalHours = Math.floor((until - now) / 3600000);
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  return [
+    days && `${days} day${days > 1 ? "s" : ""}`,
+    hours && `${hours} hour${hours > 1 ? "s" : ""}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function ProjectQRCodeModal({
@@ -54,209 +51,114 @@ export function ProjectQRCodeModal({
   open,
   onOpenChange,
 }: ProjectQRCodeModalProps) {
-  const [sessions, setSessions] = useState<SessionInfo[]>([]);
+  const [now, setNow] = useState(Date.now);
+  const sessions = useMemo(
+    () => (open ? listAttendanceSessions(project) : []),
+    [open, project],
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [attendanceChallenges, setAttendanceChallenges] = useState<
     Record<string, string>
   >({});
   const printRef = useRef<HTMLDivElement>(null);
-  const [selectedQRCode, setSelectedQRCode] = useState<SessionInfo | null>(
-    null,
-  );
 
+  useEffect(() => {
+    if (!open) {
+      setSelectedId(null);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const time = Date.now();
+      setNow(time);
+      let delay = 60000;
+      for (const session of sessions) {
+        for (const boundary of [
+          session.startsAt - QR_PREVIEW_WINDOW_MS,
+          session.startsAt - QR_EARLY_WINDOW_MS,
+          session.endsAt,
+        ]) {
+          if (boundary > time) delay = Math.min(delay, boundary - time);
+        }
+      }
+      timer = setTimeout(tick, delay);
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [open, sessions]);
+
+  const selectedQRCode =
+    sessions.find((s) => s.scheduleId === selectedId) ??
+    sessions.find((s) =>
+      ["scannable", "preview"].includes(getQrAvailability(s, now)),
+    );
+  const activeIds = JSON.stringify(
+    sessions
+      .filter((s) => getQrAvailability(s, now) === "scannable")
+      .map((s) => s.scheduleId),
+  );
   const handlePrint = useReactToPrint({
     contentRef: printRef,
     documentTitle: `QR Code – ${project.title}`,
   });
 
   useEffect(() => {
-    if (!open) {
+    if (!open || activeIds === "[]") {
       setAttendanceChallenges({});
       return;
     }
 
     let cancelled = false;
-    void createProjectAttendanceQrChallenges(project.id).then((result) => {
-      if (cancelled) return;
-      if (result.success) {
-        setAttendanceChallenges(result.challenges);
-      } else {
-        safeConsole.error(
-          "Failed to create secure attendance QR codes:",
-          result.error,
-        );
-        setAttendanceChallenges({});
-      }
-    });
+    const refresh = () =>
+      void createProjectAttendanceQrChallenges(project.id).then((result) => {
+        if (cancelled) return;
+        if (result.success) {
+          setAttendanceChallenges(result.challenges);
+        } else {
+          safeConsole.error(
+            "Failed to create secure attendance QR codes:",
+            result.error,
+          );
+          setAttendanceChallenges({});
+        }
+      });
 
+    refresh();
+    // Long sessions outlive a challenge's 12-hour maximum lifetime.
+    const timer = setInterval(refresh, 11 * 60 * 60 * 1000);
     return () => {
+      clearInterval(timer);
       cancelled = true;
     };
-  }, [open, project.id]);
+  }, [open, project.id, activeIds]);
 
-  // Process project schedule to get all sessions with their availability
-  useEffect(() => {
-    if (project) {
-      const now = new Date();
-      const processedSessions: SessionInfo[] = [];
-
-      const siteUrl =
-        process.env.NEXT_PUBLIC_SITE_URL || "https://lets-assist.com";
-      const buildQrUrl = (scheduleId: string) => {
-        const challenge = attendanceChallenges[scheduleId];
-        if (!challenge) return "";
-        return `${siteUrl}/attend/${project.id}/prepare?challenge=${encodeURIComponent(challenge)}`;
-      };
-
-      const calculateAvailability = (
-        date: string,
-        startTime: string,
-        endTime: string,
-      ) => {
-        const startDate = parseISO(`${date}T${startTime}`);
-        const endDate = parseISO(`${date}T${endTime}`); // Parse end time
-        const hoursUntilStart = differenceInHours(startDate, now);
-
-        // QR code shows 1 week before, but only functional 2 hours before
-        // isVisible: true when within 7 days before start
-        // isAvailable (functional): true when within 2 hours before start AND before end time
-        const isVisible = hoursUntilStart <= 168; // 7 days = 168 hours
-        const isFunctional = hoursUntilStart <= 2;
-        const isNotEnded = isBefore(now, endDate); // Check if 'now' is before 'endDate'
-
-        return {
-          isAvailable: isFunctional && isNotEnded, // Only functional within 2 hours
-          isVisible: isVisible && isNotEnded, // Visible within 7 days
-          hoursUntilStart,
-        };
-      };
-
-      if (project.event_type === "oneTime" && project.schedule.oneTime) {
-        const { date, startTime, endTime } = project.schedule.oneTime;
-        const availability = calculateAvailability(date, startTime, endTime);
-
-        processedSessions.push({
-          id: "oneTime",
-          name: "Main event",
-          date,
-          startTime,
-          endTime,
-          isAvailable: availability.isAvailable,
-          isVisible: availability.isVisible,
-          hoursUntilStart: availability.hoursUntilStart,
-          qrUrl: buildQrUrl("oneTime"),
-        });
-      } else if (
-        project.event_type === "multiDay" &&
-        project.schedule.multiDay
-      ) {
-        project.schedule.multiDay.forEach((day, dayIndex) => {
-          day.slots.forEach((slot, slotIndex) => {
-            const scheduleId = `${day.date}-${dayIndex}-${slotIndex}`;
-            const availability = calculateAvailability(
-              day.date,
-              slot.startTime,
-              slot.endTime,
-            );
-
-            processedSessions.push({
-              id: scheduleId,
-              name: getMultiDaySlotDisplayName(slot, slotIndex),
-              date: day.date,
-              startTime: slot.startTime,
-              endTime: slot.endTime,
-              isAvailable: availability.isAvailable,
-              isVisible: availability.isVisible,
-              hoursUntilStart: availability.hoursUntilStart,
-              qrUrl: buildQrUrl(scheduleId),
-            });
-          });
-        });
-      } else if (
-        project.event_type === "sameDayMultiArea" &&
-        project.schedule.sameDayMultiArea
-      ) {
-        const { date, roles } = project.schedule.sameDayMultiArea;
-
-        roles.forEach((role) => {
-          const availability = calculateAvailability(
-            date,
-            role.startTime,
-            role.endTime,
-          );
-
-          processedSessions.push({
-            id: role.name,
-            name: role.name,
-            date,
-            startTime: role.startTime,
-            endTime: role.endTime,
-            isAvailable: availability.isAvailable,
-            isVisible: availability.isVisible,
-            hoursUntilStart: availability.hoursUntilStart,
-            qrUrl: buildQrUrl(role.name),
-          });
-        });
-      }
-
-      setSessions(processedSessions);
-
-      // Set active tab to first visible session if any
-      const visibleSessions = processedSessions.filter((s) => s.isVisible);
-      setSelectedQRCode((current) =>
-        current
-          ? (processedSessions.find((session) => session.id === current.id) ??
-            visibleSessions[0] ??
-            null)
-          : (visibleSessions[0] ?? null),
-      );
-    }
-  }, [project, open, attendanceChallenges]);
-
-  // Reset modal state when it closes
-  useEffect(() => {
-    if (!open) {
-      setSelectedQRCode(null);
-    }
-  }, [open]);
-
-  const renderAvailabilityBadge = (session: SessionInfo) => {
-    const now = new Date();
-    const startDate = parseISO(`${session.date}T${session.startTime}`);
-
-    if (session.isAvailable) {
+  const renderAvailabilityBadge = (session: (typeof sessions)[number]) => {
+    const availability = getQrAvailability(session, now);
+    if (availability === "scannable")
       return <Badge variant="success">Scannable now</Badge>;
-    } else if (session.isVisible && !session.isAvailable) {
-      // Visible but not yet scannable: within 7 days, more than 2 hours out.
-      const hoursUntilScannable = differenceInHours(
-        subHours(startDate, 2),
-        now,
-      );
-      const days = Math.floor(hoursUntilScannable / 24);
-      const hours = hoursUntilScannable % 24;
-      let scannableIn = "Scannable in ";
-      if (days > 0) scannableIn += `${days} day${days > 1 ? "s" : ""} `;
-      if (hours > 0) scannableIn += `${hours} hour${hours > 1 ? "s" : ""}`;
-      if (days === 0 && hours === 0) scannableIn = "Scannable soon";
-      return <Badge variant="info">{scannableIn.trim()}</Badge>;
-    } else if (!session.isVisible && isBefore(now, startDate)) {
-      // Not yet visible: more than 7 days before start.
-      const hoursUntilVisible = differenceInHours(
-        subHours(startDate, 168),
-        now,
-      );
-      const days = Math.floor(hoursUntilVisible / 24);
-      const hours = hoursUntilVisible % 24;
-      let visibleIn = "Visible in ";
-      if (days > 0) visibleIn += `${days} day${days > 1 ? "s" : ""} `;
-      if (hours > 0) visibleIn += `${hours} hour${hours > 1 ? "s" : ""}`;
-      if (days === 0 && hours === 0) visibleIn = "Visible soon";
-      return <Badge variant="secondary">{visibleIn.trim()}</Badge>;
-    } else {
+    if (availability === "ended")
       return <Badge variant="neutral">Session ended</Badge>;
-    }
+    const preview = availability === "preview";
+    const until =
+      session.startsAt - (preview ? QR_EARLY_WINDOW_MS : QR_PREVIEW_WINDOW_MS);
+    const remaining = countdown(until, now);
+    return (
+      <Badge variant={preview ? "info" : "secondary"}>
+        {preview ? "Scannable" : "Visible"}{" "}
+        {remaining ? `in ${remaining}` : "soon"}
+      </Badge>
+    );
   };
-
-  const qrUrl = selectedQRCode?.isAvailable ? selectedQRCode.qrUrl : "";
+  const selectedAvailability =
+    selectedQRCode && getQrAvailability(selectedQRCode, now);
+  const token =
+    selectedQRCode &&
+    selectedAvailability === "scannable" &&
+    attendanceChallenges[selectedQRCode.scheduleId];
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://lets-assist.com";
+  const qrUrl = token
+    ? `${siteUrl}/attend/${project.id}/prepare?challenge=${encodeURIComponent(token)}`
+    : "";
   const qrImage = useMemo(() => {
     if (!qrUrl) return null;
     const qr = qrcode(0, "M");
@@ -289,14 +191,17 @@ export function ProjectQRCodeModal({
           ) : (
             <ul className="max-h-80 divide-y overflow-y-auto rounded-lg border">
               {sessions.map((session) => (
-                <li key={session.id}>
+                <li key={session.scheduleId}>
                   <button
                     type="button"
-                    onClick={() => setSelectedQRCode(session)}
-                    aria-pressed={selectedQRCode?.id === session.id}
+                    onClick={() => setSelectedId(session.scheduleId)}
+                    aria-pressed={
+                      selectedQRCode?.scheduleId === session.scheduleId
+                    }
                     className={cn(
                       "hover:bg-muted/50 focus-visible:ring-ring/50 grid w-full gap-1 px-3 py-2.5 text-left outline-none focus-visible:ring-[3px]",
-                      selectedQRCode?.id === session.id && "bg-muted",
+                      selectedQRCode?.scheduleId === session.scheduleId &&
+                        "bg-muted",
                     )}
                   >
                     <span className="flex items-start justify-between gap-2">
@@ -338,12 +243,11 @@ export function ProjectQRCodeModal({
                   <div className="text-muted-foreground flex size-45 flex-col items-center justify-center gap-3 p-4 text-center">
                     <Lock className="size-6" aria-hidden="true" />
                     <p className="text-sm">
-                      {selectedQRCode.isAvailable && !selectedQRCode.qrUrl
+                      {selectedAvailability === "scannable"
                         ? "Securing QR code..."
-                        : !selectedQRCode.isVisible
+                        : selectedAvailability === "upcoming"
                           ? "Will be visible 1 week before"
-                          : selectedQRCode.isVisible &&
-                              !selectedQRCode.isAvailable
+                          : selectedAvailability === "preview"
                             ? "Visible but scannable 2 hours before"
                             : "Session ended"}
                     </p>

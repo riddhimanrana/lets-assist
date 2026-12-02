@@ -30,6 +30,7 @@ export interface CreatorDashboardPhase {
   isInProgress: boolean;
   isCompleted: boolean;
   isCheckInOpen: boolean;
+  hasQrPreview: boolean;
 }
 
 function NoticeActions({ children }: { children: ReactNode }) {
@@ -136,6 +137,12 @@ export function CreatorDashboardNotices({
 
   return (
     <>
+      {isQr &&
+        phase.hasQrPreview &&
+        !isStartingSoon &&
+        !isInProgress &&
+        !isCheckInOpen &&
+        qrButton("Preview QR codes")}
       {method === "signup-only" && (
         <>
           {isStartingSoon && (

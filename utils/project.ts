@@ -37,7 +37,7 @@ type ProjectLifecycleWindow = {
   end: Date;
 };
 
-function parseScheduleDateTime(
+export function parseScheduleDateTime(
   dateValue: string,
   timeValue: string,
   timezone: string,
