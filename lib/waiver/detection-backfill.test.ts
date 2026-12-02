@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { CandidateArea } from "./candidate-detection";
+import {
+  detectCandidateAreas,
+  type CandidateArea,
+} from "./candidate-detection";
 import {
   applyConditionalGuardianRequirement,
   backfillLabelledFields,
@@ -12,7 +15,11 @@ import {
   type DetectedSignerRole,
   type DetectedWaiverField,
 } from "./detection-backfill";
-import type { DetectedLabel, WaiverLabelType } from "./label-detection";
+import {
+  findLabels,
+  type DetectedLabel,
+  type WaiverLabelType,
+} from "./label-detection";
 import type { PdfTextItem } from "./pdf-text-extract";
 
 function textAt(text: string, y: number, x = 54): PdfTextItem {
@@ -196,6 +203,82 @@ describe("labelled-line backfill", () => {
         label: "I give permission for photos of me to be used.",
       }),
     ]);
+  });
+
+  test.each([false, true])(
+    "backfills only the missing volunteer signature on a shared row (guardian first: %p)",
+    (guardianFirst) => {
+      const volunteerX = guardianFirst ? 340 : 40;
+      const guardianX = guardianFirst ? 40 : 340;
+      const textItems = [
+        textAt("Volunteer signature:", 500, volunteerX),
+        textAt("Parent/Guardian signature:", 500, guardianX),
+        textAt("Date:", 500, volunteerX + 210),
+        textAt("Date:", 500, guardianX + 210),
+      ];
+      const labels = findLabels(textItems);
+      const candidates = detectCandidateAreas(textItems, labels);
+      const guardian = labels.find(
+        (entry) => entry.type === "parent_guardian",
+      )!;
+      const selected = candidates.find((entry) =>
+        entry.nearbyLabelIds.includes(guardian.id),
+      )!;
+      const guardianField = { ...chosen[1], boundingBox: selected.rect };
+      const { fields } = completeDetection({
+        fields: [guardianField],
+        candidates,
+        labels,
+        textItems,
+        roles,
+        defaultRole: "volunteer",
+        checkboxes: [],
+      });
+      expect(fields.filter((field) => field.fieldType === "signature")).toEqual(
+        [
+          guardianField,
+          expect.objectContaining({
+            label: "Volunteer signature:",
+            signerRole: "volunteer",
+          }),
+        ],
+      );
+      const dates = fields
+        .filter((field) => field.fieldType === "date")
+        .sort((a, b) => a.boundingBox.x - b.boundingBox.x);
+      expect(dates.map((field) => field.signerRole)).toEqual(
+        guardianFirst
+          ? ["parent_guardian", "volunteer"]
+          : ["volunteer", "parent_guardian"],
+      );
+    },
+  );
+
+  test("role ordering does not move the volunteer's backfilled field to the guardian", () => {
+    const fields = backfillLabelledFields({
+      fields: [],
+      candidates: [candidates[0]],
+      labels,
+      checkboxes: [],
+      roles: [roles[1], roles[0]],
+      defaultRole: roles[1].roleKey,
+    });
+    expect(fields[0].signerRole).toBe("volunteer");
+  });
+
+  test("a generic signature can follow a split guardian heading only in the same column", () => {
+    const heading = label(
+      "parent",
+      "parent_guardian",
+      "Parent / Guardian",
+      36,
+      550,
+    );
+    const near = label("near", "signature", "Signature:", 142, 551);
+    const far = label("far", "signature", "Signature:", 350, 550);
+    expect(belongsToGuardian(near, [far, near, heading])).toBe(true);
+    expect(belongsToGuardian(far, [far, near, heading])).toBe(false);
+    expect(belongsToGuardian(far, [heading, far])).toBe(false);
   });
 
   test("two-column guardian lines go to the guardian through their heading", () => {

@@ -3,6 +3,7 @@ import {
   detectCheckboxCandidates,
   type CheckboxCandidate,
 } from "./checkbox-detection";
+import { getRelevantSignerRole } from "./signer-role-match";
 import type { DetectedLabel } from "./label-detection";
 import type { PdfTextExtractionResult, PdfTextItem } from "./pdf-text-extract";
 
@@ -104,6 +105,7 @@ export function coverageLabels(
   ];
 }
 
+const PARTICIPANT_ROLE = /\b(volunteer|participant|student)\b/i;
 const GUARDIAN_ROLE = /parent|guardian|legal\s+representative/i;
 const AGE_CONDITION =
   /\b(?:under|younger\s+than|below|less\s+than)\s+(?:the\s+age\s+of\s+)?(?:18|eighteen)\b|\bminors?\b(?!\s+(?:injur|cuts?|scrapes?|bruis))|\bage\s+of\s+majority\b|\bif\s+(?:the\s+)?(?:volunteer|participant|signer|student)\s+is\s+(?:a\s+)?minor\b/gi;
@@ -167,26 +169,62 @@ function overlaps(
 
 const BACKFILL_MIN_SCORE = 0.7;
 
-/**
- * A line is the guardian's when its own label names the guardian, a guardian
- * label shares its row, or a guardian heading sits above it in the same
- * column (two-column forms label the lines just "Signature:").
- */
+type SignerLabel = Pick<DetectedLabel, "type" | "text" | "pageIndex" | "rect">;
+
+function namesAnotherSigner(label: SignerLabel) {
+  return label.type === "witness" || PARTICIPANT_ROLE.test(label.text);
+}
+
+/** Resolve a printed label from its own wording, adjacent signature, or column. */
 export function belongsToGuardian(
-  label: Pick<DetectedLabel, "type" | "pageIndex" | "rect">,
-  labels: Pick<DetectedLabel, "type" | "pageIndex" | "rect">[],
+  label: SignerLabel,
+  labels: SignerLabel[],
 ): boolean {
   if (label.type === "parent_guardian") return true;
-  return labels.some((other) => {
-    if (other.type !== "parent_guardian" || other.pageIndex !== label.pageIndex)
-      return false;
-    const sameRow = Math.abs(other.rect.y - label.rect.y) < 6;
-    const headingAbove =
-      other.rect.y > label.rect.y &&
-      other.rect.y - label.rect.y <= 220 &&
-      Math.abs(other.rect.x - label.rect.x) < 24;
-    return sameRow || headingAbove;
-  });
+  if (namesAnotherSigner(label)) return false;
+
+  let previous: SignerLabel | undefined;
+  let above: SignerLabel | undefined;
+  for (const other of labels) {
+    if (other.pageIndex !== label.pageIndex) continue;
+    const dy = other.rect.y - label.rect.y;
+    const gap = label.rect.x - (other.rect.x + other.rect.width);
+    if (
+      Math.abs(dy) < 6 &&
+      gap >= 0 &&
+      (!previous || previous.rect.x < other.rect.x)
+    ) {
+      previous = other;
+    }
+    if (
+      dy >= 6 &&
+      dy <= 220 &&
+      Math.abs(other.rect.x - label.rect.x) < 24 &&
+      (other.type === "parent_guardian" || namesAnotherSigner(other)) &&
+      (!above || other.rect.y < above.rect.y)
+    ) {
+      above = other;
+    }
+  }
+
+  // PDFs sometimes split "Parent / Guardian" and "Signature:" into adjacent text items.
+  if (
+    previous?.type === "parent_guardian" &&
+    !labelFieldType(previous) &&
+    label.rect.x - (previous.rect.x + previous.rect.width) <= 24
+  )
+    return true;
+
+  // A date printed after a signature follows that signature's signer. A nearer
+  // signature in the other column takes precedence over any earlier one.
+  if (
+    label.type === "date" &&
+    previous &&
+    labelFieldType(previous) === "signature"
+  ) {
+    return belongsToGuardian(previous, labels);
+  }
+  return above?.type === "parent_guardian";
 }
 
 /**
@@ -211,6 +249,17 @@ export function backfillLabelledFields({
 }): DetectedWaiverField[] {
   const labelById = new Map(labels.map((label) => [label.id, label]));
   const guardianRole = roles.find(isGuardianRole)?.roleKey;
+  // The model can list the guardian first on a two-column form.
+  const primaryRole =
+    defaultRole === guardianRole
+      ? (roles.find(
+          (role) =>
+            !isGuardianRole(role) &&
+            PARTICIPANT_ROLE.test(
+              role.roleKey.replaceAll("_", " ") + " " + role.label,
+            ),
+        )?.roleKey ?? defaultRole)
+      : defaultRole;
   const result = [...fields];
   const covered = (
     pageIndex: number,
@@ -233,7 +282,7 @@ export function backfillLabelledFields({
     const signerRole =
       guardianRole && belongsToGuardian(label, labels)
         ? guardianRole
-        : defaultRole;
+        : getRelevantSignerRole(label.type, roles, primaryRole);
     result.push({
       fieldType,
       label: label.text.trim(),
@@ -251,7 +300,7 @@ export function backfillLabelledFields({
     result.push({
       fieldType: "checkbox",
       label: box.label,
-      signerRole: defaultRole,
+      signerRole: primaryRole,
       pageIndex: box.pageIndex,
       boundingBox: { ...box.rect },
       required: false,
