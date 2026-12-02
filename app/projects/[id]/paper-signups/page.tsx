@@ -8,6 +8,7 @@ import { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
+import { getAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import {
   activeOrganizationRole,
@@ -29,10 +30,11 @@ import {
 } from "./PaperSignupsClient";
 
 export const metadata: Metadata = {
-  title: "Scan paper signups",
+  title: "Paper attendance",
 };
 
 import { REVIEW_ROW_COLUMNS, paperRowView } from "./row-view";
+import { findPaperScanSlot } from "./slot-match";
 import {
   batchHistoryHref,
   loadBatchHistoryPage,
@@ -85,7 +87,7 @@ export default async function PaperSignupsPage({
 }: {
   params: Promise<{ id: string }>;
   searchParams: Promise<
-    Partial<Record<keyof BatchHistoryParams, string | string[]>>
+    Partial<Record<keyof BatchHistoryParams | "sheet", string | string[]>>
   >;
 }) {
   const { id: projectId } = await params;
@@ -100,9 +102,22 @@ export default async function PaperSignupsPage({
     if (typeof rawParams[key] === "string") queryParams[key] = rawParams[key];
   }
 
+  // A printed sheet's QR code opens this page with its sheet id. The id only
+  // preselects a session; access is decided below like any other visit.
+  const sheetParam =
+    typeof rawParams.sheet === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      rawParams.sheet,
+    )
+      ? rawParams.sheet
+      : null;
+  if (sheetParam && !queryParams.batch) queryParams.mode ??= "scan";
+
   const { user, error: authError } = await getAuthUser();
   if (authError || !user) {
-    const target = batchHistoryHref(projectId, queryParams, {});
+    const target = sheetParam
+      ? `/projects/${projectId}/paper-signups?sheet=${sheetParam}`
+      : batchHistoryHref(projectId, queryParams, {});
     redirect(`/login?redirect=${encodeURIComponent(target)}`);
   }
 
@@ -185,6 +200,17 @@ export default async function PaperSignupsPage({
   }
 
   const slotOptions = buildSlotOptions(project);
+  let sheetSlotId: string | null = null;
+  if (sheetParam && !openBatch) {
+    const { data: sheet } = await getAdminClient()
+      .from("project_attendance_print_sheets")
+      .select("schedule_id")
+      .eq("id", sheetParam)
+      .eq("project_id", projectId)
+      .maybeSingle();
+    sheetSlotId =
+      findPaperScanSlot(slotOptions, sheet?.schedule_id)?.id ?? null;
+  }
   const activeWindow = openBatch
     ? getAttendanceScheduleWindow(project, openBatch.scheduleId)
     : null;
@@ -196,6 +222,7 @@ export default async function PaperSignupsPage({
       <PaperSignupsClient
         key={queryParams.batch ?? queryParams.mode ?? "current"}
         initialMode={queryParams.mode === "manual" ? "manual" : "scan"}
+        initialSlotId={sheetSlotId}
         projectId={projectId}
         projectTitle={project.title}
         projectTimezone={project.project_timezone || "America/Los_Angeles"}

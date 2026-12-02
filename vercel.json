@@ -36,6 +36,18 @@
     {
       "path": "/api/cron/data-exports",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/organization-calendar-sync",
+      "schedule": "12 * * * *"
+    },
+    {
+      "path": "/api/cron/organization-sheet-sync",
+      "schedule": "27 * * * *"
+    },
+    {
+      "path": "/api/cron/auto-publish-hours",
+      "schedule": "42 * * * *"
     }
   ]
 }

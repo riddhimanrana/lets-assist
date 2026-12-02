@@ -63,7 +63,7 @@ export default function AnonymousSignupConfirmation({
 
             <Section style={content}>
               <Heading style={heading1}>Confirm your signup</Heading>
-              <Text style={paragraph}>Hi {userName},</Text>
+              <Text style={paragraph}>{`Hi ${userName},`}</Text>
               <Text style={paragraph}>
                 Thanks for signing up to volunteer for{" "}
                 <strong>{projectName}</strong>. Please confirm your email to

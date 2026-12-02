@@ -1,6 +1,11 @@
 export type ReportDateRange = {
   from?: string;
   to?: string;
+  /**
+   * The range has no real start, as for an "all time" report. Monthly rows
+   * then begin at the first month with hours rather than at `from`.
+   */
+  openStart?: boolean;
 };
 
 export type VolunteerSummary = {

@@ -1,6 +1,7 @@
 import { safeConsole } from "@/lib/safe-console";
 import { PDFDocument, StandardFonts, rgb, type PDFPage } from "pdf-lib";
 import type { SignaturePayload } from "@/types/waiver-definitions";
+import { getCustomPlacementFieldSize } from "./custom-field-config";
 import { toRenderableText } from "./fonts/renderable-text";
 import { createUnicodeTextRenderer } from "./fonts/unicode-text";
 import {
@@ -602,11 +603,10 @@ async function renderSignedWaiverPdf(
       const pageWidth = page.getWidth();
       const pageHeight = page.getHeight();
 
-      const minSigWidth = 180;
-      const minSigHeight = 50;
+      const { minWidth, minHeight } = getCustomPlacementFieldSize("signature");
 
-      const desiredWidth = Math.max(rect.width, minSigWidth);
-      const desiredHeight = Math.max(rect.height, minSigHeight);
+      const desiredWidth = Math.max(rect.width, minWidth);
+      const desiredHeight = Math.max(rect.height, minHeight);
 
       // A moved fallback box was already sized to the visible page, so the
       // image fills it exactly instead of growing back to the minimum.

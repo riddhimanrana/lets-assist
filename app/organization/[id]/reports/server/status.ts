@@ -3,7 +3,12 @@ import { safeConsole } from "@/lib/safe-console";
 
 import { getAdminClient } from "@/lib/supabase/admin";
 import { hasGoogleSheetsScopes } from "@/services/calendar";
+import {
+  readSheetReportPeriod,
+  stripSheetReportPeriod,
+} from "@/lib/google-sheets/report-period";
 import type { ReportType } from "../actions";
+import type { ReportLayoutConfig } from "../report-layouts";
 import { probeSheetDestination } from "./destination-probe";
 import {
   assertOrgAccess,
@@ -143,7 +148,11 @@ export async function getSheetSyncStatus(
             tabName: syncConfig.tab_name,
             rangeA1: syncConfig.range_a1,
             reportType: syncConfig.report_type as ReportType,
-            layoutConfig: syncConfig.layout_config ?? null,
+            // The layout and the period share one saved JSON value.
+            layoutConfig: stripSheetReportPeriod(
+              syncConfig.layout_config,
+            ) as ReportLayoutConfig | null,
+            reportPeriod: readSheetReportPeriod(syncConfig.layout_config),
             autoSync: syncConfig.auto_sync,
             syncIntervalMinutes: syncConfig.sync_interval_minutes,
             lastSyncedAt: syncConfig.last_synced_at,

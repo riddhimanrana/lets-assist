@@ -9,9 +9,10 @@ import { getAttendanceScheduleWindow } from "@/lib/attendance/challenge";
 
 const scenario = process.argv[2];
 const mixed = scenario.startsWith("mixed-");
+const roster = scenario === "roster";
 const state: unknown[] = [];
 let cursor = 0;
-if (mixed) {
+if (mixed || roster) {
   mock.module("react", () => ({
     ...React,
     useTransition: () => [false, (callback: () => void) => callback()],
@@ -136,18 +137,54 @@ const signup: AttendanceHoursSignup = {
         ]
       : [],
 };
+// 70 volunteers: 5 awarded, 65 with no times, so the session pages.
+const rosterSignups = Array.from({ length: 70 }, (_, index) =>
+  index < 5
+    ? {
+        ...signup,
+        id: `awarded-${index}`,
+        profile: { ...signup.profile!, full_name: `Awarded ${index}` },
+        certificates: [
+          {
+            id: `certificate-${index}`,
+            credited_minutes: 90,
+            event_start: `${date}T09:00:00Z`,
+            event_end: `${date}T11:00:00Z`,
+            attendance_revision: 0,
+            type: "verified",
+            canResendCorrection: false,
+          },
+        ],
+      }
+    : {
+        ...signup,
+        id: `review-${String(index).padStart(2, "0")}`,
+        check_in_time: null,
+        check_out_time: null,
+        profile: {
+          ...signup.profile!,
+          full_name: `Review ${String(index).padStart(2, "0")}`,
+        },
+      },
+);
 const { HoursClient } = await import("./HoursClient");
 const render = () => {
   cursor = 0;
   buttons.length = 0;
   return renderToStaticMarkup(
     <HoursClient
+      paperEntries={[]}
       project={project}
       windows={{ oneTime: getAttendanceScheduleWindow(project, "oneTime") }}
       initialSignups={
-        mixed
-          ? [signup, { ...signup, id: "uncertified-signup", certificates: [] }]
-          : [signup]
+        roster
+          ? rosterSignups
+          : mixed
+            ? [
+                signup,
+                { ...signup, id: "uncertified-signup", certificates: [] },
+              ]
+            : [signup]
       }
     />,
   );
@@ -157,17 +194,50 @@ const button = (label: string) =>
   buttons.find((props) =>
     renderToStaticMarkup(<>{props.children}</>).includes(label),
   );
+const rowCount = (html: string) =>
+  html.match(/<li[^>]*data-bucket=/g)?.length ?? 0;
+const buckets = (html: string) => [
+  ...new Set([...html.matchAll(/data-bucket="([a-z]+)"/g)].map((m) => m[1])),
+];
 if (scenario === "timezone-label") {
-  assert.ok(markup.includes("Times are shown in America/Los_Angeles."));
-  assert.ok(!markup.includes("Times are shown in PDT."));
-  assert.ok(!markup.includes("Times are shown in PST."));
+  assert.ok(markup.includes("Times are in Pacific (PT)."));
+  assert.ok(!markup.includes("PDT"));
+  assert.ok(!markup.includes("PST"));
+} else if (roster) {
+  // Needs review first, paged, with counts on every filter.
+  assert.equal(rowCount(markup), 50);
+  assert.equal(buckets(markup)[0], "review");
+  assert.ok(markup.includes("Showing 50 of 70"));
+  assert.ok(button("Show 20 more"));
+  assert.ok(markup.includes("65 need review"));
+  assert.ok(markup.includes("5 certificates issued"));
+  button("Awarded")!.onClick!();
+  let html = render();
+  assert.deepEqual(buckets(html), ["awarded"]);
+  assert.equal(rowCount(html), 5);
+  assert.ok(!html.includes("Showing"));
+  button("Ready")!.onClick!();
+  html = render();
+  assert.equal(rowCount(html), 0);
+  assert.ok(html.includes("No one is waiting to be published."));
+  button("Needs review")!.onClick!();
+  html = render();
+  assert.equal(rowCount(html), 50);
+  assert.ok(html.includes("Showing 50 of 65"));
+  button("Show 15 more")!.onClick!();
+  html = render();
+  assert.equal(rowCount(html), 65);
+  assert.deepEqual(buckets(html), ["review"]);
+  assert.equal(button("Show"), undefined);
+  // A published-looking session has no publish action when nothing is ready.
+  assert.equal(button("Publish hours for"), undefined);
 } else if (mixed) {
   assert.ok(button("Correct hours"));
   assert.ok(button("Edit visits"));
-  assert.equal(button("Review and publish 1 volunteer")?.disabled, false);
+  assert.equal(button("Publish hours for 1 volunteer")?.disabled, false);
   assert.equal(button("Retry certificate delivery"), undefined);
   assert.ok(markup.includes("Not published"));
-  button("Review and publish 1 volunteer")!.onClick!();
+  button("Publish hours for 1 volunteer")!.onClick!();
   render();
   button("Publish hours")!.onClick!();
   await Promise.resolve();
@@ -182,17 +252,17 @@ if (scenario === "timezone-label") {
   assert.ok(button("Correct hours"));
   assert.ok(button("View certificate"));
   assert.equal(button("Edit visits"), undefined);
-  assert.equal(button("Review and publish"), undefined);
+  assert.equal(button("Publish hours for"), undefined);
   assert.ok(markup.includes(scenario === "legacy" ? "2h 0m" : "1h 30m"));
   assert.ok(markup.includes("awarded"));
 } else {
   assert.ok(button("Edit visits"));
   assert.equal(button("Correct hours"), undefined);
   assert.equal(button("View certificate"), undefined);
-  assert.equal(
-    button("Review and publish")?.disabled,
-    future || scenario === "missing-window",
-  );
+  // One primary per view: Publish appears only when it can act.
+  const publish = button("Publish hours for 1 volunteer");
+  if (future || scenario === "missing-window") assert.equal(publish, undefined);
+  else assert.equal(publish?.disabled, false);
   if (future) assert.ok(markup.includes("after this session ends"));
   if (scenario === "missing-window")
     assert.ok(markup.includes("needs a valid schedule"));

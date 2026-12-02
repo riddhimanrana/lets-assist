@@ -64,9 +64,21 @@ Development Resend variables are deliberately additive rather than fallbacks:
 - `PROJECT_FEEDBACK_WORKER_ENABLED` and
   `PAPER_SIGNUP_NOTIFICATION_WORKER_ENABLED` remain unset until their own
   Development acceptance is complete.
-- `ORG_SHEET_SYNC_WORKER_ENABLED` gates the organization Sheets auto-sync
-  worker. It defaults to off, and auto-sync runs in Production only when the
-  Production environment sets it to `true`.
+- Vercel Cron calls three organization and hours workers every hour. Each
+  authenticates with `CRON_SECRET` and does work only when its own Production
+  flags allow it:
+  - Organization sheet sync (`/api/cron/organization-sheet-sync`) runs only
+    when `ORG_SHEET_SYNC_WORKER_ENABLED=true`. Unset, every call answers 503
+    "Sheet sync worker disabled".
+  - Organization calendar sync (`/api/cron/organization-calendar-sync`) runs
+    unless `ORG_CALENDAR_SYNC_WORKER_ENABLED=false`. Unset means on, so the
+    schedule syncs every organization that turned automatic calendar sync on.
+    Set to `false`, every call answers 503.
+  - Automatic hours publishing (`/api/cron/auto-publish-hours`) runs only when
+    `AUTO_PUBLISH_ENABLED=true`. It publishes new sessions only when
+    `AUTO_PUBLISH_APPROVED_FROM` is a past UTC instant such as
+    `2026-12-01T00:00:00Z`; without it, an enabled pass still sends pending
+    certificate email for sessions that were already published.
 
 No Production credential is a valid generic Preview fallback.
 

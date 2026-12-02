@@ -9,19 +9,55 @@ Project Signups and Hours pages link to printing, scanning, and manual entry.
 The existing `/projects/[id]/paper-signups` route remains the review workspace.
 `?mode=manual` starts a draft without AI; `?batch=<id>` resumes saved work.
 
-- `/projects/[id]/attendance-sheet` prints selected sessions in US Letter or A4.
-  It includes names, blank contact and attendance fields, two visit pairs,
-  continuation rows, and ten adjustable walk-in rows. Browser printing supports
-  Save as PDF. Opaque sheet and row references map to a private roster manifest;
-  they grant no access and are checked against the current project and session.
-  Scanning resolves printed references in batches and reads all candidate pages.
-  Projects above the supported candidate limit fail explicitly rather than
-  silently losing roster matches.
-- Scanning stages the original extraction and source-photo reference. It proposes
-  roster matches and visit times, but coordinators must confirm identity and
-  attendance. Missing times, ambiguous clock times, overlaps, and reversed dates
-  remain unresolved. Actual times outside the session require a reason. Times
-  are never replaced with scheduled times or clamped to the session.
+- `/projects/[id]/attendance-sheet` is a sheet designer with a live preview.
+  Two styles print on US Letter or A4: names already printed (people find
+  their name and write a time in and a time out) or blank sign-in lines. A
+  single-choice question on the signup form, such as "Student or adult?", can
+  split the roster into separate lists that each start on a new page. Options
+  cover name order, blank lines for walk-ins, an email column on blank lines,
+  a second in/out pair, and line height. The layout in
+  `lib/attendance/sheet-layout.ts` decides how many lines fit, and the same
+  function drives the preview and the printed pages. Browser printing supports
+  Save as PDF.
+- Printing snapshots the roster in a private manifest. Every page carries a QR
+  code, a short sheet code (the first eight hex digits of the manifest id),
+  the page number, and the line number on both sides of each row. The QR code
+  opens `/projects/[id]/paper-signups?sheet=<id>` on the photo step for that
+  session. The code and the link identify a snapshot. They grant no access and
+  are checked against the current project and session.
+- One capture accepts up to 30 photos. The browser reads them, in order, as
+  consecutive scans of at most 10 photos (the batch table's limit); the first
+  opens for review and the rest wait under Unfinished attendance drafts.
+- Scanning stages the original extraction and source-photo reference. The
+  stronger vision model reads each page first, four pages at a time, because a
+  handwritten time credited to the wrong line is hard for a coordinator to
+  catch; the cheaper model is the availability fallback, and a page it read is
+  flagged. A typeset name is matched to the printed snapshot when it names
+  exactly one person, or to the session's current roster when the sheet code
+  could not be read. Handwritten names keep fuzzy matching. Two people who
+  share a name, repeated lines, and pages printed for another session are
+  flagged.
+- A written time with no AM or PM is placed only when one reading is plausible
+  for the session: "9:05" at a 9 AM to noon event is the morning. Anything
+  still ambiguous stays empty. The row records that the meridiem was assumed,
+  and the coordinator sees the count before confirming. Missing times,
+  overlaps, and reversed dates remain unresolved. Actual times outside the
+  session require a reason unless the coordinator trims them. Times are never
+  replaced with scheduled times or clamped to the session without that
+  explicit choice.
+- Coordinators confirm identity and attendance for every row. Review sorts
+  rows so that work scales to a few hundred people: rows whose identity is
+  exact and whose times were read clearly can be confirmed together in one
+  explicit action. For lines with time outside the session, that action
+  either keeps the written times with one recorded reason or trims each visit
+  to the scheduled session so no one is credited beyond it (a visit with no
+  time inside the session stays unconfirmed); everything else is listed with
+  the reason it needs a look. A
+  coordinator can choose to end every visit that has no time out at the
+  session's end. Both bulk actions go through the single-row review RPC with
+  each row's expected revision, so a concurrent edit is reported, not
+  overwritten. Projects above the supported candidate limit fail explicitly
+  rather than silently losing roster matches.
 - Reviewers can add missed rows, combine related rows explicitly, correct
   transcription, and save valid rows while keeping unresolved rows editable.
   Draft revisions reject stale edits. Request IDs make retries safe.
@@ -67,6 +103,14 @@ project's timezone. JSON includes scope, filters, generation time, participant
 identifiers, visits, credited minutes, certificate ID, and revision. CSV uses one
 row per participant/session and serializes visits, with spreadsheet-formula escaping.
 
+`format=summary` ("Hours summary") serializes the same validated records as a
+CSV for people to read: last name, first name, email, event, service date,
+decimal hours, minutes, a plain publication status, and account or guest, sorted
+by date, event, then name. A short block after one blank line gives total hours
+and the row count; names split on the last word, so multi-word family names need
+a manual check. The file is an aid for entering hours into another system by
+hand, not an integration.
+
 Downloads use bounded server-side pagination and current authorization checks.
 Each source read checks its exact count before and after pagination. Two complete
 raw reads must agree before the server filters rows or calculates totals. Each
@@ -81,8 +125,8 @@ photos. Oversized exports fail explicitly instead of returning a partial report.
 
 ### Acceptance
 
-`tests/e2e/attendance/paper-attendance.spec.ts` exercises printing, mobile manual
-review, partial completion, publication, matching CSV/JSON totals, correction,
+`tests/e2e/attendance/paper-attendance.spec.ts` exercises the sheet designer and
+printing, the QR entry to scanning, mobile manual review, partial completion, publication, matching CSV/JSON totals, correction,
 guest certificate access, and later account linking with one award. It uses
 unique fictional data and removes its fixtures. The CSF release browser suite
 imports this platform journey through `platform-attendance.spec.ts`.

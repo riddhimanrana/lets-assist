@@ -1,3 +1,4 @@
+import type { PaperScanStoredRow } from "@/lib/ai/paper-signup-schema";
 import { readAttendanceIntervals } from "@/lib/projects/paper-signup/intervals";
 import type { PaperScanRowView } from "./PaperSignupsClient";
 
@@ -5,11 +6,20 @@ export const REVIEW_ROW_COLUMNS =
   "id, sheet_row_number, image_id, raw_extraction, overall_confidence, name, email, phone, check_in_time, check_out_time, signature_present, match_kind, match_signup_id, match_score, match_reasons, decision, outcome, outcome_detail, attendance_intervals, review_acknowledged, identity_confirmed, time_exception_reason, review_revision, committed_signup_id, project_paper_roster_entries(id)";
 
 export function paperRowView(row: Record<string, unknown>): PaperScanRowView {
-  const raw = (row.raw_extraction ?? {}) as Record<
-    string,
-    { confidence?: number }
-  >;
-  const confidence = (key: string) => raw[key]?.confidence ?? 0;
+  const raw = (row.raw_extraction ?? {}) as Partial<PaperScanStoredRow>;
+  // The top-level times repeat only the first visit. A later visit read with
+  // less confidence must still hold the row back from bulk confirmation, so
+  // each time column reports the least confident reading on the line.
+  const visits = Array.isArray(raw.intervals) ? raw.intervals : [];
+  const timeConfidence = (key: "timeIn" | "timeOut") => {
+    const fields = [raw[key], ...visits.map((visit) => visit?.[key])];
+    const readings = fields.flatMap((field) => {
+      if (field?.value == null) return [];
+      return [Number.isFinite(field.confidence) ? field.confidence : 0];
+    });
+    return readings.length > 0 ? Math.min(...readings) : null;
+  };
+  const hints = raw.reviewHints;
   return {
     id: String(row.id),
     sheetRowNumber: Number(row.sheet_row_number),
@@ -22,11 +32,11 @@ export function paperRowView(row: Record<string, unknown>): PaperScanRowView {
     signaturePresent: Boolean(row.signature_present),
     overallConfidence: Number(row.overall_confidence ?? 0),
     fieldConfidence: {
-      name: confidence("name"),
-      email: confidence("email"),
-      phone: confidence("phone"),
-      timeIn: confidence("timeIn"),
-      timeOut: confidence("timeOut"),
+      name: raw.name?.confidence ?? 0,
+      email: raw.email?.confidence ?? 0,
+      phone: raw.phone?.confidence ?? 0,
+      timeIn: timeConfidence("timeIn"),
+      timeOut: timeConfidence("timeOut"),
     },
     matchKind: String(row.match_kind ?? "none"),
     matchSignupId: row.match_signup_id as string | null,
@@ -49,5 +59,20 @@ export function paperRowView(row: Record<string, unknown>): PaperScanRowView {
     identityConfirmed: Boolean(row.identity_confirmed),
     timeExceptionReason: row.time_exception_reason as string | null,
     reviewRevision: Number(row.review_revision ?? 0),
+    hints: hints
+      ? {
+          photoNumber:
+            typeof hints.photoNumber === "number" ? hints.photoNumber : null,
+          pageNumber:
+            typeof hints.pageNumber === "number" ? hints.pageNumber : null,
+          printedRowNumber:
+            typeof hints.printedRowNumber === "number"
+              ? hints.printedRowNumber
+              : null,
+          printedRoster: hints.printedRoster === true,
+          meridiemAssumed: hints.meridiemAssumed === true,
+          otherSession: hints.otherSession === true,
+        }
+      : null,
   };
 }

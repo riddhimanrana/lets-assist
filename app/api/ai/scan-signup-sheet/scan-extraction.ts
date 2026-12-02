@@ -1,22 +1,30 @@
 import { generateText, Output } from "ai";
 import { safeConsole } from "@/lib/safe-console";
 import { prepareTrackedAiCall } from "@/lib/ai/with-ai-tracking";
-import { AI_MODEL_FALLBACK_CHAIN } from "@/lib/ai/models";
+import { AI_MODEL_FAST, AI_MODEL_QUALITY } from "@/lib/ai/models";
 import {
   paperSignupExtractionSchema,
-  shouldEscalatePaperScan,
   type PaperSignupExtraction,
 } from "@/lib/ai/paper-signup-schema";
 
 /**
- * The escalation ladder. Tier 0 handles clean sheets at ~1/5 the cost;
- * tier 1 re-reads images the cheap tier could not transcribe confidently
- * (see shouldEscalatePaperScan) and doubles as the availability fallback.
+ * Attendance sheets are read by the QUALITY tier first. A full page is 25
+ * dense lines where most cells are a two- or three-digit handwritten time, and
+ * a time credited to the wrong line is an error an organizer is unlikely to
+ * catch. Measured on generated 25-line pages (2026-11-30): QUALITY at a low
+ * thinking level transcribed every line correctly in about 18 seconds and
+ * $0.045 a page; FAST misread or misplaced roughly one time in twenty and
+ * transcribed crossed-out times. FAST stays as the availability fallback, and
+ * a page it had to read is flagged for the organizer.
  */
-const PAPER_SCAN_MODELS = AI_MODEL_FALLBACK_CHAIN;
+const PAPER_SCAN_MODELS = [AI_MODEL_QUALITY, AI_MODEL_FAST] as const;
 
-const MAX_OUTPUT_TOKENS = 8000;
-const MODEL_CALL_TIMEOUT_MS = 45 * 1000;
+const MAX_OUTPUT_TOKENS = 16000;
+const MODEL_CALL_TIMEOUT_MS = 75 * 1000;
+/** Transcription needs care, not long deliberation; this halves the latency. */
+const QUALITY_PROVIDER_OPTIONS = {
+  google: { thinkingConfig: { thinkingLevel: "low" } },
+} as const;
 
 interface ExtractionAttempt {
   extraction: PaperSignupExtraction | null;
@@ -51,7 +59,12 @@ async function extractImageWithModel(options: {
     const result = await generateText({
       model: tracked.model,
       experimental_telemetry: tracked.telemetry,
-      providerOptions: { gateway: tracked.gatewayOptions },
+      providerOptions: {
+        gateway: tracked.gatewayOptions,
+        ...(options.modelId === AI_MODEL_QUALITY
+          ? QUALITY_PROVIDER_OPTIONS
+          : {}),
+      },
       output: Output.object({ schema: paperSignupExtractionSchema }),
       messages: [
         {
@@ -101,9 +114,9 @@ async function extractImageWithModel(options: {
 }
 
 /**
- * Tier 0 first; escalate to tier 1 when the cheap read is doubtful and take
- * the stronger result wholesale. A model that errors falls through to the
- * next tier, so one bad model id degrades cost, never availability.
+ * The first model that returns a valid transcription wins. A model that errors
+ * or times out falls through to the next, so one bad model id degrades
+ * accuracy for that page, never availability.
  */
 export async function extractImage(options: {
   prompt: string;
@@ -114,23 +127,33 @@ export async function extractImage(options: {
   deadlineMs: number;
 }): Promise<ExtractionAttempt> {
   const modelsTried: string[] = [];
-  let best: PaperSignupExtraction | null = null;
-  let bestModel: string | null = null;
-
   for (const modelId of PAPER_SCAN_MODELS) {
     if (Date.now() >= options.deadlineMs) break;
     modelsTried.push(modelId);
     const extraction = await extractImageWithModel({ ...options, modelId });
-
-    if (extraction) {
-      best = extraction;
-      bestModel = modelId;
-      if (!shouldEscalatePaperScan(extraction)) break;
-      // Doubtful read: continue to the stronger tier, keeping this result
-      // as the fallback if the escalation itself fails.
-      continue;
-    }
+    if (extraction) return { extraction, modelId, modelsTried };
   }
+  return { extraction: null, modelId: null, modelsTried };
+}
 
-  return { extraction: best, modelId: bestModel, modelsTried };
+/** Run `work` over `items` a few at a time, returning results in item order. */
+export async function mapInOrder<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  work: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const runners = Array.from(
+    { length: Math.max(1, Math.min(concurrency, items.length)) },
+    async () => {
+      while (next < items.length) {
+        const index = next;
+        next += 1;
+        results[index] = await work(items[index], index);
+      }
+    },
+  );
+  await Promise.all(runners);
+  return results;
 }

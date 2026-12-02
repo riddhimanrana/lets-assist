@@ -68,12 +68,18 @@ test("attendance keeps the Pacific project start in a different browser timezone
     await page.goto(`/projects/${projectId}/attendance-sheet`);
     await expect(
       page.getByRole("heading", {
-        name: "Print attendance sheets",
+        name: "Attendance sheets",
         exact: true,
       }),
     ).toBeVisible();
+    const sheetHeader = page.locator(".attendance-sheet-header").first();
     await expect(
-      page.getByText(`Dec 5, ${year}, 9:00 AM PST`, { exact: true }),
+      sheetHeader.getByText(
+        new RegExp(`Main session · .*December 5, ${year}$`),
+      ),
+    ).toBeVisible();
+    await expect(
+      sheetHeader.getByText(/^9:00\sAM\s–\s1:00\sPM PST$/u),
     ).toBeVisible();
     expectNoBrowserFailures(failures);
   } finally {

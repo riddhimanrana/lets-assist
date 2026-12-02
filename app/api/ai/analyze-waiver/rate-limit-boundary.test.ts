@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
+import { AuthSessionMissingError } from "@supabase/supabase-js";
+
 const events: string[] = [];
 const quotaCalls: Record<string, unknown>[] = [];
 let authResult: {
@@ -170,6 +172,19 @@ describe("waiver analysis route cost and error boundary", () => {
     expect(providerCalls).toBe(0);
     expect(pdfLoadCalls).toBe(0);
   });
+
+  test.each([null, new AuthSessionMissingError()])(
+    "signed-out requests receive 401 before quota or document processing (%p)",
+    async (error) => {
+      authResult = { user: null, error };
+      const response = await POST(request());
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: "Unauthorized" });
+      expect(events).toEqual(["auth"]);
+      expect(pdfLoadCalls).toBe(0);
+      expect(providerCalls).toBe(0);
+    },
+  );
 
   test("auth and limiter uncertainty fail closed before multipart work", async () => {
     const errorSpy = spyOn(console, "error").mockImplementation(() => {});

@@ -19,6 +19,7 @@ import {
 } from "@/lib/projects/paper-signup/intervals";
 import { updatePaperScanRow } from "./actions";
 import { loadAttendanceCandidates } from "./manual-actions";
+import { rowLocation } from "./ReviewRows";
 import type { PaperScanRowView } from "./PaperSignupsClient";
 
 interface Props {
@@ -43,6 +44,18 @@ export function ReviewRowEditor({
   onSaved,
 }: Props) {
   const [saving, setSaving] = useState(false);
+  const location = rowLocation(row);
+  const sessionTimes = window
+    ? {
+        start: new Date(window.startsAt).toISOString(),
+        end: new Date(window.endsAt).toISOString(),
+      }
+    : null;
+  const clock = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    hour: "numeric",
+    minute: "2-digit",
+  });
   const [candidates, setCandidates] = useState<
     Array<{ id: string; name: string; email: string | null }>
   >([]);
@@ -117,6 +130,11 @@ export function ReviewRowEditor({
         identityConfirmed: form.identityConfirmed,
         timeExceptionReason: form.reason.trim() || null,
         expectedRevision: row.reviewRevision,
+        // Confirming a line by hand is the decision to save it. Without this
+        // a line staged as "pending" could be confirmed yet never saved.
+        ...(form.reviewAcknowledged && form.identityConfirmed
+          ? { decision: "include" as const }
+          : {}),
       };
       const result = await updatePaperScanRow({
         projectId,
@@ -143,11 +161,30 @@ export function ReviewRowEditor({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>Review row {row.sheetRowNumber}</DialogTitle>
+          <DialogTitle>
+            Review {location.line.replace(/^Row/, "row")}
+            {location.photo ? ` on ${location.photo.toLowerCase()}` : ""}
+          </DialogTitle>
           <DialogDescription>
             Check the volunteer and every visit. Dates and times use {timezone}.
           </DialogDescription>
         </DialogHeader>
+        {(row.hints?.meridiemAssumed || row.hints?.printedRoster) && (
+          <ul className="text-muted-foreground grid gap-1 text-sm">
+            {row.hints.printedRoster && (
+              <li>
+                The printed name matched one person on the list for this
+                session.
+              </li>
+            )}
+            {row.hints.meridiemAssumed && (
+              <li>
+                No AM or PM was written, so the time was placed using the
+                session hours. Change it if that is wrong.
+              </li>
+            )}
+          </ul>
+        )}
         {sourceUrl && (
           <a
             href={sourceUrl}
@@ -155,12 +192,14 @@ export function ReviewRowEditor({
             rel="noreferrer"
             className="block"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={sourceUrl}
-              alt={`Source sheet for row ${row.sheetRowNumber}`}
-              className="max-h-72 w-full rounded border object-contain"
-            />
+            <span className="block max-h-80 overflow-auto rounded border">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={sourceUrl}
+                alt={`Source sheet for row ${row.sheetRowNumber}`}
+                className="w-full"
+              />
+            </span>
             <span className="text-sm underline">
               Open full-size source photo
             </span>
@@ -298,6 +337,34 @@ export function ReviewRowEditor({
                           ? `Local time (24-hour): ${visit[field].replace("T", " ")}`
                           : "No local time entered."}
                       </p>
+                      {!visit[field] && sessionTimes && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            const instant =
+                              field === "start"
+                                ? sessionTimes.start
+                                : sessionTimes.end;
+                            patchVisit(index, {
+                              [field]: localDateTime(instant, timezone),
+                              [choiceKey]: instant,
+                            });
+                            setForm({ ...form, reviewAcknowledged: false });
+                          }}
+                        >
+                          Use session {field === "start" ? "start" : "end"} (
+                          {clock.format(
+                            new Date(
+                              field === "start"
+                                ? sessionTimes.start
+                                : sessionTimes.end,
+                            ),
+                          )}
+                          )
+                        </Button>
+                      )}
                       {visit[field] && choices.length === 0 && (
                         <p className="text-sm text-destructive">
                           This local time does not exist. Check the date and

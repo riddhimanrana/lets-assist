@@ -7,7 +7,7 @@ import {
 
 test.use({ viewport: { width: 375, height: 812 } });
 
-test("keyboard focus scrolls the Hours roster without clipping its session heading", async ({
+test("the Hours roster stacks on a phone and keyboard focus keeps each row in view", async ({
   page,
 }) => {
   const failures = watchBrowserFailures(page);
@@ -17,49 +17,52 @@ test("keyboard focus scrolls the Hours roster without clipping its session headi
     "/projects/10000000-0000-4000-8000-000000000020/hours",
   );
   await expect(
-    page.getByRole("heading", { name: "Manage volunteer hours", exact: true }),
+    page.getByRole("heading", { name: "Volunteer hours", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByText(/Times are shown in America\/Los_Angeles\./),
-  ).toBeVisible();
-  const edit = page
-    .getByRole("button", { name: "Edit visits", exact: true })
-    .first();
-  const table = page
-    .locator('[data-slot="table-container"]')
-    .filter({ has: edit });
-  await expect(table).toHaveCount(1);
+  await expect(page.getByText(/Times are in Pacific \(PT\)\./)).toBeVisible();
+  const editButton = { name: "Edit visits", exact: true };
+  const rows = page
+    .getByRole("list", { name: "Volunteers" })
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("button", editButton) });
+  await expect(rows.first()).toBeVisible();
 
-  await edit.focus();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab");
-  await expect(edit).toBeFocused();
+  for (const row of await rows.all()) {
+    const edit = row.getByRole("button", editButton);
+    await edit.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(edit).toBeFocused();
 
-  const geometry = await table.evaluate((element) => {
-    const card = element.closest('[data-slot="card"]');
-    const title = card?.querySelector('[data-slot="card-title"]');
-    const tableBox = element.getBoundingClientRect();
-    const titleBox = title?.getBoundingClientRect();
-    return {
-      tableLeft: tableBox.left,
-      tableRight: tableBox.right,
-      tableWidth: element.clientWidth,
-      contentWidth: element.scrollWidth,
-      scrollLeft: element.scrollLeft,
-      cardScrollLeft: card?.scrollLeft,
-      titleLeft: titleBox?.left,
-      titleRight: titleBox?.right,
-      viewportWidth: innerWidth,
-      documentWidth: document.documentElement.scrollWidth,
-    };
-  });
-  expect(geometry.tableLeft).toBeGreaterThanOrEqual(0);
-  expect(geometry.tableRight).toBeLessThanOrEqual(geometry.viewportWidth);
-  expect(geometry.contentWidth).toBeGreaterThan(geometry.tableWidth);
-  expect(geometry.scrollLeft).toBeGreaterThan(0);
-  expect(geometry.cardScrollLeft).toBe(0);
-  expect(geometry.titleLeft).toBeGreaterThanOrEqual(0);
-  expect(geometry.titleRight).toBeLessThanOrEqual(geometry.viewportWidth);
-  expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth);
+    const geometry = await row.evaluate((element) => {
+      const section = element.closest("section[aria-labelledby]");
+      const title = section?.querySelector("h2");
+      const filter = section?.querySelector('[data-slot="segmented-control"]');
+      const rowBox = element.getBoundingClientRect();
+      const titleBox = title?.getBoundingClientRect();
+      return {
+        rowLeft: rowBox.left,
+        rowRight: rowBox.right,
+        rowWidth: element.clientWidth,
+        rowContentWidth: element.scrollWidth,
+        filterWidth: filter?.clientWidth,
+        filterContentWidth: filter?.scrollWidth,
+        titleLeft: titleBox?.left,
+        titleRight: titleBox?.right,
+        viewportWidth: innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+      };
+    });
+    // Rows stack instead of scrolling sideways, and every filter is reachable.
+    expect(geometry.rowLeft).toBeGreaterThanOrEqual(0);
+    expect(geometry.rowRight).toBeLessThanOrEqual(geometry.viewportWidth);
+    expect(geometry.rowContentWidth).toBeLessThanOrEqual(geometry.rowWidth);
+    expect(geometry.filterContentWidth).toBeLessThanOrEqual(
+      geometry.filterWidth ?? 0,
+    );
+    expect(geometry.titleLeft).toBeGreaterThanOrEqual(0);
+    expect(geometry.titleRight).toBeLessThanOrEqual(geometry.viewportWidth);
+    expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth);
+  }
   expectNoBrowserFailures(failures);
 });

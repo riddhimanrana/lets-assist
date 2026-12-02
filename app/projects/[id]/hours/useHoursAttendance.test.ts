@@ -116,6 +116,41 @@ describe("Hours publication selection", () => {
     ).toEqual(["Alice", "Bob"]);
   });
 
+  test("name-only attendance counts in its session without creating an award candidate", () => {
+    const paperEntry = {
+      id: "paper",
+      name: "Robin Example",
+      schedule_id: "default",
+      batch_id: null,
+      intervals: visits.map((visit) => ({
+        checkIn: visit.check_in_time,
+        checkOut: visit.check_out_time,
+      })),
+    };
+    const [session] = sessions([signup("Alice")], {
+      paperEntries: [paperEntry],
+      searchTerm: "roBin",
+    });
+    expect(session.id).toBe("oneTime");
+    expect(session.paperCount).toBe(1);
+    expect(session.visiblePaperEntries).toEqual([paperEntry]);
+    expect(session.visibleAttendees).toEqual([]);
+    expect(session.readyCount).toBe(1);
+    expect(
+      hoursPublicationEntries(session.attendees, session.window).map(
+        (entry) => entry.signupId,
+      ),
+    ).toEqual(["Alice"]);
+    const [paperOnly] = sessions([], {
+      paperEntries: [paperEntry],
+      searchTerm: "elsewhere",
+    });
+    expect(paperOnly.paperCount).toBe(1);
+    expect(paperOnly.visiblePaperEntries).toEqual([]);
+    expect(paperOnly.readyCount).toBe(0);
+    expect(paperOnly.published).toBe(false);
+  });
+
   test("combines every one-time alias in one session", () => {
     const grouped = sessions([
       signup("a", { schedule_id: "0" }),

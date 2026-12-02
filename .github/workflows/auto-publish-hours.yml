@@ -1,8 +1,10 @@
 name: Auto-Publish Hours
 
 on:
-  # Vercel Cron owns the schedule (vercel.json). This approval-gated
-  # dispatch is the manual fallback.
+  # Vercel Cron runs this route at minute 42 of every hour (vercel.json).
+  # The route still does nothing unless AUTO_PUBLISH_ENABLED is "true", and
+  # publishes nothing new without AUTO_PUBLISH_APPROVED_FROM. This
+  # approval-gated dispatch is the manual fallback.
   workflow_dispatch:
 
 permissions:

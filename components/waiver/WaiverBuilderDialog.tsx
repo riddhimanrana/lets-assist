@@ -92,6 +92,7 @@ export function WaiverBuilderDialog({
   );
   const { isScanning, handleAIScan } = useWaiverAiScan({
     pdfFile,
+    pdfUrl: pdfFile ? null : pdfUrl,
     setSigners,
     setCustomPlacements,
     setActiveTab,
@@ -504,7 +505,7 @@ export function WaiverBuilderDialog({
 
               <Button
                 onClick={handleAIScan}
-                disabled={isScanning || !pdfFile}
+                disabled={isScanning || (!pdfFile && !pdfUrl)}
                 variant="outline"
                 size="sm"
                 className="gap-2 mr-6 shrink-0"

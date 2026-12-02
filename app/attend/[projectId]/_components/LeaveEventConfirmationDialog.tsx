@@ -31,8 +31,7 @@ export function LeaveEventConfirmationDialog({
           <AlertDialogTitle>Leave event?</AlertDialogTitle>
           <AlertDialogDescription>
             Are you sure you want to leave this event? Your current attendance
-            will be recorded. You can rejoin by scanning the QR code again if
-            needed.
+            will be recorded.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

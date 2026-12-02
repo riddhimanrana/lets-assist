@@ -128,7 +128,7 @@ const platformHighlights = [
   },
   {
     title: "Run the day",
-    desc: "Share one sign-up link and record QR check-ins at each session.",
+    desc: "Share one sign-up link, then take attendance by QR code, automatically, or on paper.",
   },
   {
     title: "Publish the proof",
@@ -792,7 +792,7 @@ export const HeroContent = ({ demoDateAnchor }: { demoDateAnchor: string }) => {
           transition={{ delay: 0.78, duration: 0.58, ease: [0.16, 1, 0.3, 1] }}
           className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground sm:mt-5 sm:max-w-2xl sm:text-lg sm:leading-8"
         >
-          One link for public signups, QR attendance, verified hours,
+          One link for public signups, QR or paper attendance, verified hours,
           certificates, and organization workflows that scale from student clubs
           to citywide volunteer programs.
         </motion.p>

@@ -10,7 +10,10 @@ import {
 } from "@/lib/waiver/custom-field-config";
 import type { CustomPlacement } from "../PdfViewerWithOverlay";
 import type { WaiverDefinitionSignerInput } from "../SignerRolesEditor";
-import { createWaiverAnalysisRequest } from "./waiver-ai-request";
+import {
+  createWaiverAnalysisRequest,
+  loadStoredWaiverPdf,
+} from "./waiver-ai-request";
 
 type AiField = {
   fieldType: string;
@@ -33,11 +36,14 @@ type AiAnalysis = {
 
 export function useWaiverAiScan({
   pdfFile,
+  pdfUrl,
   setSigners,
   setCustomPlacements,
   setActiveTab,
 }: {
   pdfFile: File | null;
+  /** The stored PDF the builder renders when there is no local file. */
+  pdfUrl?: string | null;
   setSigners: Dispatch<SetStateAction<WaiverDefinitionSignerInput[]>>;
   setCustomPlacements: Dispatch<SetStateAction<CustomPlacement[]>>;
   setActiveTab: Dispatch<SetStateAction<string>>;
@@ -45,7 +51,7 @@ export function useWaiverAiScan({
   const [isScanning, setIsScanning] = useState(false);
 
   const handleAIScan = async () => {
-    if (!pdfFile) {
+    if (!pdfFile && !pdfUrl) {
       toast.error("No PDF file available");
       return;
     }
@@ -56,7 +62,23 @@ export function useWaiverAiScan({
     });
 
     try {
-      const request = await createWaiverAnalysisRequest(pdfFile);
+      let file = pdfFile;
+      if (!file) {
+        try {
+          file = await loadStoredWaiverPdf(pdfUrl!);
+        } catch (error) {
+          toast.dismiss(loadingToast);
+          toast.error("Couldn't read the saved waiver PDF", {
+            description:
+              error instanceof Error
+                ? error.message
+                : "Please try again or configure manually.",
+            duration: 6000,
+          });
+          return;
+        }
+      }
+      const request = await createWaiverAnalysisRequest(file);
       const response = await fetch("/api/ai/analyze-waiver", {
         method: "POST",
         ...request,

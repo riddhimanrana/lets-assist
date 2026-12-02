@@ -259,7 +259,7 @@ for (const width of [390, 1440]) {
 
         await expectPainted(
           page.locator("#check-in").getByRole("heading", {
-            name: "From signup to check-in",
+            name: "Three ways to take attendance",
             exact: true,
           }),
         );

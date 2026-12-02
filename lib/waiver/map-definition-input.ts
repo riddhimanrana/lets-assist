@@ -1,3 +1,5 @@
+import { getCustomPlacementFieldSize } from "./custom-field-config";
+
 interface DetectedFieldInput {
   fieldKey: string;
   fieldType: string;
@@ -28,12 +30,12 @@ function normalizeSignatureRect(rect: {
   width: number;
   height: number;
 }) {
-  // Signature boxes frequently get detected as a single text-line height.
-  // Enforce a sane minimum so drawn signatures are readable.
+  // Match the builder so saving a compact signature keeps it on its printed line.
+  const { minWidth, minHeight } = getCustomPlacementFieldSize("signature");
   return {
     ...rect,
-    width: Math.max(rect.width, 180),
-    height: Math.max(rect.height, 50),
+    width: Math.max(rect.width, minWidth),
+    height: Math.max(rect.height, minHeight),
   };
 }
 

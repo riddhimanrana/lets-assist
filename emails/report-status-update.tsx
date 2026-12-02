@@ -53,7 +53,7 @@ export default function ReportStatusUpdateEmail({
 
             <Section style={content}>
               <Heading style={heading}>Update on your report</Heading>
-              <Text style={paragraph}>Hi {userName},</Text>
+              <Text style={paragraph}>{`Hi ${userName},`}</Text>
               <Text style={paragraph}>
                 {isResolved
                   ? "Thanks for helping keep Let's Assist safe. Your report has been resolved by our moderation team."

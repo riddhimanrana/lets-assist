@@ -92,7 +92,7 @@ export default function ProjectFeedbackRequest({
                   ? "How was using Let's Assist?"
                   : `How did volunteering at ${projectTitle} go?`}
               </Heading>
-              <Text style={paragraph}>Hi {volunteerName},</Text>
+              <Text style={paragraph}>{`Hi ${volunteerName},`}</Text>
               <Text style={paragraph}>
                 You volunteered at <strong>{projectTitle}</strong>
                 {organizationName ? ` with ${organizationName}` : ""}

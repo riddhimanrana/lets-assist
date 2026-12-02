@@ -48,7 +48,7 @@ export default function ProjectCancellation({
 
             <Section style={content}>
               <Heading style={headingRed}>Project cancelled</Heading>
-              <Text style={paragraph}>Hi {volunteerName},</Text>
+              <Text style={paragraph}>{`Hi ${volunteerName},`}</Text>
               <Text style={paragraph}>
                 We’re sorry, the project <strong>{projectName}</strong> you
                 signed up for has been cancelled.
