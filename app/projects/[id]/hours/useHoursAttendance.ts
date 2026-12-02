@@ -21,6 +21,13 @@ export type AttendanceHoursSignup = ProjectSignup & {
     canResendCorrection: boolean;
   }>;
 };
+export type PaperHoursEntry = {
+  id: string;
+  name: string;
+  schedule_id: string;
+  batch_id: string | null;
+  intervals: AttendanceInterval[];
+};
 export type HoursWindow = { startsAt: number; endsAt: number };
 export type HoursWindows = Record<string, HoursWindow | null>;
 export type HoursDraft = {

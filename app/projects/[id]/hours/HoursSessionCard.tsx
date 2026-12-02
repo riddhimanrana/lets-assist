@@ -43,7 +43,13 @@ export function sessionSummary(session: HoursSession) {
   const { summary } = session;
   const review = session.pendingCount - session.readyCount;
   const issued = session.attendees.filter(certificateOf).length;
-  const parts = [plural(session.attendees.length, "volunteer", "volunteers")];
+  const parts = [
+    plural(
+      session.attendees.length + session.paperCount,
+      "volunteer",
+      "volunteers",
+    ),
+  ];
   if (review > 0) parts.push(`${review} need review`);
   if (session.readyCount > 0) {
     parts.push(
@@ -59,7 +65,7 @@ export function sessionSummary(session: HoursSession) {
 
 function sessionNote(session: HoursSession) {
   if (session.published)
-    return "Correcting hours updates the existing certificate. Late attendance is awarded as it is recorded.";
+    return "Correcting hours updates the existing certificate. Eligible signups receive hours when late attendance is recorded.";
   if (session.status === "completed") return null;
   return session.window
     ? "Hours can be published after this session ends."
@@ -71,9 +77,11 @@ const EMPTY_FILTER: Record<HoursRowFilter, string> = {
   review: "No one needs review.",
   ready: "No one is waiting to be published.",
   awarded: "No hours awarded yet.",
+  paper: "No paper attendees match this search.",
 };
 
 export function HoursSessionCard({
+  projectId,
   session,
   timezone,
   searchTerm,
@@ -81,6 +89,7 @@ export function HoursSessionCard({
   edits,
   publishing,
 }: {
+  projectId: string;
   session: HoursSession;
   timezone: string;
   searchTerm: string;
@@ -88,7 +97,11 @@ export function HoursSessionCard({
   edits: HoursEdits;
   publishing: HoursPublishing;
 }) {
-  const [filter, setFilter] = useState<HoursRowFilter>("all");
+  const [selectedFilter, setFilter] = useState<HoursRowFilter>("all");
+  const filter =
+    selectedFilter === "paper" && session.paperCount === 0
+      ? "all"
+      : selectedFilter;
   const pageKey = `${filter}\u0000${searchTerm.trim()}`;
   const [paging, setPaging] = useState({ key: pageKey, limit: 0 });
   const limit = paging.key === pageKey ? paging.limit : 0;
@@ -97,8 +110,13 @@ export function HoursSessionCard({
     [timezone, session.window?.startsAt],
   );
   const roster = useMemo(
-    () => buildHoursRoster(session.visibleAttendees, session.window),
-    [session.visibleAttendees, session.window],
+    () =>
+      buildHoursRoster(
+        session.visibleAttendees,
+        session.window,
+        session.visiblePaperEntries,
+      ),
+    [session.visibleAttendees, session.window, session.visiblePaperEntries],
   );
   const counts = countHoursRows(roster);
   const page = pageHoursRows(filterHoursRows(roster, filter), limit);
@@ -147,7 +165,7 @@ export function HoursSessionCard({
           )}
         </div>
       </div>
-      {session.attendees.length === 0 ? (
+      {session.attendees.length + session.paperCount === 0 ? (
         <p className="text-muted-foreground rounded-xl border px-4 py-6 text-sm">
           No approved volunteers or recorded attendance for this session yet.
           Add a walk-in or scan a completed sheet to begin.
@@ -161,7 +179,9 @@ export function HoursSessionCard({
               aria-label={`Filter volunteers in ${session.name}`}
               className="grid h-auto w-full grid-cols-2 gap-0.5 sm:inline-flex sm:h-9 sm:w-fit sm:gap-0"
             >
-              {HOURS_ROW_FILTERS.map((option) => (
+              {HOURS_ROW_FILTERS.filter(
+                (option) => option.value !== "paper" || session.paperCount > 0,
+              ).map((option) => (
                 <SegmentedItem
                   key={option.value}
                   active={filter === option.value}
@@ -185,6 +205,7 @@ export function HoursSessionCard({
             <>
               <HoursRosterHeader />
               <HoursRosterRows
+                projectId={projectId}
                 rows={page.rows}
                 format={format}
                 disabled={disabled}

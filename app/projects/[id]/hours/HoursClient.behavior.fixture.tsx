@@ -173,6 +173,7 @@ const render = () => {
   buttons.length = 0;
   return renderToStaticMarkup(
     <HoursClient
+      paperEntries={[]}
       project={project}
       windows={{ oneTime: getAttendanceScheduleWindow(project, "oneTime") }}
       initialSignups={

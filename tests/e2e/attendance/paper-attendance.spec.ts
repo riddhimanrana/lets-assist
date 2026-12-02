@@ -758,6 +758,31 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       savedRosterExport.intervals,
     );
 
+    const rosterPage = await context.newPage();
+    await rosterPage.goto(`/projects/${projectId}/hours`);
+    await rosterPage
+      .getByRole("textbox", { name: "Search by name or email" })
+      .fill("Roster Snapshot");
+    await rosterPage.getByRole("button", { name: /Paper only/ }).click();
+    const savedAttendee = rosterPage
+      .getByRole("listitem")
+      .filter({ hasText: "Roster Snapshot Fixture" });
+    await expect(savedAttendee).toContainText("Saved without hours");
+    await expect(savedAttendee).toContainText("Visit 2");
+    await expect(savedAttendee.getByRole("button")).toHaveCount(0);
+    const sheetLink = savedAttendee.getByRole("link", {
+      name: "Open paper sheet",
+    });
+    await sheetLink.click();
+    await expect(rosterPage).toHaveURL(/paper-signups\?batch=/);
+    await expect(
+      rosterPage.getByRole("heading", {
+        name: "Unresolved Fixture",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await rosterPage.close();
+
     await reviewRoster.click();
     await expect(
       rosterReview.getByRole("heading", { name: "Review row 3" }),
@@ -937,6 +962,13 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     );
     stage = "S12_CORRECTION";
     await page.goto(`/projects/${projectId}/hours`);
+    const reconciledRows = page
+      .getByRole("list", { name: "Volunteers" })
+      .getByRole("listitem");
+    await expect(reconciledRows).toHaveCount(1);
+    await expect(
+      page.getByText("Saved without hours", { exact: true }),
+    ).toHaveCount(0);
     await page
       .getByRole("button", { name: "Correct hours", exact: true })
       .click();

@@ -11,10 +11,11 @@ import {
   savedDraft,
   type AttendanceHoursSignup,
   type HoursWindow,
+  type PaperHoursEntry,
 } from "./useHoursAttendance";
 
 /** Where a volunteer stands, derived only from the attendance already loaded. */
-export type HoursRowBucket = "review" | "ready" | "awarded";
+export type HoursRowBucket = "review" | "ready" | "awarded" | "paper";
 export type HoursRowFilter = "all" | HoursRowBucket;
 
 export const HOURS_ROW_FILTERS: ReadonlyArray<{
@@ -25,16 +26,18 @@ export const HOURS_ROW_FILTERS: ReadonlyArray<{
   { value: "review", label: "Needs review" },
   { value: "ready", label: "Ready" },
   { value: "awarded", label: "Awarded" },
+  { value: "paper", label: "Paper only" },
 ];
 
 const BUCKET_ORDER: Record<HoursRowBucket, number> = {
   review: 0,
   ready: 1,
   awarded: 2,
+  paper: 3,
 };
 
 export type HoursRosterRow = {
-  signup: AttendanceHoursSignup;
+  id: string;
   bucket: HoursRowBucket;
   name: string;
   email: string;
@@ -43,7 +46,7 @@ export type HoursRosterRow = {
   minutes: number | null;
   /** A short reason a row needs review, when the times alone do not say. */
   issue: string | null;
-};
+} & ({ signup: AttendanceHoursSignup } | { batchId: string | null });
 
 function reviewIssue(
   intervals: AttendanceInterval[],
@@ -74,36 +77,55 @@ export function hoursRowBucket(
 export function buildHoursRoster(
   attendees: AttendanceHoursSignup[],
   window: HoursWindow | null,
+  paperEntries: PaperHoursEntry[] = [],
 ): HoursRosterRow[] {
-  return attendees
-    .map((signup) => {
-      const bucket = hoursRowBucket(signup, window);
-      const { intervals } = savedDraft(signup);
-      return {
-        signup,
-        bucket,
-        name: nameOf(signup),
-        email: emailOf(signup),
-        intervals,
-        minutes:
-          bucket === "awarded"
-            ? creditedMinutes(signup)
-            : inspectAttendanceIntervals(intervals).minutes,
-        issue: bucket === "review" ? reviewIssue(intervals, window) : null,
-      };
-    })
-    .sort(
-      (a, b) =>
-        BUCKET_ORDER[a.bucket] - BUCKET_ORDER[b.bucket] ||
-        a.name.localeCompare(b.name, "en", { sensitivity: "base" }) ||
-        a.signup.id.localeCompare(b.signup.id),
-    );
+  const rows: HoursRosterRow[] = attendees.map((signup) => {
+    const bucket = hoursRowBucket(signup, window);
+    const { intervals } = savedDraft(signup);
+    return {
+      id: signup.id,
+      signup,
+      bucket,
+      name: nameOf(signup),
+      email: emailOf(signup),
+      intervals,
+      minutes:
+        bucket === "awarded"
+          ? creditedMinutes(signup)
+          : inspectAttendanceIntervals(intervals).minutes,
+      issue: bucket === "review" ? reviewIssue(intervals, window) : null,
+    };
+  });
+  for (const entry of paperEntries) {
+    rows.push({
+      id: entry.id,
+      batchId: entry.batch_id,
+      bucket: "paper",
+      name: entry.name,
+      email: "",
+      intervals: entry.intervals,
+      minutes: null,
+      issue: null,
+    });
+  }
+  return rows.sort(
+    (a, b) =>
+      BUCKET_ORDER[a.bucket] - BUCKET_ORDER[b.bucket] ||
+      a.name.localeCompare(b.name, "en", { sensitivity: "base" }) ||
+      a.id.localeCompare(b.id),
+  );
 }
 
 export function countHoursRows(
   rows: HoursRosterRow[],
 ): Record<HoursRowFilter, number> {
-  const counts = { all: rows.length, review: 0, ready: 0, awarded: 0 };
+  const counts = {
+    all: rows.length,
+    review: 0,
+    ready: 0,
+    awarded: 0,
+    paper: 0,
+  };
   for (const row of rows) counts[row.bucket]++;
   return counts;
 }

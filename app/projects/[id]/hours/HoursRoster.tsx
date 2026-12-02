@@ -15,11 +15,12 @@ import type { HoursPublishing } from "./useHoursPublishing";
 
 const BUCKET_BADGE: Record<
   HoursRowBucket,
-  { label: string; variant: "warning" | "info" | "success" }
+  { label: string; variant: "warning" | "info" | "success" | "neutral" }
 > = {
   review: { label: "Needs review", variant: "warning" },
   ready: { label: "Ready", variant: "info" },
   awarded: { label: "Awarded", variant: "success" },
+  paper: { label: "Saved without hours", variant: "neutral" },
 };
 
 // One template for the header and every row, so the columns line up.
@@ -76,12 +77,14 @@ export function HoursRosterHeader() {
 }
 
 export function HoursRosterRows({
+  projectId,
   rows,
   format,
   disabled,
   edits,
   publishing,
 }: {
+  projectId: string;
   rows: HoursRosterRow[];
   format: VisitTimeFormatter;
   disabled: boolean;
@@ -91,12 +94,12 @@ export function HoursRosterRows({
   return (
     <ul className="divide-border divide-y" aria-label="Volunteers">
       {rows.map((row) => {
-        const { signup } = row;
-        const certificate = certificateOf(signup);
+        const signup = "signup" in row ? row.signup : null;
+        const certificate = signup && certificateOf(signup);
         const badge = BUCKET_BADGE[row.bucket];
         return (
           <li
-            key={signup.id}
+            key={row.id}
             data-bucket={row.bucket}
             className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 px-4 py-3 lg:items-center ${COLUMNS}`}
           >
@@ -104,7 +107,7 @@ export function HoursRosterRows({
               <p className="truncate font-medium">{row.name}</p>
               <p className="text-muted-foreground truncate text-sm">
                 {row.email || "No email"}
-                {signup.user_id ? "" : " · Guest"}
+                {signup?.user_id ? "" : " · Guest"}
               </p>
             </div>
             <div className="col-start-2 row-start-1 justify-self-end lg:col-start-4 lg:justify-self-start">
@@ -140,14 +143,24 @@ export function HoursRosterRows({
                   Send updated certificate
                 </Button>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={disabled}
-                onClick={() => edits.open(signup)}
-              >
-                {certificate ? "Correct hours" : "Edit visits"}
-              </Button>
+              {signup && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => edits.open(signup)}
+                >
+                  {certificate ? "Correct hours" : "Edit visits"}
+                </Button>
+              )}
+              {"batchId" in row && row.batchId && (
+                <Link
+                  className="text-primary text-sm underline underline-offset-4"
+                  href={`/projects/${projectId}/paper-signups?batch=${encodeURIComponent(row.batchId)}`}
+                >
+                  Open paper sheet
+                </Link>
+              )}
             </div>
           </li>
         );

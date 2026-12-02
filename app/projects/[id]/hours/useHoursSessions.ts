@@ -16,6 +16,7 @@ import {
   type AttendanceHoursSignup,
   type HoursWindows,
   type HoursWindow,
+  type PaperHoursEntry,
 } from "./useHoursAttendance";
 
 export type HoursSession = {
@@ -26,6 +27,8 @@ export type HoursSession = {
   window: HoursWindow | null;
   attendees: AttendanceHoursSignup[];
   visibleAttendees: AttendanceHoursSignup[];
+  paperCount: number;
+  visiblePaperEntries: PaperHoursEntry[];
   published: boolean;
   readyCount: number;
   pendingCount: number;
@@ -48,23 +51,32 @@ function formatSessionDay(day: string) {
 export function buildHoursSessions({
   project,
   signups,
+  paperEntries = [],
   windows,
   searchTerm,
   now,
 }: {
   project: Project;
   signups: AttendanceHoursSignup[];
+  paperEntries?: PaperHoursEntry[];
   windows: HoursWindows;
   searchTerm: string;
   now: number;
 }): HoursSession[] {
-  const groups = new Map<
-    string,
-    { scheduleId: string; name: string; attendees: AttendanceHoursSignup[] }
-  >();
+  type Group = {
+    scheduleId: string;
+    name: string;
+    attendees: AttendanceHoursSignup[];
+    paper: PaperHoursEntry[];
+  };
+  const groups = new Map<string, Group>();
   const add = (scheduleId: string, name: string) => {
     const key = getPublishStateKey(project, scheduleId);
-    if (!groups.has(key)) groups.set(key, { scheduleId, name, attendees: [] });
+    const existing = groups.get(key);
+    if (existing) return existing;
+    const group: Group = { scheduleId, name, attendees: [], paper: [] };
+    groups.set(key, group);
+    return group;
   };
   if (project.event_type === "oneTime" && project.schedule.oneTime) {
     add(
@@ -85,18 +97,24 @@ export function buildHoursSessions({
       add(role.name, role.name);
   }
   for (const signup of signups) {
-    add(signup.schedule_id, signup.schedule_id);
-    groups
-      .get(getPublishStateKey(project, signup.schedule_id))!
-      .attendees.push(signup);
+    add(signup.schedule_id, signup.schedule_id).attendees.push(signup);
+  }
+  for (const entry of paperEntries) {
+    add(entry.schedule_id, entry.schedule_id).paper.push(entry);
   }
   const search = searchTerm.trim().toLowerCase();
   return [...groups.entries()].map(([id, group]) => {
     const window = windows[id] ?? null;
-    const { attendees } = group;
+    const { attendees, paper, scheduleId, name } = group;
     return {
       id,
-      ...group,
+      scheduleId,
+      name,
+      attendees,
+      paperCount: paper.length,
+      visiblePaperEntries: paper.filter((entry) =>
+        entry.name.toLowerCase().includes(search),
+      ),
       window,
       status: !window
         ? "invalid"
@@ -129,16 +147,17 @@ export function buildHoursSessions({
 export function useHoursSessions(
   input: Omit<Parameters<typeof buildHoursSessions>[0], "now">,
 ) {
-  const { project, signups, windows, searchTerm } = input;
+  const { project, signups, paperEntries, windows, searchTerm } = input;
   return useMemo(
     () =>
       buildHoursSessions({
         project,
         signups,
+        paperEntries,
         windows,
         searchTerm,
         now: Date.now(),
       }),
-    [project, signups, windows, searchTerm],
+    [project, signups, paperEntries, windows, searchTerm],
   );
 }

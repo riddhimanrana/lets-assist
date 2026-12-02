@@ -34,7 +34,11 @@ import { ProjectToolBreadcrumb } from "../ProjectToolBreadcrumb";
 import { certificateOf, minutesLabel } from "./useHoursAttendance";
 import { HoursConfirmPublishDialog, HoursEditDialog } from "./HoursDialogs";
 import { HoursSessionCard } from "./HoursSessionCard";
-import type { AttendanceHoursSignup, HoursWindows } from "./useHoursAttendance";
+import type {
+  AttendanceHoursSignup,
+  HoursWindows,
+  PaperHoursEntry,
+} from "./useHoursAttendance";
 import { useHoursEdits } from "./useHoursEdits";
 import { useHoursPublishing } from "./useHoursPublishing";
 import { useHoursSessions, type HoursSession } from "./useHoursSessions";
@@ -58,10 +62,12 @@ export function timezoneLabel(timezone: string) {
 export function HoursClient({
   project,
   initialSignups,
+  paperEntries,
   windows,
 }: {
   project: Project;
   initialSignups: AttendanceHoursSignup[];
+  paperEntries: PaperHoursEntry[];
   windows: HoursWindows;
 }) {
   const [searchTerm, setSearchTerm] = useState("");
@@ -70,6 +76,7 @@ export function HoursClient({
   const sessions = useHoursSessions({
     project,
     signups: initialSignups,
+    paperEntries,
     windows,
     searchTerm,
   });
@@ -140,7 +147,10 @@ export function HoursClient({
       />
       <StatStrip
         items={[
-          { label: "Volunteers", value: initialSignups.length },
+          {
+            label: "Volunteers",
+            value: initialSignups.length + paperEntries.length,
+          },
           { label: "Need review", value: totals.review },
           { label: "Ready to publish", value: totals.ready },
           {
@@ -225,6 +235,7 @@ export function HoursClient({
             {visibleSessions.map((session) => (
               <HoursSessionCard
                 key={session.id}
+                projectId={project.id}
                 session={session}
                 timezone={timezone}
                 searchTerm={searchTerm}

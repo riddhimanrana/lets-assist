@@ -117,6 +117,7 @@ describe("Hours row buckets", () => {
       review: 1,
       ready: 1,
       awarded: 2,
+      paper: 0,
     });
     expect(filterHoursRows(rows, "awarded").map((row) => row.name)).toEqual([
       "A",
@@ -244,6 +245,7 @@ describe("Paging long sessions", () => {
       review: 16,
       ready: 0,
       awarded: 16,
+      paper: 0,
     });
     const awardedPage = pageHoursRows(filterHoursRows(rows, "awarded"), 0);
     expect(awardedPage.rows.map((row) => row.name)).toContain("Awarded 69");
