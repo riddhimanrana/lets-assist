@@ -1136,9 +1136,10 @@ describe("server-rendered static sections", () => {
       "Three ways to take attendance",
       "QR code check-in",
       "Automatic check-in",
-      "Paper sheets read by AI",
+      "Paper sheet scanning",
       "New",
       "Waivers at signup",
+      "Use signup only",
     ]) {
       expect(text).toContain(copy);
     }
@@ -1149,16 +1150,17 @@ describe("server-rendered static sections", () => {
     ).toEqual([
       "QR code check-in",
       "Automatic check-in",
-      "Paper sheets read by AI",
+      "Paper sheet scanning",
       "Waivers at signup",
     ]);
     // The drawn mocks are hidden from assistive technology and described by
     // a caption instead, so the fictional rows are never read out.
     expect(text).not.toContain("Alder, Robin");
+    expect(text).not.toContain("Emergency contact");
     expect(
       elements(root).filter((node) => node.tag === "figcaption"),
-    ).toHaveLength(2);
-    // Three check-in photos, the waiver screenshot and the logo on the sheet.
+    ).toHaveLength(3);
+    // Three check-in photos, the sign-in sheet photo and the waiver page.
     expect(elements(root).filter((node) => node.tag === "img")).toHaveLength(5);
     expect(hiddenFirstRenderStyles(root)).toEqual([]);
   });

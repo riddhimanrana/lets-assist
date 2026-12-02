@@ -96,7 +96,7 @@ describe("landing first-response visibility", () => {
       "Three ways to take attendance",
       "QR code check-in",
       "Automatic check-in",
-      "Paper sheets read by AI",
+      "Paper sheet scanning",
       "Waivers at signup",
     ]) {
       expect(text).toContain(copy);

@@ -15,6 +15,10 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  releasePdfLoadingTask,
+  waitForPdfWorkerRelease,
+} from "./pdf-viewer/pdf-task-lifecycle";
 
 interface WaiverSigningPdfPaneProps {
   pdfUrl: string;
@@ -50,6 +54,8 @@ export function WaiverSigningPdfPane({
       try {
         setLoading(true);
         setError(null);
+        await waitForPdfWorkerRelease();
+        if (isStale) return;
         loadingTask = pdfjsLib.getDocument({ url: pdfUrl });
         const doc = await loadingTask.promise;
         if (isStale) return;
@@ -68,7 +74,7 @@ export function WaiverSigningPdfPane({
 
     return () => {
       isStale = true;
-      void loadingTask?.destroy();
+      releasePdfLoadingTask(loadingTask);
     };
   }, [pdfUrl]);
 

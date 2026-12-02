@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Printer, ScanLine } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -29,7 +29,7 @@ import {
   type AttendanceSheetOptions,
   type AttendanceSheetPerson,
 } from "@/lib/attendance/sheet-layout";
-import { PAPER_SCAN_MAX_IMAGES } from "@/lib/ai/paper-signup-schema";
+import { PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE } from "@/lib/ai/paper-signup-schema";
 import { ProjectToolBreadcrumb } from "../ProjectToolBreadcrumb";
 import { createAttendancePrintSheets } from "./actions";
 import {
@@ -79,13 +79,15 @@ export function AttendanceSheetClient({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [printQueued, setPrintQueued] = useState(false);
-  const previewRef = useRef<HTMLDivElement>(null);
+  // A callback ref, so the fit is measured whenever the preview mounts. With
+  // several sessions it only mounts once one is picked.
+  const [previewFrame, setPreviewFrame] = useState<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState(1);
 
   const paperWidthPx =
     ATTENDANCE_SHEET_GEOMETRY.paperWidthMm[options.paper] * MM_TO_PX;
   useEffect(() => {
-    const frame = previewRef.current;
+    const frame = previewFrame;
     if (!frame) return;
     const fit = () =>
       setZoom(Math.min(1, Math.max(0.2, frame.clientWidth / paperWidthPx)));
@@ -93,7 +95,7 @@ export function AttendanceSheetClient({
     const observer = new ResizeObserver(fit);
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [paperWidthPx]);
+  }, [previewFrame, paperWidthPx]);
 
   // Printing waits for React to paint the prepared sheets and their QR codes.
   useEffect(() => {
@@ -230,7 +232,7 @@ export function AttendanceSheetClient({
   }
 
   const paperLabel = options.paper === "letter" ? "US Letter" : "A4";
-  const scanBatches = Math.ceil(pageCount / PAPER_SCAN_MAX_IMAGES);
+  const scanBatches = Math.ceil(pageCount / PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE);
 
   return (
     <div
@@ -382,7 +384,7 @@ export function AttendanceSheetClient({
                 <AlertDescription>
                   Turn off browser headers and footers, or choose Save as PDF.
                   {scanBatches > 1
-                    ? ` After the event, scan up to ${PAPER_SCAN_MAX_IMAGES} pages at a time (${plural(scanBatches, "round")}).`
+                    ? ` After the event, photograph up to ${PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE} pages at a time (${plural(scanBatches, "round")}).`
                     : " After the event, scan the QR code on any page to start reading the sheets."}
                 </AlertDescription>
               </Alert>
@@ -395,7 +397,7 @@ export function AttendanceSheetClient({
                     : "Choose at least one session to see its sheet."}
                 </p>
               ) : (
-                <div ref={previewRef} className="attendance-sheet-zoom">
+                <div ref={setPreviewFrame} className="attendance-sheet-zoom">
                   <div className="attendance-sheet-zoom" style={{ zoom }}>
                     <PrintableAttendanceSheets
                       sheets={sheets}

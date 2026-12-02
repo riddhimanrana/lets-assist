@@ -337,7 +337,7 @@ export function ReviewTable({
             {confirmed.length > 0
               ? `${plural(confirmed.length)} confirmed and ready to save.`
               : clean.length > 0
-                ? `${plural(clean.length)} look right. Confirm them, then save.`
+                ? `${plural(clean.length)} ${clean.length === 1 ? "looks right. Confirm it" : "look right. Confirm them"}, then save.`
                 : "Review a line to confirm it, then save."}
             {attention.length > 0 &&
               ` ${plural(attention.length)} still ${attention.length === 1 ? "needs" : "need"} a look and can be saved later.`}
@@ -365,7 +365,8 @@ export function ReviewTable({
                 disabled={busy || !canEdit}
                 onClick={() => setDialog("confirm")}
               >
-                Confirm {plural(clean.length)} that look right
+                Confirm {plural(clean.length)} that{" "}
+                {clean.length === 1 ? "looks" : "look"} right
               </Button>
               {confirmed.length > 0 && (
                 <Button

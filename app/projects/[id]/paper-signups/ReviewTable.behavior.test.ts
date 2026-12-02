@@ -48,6 +48,10 @@ for (const [scenario, description] of [
     "commit-all",
     "saving every confirmed line finishes the review and carries the capacity override",
   ],
+  [
+    "commit-roster-only",
+    "saving a walk-in without hours still finishes the review",
+  ],
 ]) {
   test(
     description,

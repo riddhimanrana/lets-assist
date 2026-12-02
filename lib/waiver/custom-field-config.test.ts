@@ -1,0 +1,39 @@
+import { describe, expect, test } from "bun:test";
+import { ensureRectMeetsFieldMinimums } from "./custom-field-config";
+
+describe("AI placement minimum sizes", () => {
+  test("a short detected box widens to the right, keeping its left edge off the label", () => {
+    // "Phone:" label ends near x=433; the AI box starts on the line at 439.
+    const rect = ensureRectMeetsFieldMinimums(
+      { x: 439, y: 504, width: 64, height: 14 },
+      "phone",
+    );
+    expect(rect.x).toBe(439);
+    expect(rect.width).toBe(110);
+    expect(rect.height).toBe(24);
+    expect(rect.y + rect.height / 2).toBe(511);
+  });
+
+  test("a date box keeps its left edge too", () => {
+    const rect = ensureRectMeetsFieldMinimums(
+      { x: 450, y: 400, width: 52, height: 14 },
+      "date",
+    );
+    expect(rect.x).toBe(450);
+    expect(rect.width).toBeGreaterThanOrEqual(86);
+  });
+
+  test("boxes that already meet the minimums are unchanged", () => {
+    const original = { x: 157, y: 400, width: 240, height: 50 };
+    expect(ensureRectMeetsFieldMinimums(original, "signature")).toBe(original);
+  });
+
+  test("never returns negative coordinates", () => {
+    const rect = ensureRectMeetsFieldMinimums(
+      { x: -3, y: 2, width: 10, height: 4 },
+      "text",
+    );
+    expect(rect.x).toBe(0);
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+  });
+});

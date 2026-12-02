@@ -10,6 +10,28 @@ export function paperRowView(row: Record<string, unknown>): PaperScanRowView {
     { confidence?: number }
   >;
   const confidence = (key: string) => raw[key]?.confidence ?? 0;
+  // The top-level times repeat only the first visit. A later visit read with
+  // less confidence must still hold the row back from bulk confirmation, so
+  // each time column reports the least confident reading on the line.
+  const visits = Array.isArray(
+    (row.raw_extraction as { intervals?: unknown })?.intervals,
+  )
+    ? ((row.raw_extraction as { intervals: unknown[] }).intervals as Array<
+        Record<string, { value?: unknown; confidence?: unknown } | undefined>
+      >)
+    : [];
+  const timeConfidence = (key: "timeIn" | "timeOut") => {
+    const readings = [
+      confidence(key),
+      ...visits.map((visit) => {
+        const field = visit?.[key];
+        return field?.value != null && typeof field.confidence === "number"
+          ? field.confidence
+          : 0;
+      }),
+    ].filter((value) => value > 0);
+    return readings.length > 0 ? Math.min(...readings) : 0;
+  };
   const stored = (row.raw_extraction ?? {}) as {
     reviewHints?: Partial<NonNullable<PaperScanRowView["hints"]>>;
   };
@@ -29,8 +51,8 @@ export function paperRowView(row: Record<string, unknown>): PaperScanRowView {
       name: confidence("name"),
       email: confidence("email"),
       phone: confidence("phone"),
-      timeIn: confidence("timeIn"),
-      timeOut: confidence("timeOut"),
+      timeIn: timeConfidence("timeIn"),
+      timeOut: timeConfidence("timeOut"),
     },
     matchKind: String(row.match_kind ?? "none"),
     matchSignupId: row.match_signup_id as string | null,

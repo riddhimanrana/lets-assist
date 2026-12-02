@@ -88,7 +88,7 @@ if (scenario === "triage") {
     footer(),
     "1 line confirmed and ready to save. 2 lines still need a look and can be saved later.",
   );
-  assert.equal(button("Confirm 1 line that look right").disabled, false);
+  assert.equal(button("Confirm 1 line that looks right").disabled, false);
   assert.equal(button("Save 1 confirmed line").disabled, false);
 
   await pressTab("Looks right");
@@ -489,7 +489,7 @@ if (scenario === "triage") {
   assert.ok(hasText("Saved attendance review"));
   assert.equal(button("Add missed row or walk-in").disabled, true);
   assert.equal(button("Refresh").disabled, false);
-  assert.equal(button("Confirm 1 line that look right").disabled, true);
+  assert.equal(button("Confirm 1 line that looks right").disabled, true);
   assert.equal(discardDisabled(), true);
   await pressTab("All");
   for (const line of lines())
@@ -538,6 +538,17 @@ if (scenario === "triage") {
   assert.equal(committed.length, 1, "A fully saved review is finished");
   assert.equal(committed[0].updated, 2);
   assert.deepEqual(toasts, []);
+} else if (scenario === "commit-roster-only") {
+  // A walk-in with no email is saved without hours. The server closes the
+  // batch, so the review must finish instead of offering another save.
+  server.rows = [row(confirmed), row({ ...walkIn, ...confirmed, email: null })];
+  review.rosterOnlyRowIds = new Set([server.rows[1].id]);
+  await render();
+  await act(button("Save 2 confirmed lines").onClick);
+  assert.equal(commits.length, 1);
+  assert.equal(committed.length, 1, "Saving every line finishes the review");
+  assert.equal(committed[0].rosterOnly, 1);
+  assert.equal(committed[0].updated, 1);
 } else {
   throw new Error(`Unknown scenario: ${scenario}`);
 }

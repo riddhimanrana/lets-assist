@@ -334,10 +334,13 @@ if (scenario === "retry") {
   assert.equal(harness.prints, 1);
   assert.equal(printable().sheets[0].layout.pages.length, 11);
   assert.equal(printable().sheets[0].layout.nameLines, 0);
-  // More pages than one scan accepts: say how many rounds it takes.
+  // Eleven pages still fit one round of photos, which are read ten at a time.
   assert.ok(
-    hasText(" After the event, scan up to 10 pages at a time (2 rounds)."),
+    hasText(
+      " After the event, scan the QR code on any page to start reading the sheets.",
+    ),
   );
+  assert.ok(!hasText("pages at a time"));
 } else if (scenario === "grouped") {
   harness.groupFields = [
     {
@@ -419,6 +422,41 @@ if (scenario === "retry") {
     printable().sheets[0].scanUrl,
     `https://lets-assist.com/projects/${projectId}/paper-signups?mode=scan`,
   );
+} else if (scenario === "preview-fit") {
+  let observed = 0;
+  Object.assign(globalThis, {
+    ResizeObserver: class {
+      observe() {
+        observed += 1;
+      }
+      disconnect() {}
+    },
+  });
+  harness.sessions = [session("morning"), session("afternoon", 13)];
+  harness.roster = {
+    morning: [person("Maya Rivera")],
+    afternoon: [person("Sam Stone")],
+  };
+  render();
+  const frameRef = () =>
+    find((props) => typeof props.ref === "function")?.props.ref as
+      ((node: unknown) => void) | undefined;
+  const zoom = () =>
+    (
+      find(
+        (props) => typeof (props.style as { zoom?: number })?.zoom === "number",
+      )?.props.style as { zoom: number }
+    ).zoom;
+  // Nothing is chosen yet, so no preview is mounted to measure.
+  assert.equal(frameRef(), undefined);
+  panel().onSelectedChange(["morning"]);
+  render();
+  // The preview mounts after the choice; measuring it then shrinks the sheet
+  // to the width of a phone instead of leaving it clipped at full size.
+  frameRef()!({ clientWidth: 360 });
+  render();
+  assert.ok(observed > 0, "The mounted preview is observed for resizes");
+  assert.ok(zoom() < 0.5, `zoom ${zoom()} should fit a 360px frame`);
 } else {
   throw new Error(`Unknown scenario: ${scenario}`);
 }

@@ -362,7 +362,12 @@ export function useReviewBatch({
       if (
         next &&
         next.every(
-          (row) => isFinalAttendanceRow(row) || row.decision === "exclude",
+          (row) =>
+            isFinalAttendanceRow(row) ||
+            // Saved without hours: no email or signup match yet. The server
+            // has closed the batch; the entry is resolved later from Hours.
+            row.outcome === "roster_only" ||
+            row.decision === "exclude",
         ) &&
         result.failed.length === 0
       )

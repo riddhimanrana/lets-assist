@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import Image from "next/image";
 
 import { Badge } from "@/components/ui/badge";
 
 import { AutomaticAttendancePreview } from "./attendance/AutomaticAttendancePreview";
 import { PaperAttendancePreview } from "./attendance/PaperAttendancePreview";
 import { QrAttendancePreview } from "./attendance/QrAttendancePreview";
+import { WaiverPreview } from "./attendance/WaiverPreview";
 
 interface AttendanceMethod {
   title: string;
@@ -31,11 +31,11 @@ const methods: AttendanceMethod[] = [
       "Example session from 9:00 AM to 12:00 PM where four volunteers who signed up are each credited three hours.",
   },
   {
-    title: "Paper sheets read by AI",
+    title: "Paper sheet scanning",
     desc: "People write their times on a printed sheet. Photograph the pages and Let's Assist reads the handwriting, matches each line to the right person, and lets you check it before anything is saved.",
     visual: <PaperAttendancePreview />,
     visualLabel:
-      "Example printed sign-in sheet with the event name, a QR code and handwritten times, next to the lines read from its photo. Two lines are marked Looks right and one is marked Needs a look because a time was hard to read.",
+      "Phone photo of a printed sign-in sheet on a clipboard, with the event name, a QR code and handwritten times. Below it, the lines Let's Assist read from the photo: two are marked Looks right, including a walk-in who wrote their own name, and one is marked Needs a look because a time out was written as 1150.",
     isNew: true,
     // Full width beside its two siblings on tablets, one of three on desktop.
     className: "md:col-span-2 lg:col-span-1",
@@ -53,7 +53,8 @@ export function RealCheckIn() {
           <p className="mt-3 text-sm leading-6 text-muted-foreground sm:text-base">
             Pick the one that fits each event. With any of them, you review the
             hours before publishing and each volunteer gets a certificate by
-            email.
+            email. Don&apos;t need any of this? Use signup only: volunteers just
+            sign up, and you add their hours after the event.
           </p>
         </div>
 
@@ -88,27 +89,29 @@ export function RealCheckIn() {
           ))}
         </div>
 
-        <article className="mt-14 grid gap-x-8 gap-y-6 border-t pt-8 md:grid-cols-2 lg:grid-cols-3">
-          <div className="min-w-0 lg:col-span-2">
-            <h3 className="text-lg font-semibold">Waivers at signup</h3>
+        <article className="mt-14 grid gap-x-8 gap-y-6 border-t pt-8 lg:grid-cols-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-xl font-semibold">Waivers at signup</h3>
+              <Badge>AI</Badge>
+            </div>
             <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
-              Add your waiver to the project. Volunteers sign online or upload a
-              signed copy before their signup is complete.
+              Upload the waiver PDF you already use. Let&apos;s Assist finds the
+              signature, date and contact fields and who fills each one in.
+              Volunteers then sign online, or upload a signed copy, before their
+              signup is complete.
             </p>
           </div>
-          <figure className="min-w-0">
-            <div
-              className="relative overflow-hidden rounded-2xl border bg-background"
-              style={{ aspectRatio: "720 / 420" }}
-            >
-              <Image
-                src="/images/landing/waiver-settings-preview.png"
-                alt="Let's Assist project setup showing a required waiver, an uploaded PDF, and e-signature settings"
-                fill
-                sizes="(min-width: 1024px) 360px, (min-width: 768px) 50vw, 100vw"
-                className="object-cover object-top"
-              />
+          <figure className="min-w-0 lg:col-span-2">
+            <div aria-hidden="true">
+              <WaiverPreview />
             </div>
+            <figcaption className="sr-only">
+              Example volunteer waiver with nine fields found and outlined:
+              name, date of birth, phone, emergency contact, a photo release
+              checkbox, and a signature and date for the volunteer and for a
+              parent or guardian.
+            </figcaption>
           </figure>
         </article>
       </div>

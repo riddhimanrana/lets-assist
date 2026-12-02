@@ -78,6 +78,8 @@ const review = {
   bulkConflicts: new Set<string>(),
   bulkError: null as string | null,
   commitFailures: [] as CommitSummary["failed"],
+  // Rows the fake server saves without hours (no email and no signup match).
+  rosterOnlyRowIds: new Set<string>(),
   reviewLoads: 0,
   discards: 0,
   batch: {
@@ -107,13 +109,18 @@ mock.module("./actions", () => ({
                 )!.detail,
                 reviewAcknowledged: false,
               }
-            : { outcome: "signup_updated", savedAttendance: true },
+            : review.rosterOnlyRowIds.has(row.id)
+              ? { outcome: "roster_only" }
+              : { outcome: "signup_updated", savedAttendance: true },
         );
+    const rosterOnly = input.rowIds.filter((id) =>
+      review.rosterOnlyRowIds.has(id),
+    ).length;
     return {
       success: true,
       created: 0,
-      updated: input.rowIds.length - failed.size,
-      rosterOnly: 0,
+      updated: input.rowIds.length - failed.size - rosterOnly,
+      rosterOnly,
       reconciled: 0,
       overCapacity: 0,
       failed: review.commitFailures,

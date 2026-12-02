@@ -30,6 +30,10 @@ for (const [scenario, description] of [
     "a grouping question splits the preview and the prepared sheet into lists",
   ],
   [
+    "preview-fit",
+    "a preview mounted after picking a session is still shrunk to fit the screen",
+  ],
+  [
     "not-hydrated",
     "printing stays disabled until the browser has hydrated the page",
   ],

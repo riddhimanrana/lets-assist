@@ -14,6 +14,10 @@ import {
 import { cn } from "@/lib/utils";
 import { DetectedPdfField, PdfRect } from "@/lib/waiver/pdf-field-detect";
 import { PdfPage } from "./pdf-viewer/PdfPage";
+import {
+  releasePdfLoadingTask,
+  waitForPdfWorkerRelease,
+} from "./pdf-viewer/pdf-task-lifecycle";
 import type { CustomPlacement, PdfViewerValueLayer } from "./pdf-viewer/types";
 export type { CustomPlacement, PdfViewerValueLayer } from "./pdf-viewer/types";
 
@@ -66,6 +70,8 @@ export function PdfViewerWithOverlay({
         setError(null);
         setCurrentPage(1);
 
+        await waitForPdfWorkerRelease();
+        if (isStale) return;
         loadingTask = pdfjsLib.getDocument({ url: pdfUrl });
         const doc = await loadingTask.promise;
         if (isStale) return;
@@ -90,13 +96,7 @@ export function PdfViewerWithOverlay({
 
     return () => {
       isStale = true;
-      if (loadingTask?.destroy) {
-        try {
-          loadingTask.destroy();
-        } catch {
-          // ignore
-        }
-      }
+      releasePdfLoadingTask(loadingTask);
     };
   }, [pdfUrl]);
 
