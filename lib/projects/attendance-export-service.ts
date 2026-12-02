@@ -7,11 +7,13 @@ import {
   canExportAttendance,
   serviceDate,
   attendanceExportCsv,
+  attendanceExportFilename,
   buildAttendanceExportRecords,
   parseAttendanceExportFilters,
   type ExportScope,
   type ExportProject,
 } from "./attendance-export";
+import { attendanceHoursSummaryCsv } from "./attendance-export-summary";
 import { buildUnpublishedAttendanceRecords } from "./attendance-export-unpublished";
 import {
   readAllExportPages,
@@ -247,7 +249,9 @@ export async function attendanceExportResponse(
             filters,
             records,
           })
-        : attendanceExportCsv(records);
+        : filters.format === "summary"
+          ? attendanceHoursSummaryCsv(records)
+          : attendanceExportCsv(records);
     return new Response(body, {
       headers: {
         ...headers,
@@ -255,7 +259,7 @@ export async function attendanceExportResponse(
           filters.format === "json"
             ? "application/json; charset=utf-8"
             : "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${scope}-${scopeId}-hours.${filters.format}"`,
+        "Content-Disposition": `attachment; filename="${attendanceExportFilename(scope, scopeId, filters.format)}"`,
       },
     });
   } catch (error) {

@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { SHEET_REPORT_PERIODS } from "@/lib/google-sheets/report-period";
+
 import {
   buildRangeA1,
+  getReportPeriodLabel,
   parseSavedRange,
+  reportPeriodOptions,
   type RangeFields,
 } from "./sheet-sync-options";
 
@@ -80,5 +84,27 @@ describe("parseSavedRange", () => {
       const fields = parseSavedRange(range);
       expect(fields && buildRangeA1(fields)).toBe(range);
     }
+  });
+});
+
+describe("report period options", () => {
+  test("offers every period once, in order, with plain labels", () => {
+    expect(reportPeriodOptions.map((option) => option.value)).toEqual([
+      ...SHEET_REPORT_PERIODS,
+    ]);
+    expect(reportPeriodOptions.map((option) => option.label)).toEqual([
+      "Last 12 months",
+      "Last 24 months",
+      "This calendar year",
+      "All time",
+    ]);
+  });
+
+  test("an unsaved period is labelled as the default", () => {
+    expect(getReportPeriodLabel(undefined)).toBe("Last 12 months");
+    expect(getReportPeriodLabel(null)).toBe("Last 12 months");
+    expect(getReportPeriodLabel("this_calendar_year")).toBe(
+      "This calendar year",
+    );
   });
 });

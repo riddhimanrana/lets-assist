@@ -1,10 +1,14 @@
 "use server";
 import { safeConsole } from "@/lib/safe-console";
 
+import { chunkReportSourceIds } from "@/lib/organization/report/source-pages";
 import { certificateHours } from "@/lib/projects/certificate-duration";
 
 import { createClient } from "@/lib/supabase/server";
 import { parseISO, differenceInMinutes } from "date-fns";
+
+/** Rows per request when reading certificates; the API caps at 1,000. */
+const CERTIFICATE_PAGE_SIZE = 1000;
 
 interface MemberHours {
   userId: string;
@@ -105,81 +109,90 @@ export async function getMemberVolunteerHours(
     // Get all organization projects to filter certificates
     const { data: orgProjects } = await supabase
       .from("projects")
-      .select("id, title")
+      .select("id")
       .eq("organization_id", organizationId);
 
     if (!orgProjects || orgProjects.length === 0) {
       return { memberHours: {} };
     }
 
-    const projectTitles = orgProjects.map((p) => p.title);
+    // A certificate belongs to this organization through its project_id, the
+    // same link the Reports tab uses. Titles are a snapshot: another
+    // organization can reuse one, and a rename leaves the old one behind.
+    const certificates: CertificateRowBase[] = [];
+    for (const projectIds of chunkReportSourceIds(
+      orgProjects.map((project) => project.id),
+    )) {
+      // The API returns at most 1,000 rows per request. A large organization passes that
+      // after a handful of large events, so read every page.
+      for (let offset = 0; ; offset += CERTIFICATE_PAGE_SIZE) {
+        let query = supabase
+          .from("certificates")
+          .select(
+            `
+          user_id,
+          project_title,
+          event_start,
+          event_end,
+          credited_minutes,
+          issued_at,
+          is_certified,
+          organization_name
+        `,
+          )
+          .in("project_id", projectIds);
 
-    // Get certificates for projects from this organization
-    // Instead of filtering by organization_name (which stores org name, not ID),
-    // filter by project_title since we already have the project titles from this org
-    let query = supabase
-      .from("certificates")
-      .select(
-        `
-        user_id,
-        project_title,
-        event_start,
-        event_end,
-        credited_minutes,
-        issued_at,
-        is_certified,
-        organization_name
-      `,
-      )
-      .in("project_title", projectTitles);
+        // Add date range filtering if provided
+        if (dateRange) {
+          query = query
+            .gte("issued_at", dateRange.from.toISOString())
+            .lt("issued_at", dateRange.to.toISOString());
+        }
 
-    // Add date range filtering if provided
-    if (dateRange) {
-      query = query
-        .gte("issued_at", dateRange.from.toISOString())
-        .lt("issued_at", dateRange.to.toISOString());
-    }
+        const { data, error: certsError } = (await query
+          .order("id")
+          .range(offset, offset + CERTIFICATE_PAGE_SIZE - 1)) as {
+          data: CertificateRowBase[] | null;
+          error: unknown;
+        };
 
-    const { data: certificates, error: certsError } = (await query) as {
-      data: CertificateRowBase[] | null;
-      error: unknown;
-    };
-
-    if (certsError) {
-      safeConsole.error("Error fetching certificates:", certsError);
-      return { memberHours: {}, error: "Failed to fetch volunteer hours" };
+        if (certsError) {
+          safeConsole.error("Error fetching certificates:", certsError);
+          return { memberHours: {}, error: "Failed to fetch volunteer hours" };
+        }
+        if (data) certificates.push(...data);
+        if (!data || data.length < CERTIFICATE_PAGE_SIZE) break;
+      }
     }
 
     // Calculate hours per member
     const memberHours: Record<string, MemberHours> = {};
 
-    if (certificates) {
-      certificates.forEach((cert) => {
-        if (!memberHours[cert.user_id]) {
-          memberHours[cert.user_id] = {
-            userId: cert.user_id,
-            totalHours: 0,
-            eventCount: 0,
-            lastEventDate: undefined,
-          };
-        }
+    certificates.forEach((cert) => {
+      if (!memberHours[cert.user_id]) {
+        memberHours[cert.user_id] = {
+          userId: cert.user_id,
+          totalHours: 0,
+          eventCount: 0,
+          lastEventDate: undefined,
+        };
+      }
 
-        const hours = certificateHours(cert, () =>
-          calculateHours(cert.event_start, cert.event_end),
-        );
-        memberHours[cert.user_id].totalHours += hours;
-        memberHours[cert.user_id].eventCount += 1;
+      const hours = certificateHours(cert, () =>
+        calculateHours(cert.event_start, cert.event_end),
+      );
+      memberHours[cert.user_id].totalHours += hours;
+      memberHours[cert.user_id].eventCount += 1;
 
-        // Update last event date
-        const eventDate = cert.issued_at;
-        if (
-          !memberHours[cert.user_id].lastEventDate ||
-          eventDate > memberHours[cert.user_id].lastEventDate!
-        ) {
-          memberHours[cert.user_id].lastEventDate = eventDate;
-        }
-      });
-    }
+      // Update last event date
+      const eventDate = cert.issued_at;
+      if (
+        !memberHours[cert.user_id].lastEventDate ||
+        eventDate > memberHours[cert.user_id].lastEventDate!
+      ) {
+        memberHours[cert.user_id].lastEventDate = eventDate;
+      }
+    });
 
     return { memberHours };
   } catch (error) {
@@ -227,75 +240,91 @@ export async function getMemberEventDetails(
     // Get organization projects
     const { data: orgProjects } = await supabase
       .from("projects")
-      .select("id, title")
+      .select("id")
       .eq("organization_id", organizationId);
 
     if (!orgProjects || orgProjects.length === 0) {
       return { events: [], totalHours: 0 };
     }
 
-    const projectTitles = orgProjects.map((p) => p.title);
+    // Get member's certificates for organization projects, matched by
+    // project_id for the reason given in getMemberVolunteerHours.
+    const certificates: CertificateRowWithId[] = [];
+    const projectIdChunks = chunkReportSourceIds(
+      orgProjects.map((project) => project.id),
+    );
+    for (const projectIds of projectIdChunks) {
+      for (let offset = 0; ; offset += CERTIFICATE_PAGE_SIZE) {
+        let query = supabase
+          .from("certificates")
+          .select(
+            `
+            id,
+            project_title,
+            event_start,
+            event_end,
+            credited_minutes,
+            issued_at,
+            is_certified,
+            organization_name
+          `,
+          )
+          .eq("user_id", memberId)
+          .in("project_id", projectIds)
+          .order("issued_at", { ascending: false })
+          .order("id");
 
-    // Get member's certificates for organization projects
-    let query = supabase
-      .from("certificates")
-      .select(
-        `
-        id,
-        project_title,
-        event_start,
-        event_end,
-        credited_minutes,
-        issued_at,
-        is_certified,
-        organization_name
-      `,
-      )
-      .eq("user_id", memberId)
-      .in("project_title", projectTitles)
-      .order("issued_at", { ascending: false });
+        // Add date range filtering if provided
+        if (dateRange) {
+          query = query
+            .gte("issued_at", dateRange.from.toISOString())
+            .lt("issued_at", dateRange.to.toISOString());
+        }
 
-    // Add date range filtering if provided
-    if (dateRange) {
-      query = query
-        .gte("issued_at", dateRange.from.toISOString())
-        .lt("issued_at", dateRange.to.toISOString());
+        const { data, error: certsError } = (await query.range(
+          offset,
+          offset + CERTIFICATE_PAGE_SIZE - 1,
+        )) as {
+          data: CertificateRowWithId[] | null;
+          error: unknown;
+        };
+
+        if (certsError) {
+          safeConsole.error("Error fetching member certificates:", certsError);
+          return {
+            events: [],
+            totalHours: 0,
+            error: "Failed to fetch event details",
+          };
+        }
+        if (data) certificates.push(...data);
+        if (!data || data.length < CERTIFICATE_PAGE_SIZE) break;
+      }
     }
-
-    const { data: certificates, error: certsError } = (await query) as {
-      data: CertificateRowWithId[] | null;
-      error: unknown;
-    };
-
-    if (certsError) {
-      safeConsole.error("Error fetching member certificates:", certsError);
-      return {
-        events: [],
-        totalHours: 0,
-        error: "Failed to fetch event details",
-      };
-    }
+    // Each request is newest first; several requests need one merged order.
+    if (projectIdChunks.length > 1)
+      certificates.sort(
+        (a, b) => Date.parse(b.issued_at) - Date.parse(a.issued_at),
+      );
 
     let totalHours = 0;
     const events: MemberEventDetail[] = [];
 
-    if (certificates) {
-      certificates.forEach((cert) => {
-        const hours = certificateHours(cert, () =>
-          calculateHours(cert.event_start, cert.event_end),
-        );
-        totalHours += hours;
+    certificates.forEach((cert) => {
+      const hours = certificateHours(cert, () =>
+        calculateHours(cert.event_start, cert.event_end),
+      );
+      totalHours += hours;
 
-        events.push({
-          id: cert.id,
-          projectTitle: cert.project_title,
-          eventDate: cert.issued_at,
-          hours: hours,
-          isCertified: cert.is_certified,
-          organizationName: cert.organization_name || "",
-        });
+      events.push({
+        id: cert.id,
+        projectTitle: cert.project_title,
+        eventDate: cert.issued_at,
+        hours: hours,
+        isCertified: cert.is_certified,
+        organizationName: cert.organization_name || "",
       });
-    }
+    });
 
     return { events, totalHours };
   } catch (error) {

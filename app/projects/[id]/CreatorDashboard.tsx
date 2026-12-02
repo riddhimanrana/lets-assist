@@ -55,6 +55,10 @@ import {
 } from "./creator-dashboard-sessions";
 import { CreatorDashboardNotices } from "./CreatorDashboardNotices";
 import ProjectInstructionsModal from "./ProjectInstructionsModalWrapper";
+import {
+  listAttendanceSessions,
+  getQrAvailability,
+} from "@/lib/attendance/schedule";
 import { ProjectQRCodeModal } from "./ProjectQRCodeModal";
 import ProjectTimeline from "./ProjectTimeline";
 import { useCreatorDashboardActions } from "./useCreatorDashboardActions";
@@ -139,6 +143,13 @@ export default function CreatorDashboard({
     }
   };
 
+  const qrSessions = useMemo(
+    () =>
+      project.verification_method === "qr-code"
+        ? listAttendanceSessions(project)
+        : [],
+    [project],
+  );
   const now = new Date();
   const startDateTime = getProjectStartDateTime(project);
   const endDateTime = getProjectEndDateTime(project);
@@ -147,11 +158,25 @@ export default function CreatorDashboard({
   const isCancelled = project.status === "cancelled";
 
   // --- Phases ---
+  const qrActive = qrSessions.some(
+    (session) => getQrAvailability(session, now.getTime()) === "scannable",
+  );
+  const qrInProgress = qrSessions.some(
+    (session) =>
+      session.startsAt <= now.getTime() && now.getTime() < session.endsAt,
+  );
   const isStartingSoon = hoursUntilStart <= 24 && isBefore(now, startDateTime); // Within 24 hours but not started
   const isInProgress =
-    isAfter(now, startDateTime) && isBefore(now, endDateTime);
-  const isCompleted = isAfter(now, endDateTime);
-  const isCheckInOpen = hoursUntilStart <= 2 && isBefore(now, endDateTime); // Within 2 hours before start until end
+    qrInProgress || (isAfter(now, startDateTime) && isBefore(now, endDateTime));
+  const isCompleted =
+    !qrActive &&
+    (project.verification_method === "qr-code"
+      ? now >= endDateTime
+      : isAfter(now, endDateTime));
+  const isCheckInOpen =
+    project.verification_method === "qr-code"
+      ? qrActive
+      : hoursUntilStart <= 2 && isBefore(now, endDateTime); // Within 2 hours before start until end
 
   const statusLabel = isCancelled
     ? "Cancelled"
@@ -303,6 +328,10 @@ export default function CreatorDashboard({
           isInProgress,
           isCompleted,
           isCheckInOpen,
+          hasQrPreview: qrSessions.some(
+            (session) =>
+              getQrAvailability(session, now.getTime()) === "preview",
+          ),
         }}
         hasActiveUnpublishedSessions={hasActiveUnpublishedSessions}
         unpublishedSummary={unpublishedSummary}

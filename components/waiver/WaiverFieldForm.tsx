@@ -135,6 +135,35 @@ export function validateWaiverFieldValue(
   }
 }
 
+/**
+ * The signer's non-signature fields in reading order. Field rects use PDF
+ * coordinates with a bottom-left origin, so a larger `y` is higher on the page.
+ */
+export function orderWaiverFormFields(
+  fields: WaiverDefinitionField[],
+  signerRoleKey?: string,
+): WaiverDefinitionField[] {
+  const sameLineTolerance = 4;
+  return fields
+    .filter(
+      (f) =>
+        (!signerRoleKey || f.signer_role_key === signerRoleKey) &&
+        f.field_type !== "signature",
+    )
+    .sort((a, b) => {
+      if (a.page_index !== b.page_index) return a.page_index - b.page_index;
+      const topA = a.rect.y + a.rect.height;
+      const topB = b.rect.y + b.rect.height;
+      if (Math.abs(topA - topB) > sameLineTolerance) return topB - topA;
+      return a.rect.x - b.rect.x;
+    });
+}
+
+/** Stored definitions identify fields by `field_key`; only some carry `id`. */
+export function waiverFieldDomId(field: WaiverDefinitionField): string {
+  return `field-${field.id ?? field.field_key}`;
+}
+
 interface WaiverFieldFormProps {
   fields: WaiverDefinitionField[];
   values: Record<string, string | boolean | number>;
@@ -152,18 +181,7 @@ export function WaiverFieldForm({
   className,
   showErrors = false,
 }: WaiverFieldFormProps) {
-  // Filter fields for current signer and exclude signature fields (handled separately)
-  const relevantFields = fields
-    .filter(
-      (f) =>
-        (!signerRoleKey || f.signer_role_key === signerRoleKey) &&
-        f.field_type !== "signature",
-    )
-    .sort((a, b) => {
-      // Sort by page_index then y coordinate approx?
-      if (a.page_index !== b.page_index) return a.page_index - b.page_index;
-      return a.rect.y - b.rect.y;
-    });
+  const relevantFields = orderWaiverFormFields(fields, signerRoleKey);
 
   if (relevantFields.length === 0) {
     return (
@@ -177,7 +195,7 @@ export function WaiverFieldForm({
     <div className={cn("space-y-6", className)}>
       {relevantFields.map((field) => (
         <FieldRenderer
-          key={field.id}
+          key={field.id ?? field.field_key}
           field={field}
           value={values[field.field_key]}
           onChange={(val) => onChange(field.field_key, val)}
@@ -287,14 +305,14 @@ function FieldRenderer({
       {field.field_type === "checkbox" && (
         <div className="flex items-center space-x-2">
           <Checkbox
-            id={`field-${field.id}`}
+            id={waiverFieldDomId(field)}
             checked={boolVal}
             onCheckedChange={(checked) => onChange(checked === true)}
             className={cn(shouldShowValidationError && "border-destructive")}
             data-testid={`waiver-field-checkbox-${field.field_key}`}
           />
           <Label
-            htmlFor={`field-${field.id}`}
+            htmlFor={waiverFieldDomId(field)}
             className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
           >
             {(field.meta?.checkboxLabel as string) || "Confirm"}
@@ -326,8 +344,11 @@ function FieldRenderer({
         <RadioGroup value={stringVal} onValueChange={onChange}>
           {((field.meta?.options as string[]) || []).map((opt) => (
             <div className="flex items-center space-x-2" key={opt}>
-              <RadioGroupItem value={opt} id={`field-${field.id}-${opt}`} />
-              <Label htmlFor={`field-${field.id}-${opt}`}>{opt}</Label>
+              <RadioGroupItem
+                value={opt}
+                id={`${waiverFieldDomId(field)}-${opt}`}
+              />
+              <Label htmlFor={`${waiverFieldDomId(field)}-${opt}`}>{opt}</Label>
             </div>
           ))}
         </RadioGroup>

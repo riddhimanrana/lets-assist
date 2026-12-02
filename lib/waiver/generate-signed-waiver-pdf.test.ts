@@ -745,6 +745,40 @@ describe("generateSignedWaiverPdf", () => {
     expect(drawn).toContain("Signed: Mar 1, 2026 at 8:15 PM UTC");
   });
 
+  test("a drawn signature stays on its own line below the guardian's printed name", async () => {
+    const png = await sharp({
+      create: { width: 12, height: 2, channels: 3, background: "black" },
+    })
+      .png()
+      .toBuffer();
+    const pdf = await generateSignedWaiverPdf({
+      sourcePdfBytes: await blankPdf(),
+      definition: {
+        id: "compact",
+        fields: [
+          signatureField({ rect: { x: 205, y: 400, width: 150, height: 18 } }),
+          signatureField({
+            field_key: "guardian_name",
+            field_type: "name",
+            rect: { x: 205, y: 427, width: 216, height: 24 },
+          }),
+        ],
+      },
+      signaturePayload: {
+        signers: [
+          {
+            ...typedSigner(""),
+            method: "draw",
+            data: `data:image/png;base64,${png.toString("base64")}`,
+          },
+        ],
+        fields: { guardian_name: "Avery Example" },
+      },
+    });
+    expect(await pageContent(pdf)).toContain("150 0 0 18 0 0 cm");
+    expect(await drawnText(pdf)).toContain("Avery Example");
+  });
+
   test("stamps an image signature that sits flush with the page edges", async () => {
     const png = await sharp({
       create: { width: 2, height: 2, channels: 3, background: "black" },

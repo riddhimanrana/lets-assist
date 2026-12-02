@@ -345,6 +345,7 @@ export function buildIsolatedChildEnvironment(options) {
     // configuration outage. No worker is enabled and the value is never
     // inherited from the operator or a repository env file.
     childEnv.CRON_SECRET = randomBytes(32).toString("hex");
+    childEnv.ATTENDANCE_CHALLENGE_SECRET = randomBytes(32).toString("hex");
     childEnv.CRON_EGRESS_ALLOWED_SMTP_PORTS = String(isolated.smtpPort);
     // Loopback Supabase, loopback database, loopback Mailpit, and the local app.
     // Nothing else, not even another loopback port.

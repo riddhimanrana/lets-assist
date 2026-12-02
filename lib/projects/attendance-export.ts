@@ -16,14 +16,26 @@ export class AttendanceExportError extends Error {
   }
 }
 export type ExportScope = "project" | "organization";
+export const ATTENDANCE_EXPORT_FORMATS = ["csv", "json", "summary"] as const;
+export type AttendanceExportFormat = (typeof ATTENDANCE_EXPORT_FORMATS)[number];
 export type AttendanceExportFilters = {
-  format: "csv" | "json";
+  format: AttendanceExportFormat;
   from: string | null;
   to: string | null;
   sessionId: string | null;
   projectId?: string | null;
   includeUnpublished: boolean;
 };
+/** The summary is a CSV, so its name carries the format instead of its extension. */
+export function attendanceExportFilename(
+  scope: ExportScope,
+  scopeId: string,
+  format: AttendanceExportFormat,
+): string {
+  return format === "summary"
+    ? `${scope}-${scopeId}-hours-summary.csv`
+    : `${scope}-${scopeId}-hours.${format}`;
+}
 export function parseAttendanceExportFilters(
   params: URLSearchParams,
   scope: ExportScope,
@@ -42,7 +54,10 @@ export function parseAttendanceExportFilters(
   }
   const format = params.get("format") ?? "csv";
   const include = params.get("includeUnpublished") ?? "false";
-  if (!["csv", "json"].includes(format) || !["true", "false"].includes(include))
+  if (
+    !(ATTENDANCE_EXPORT_FORMATS as readonly string[]).includes(format) ||
+    !["true", "false"].includes(include)
+  )
     throw new AttendanceExportError(
       "Invalid export format or publication filter",
     );
@@ -75,7 +90,7 @@ export function parseAttendanceExportFilters(
   )
     throw new AttendanceExportError("Invalid session filter");
   return {
-    format: format as "csv" | "json",
+    format: format as AttendanceExportFormat,
     from,
     to,
     sessionId,
@@ -360,6 +375,17 @@ export function buildAttendanceExportRecords(
       add(null, cert);
   return records;
 }
+/** Quotes one CSV cell and neutralizes values a spreadsheet would run as a formula. */
+export function csvCell(value: unknown): string {
+  let text =
+    value == null
+      ? ""
+      : typeof value === "object"
+        ? JSON.stringify(value)
+        : String(value);
+  if (/^\s*[=+\-@]/u.test(text)) text = `'${text}`;
+  return `"${text.replaceAll('"', '""')}"`;
+}
 export function attendanceExportCsv(records: AttendanceExportRecord[]): string {
   const columns: (keyof AttendanceExportRecord)[] = [
     "projectId",
@@ -381,21 +407,11 @@ export function attendanceExportCsv(records: AttendanceExportRecord[]): string {
     "certificateId",
     "attendanceRevision",
   ];
-  const cell = (value: unknown) => {
-    let text =
-      value == null
-        ? ""
-        : typeof value === "object"
-          ? JSON.stringify(value)
-          : String(value);
-    if (/^\s*[=+\-@]/u.test(text)) text = `'${text}`;
-    return `"${text.replaceAll('"', '""')}"`;
-  };
   return (
     [
-      columns.map(cell).join(","),
+      columns.map(csvCell).join(","),
       ...records.map((record) =>
-        columns.map((key) => cell(record[key])).join(","),
+        columns.map((key) => csvCell(record[key])).join(","),
       ),
     ].join("\r\n") + "\r\n"
   );

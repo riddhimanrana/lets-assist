@@ -192,6 +192,7 @@ describe("the isolated app child environment is built, not inherited", () => {
       "CRON_EGRESS_ALLOWED_SMTP_PORTS",
       "CRON_EGRESS_ALLOWED_LOOPBACK_PORTS",
       "CRON_SECRET",
+      "ATTENDANCE_CHALLENGE_SECRET",
       "NODE_OPTIONS",
     ]);
 
@@ -199,6 +200,10 @@ describe("the isolated app child environment is built, not inherited", () => {
     expect(childEnv.NEXT_DIST_DIR).toBe(".next-csf-isolated/browser-app");
     expect(childEnv.CSF_LOCAL_FIXTURE_MODE).toBe("1");
     expect(childEnv.CRON_SECRET).toMatch(/^[a-f0-9]{64}$/);
+    expect(childEnv.ATTENDANCE_CHALLENGE_SECRET).toMatch(/^[a-f0-9]{64}$/);
+    expect(build().childEnv.ATTENDANCE_CHALLENGE_SECRET).not.toBe(
+      childEnv.ATTENDANCE_CHALLENGE_SECRET,
+    );
   });
 
   test("separates abruptly terminated cron output from browser output", () => {

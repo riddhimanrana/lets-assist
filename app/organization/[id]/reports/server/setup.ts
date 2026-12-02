@@ -14,6 +14,7 @@ import {
   extractSpreadsheetId,
   getSpreadsheetMetadata,
 } from "@/services/google-sheets";
+import { stripSheetReportPeriod } from "@/lib/google-sheets/report-period";
 import { inspectSpreadsheet } from "@/services/google-sheets-report";
 import { hasGoogleSheetsScopes } from "@/services/calendar";
 import { getOrganizationReportData, type ReportType } from "../actions";
@@ -302,7 +303,9 @@ export async function connectExistingSheet(
         tab_name: params.tabName || DEFAULT_TAB_NAME,
         range_a1: params.rangeA1 || DEFAULT_RANGE_A1,
         report_type: params.reportType,
-        layout_config: params.layoutConfig ?? null,
+        // A new destination starts with the default period, as it starts with
+        // the default interval.
+        layout_config: stripSheetReportPeriod(params.layoutConfig),
         auto_sync: false,
         sync_interval_minutes: DEFAULT_SYNC_INTERVAL_MINUTES,
         updated_at: new Date().toISOString(),

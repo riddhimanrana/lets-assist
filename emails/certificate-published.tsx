@@ -129,7 +129,7 @@ export default function CertificatePublished({
             <Section style={content}>
               <Heading style={heading1}>Your Certificate is Ready!</Heading>
 
-              <Text style={paragraph}>Hi {volunteerName},</Text>
+              <Text style={paragraph}>{`Hi ${volunteerName},`}</Text>
 
               <Text style={paragraph}>
                 Great news! Your volunteer certificate for{" "}

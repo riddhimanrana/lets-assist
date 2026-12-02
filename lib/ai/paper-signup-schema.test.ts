@@ -70,6 +70,82 @@ describe("paperSignupExtractionSchema", () => {
   });
 });
 
+describe("printed sheet fields", () => {
+  test("accepts the sheet code, page number, printed line number and typeset flag", () => {
+    const parsed = paperSignupExtractionSchema.safeParse(
+      extraction({
+        sheetCode: "91C2-05A3",
+        pageNumber: 2,
+        rows: [row({ printedRowNumber: 31, namePrinted: true })],
+      }),
+    );
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) throw new Error("Expected a valid extraction");
+    expect(parsed.data.sheetCode).toBe("91C2-05A3");
+    expect(parsed.data.pageNumber).toBe(2);
+    expect(parsed.data.rows[0].printedRowNumber).toBe(31);
+    expect(parsed.data.rows[0].namePrinted).toBe(true);
+  });
+
+  test("a sheet without a code, page number or number column is still valid", () => {
+    expect(paperSignupExtractionSchema.safeParse(extraction()).success).toBe(
+      true,
+    );
+    const parsed = paperSignupExtractionSchema.safeParse(
+      extraction({
+        sheetCode: null,
+        pageNumber: null,
+        rows: [row({ printedRowNumber: null, namePrinted: false })],
+      }),
+    );
+    expect(parsed.success).toBe(true);
+  });
+
+  test.each([
+    ["a zero page number", { pageNumber: 0 }],
+    ["a fractional page number", { pageNumber: 1.5 }],
+    ["an implausibly large page number", { pageNumber: 1000 }],
+    [
+      "a sheet code longer than a printed code could be",
+      { sheetCode: "9".repeat(41) },
+    ],
+  ])("rejects %s", (_label, overrides) => {
+    expect(
+      paperSignupExtractionSchema.safeParse(
+        extraction(overrides as Partial<PaperSignupExtraction>),
+      ).success,
+    ).toBe(false);
+  });
+
+  test.each([
+    ["a zero line number", { printedRowNumber: 0 }],
+    ["a fractional line number", { printedRowNumber: 2.5 }],
+    ["a line number beyond any sheet", { printedRowNumber: 10000 }],
+    ["a typeset flag that is not a boolean", { namePrinted: "yes" }],
+    ["a typeset flag of null", { namePrinted: null }],
+  ])("rejects %s", (_label, overrides) => {
+    expect(
+      paperSignupExtractionSchema.safeParse(
+        extraction({
+          rows: [row(overrides as unknown as Partial<PaperSignupRow>)],
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
+  test("printed sheet fields do not by themselves make a read doubtful", () => {
+    expect(
+      shouldEscalatePaperScan(
+        extraction({
+          sheetCode: "91C2-05A3",
+          pageNumber: 1,
+          rows: [row({ printedRowNumber: 1, namePrinted: true })],
+        }),
+      ),
+    ).toBe(false);
+  });
+});
+
 describe("shouldEscalatePaperScan", () => {
   test("does not escalate a clean sheet", () => {
     expect(shouldEscalatePaperScan(extraction())).toBe(false);

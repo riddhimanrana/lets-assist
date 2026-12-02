@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { isLegacyDefaultReportRange } from "@/lib/google-sheets/ranges";
+import { DEFAULT_SHEET_REPORT_PERIOD } from "@/lib/google-sheets/report-period";
 
 import { IntegrationOption } from "../../settings/IntegrationCard";
 import type { SheetSyncStatus } from "../sheets-actions";
@@ -26,7 +27,9 @@ import { SheetDestinationFields } from "./SheetDestinationFields";
 import { SheetLayoutPreview } from "./SheetLayoutPreview";
 import {
   LEGACY_DEFAULT_RANGE_NOTE,
+  getReportPeriodLabel,
   getSyncIntervalLabel,
+  reportPeriodOptions,
   syncIntervalOptions,
   type SheetOwnerOption,
 } from "./sheet-sync-options";
@@ -49,6 +52,7 @@ export function SheetSyncConfig({
   settingsDisabled,
   onToggleAutoSync,
   onIntervalChange,
+  onReportPeriodChange,
   autoSyncWorkerEnabled,
 }: {
   syncConfig: NonNullable<SheetSyncStatus["syncConfig"]>;
@@ -63,6 +67,7 @@ export function SheetSyncConfig({
   settingsDisabled: boolean;
   onToggleAutoSync: (enabled: boolean) => void;
   onIntervalChange: (interval: string | null) => void;
+  onReportPeriodChange: (period: string | null) => void;
   /** False when this deployment does not run the scheduled sync worker. */
   autoSyncWorkerEnabled: boolean;
 }) {
@@ -175,6 +180,33 @@ export function SheetSyncConfig({
                 <SelectContent>
                   <SelectGroup>
                     {syncIntervalOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </IntegrationOption>
+
+            <IntegrationOption
+              htmlFor="sheet-sync-period"
+              label="Report period"
+              description="Which hours each sync includes"
+            >
+              <Select
+                value={syncConfig.reportPeriod ?? DEFAULT_SHEET_REPORT_PERIOD}
+                onValueChange={onReportPeriodChange}
+                disabled={settingsDisabled}
+              >
+                <SelectTrigger id="sheet-sync-period" className="w-40">
+                  <SelectValue placeholder="Period">
+                    {getReportPeriodLabel(syncConfig.reportPeriod)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {reportPeriodOptions.map((option) => (
                       <SelectItem key={option.value} value={option.value}>
                         {option.label}
                       </SelectItem>

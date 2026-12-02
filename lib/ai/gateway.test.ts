@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import type * as Gateway from "./gateway";
 
 mock.module("server-only", () => ({}));
 
@@ -11,7 +12,11 @@ mock.module("ai", () => ({
   },
 }));
 
-const { gatewayModel } = await import("./gateway");
+// Another suite sharing this process may have replaced "./gateway" with
+// mock.module, which Bun cannot undo. The query string loads a real copy.
+const { gatewayModel } = (await import(
+  `${"./gateway"}?real`
+)) as typeof Gateway;
 
 const AUTH_ENV_NAMES = [
   "AI_GATEWAY_KEY_MODERATION",

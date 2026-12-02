@@ -1,7 +1,6 @@
 "use client";
 
 import type { Dispatch, SetStateAction } from "react";
-import { AlertCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -54,6 +53,11 @@ export function WaiverBuilderSidebar(props: Props) {
     setViewerMode,
   } = props;
 
+  const fields = [...detectedFields, ...customPlacements];
+  const signatureCount = fields.filter(
+    (field) => field.fieldType === "signature",
+  ).length;
+
   return (
     <div className="h-full flex flex-col bg-background min-h-0">
       <Tabs
@@ -102,9 +106,9 @@ export function WaiverBuilderSidebar(props: Props) {
               {/* Section 1: Detected Fields */}
               <div>
                 <h3 className="text-sm font-semibold mb-2 flex items-center gap-2">
-                  Detected PDF Fields
+                  Waiver fields
                   <span className="text-xs font-normal text-muted-foreground ml-auto bg-muted px-2 py-0.5 rounded-full">
-                    {detectedFields.length}
+                    {fields.length}
                   </span>
                 </h3>
 
@@ -130,11 +134,7 @@ export function WaiverBuilderSidebar(props: Props) {
                         className="font-medium"
                         data-testid="waiver-summary-signature-fields"
                       >
-                        {
-                          detectedFields.filter(
-                            (f) => f.fieldType === "signature",
-                          ).length
-                        }
+                        {signatureCount}
                       </span>
                     </div>
                     <div className="flex flex-col">
@@ -145,11 +145,7 @@ export function WaiverBuilderSidebar(props: Props) {
                         className="font-medium"
                         data-testid="waiver-summary-other-fields"
                       >
-                        {
-                          detectedFields.filter(
-                            (f) => f.fieldType !== "signature",
-                          ).length
-                        }
+                        {fields.length - signatureCount}
                       </span>
                     </div>
                     <div className="flex flex-col">
@@ -164,57 +160,13 @@ export function WaiverBuilderSidebar(props: Props) {
                       </span>
                     </div>
                   </div>
-
-                  {/* Warning States */}
-                  {detectedFields.filter((f) => f.fieldType === "signature")
-                    .length === 0 && (
-                    <div className="flex items-start gap-2 text-warning bg-warning/10 border border-warning/40 p-2 rounded mt-2">
-                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                      <span>
-                        No signature fields detected. Please use "Custom Field
-                        Placements" below.
-                      </span>
-                    </div>
-                  )}
-
-                  {detectedFields.filter((f) => f.fieldType === "signature")
-                    .length > 0 &&
-                    detectedFields.filter((f) => f.fieldType === "signature")
-                      .length < signers.length && (
-                      <div className="flex items-start gap-2 text-info bg-info/10 border border-info/40 p-2 rounded mt-2">
-                        <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                        <span>
-                          Fewer signature fields than signer roles. You may need
-                          custom placements.
-                        </span>
-                      </div>
-                    )}
-
-                  {/* Parent/Guardian heuristic warning */}
-                  {signers.some(
-                    (s) =>
-                      s.roleKey.toLowerCase().includes("parent") ||
-                      s.roleKey.toLowerCase().includes("guardian"),
-                  ) &&
-                    !detectedFields.some(
-                      (f) =>
-                        (f.fieldType === "text" || f.fieldType === "unknown") &&
-                        (f.fieldName.toLowerCase().includes("email") ||
-                          f.fieldName.toLowerCase().includes("phone")),
-                    ) && (
-                      <div className="flex items-start gap-2 text-warning bg-warning/10 border border-warning/40 p-2 rounded mt-2">
-                        <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                        <span>
-                          Guardian role detected but no contact fields found.
-                          Ensure you collect email/phone.
-                        </span>
-                      </div>
-                    )}
                 </div>
 
+                <h4 className="text-sm font-semibold mb-2">
+                  Embedded PDF fields
+                </h4>
                 <p className="text-xs text-muted-foreground mb-4">
-                  These are interactive form fields detected in your PDF. Map
-                  signature fields to roles.
+                  Assign each embedded signature field to its signer.
                 </p>
 
                 {detectedFields.length > 0 ? (
@@ -237,8 +189,7 @@ export function WaiverBuilderSidebar(props: Props) {
                   </div>
                 ) : (
                   <div className="text-sm text-muted-foreground border rounded-md p-4 text-center bg-muted/20">
-                    No PDF form fields detected. <br />
-                    Use "Custom Fields" below.
+                    This PDF has no embedded form fields.
                   </div>
                 )}
               </div>

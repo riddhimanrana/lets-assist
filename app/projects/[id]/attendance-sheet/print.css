@@ -1,37 +1,149 @@
+/*
+ * Printable attendance sheets. Measurements are millimetres and mirror
+ * ATTENDANCE_SHEET_GEOMETRY in lib/attendance/sheet-layout.ts: the layout code
+ * decides how many lines fit, and this file must not make a line any taller.
+ */
 .attendance-print-sheets {
-  color: #111;
-  font-family: Arial, sans-serif;
+  --sheet-margin: 10mm;
+  --sheet-header: 34mm;
+  --sheet-footer: 9mm;
+  --sheet-row: 8mm;
+  --sheet-paper-w: 215.9mm;
+  --sheet-paper-h: 279.4mm;
+  --sheet-ink: #111;
+  --sheet-rule: #2b2b2b;
+  --sheet-soft: #5c5c5c;
+  --sheet-accent: #16a34a;
+  color: var(--sheet-ink);
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  line-height: 1.25;
 }
+.attendance-print-sheets[data-paper="a4"] {
+  --sheet-paper-w: 210mm;
+  --sheet-paper-h: 297mm;
+}
+.attendance-print-sheets[data-density="comfortable"] {
+  --sheet-row: 10.4mm;
+}
+
 .attendance-print-page {
   box-sizing: border-box;
-  background: white;
-  width: 186mm;
-  min-height: 250mm;
-  margin: 1rem auto;
-  padding: 6mm;
-  border: 1px solid #bbb;
+  display: flex;
+  flex-direction: column;
+  width: var(--sheet-paper-w);
+  height: var(--sheet-paper-h);
+  padding: var(--sheet-margin);
+  overflow: hidden;
+  background: #fff;
+  color: var(--sheet-ink);
   font-size: 10pt;
 }
-.attendance-print-page header {
-  margin-bottom: 4mm;
+.attendance-print-page * {
+  box-sizing: border-box;
+}
+.attendance-print-page p,
+.attendance-print-page h2 {
+  margin: 0;
+}
+
+.attendance-sheet-header {
+  display: flex;
+  flex: none;
+  gap: 6mm;
+  align-items: flex-start;
+  justify-content: space-between;
+  height: var(--sheet-header);
+  padding-bottom: 2mm;
+  border-bottom: 0.7mm solid var(--sheet-accent);
+  overflow: hidden;
+}
+.attendance-sheet-heading {
+  min-width: 0;
+}
+.attendance-sheet-brand {
+  display: flex;
+  gap: 1.5mm;
+  align-items: center;
+  font-size: 9pt;
+  font-weight: 700;
+}
+.attendance-sheet-brand img {
+  width: 4.5mm;
+  height: 4.5mm;
+}
+.attendance-sheet-brand-kind {
+  padding-left: 1.5mm;
+  border-left: 0.3mm solid var(--sheet-soft);
+  color: var(--sheet-soft);
+  font-weight: 400;
 }
 .attendance-print-page h2 {
-  font-size: 18pt;
+  margin-top: 1.2mm;
+  overflow: hidden;
+  font-size: 17pt;
   font-weight: 700;
-  line-height: 1.2;
-  margin: 1mm 0 2mm;
-  overflow-wrap: anywhere;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.attendance-print-page p {
-  margin: 1mm 0;
+.attendance-sheet-session {
+  overflow: hidden;
+  font-size: 10.5pt;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.attendance-print-eyebrow {
+.attendance-sheet-instruction {
+  margin-top: 1mm !important;
+  color: var(--sheet-soft);
+  font-size: 8.5pt;
+}
+.attendance-sheet-code {
+  flex: none;
+  width: 30mm;
+  text-align: center;
+}
+.attendance-sheet-code canvas {
+  display: block;
+  margin: 0 auto;
+}
+.attendance-sheet-code-text {
+  margin-top: 1mm !important;
+  font-family: "SF Mono", Menlo, Consolas, monospace;
   font-size: 9pt;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
-.attendance-print-reference {
+.attendance-sheet-page-number {
   font-size: 8pt;
-  font-family: monospace;
+  white-space: nowrap;
 }
+
+.attendance-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-top: 3mm;
+  overflow: hidden;
+}
+.attendance-sheet-block + .attendance-sheet-block {
+  margin-top: 3mm;
+}
+.attendance-sheet-block-title {
+  display: flex;
+  gap: 3mm;
+  align-items: baseline;
+  height: 7mm;
+  overflow: hidden;
+  font-size: 9pt;
+  white-space: nowrap;
+}
+.attendance-sheet-block-title strong {
+  font-size: 12pt;
+}
+.attendance-sheet-block-title span {
+  color: var(--sheet-soft);
+}
+
 .attendance-print-page table {
   width: 100%;
   border-collapse: collapse;
@@ -39,51 +151,86 @@
 }
 .attendance-print-page th,
 .attendance-print-page td {
-  border: 1px solid #333;
-  padding: 1.5mm;
+  padding: 0 1.8mm;
+  border: 0.25mm solid var(--sheet-rule);
+  overflow: hidden;
   text-align: left;
-  overflow-wrap: anywhere;
-}
-.attendance-print-page th {
-  font-size: 9pt;
-  height: 8mm;
-  font-weight: 700;
-}
-.attendance-print-page td {
-  height: 12mm;
-  vertical-align: top;
-  font-size: 9pt;
-}
-.attendance-print-page td small {
-  display: block;
-  font-family: monospace;
-  font-size: 6.5pt;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.attendance-col-reference {
-  width: 22mm;
+.attendance-print-page th {
+  height: 7.5mm;
+  background: #f1f1f1;
+  font-size: 8.5pt;
+  font-weight: 700;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
-.attendance-col-name {
-  width: 63mm;
+.attendance-print-page td {
+  height: var(--sheet-row);
+  vertical-align: middle;
 }
-.attendance-email-line {
-  display: block;
-  margin-top: 3mm;
+.attendance-print-page tbody tr:nth-child(even) td {
+  background: #f3f3f3;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
-.attendance-print-page footer {
-  margin-top: 3mm;
-  font-size: 8pt;
-  line-height: 1.35;
+.attendance-col-number {
+  width: 10mm;
 }
-@media screen and (max-width: 760px) {
+.attendance-col-number-end {
+  width: 9mm;
+}
+.attendance-col-time {
+  width: 30mm;
+}
+.attendance-print-page table[data-visits="2"] .attendance-col-time {
+  width: 23mm;
+}
+.attendance-col-email {
+  width: 52mm;
+}
+.attendance-print-page table[data-visits="2"] .attendance-col-email {
+  width: 42mm;
+}
+.attendance-cell-number {
+  color: var(--sheet-soft);
+  font-size: 8.5pt;
+  font-variant-numeric: tabular-nums;
+  text-align: center !important;
+}
+.attendance-cell-name {
+  font-size: 10.5pt;
+  font-weight: 600;
+}
+.attendance-print-sheets[data-density="comfortable"] .attendance-cell-name {
+  font-size: 11.5pt;
+}
+
+.attendance-sheet-footer {
+  display: flex;
+  flex: none;
+  gap: 4mm;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: var(--sheet-footer);
+  color: var(--sheet-soft);
+  font-size: 7.5pt;
+}
+
+/* On-screen preview: sheets of paper on a neutral desk, scaled to fit. */
+@media screen {
   .attendance-print-sheets {
-    overflow-x: auto;
+    display: grid;
+    gap: 16px;
+    justify-items: center;
   }
   .attendance-print-page {
-    margin-left: 1rem;
-    margin-right: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 2px;
   }
 }
+
 @media print {
   body:has(.attendance-sheet-root) {
     background: white !important;
@@ -116,21 +263,39 @@
   .attendance-print-controls {
     display: none !important;
   }
+  .attendance-sheet-layout,
+  .attendance-sheet-zoom,
+  .attendance-sheet-preview,
+  .attendance-sheet-preview-frame {
+    max-width: none !important;
+    gap: 0 !important;
+    zoom: 1 !important;
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: none !important;
+    overflow: visible !important;
+  }
+  .attendance-print-sheets {
+    display: block !important;
+    zoom: 1 !important;
+  }
+  /* The page margin comes from @page, so the sheet fills the printable area. */
   .attendance-print-page {
     width: 100%;
-    min-height: 0;
+    height: calc(var(--sheet-paper-h) - 2 * var(--sheet-margin) - 0.6mm);
     padding: 0;
-    margin: 0;
     border: 0;
+    border-radius: 0;
     break-after: page;
+    break-inside: avoid;
     page-break-after: always;
+    page-break-inside: avoid;
   }
   .attendance-print-page:last-child {
     break-after: auto;
     page-break-after: auto;
-  }
-  .attendance-print-page thead {
-    display: table-header-group;
   }
   .attendance-print-page tr {
     break-inside: avoid;

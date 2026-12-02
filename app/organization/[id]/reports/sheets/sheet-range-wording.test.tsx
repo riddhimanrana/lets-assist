@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import type { SheetReportPeriod } from "@/lib/google-sheets/report-period";
+
 import { RangeBuilder } from "./RangeBuilder";
 import { SheetDestinationFields } from "./SheetDestinationFields";
 import { SheetSyncConfig } from "./SheetSyncConfig";
@@ -55,7 +57,13 @@ test("a range with an end shows the box and a way to remove it", () => {
   expect(html).toContain("Remove end");
 });
 
-function renderConfig(rangeA1: string) {
+function renderConfig(
+  rangeA1: string,
+  {
+    sections = ["destination"],
+    reportPeriod,
+  }: { sections?: string[]; reportPeriod?: SheetReportPeriod } = {},
+) {
   const setup = {
     destination,
     layout: {
@@ -85,9 +93,10 @@ function renderConfig(rangeA1: string) {
         autoSync: true,
         syncIntervalMinutes: 1440,
         lastSyncedAt: null,
+        reportPeriod,
       }}
       setup={setup}
-      sections={["destination"]}
+      sections={sections}
       onSectionsChange={noop}
       connectedBy={null}
       connectedByLabel={null}
@@ -97,6 +106,7 @@ function renderConfig(rangeA1: string) {
       settingsDisabled={false}
       onToggleAutoSync={noop}
       onIntervalChange={noop}
+      onReportPeriodChange={noop}
       autoSyncWorkerEnabled
     />,
   );
@@ -131,4 +141,19 @@ test("the destination fields carry the note between the builder and the footer",
   expect(html.indexOf("Fixture footer")).toBeGreaterThan(
     html.indexOf("Fixture note"),
   );
+});
+
+test("the report period sits beside the interval and shows the saved choice", () => {
+  const html = renderConfig("A1", { sections: ["automation"] });
+  expect(html).toContain("Report period");
+  expect(html).toContain("Which hours each sync includes");
+  // A sync saved before the option existed shows the default.
+  expect(html).toContain("Last 12 months");
+  expect(html.indexOf("Report period")).toBeGreaterThan(
+    html.indexOf("Sync interval"),
+  );
+
+  expect(
+    renderConfig("A1", { sections: ["automation"], reportPeriod: "all_time" }),
+  ).toContain("All time");
 });

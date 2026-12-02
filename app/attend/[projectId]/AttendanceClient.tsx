@@ -71,7 +71,11 @@ export default function AttendanceClient({
   const [anonAccessToken, setAnonAccessToken] = useState<string>("");
 
   // Session ended state
-  const [sessionHasEnded, setSessionHasEnded] = useState(false);
+  const [checkOutTime, setCheckOutTime] = useState(
+    existingCheckIn?.check_out_time ?? null,
+  );
+  const [scheduledEndReached, setScheduledEndReached] = useState(false);
+  const sessionHasEnded = Boolean(checkOutTime) || scheduledEndReached;
   const [existingSignupId, setExistingSignupId] = useState<string | null>(
     existingCheckIn?.id || null,
   );
@@ -88,7 +92,7 @@ export default function AttendanceClient({
       scheduleId,
       checkInTime,
       sessionHasEnded,
-      setSessionHasEnded,
+      setSessionHasEnded: setScheduledEndReached,
       elapsedTimeRef,
     });
 
@@ -135,6 +139,7 @@ export default function AttendanceClient({
       if (result.success && result.checkInTime) {
         setIsCheckedIn(true);
         setCheckInTime(new Date(result.checkInTime));
+        setCheckOutTime(result.checkOutTime ?? null);
         setExistingSignupId(targetSignupId);
         setCheckedInAnonymously(isAnonymous);
         // Set display email: use provided email (from lookup), or user's email, or fallback
@@ -171,8 +176,8 @@ export default function AttendanceClient({
         checkedInAnonymously ? project.id : undefined,
       );
 
-      if (result.success) {
-        setSessionHasEnded(true);
+      if (result.success && result.checkOutTime) {
+        setCheckOutTime(result.checkOutTime);
         toast.success("You've left the event. Great work!");
       } else {
         throw new Error(result.error || "Failed to leave event.");
@@ -209,6 +214,7 @@ export default function AttendanceClient({
       if (result.success && result.checkInTime) {
         setIsCheckedIn(true);
         setCheckInTime(new Date(result.checkInTime));
+        setCheckOutTime(result.checkOutTime ?? null);
         setExistingSignupId(result.signupId || null);
         setCheckedInAnonymously(true); // Mark as anonymous
         setDisplayEmail(anonCheckinEmail); // Set display email to the one used
@@ -333,8 +339,12 @@ export default function AttendanceClient({
 
   // Show session ended screen
   if (sessionHasEnded) {
-    const hours = Math.floor(elapsedTimeRef.current / 3600000);
-    const minutes = Math.floor((elapsedTimeRef.current % 3600000) / 60000);
+    const elapsedMs =
+      checkInTime && checkOutTime
+        ? Math.max(0, Date.parse(checkOutTime) - checkInTime.getTime())
+        : elapsedTimeRef.current;
+    const hours = Math.floor(elapsedMs / 3600000);
+    const minutes = Math.floor((elapsedMs % 3600000) / 60000);
     const elapsedDisplay = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
 
     return (

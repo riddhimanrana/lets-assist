@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { LandingLazySections } from "../LandingLazySections";
 import ComparisonSection from "./ComparisonSection";
+import { RealCheckIn } from "./RealCheckIn";
 import VolunteerJourneySection from "./VolunteerJourneySection";
 
 // The real components render here, with the real motion library, so an
@@ -83,6 +84,24 @@ describe("landing first-response visibility", () => {
     );
     expect(html).toContain('tabindex="0"');
     expect(hiddenFirstRenderStyles(html)).toEqual([]);
+  });
+
+  test("the three attendance methods start visible without JavaScript", () => {
+    // Rendered directly: outside a Next request next/dynamic would render
+    // only the empty loading slot for this section.
+    const section = renderToStaticMarkup(createElement(RealCheckIn));
+    expect(section).toStartWith('<section id="check-in"');
+    const text = readableText(section);
+    for (const copy of [
+      "Three ways to take attendance",
+      "QR code check-in",
+      "Automatic check-in",
+      "Paper sheet scanning",
+      "Waivers at signup",
+    ]) {
+      expect(text).toContain(copy);
+    }
+    expect(hiddenFirstRenderStyles(section)).toEqual([]);
   });
 
   test("journey heading, certificate preview and all step cards start visible without JavaScript", () => {

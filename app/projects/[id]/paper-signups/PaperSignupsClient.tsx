@@ -76,6 +76,15 @@ export interface PaperScanRowView {
   identityConfirmed: boolean;
   timeExceptionReason: string | null;
   reviewRevision: number;
+  /** Facts the server recorded while reading the sheet; null for manual rows. */
+  hints?: {
+    photoNumber: number | null;
+    pageNumber: number | null;
+    printedRowNumber: number | null;
+    printedRoster: boolean;
+    meridiemAssumed: boolean;
+    otherSession: boolean;
+  } | null;
 }
 
 export interface CommitSummary {
@@ -101,6 +110,8 @@ interface PaperSignupsClientProps {
   initialRows: PaperScanRowView[];
   activeWindow: { startsAt: number; endsAt: number } | null;
   initialMode?: "scan" | "manual";
+  /** Session chosen for the organizer, for example by a sheet's QR code. */
+  initialSlotId?: string | null;
 }
 
 type Step = "slot" | "capture" | "review" | "done";
@@ -116,7 +127,13 @@ export function PaperSignupsClient({
   initialRows,
   activeWindow,
   initialMode = "scan",
+  initialSlotId = null,
 }: PaperSignupsClientProps) {
+  // Scanning a project with one session has nothing to choose.
+  const presetSlotId =
+    initialMode === "scan"
+      ? (initialSlotId ?? (slotOptions.length === 1 ? slotOptions[0].id : null))
+      : null;
   const router = useRouter();
   const [creatingManual, setCreatingManual] = useState(false);
   const [navigating, startNavigation] = useTransition();
@@ -163,7 +180,7 @@ export function PaperSignupsClient({
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(
     findPaperScanSlot(slotOptions, initialBatch?.scheduleId)?.id ??
       initialBatch?.scheduleId ??
-      null,
+      presetSlotId,
   );
   const [batch, setBatch] = useState<PaperScanBatchView | null>(initialBatch);
   const [commitSummary, setCommitSummary] = useState<CommitSummary | null>(
@@ -175,7 +192,7 @@ export function PaperSignupsClient({
   const [step, setStep] = useState<Step>(() => {
     if (initialBatch && ["review", "committed"].includes(initialBatch.status))
       return "review";
-    if (initialBatch) return "capture";
+    if (initialBatch || presetSlotId) return "capture";
     return "slot";
   });
 
@@ -247,7 +264,7 @@ export function PaperSignupsClient({
           />
         }
         title="Paper attendance"
-        description="Review a photographed sheet or enter attendance manually before saving it."
+        description="Photograph the completed sheets or enter attendance by hand. Nothing is saved until you have checked it."
       />
 
       {projectStatus !== "completed" && step !== "done" && (
@@ -255,8 +272,8 @@ export function PaperSignupsClient({
           <FileWarning aria-hidden="true" />
           <AlertTitle>This event hasn&apos;t finished yet</AlertTitle>
           <AlertDescription>
-            Paper sheets are usually scanned after the event ends. You can still
-            scan now. Actual times outside the session need a reviewed reason.
+            Sheets are usually scanned after the event ends. You can still scan
+            now, but hours can only be published once the session is over.
           </AlertDescription>
         </Alert>
       )}
@@ -333,10 +350,11 @@ export function PaperSignupsClient({
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <CheckCircle2 className="size-5 text-primary" />
-              Paper signups recorded
+              Attendance saved
             </CardTitle>
             <CardDescription>
-              The sheet has been committed to this project&apos;s attendance.
+              Next, publish the hours. Publishing awards the hours and emails
+              each volunteer their certificate.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -436,10 +454,11 @@ export function PaperSignupsClient({
                 onClick={() => {
                   setBatch(null);
                   setCommitSummary(null);
-                  setStep("slot");
+                  // More pages from the same session go straight to the camera.
+                  setStep(selectedSlot ? "capture" : "slot");
                 }}
               >
-                Scan another sheet
+                Scan more sheets
               </Button>
             </div>
           </CardContent>

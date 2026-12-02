@@ -234,20 +234,38 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await expect(
       page.getByRole("button", { name: "Retry scan", exact: true }),
     ).toBeVisible();
-    for (const [mode, nextAction] of [
-      ["manual", "Add attendance manually"],
-      ["scan", "Continue to photos"],
-    ] as const) {
+    for (const mode of ["manual", "scan"] as const) {
       await page.goto(`/projects/${projectId}/hours`);
       await page
         .locator(`a[href="/projects/${projectId}/paper-signups?mode=${mode}"]`)
         .filter({ visible: true })
         .first()
         .click();
-      await expect(page.getByRole("radio").first()).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: nextAction, exact: true }),
-      ).toBeDisabled();
+      if (mode === "manual") {
+        await expect(page.getByRole("radio").first()).toBeVisible();
+        await expect(
+          page.getByRole("button", {
+            name: "Add attendance manually",
+            exact: true,
+          }),
+        ).toBeDisabled();
+      } else {
+        // One session leaves nothing to choose, so scanning opens on the photos.
+        await expect(
+          page.getByText("Photograph the sheets", { exact: true }),
+        ).toBeVisible();
+        await expect(page.getByRole("radio")).toHaveCount(0);
+        await expect(
+          page.getByRole("button", { name: "Scan sheet", exact: true }),
+        ).toBeDisabled();
+        await page
+          .getByRole("button", { name: "Change session", exact: true })
+          .click();
+        await expect(page.getByRole("radio").first()).toBeChecked();
+        await expect(
+          page.getByRole("button", { name: "Continue to photos", exact: true }),
+        ).toBeEnabled();
+      }
       await expect(
         page.getByRole("link", { name: /Resume scanned sheets/ }).first(),
       ).toBeVisible();
@@ -264,7 +282,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await page.goto(`/projects/${projectId}/hours`);
     await expect(
       page.getByRole("heading", {
-        name: "Manage volunteer hours",
+        name: "Volunteer hours",
         exact: true,
       }),
     ).toBeVisible();
@@ -280,33 +298,152 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await expect(page).toHaveURL(
       new RegExp(`/projects/${projectId}/attendance-sheet$`),
     );
-    const prepareSheets = page.getByRole("button", {
-      name: "Prepare sheets",
+    const printRoot = page.locator(".attendance-sheet-root");
+    await expect(printRoot).toHaveAttribute("data-hydrated", "true");
+    await expect(
+      page.getByRole("heading", { name: "Attendance sheets", exact: true }),
+    ).toBeVisible();
+    const printPages = page.locator(".attendance-print-page");
+    const sheetCode = page.locator(".attendance-sheet-code-text");
+    // The stage codes are a fixed hosted list; these two now cover the live
+    // preview before printing and the sheet options that replaced selection.
+    stage = "S05_PRINT_DESELECT";
+    // The only session is preselected, so no session choice is offered, and a
+    // project without signups starts on blank sign-in lines.
+    await expect(printRoot).toHaveAttribute("data-prepared", "false");
+    await expect(page.locator('[id^="print-session-"]')).toHaveCount(0);
+    await expect(
+      page.getByRole("radio", { name: /Blank sign-in lines/ }),
+    ).toBeChecked();
+    await expect(printPages).toHaveCount(2);
+    await expect(sheetCode.first()).toHaveText("Sheet PREVIEW");
+    await expect(
+      page.getByText("Not printed yet", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Print 2 pages", exact: true }),
+    ).toBeEnabled();
+    stage = "S05_PRINT_SELECT";
+    await page.getByRole("radio", { name: /Names already printed/ }).check();
+    await expect(
+      page.getByText("Nobody has signed up yet", { exact: true }),
+    ).toBeVisible();
+    await page.locator("#sheet-walk-ins").fill("12");
+    await page
+      .getByRole("checkbox", { name: /Ask for an email on blank lines/ })
+      .check();
+    await page
+      .getByRole("checkbox", { name: /Add a second time in and time out/ })
+      .check();
+    await expect(printPages).toHaveCount(1);
+    await expect(printPages.getByRole("columnheader")).toHaveText([
+      "#",
+      "Name (print clearly)",
+      "Email",
+      "Time in 1",
+      "Time out 1",
+      "Time in 2",
+      "Time out 2",
+    ]);
+    const printSheets = page.getByRole("button", {
+      name: "Print 1 page",
       exact: true,
     });
-    stage = "S05_PRINT_DESELECT";
-    const printSession = page.getByRole("checkbox").first();
-    await printSession.uncheck();
-    await expect(prepareSheets).toBeDisabled();
-    stage = "S05_PRINT_SELECT";
-    await printSession.check();
-    await expect(prepareSheets).toBeEnabled();
+    await expect(printSheets).toBeEnabled();
     stage = "S05_PRINT_PREPARE";
-    await prepareSheets.click();
+    // Printing snapshots the roster first; the browser dialog is replaced so
+    // the journey can count the print requests instead of blocking on them.
+    await page.evaluate(() => {
+      const counter = window as unknown as { attendancePrints: number };
+      counter.attendancePrints = 0;
+      window.print = () => {
+        counter.attendancePrints += 1;
+      };
+    });
+    const printRequests = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { attendancePrints: number }).attendancePrints,
+      );
+    await printSheets.click();
+    await expect(printRoot).toHaveAttribute("data-prepared", "true", {
+      timeout: 60_000,
+    });
+    await expect.poll(printRequests).toBe(1);
     stage = "S05_PRINT_PREVIEW";
-    await expect(page.locator(".attendance-print-page").first()).toBeVisible();
-    stage = "S05_PRINT_WALKINS";
-    await expect(page.locator(".attendance-print-sheets")).toContainText(
-      "Walk-ins",
+    await expect(printPages).toHaveCount(1);
+    await expect(printPages.first()).toBeVisible();
+    await expect(
+      page.getByText("Ready to print", { exact: true }),
+    ).toBeVisible();
+    await expect(sheetCode).toHaveText(/^Sheet [0-9A-F]{4}-[0-9A-F]{4}$/);
+    await expect(page.locator(".attendance-sheet-page-number")).toHaveText(
+      "Page 1 of 1",
     );
+    const printedSheets = await admin
+      .from("project_attendance_print_sheets")
+      .select("id")
+      .eq("project_id", projectId);
+    checked(printedSheets.error);
+    expect(printedSheets.data).toHaveLength(1);
+    const printedSheetId: string = printedSheets.data![0].id;
+    const printedHex = printedSheetId.replaceAll("-", "").toUpperCase();
+    await expect(sheetCode).toHaveText(
+      `Sheet ${printedHex.slice(0, 4)}-${printedHex.slice(4, 8)}`,
+    );
+    // Printing again reuses the prepared snapshot.
+    await page
+      .getByRole("button", { name: "Print again", exact: true })
+      .click();
+    await expect.poll(printRequests).toBe(2);
+    const reprintedSheets = await admin
+      .from("project_attendance_print_sheets")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", projectId);
+    checked(reprintedSheets.error);
+    expect(reprintedSheets.count).toBe(1);
+    stage = "S05_PRINT_WALKINS";
+    const walkInLines = page.locator(
+      '.attendance-sheet-block[data-kind="blank"] tbody tr',
+    );
+    await expect(walkInLines).toHaveCount(12);
+    await expect(page.locator(".attendance-print-sheets")).toContainText(
+      "Print your name and email, then write your times.",
+    );
+    const printedWalkIns = await admin
+      .from("project_attendance_print_rows")
+      .select("row_reference", { count: "exact", head: true })
+      .eq("project_id", projectId)
+      .eq("sheet_id", printedSheetId)
+      .eq("row_kind", "walk_in");
+    checked(printedWalkIns.error);
+    expect(printedWalkIns.count).toBe(12);
     console.info("Attendance acceptance: print sheets prepared");
     if (!env.hosted)
       await page.screenshot({
         path: testInfo.outputPath("print-desktop.png"),
         fullPage: true,
       });
+    // The QR code printed on every page opens the photo step for its session.
+    await page.goto(
+      `/projects/${projectId}/paper-signups?sheet=${printedSheetId}`,
+    );
+    await expect(
+      page.getByText("Photograph the sheets", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Main session · /)).toBeVisible();
 
     stage = "S06_MANUAL_REVIEW";
+    const reviewLine = (name: string) =>
+      page
+        .getByRole("list", { name: "Attendance lines", exact: true })
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("heading", { name, exact: true }) });
+    // Each filter is a pressed button labelled with its count.
+    const lineFilter = (label: string, count: number) =>
+      page
+        .getByLabel("Filter attendance lines", { exact: true })
+        .getByRole("button", { name: new RegExp(`^${label}\\s*${count}$`) });
     await page.goto(`/projects/${projectId}/paper-signups?mode=manual`);
     await page.getByRole("radio").first().check();
     await page
@@ -317,7 +454,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       .click();
     const review = page.getByRole("dialog");
     await expect(
-      review.getByRole("heading", { name: /Review row/ }),
+      review.getByRole("heading", { name: "Review row 1" }),
     ).toBeVisible();
     await review.getByLabel("Name", { exact: true }).fill("Walk-in Fixture");
     await review.getByLabel("Email", { exact: true }).fill(walkinEmail);
@@ -369,26 +506,34 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       .click();
     await expect(review).not.toBeVisible();
     stage = "S08_SAVE_ROWS";
-    const include = page
-      .getByLabel("Include when reviewed", { exact: true })
-      .first();
-    if (!(await include.isChecked())) {
-      await include.click();
-      await expect(include).toBeChecked();
-    }
+    // Ticking both confirmations in the editor confirms the line.
+    await expect(reviewLine("Walk-in Fixture")).toContainText("Confirmed");
+    await expect(reviewLine("Walk-in Fixture")).toContainText("2h");
     await page
       .getByRole("button", { name: "Add missed row or walk-in", exact: true })
       .click();
     const incompleteReview = page.getByRole("dialog");
+    await expect(
+      incompleteReview.getByRole("heading", { name: "Review row 2" }),
+    ).toBeVisible();
     await incompleteReview
       .getByLabel("Name", { exact: true })
       .fill("Unresolved Fixture");
+    await expect(
+      incompleteReview.getByRole("button", { name: /^Use session start \(/ }),
+    ).toBeVisible();
+    await expect(
+      incompleteReview.getByRole("button", { name: /^Use session end \(/ }),
+    ).toBeVisible();
     await incompleteReview
       .getByRole("button", { name: "Save review", exact: true })
       .click();
     await expect(incompleteReview).not.toBeVisible();
+    await expect(reviewLine("Unresolved Fixture")).toContainText(
+      "Needs a look",
+    );
     await page
-      .getByRole("button", { name: "Save 1 reviewed rows", exact: true })
+      .getByRole("button", { name: "Save 1 confirmed line", exact: true })
       .click();
     await expect
       .poll(async () => {
@@ -401,11 +546,17 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
         return result.data?.length ?? 0;
       })
       .toBe(1);
+    // Saving shows what was saved; the unresolved line keeps the batch open.
+    await expect(reviewLine("Walk-in Fixture")).toContainText("Saved");
+    await expect(lineFilter("Saved", 1)).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(lineFilter("Needs a look", 1)).toBeVisible();
 
     await page.reload();
-    await expect(
-      page.getByRole("heading", { name: /Unresolved Fixture$/ }),
-    ).toBeVisible();
+    await expect(reviewLine("Unresolved Fixture")).toBeVisible();
+    await expect(reviewLine("Walk-in Fixture")).toHaveCount(0);
     await expect(
       page.getByRole("button", {
         name: "Add missed row or walk-in",
@@ -419,9 +570,12 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/projects/${projectId}/hours`);
     await expect(
-      page.getByRole("row").filter({
-        has: page.getByText("Walk-in Fixture", { exact: true }),
-      }),
+      page
+        .getByRole("list", { name: "Volunteers" })
+        .getByRole("listitem")
+        .filter({
+          has: page.getByText("Walk-in Fixture", { exact: true }),
+        }),
     ).toBeVisible();
     const publicationDialog = page.getByRole("dialog", {
       name: "Publish volunteer hours",
@@ -435,7 +589,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await expect(async () => {
       if (!(await publicationDialog.isVisible())) {
         await page
-          .getByRole("button", { name: /Review and publish 1 volunteers?/ })
+          .getByRole("button", { name: /Publish hours for 1 volunteers?/ })
           .click({ timeout: Math.min(2_000, remainingOpenTime()) });
       }
       await expect(publicationDialog).toBeVisible({
@@ -554,28 +708,24 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       .getByRole("button", { name: "Save review", exact: true })
       .click();
     await expect(rosterReview).not.toBeVisible();
-    const rosterArticle = page.locator("article").filter({
-      has: page.getByRole("heading", { name: /Roster Snapshot Fixture$/ }),
-    });
-    const rosterInclude = rosterArticle.getByLabel("Include when reviewed", {
+    const rosterLine = reviewLine("Roster Snapshot Fixture");
+    const reviewRoster = rosterLine.getByRole("button", {
+      name: "Review Row 3, Roster Snapshot Fixture",
       exact: true,
     });
-    if (!(await rosterInclude.isChecked())) {
-      await rosterInclude.click();
-      await expect(rosterInclude).toBeChecked();
-    }
+    // Saved attendance stays included: its line never offers Skip.
+    const skipRoster = rosterLine.getByRole("button", { name: /^Skip / });
+    // The review opened on the lines that need a look; confirmed ones are filed.
+    await lineFilter("Confirmed", 1).click();
+    await expect(rosterLine).toContainText("Confirmed");
     await page
-      .getByRole("button", { name: "Save 1 reviewed rows", exact: true })
+      .getByRole("button", { name: "Save 1 confirmed line", exact: true })
       .click();
     await expect(
-      rosterArticle.getByText("Saved without credit", { exact: true }),
+      rosterLine.getByText("Saved without hours", { exact: true }),
     ).toBeVisible();
-    const savedIncluded = rosterArticle.getByLabel(
-      "Saved attendance stays included",
-      { exact: true },
-    );
-    await expect(savedIncluded).toBeChecked();
-    await expect(savedIncluded).toBeDisabled();
+    await expect(reviewRoster).toBeEnabled();
+    await expect(skipRoster).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Discard draft", exact: true }),
     ).toBeDisabled();
@@ -608,7 +758,35 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       savedRosterExport.intervals,
     );
 
-    await rosterArticle.getByRole("button", { name: /Review row/ }).click();
+    const rosterPage = await context.newPage();
+    await rosterPage.goto(`/projects/${projectId}/hours`);
+    await rosterPage
+      .getByRole("textbox", { name: "Search by name or email" })
+      .fill("Roster Snapshot");
+    await rosterPage.getByRole("button", { name: /Paper only/ }).click();
+    const savedAttendee = rosterPage
+      .getByRole("listitem")
+      .filter({ hasText: "Roster Snapshot Fixture" });
+    await expect(savedAttendee).toContainText("Saved without hours");
+    await expect(savedAttendee).toContainText("Visit 2");
+    await expect(savedAttendee.getByRole("button")).toHaveCount(0);
+    const sheetLink = savedAttendee.getByRole("link", {
+      name: "Open paper sheet",
+    });
+    await sheetLink.click();
+    await expect(rosterPage).toHaveURL(/paper-signups\?batch=/);
+    await expect(
+      rosterPage.getByRole("heading", {
+        name: "Unresolved Fixture",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await rosterPage.close();
+
+    await reviewRoster.click();
+    await expect(
+      rosterReview.getByRole("heading", { name: "Review row 3" }),
+    ).toBeVisible();
     await fillVisit(rosterReview, 0, date, "09:20", "09:35");
     await fillVisit(rosterReview, 1, date, "11:20", "11:35");
     await expect(
@@ -619,11 +797,9 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       .click();
     await expect(rosterReview).not.toBeVisible();
     await page.reload();
-    await expect(savedIncluded).toBeDisabled();
-    await expect(savedIncluded).toBeChecked();
-    await expect(
-      rosterArticle.getByRole("button", { name: /Review row/ }),
-    ).toBeEnabled();
+    await expect(rosterLine).toContainText("Needs a look");
+    await expect(reviewRoster).toBeEnabled();
+    await expect(skipRoster).toHaveCount(0);
     const editedSnapshotResponse = await context.request.get(
       `/api/projects/${projectId}/hours/export?format=json&includeUnpublished=true`,
     );
@@ -638,13 +814,14 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     ).toEqual(savedRosterExport);
     const editedDraft = await admin
       .from("project_paper_scan_rows")
-      .select("attendance_intervals,outcome,review_acknowledged")
+      .select("attendance_intervals,outcome,review_acknowledged,decision")
       .eq("project_id", projectId)
       .eq("id", rosterEntry.data!.scan_row_id)
       .single();
     checked(editedDraft.error);
     expect(editedDraft.data?.outcome).toBe("pending");
     expect(editedDraft.data?.review_acknowledged).toBe(false);
+    expect(editedDraft.data?.decision).toBe("include");
     expect(editedDraft.data?.attendance_intervals).not.toEqual(
       savedRosterExport.intervals,
     );
@@ -709,7 +886,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     });
     expect(beforeReconciliation.intervals).toHaveLength(2);
     const guestSignupId = beforeReconciliation.signups![0].id;
-    await rosterArticle.getByRole("button", { name: /Review row/ }).click();
+    await reviewRoster.click();
     const existingSignup = rosterReview.getByLabel(
       "Existing signup, if this person already signed up",
       { exact: true },
@@ -728,9 +905,11 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       .getByRole("button", { name: "Save review", exact: true })
       .click();
     await expect(rosterReview).not.toBeVisible();
-    await expect(savedIncluded).toBeDisabled();
+    await lineFilter("Confirmed", 1).click();
+    await expect(rosterLine).toContainText("Confirmed");
+    await expect(skipRoster).toHaveCount(0);
     await page
-      .getByRole("button", { name: "Save 1 reviewed rows", exact: true })
+      .getByRole("button", { name: "Save 1 confirmed line", exact: true })
       .click();
     await expect
       .poll(async () => {
@@ -748,7 +927,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
         outcome_detail: "reconciled_existing_attendance",
       });
     await expect(
-      rosterArticle.getByText("Already recorded", { exact: true }),
+      rosterLine.getByText("Already recorded", { exact: true }),
     ).toBeVisible();
     const remainingRoster = await admin
       .from("project_paper_roster_entries")
@@ -758,12 +937,13 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     expect(remainingRoster.data).toEqual([]);
     expect(await readAwardSnapshot()).toEqual(beforeReconciliation);
     await page.reload();
+    // The reloaded review opens on the unresolved line; saved lines are filed.
+    await expect(reviewLine("Unresolved Fixture")).toBeVisible();
+    await lineFilter("Saved", 2).click();
     await expect(
-      rosterArticle.getByText("Already recorded", { exact: true }),
+      rosterLine.getByText("Already recorded", { exact: true }),
     ).toBeVisible();
-    await expect(
-      rosterArticle.getByRole("button", { name: /Review row/ }),
-    ).toHaveCount(0);
+    await expect(rosterLine.getByRole("button")).toHaveCount(0);
     expect(await readAwardSnapshot()).toEqual(beforeReconciliation);
     const reconciledExportResponse = await context.request.get(
       `/api/projects/${projectId}/hours/export?format=json&includeUnpublished=true`,
@@ -782,6 +962,13 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     );
     stage = "S12_CORRECTION";
     await page.goto(`/projects/${projectId}/hours`);
+    const reconciledRows = page
+      .getByRole("list", { name: "Volunteers" })
+      .getByRole("listitem");
+    await expect(reconciledRows).toHaveCount(1);
+    await expect(
+      page.getByText("Saved without hours", { exact: true }),
+    ).toHaveCount(0);
     await page
       .getByRole("button", { name: "Correct hours", exact: true })
       .click();

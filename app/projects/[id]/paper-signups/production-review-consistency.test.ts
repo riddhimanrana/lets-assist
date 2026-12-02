@@ -53,7 +53,12 @@ describe("production review consistency boundaries", () => {
     );
     expect(source).toContain("EXTRACTION_ROUTE_BUDGET_MS");
     expect(source).toContain(
-      'import { extractImage } from "./scan-extraction"',
+      'import { extractImage, mapInOrder } from "./scan-extraction"',
+    );
+    // Pages are read a few at a time, so the budget covers every batch.
+    expect(source).toContain("const EXTRACTION_CONCURRENCY = 4;");
+    expect(source).toMatch(
+      /await mapInOrder\(\s*images,\s*EXTRACTION_CONCURRENCY,/,
     );
     expect(source).toContain("deadlineMs: extractionDeadlineMs");
     expect(extraction).toContain("MODEL_CALL_TIMEOUT_MS");

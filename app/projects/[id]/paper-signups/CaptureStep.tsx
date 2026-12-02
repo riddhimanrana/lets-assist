@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ScanText, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, ScanText } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -14,31 +14,31 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import { AspectRatio } from "@/components/ui/aspect-ratio";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { createClient as createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { scanPagesNeedingReview } from "@/lib/projects/paper-signup/scan-warnings";
-import {
-  downscaleImageFiles,
-  drawPaperPhotoPreview,
-} from "@/components/projects/paper-signup/useImageDownscale";
+import { downscaleImageFiles } from "@/components/projects/paper-signup/useImageDownscale";
 import { PaperScanCameraInput } from "@/components/projects/paper-signup/PaperScanCameraInput";
-import { PAPER_SCAN_MAX_IMAGES } from "@/lib/ai/paper-signup-schema";
+import {
+  PAPER_SCAN_MAX_IMAGES,
+  PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE,
+} from "@/lib/ai/paper-signup-schema";
 import { useHydrated } from "@/hooks/useHydrated";
 
 import { createPaperScanBatch, queueOrphanedPaperScanUploads } from "./actions";
+import { CapturePhotoGrid, type PendingPhoto } from "./CapturePhotoGrid";
 import { paperScanSlotMatches } from "./slot-match";
+import {
+  roundPhotoRange,
+  roundsSummary,
+  splitIntoRounds,
+  type FinishedRound,
+} from "./scan-rounds";
 import type {
   PaperScanBatchView,
   PaperScanSlotOption,
 } from "./PaperSignupsClient";
-
-interface PendingPhoto {
-  key: string;
-  file: File;
-}
 
 interface PendingCleanup {
   cleanupToken: string;
@@ -56,9 +56,9 @@ interface CaptureStepProps {
 
 type Phase =
   | { kind: "collecting" }
-  | { kind: "compressing"; index: number; total: number }
-  | { kind: "uploading"; index: number; total: number }
-  | { kind: "scanning" };
+  | { kind: "compressing"; index: number; total: number; roundLabel: string }
+  | { kind: "uploading"; index: number; total: number; roundLabel: string }
+  | { kind: "scanning"; roundLabel: string };
 
 const SCAN_REQUEST_TIMEOUT_MS = 285_000;
 const RECOVERY_POLL_INTERVAL_MS = 2_000;
@@ -66,38 +66,6 @@ const RECOVERY_POLL_BUDGET_MS = 315_000;
 
 const photoKey = (file: File) =>
   `${file.name}-${file.size}-${file.lastModified}`;
-
-function PaperPhotoPreview({ file, label }: { file: File; label: string }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  const [previewError, setPreviewError] = useState(false);
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const controller = new AbortController();
-    void drawPaperPhotoPreview(file, canvas, controller.signal).catch(() => {
-      if (!controller.signal.aborted) setPreviewError(true);
-    });
-    return () => controller.abort();
-  }, [file]);
-
-  if (previewError) {
-    return (
-      <p className="grid size-full place-content-center rounded-md border p-2 text-center text-sm text-muted-foreground">
-        Preview unavailable
-      </p>
-    );
-  }
-
-  return (
-    <canvas
-      ref={canvasRef}
-      role="img"
-      aria-label={label}
-      className="size-full rounded-md border object-contain"
-    />
-  );
-}
 
 export function CaptureStep({
   projectId,
@@ -218,13 +186,15 @@ export function CaptureStep({
       const existing = new Set(current.map((photo) => photo.key));
       const additions = files
         .filter((file) => !existing.has(photoKey(file)))
-        .slice(0, PAPER_SCAN_MAX_IMAGES - current.length)
+        .slice(0, PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE - current.length)
         .map((file) => ({
           key: photoKey(file),
           file,
         }));
-      if (current.length + files.length > PAPER_SCAN_MAX_IMAGES) {
-        toast.warning(`Up to ${PAPER_SCAN_MAX_IMAGES} photos per scan.`);
+      if (current.length + files.length > PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE) {
+        toast.warning(
+          `Up to ${PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE} photos at a time.`,
+        );
       }
       return [...current, ...additions];
     });
@@ -234,25 +204,36 @@ export function CaptureStep({
     setPhotos((current) => current.filter((photo) => photo.key !== key));
   };
 
-  const scan = async () => {
-    if (photos.length === 0 && !retryBatch) return;
+  /**
+   * Reads one scan: uploads and registers new photos (or reuses a saved
+   * scan's photos), then asks the server to read them. Returns null when it
+   * failed; recovery or navigation has then already been handled.
+   */
+  const scanRound = async (
+    files: File[],
+    round: { index: number; count: number },
+  ): Promise<{ batch: PaperScanBatchView; finished: FinishedRound } | null> => {
     const supabase = createBrowserSupabaseClient();
     const batchDir = crypto.randomUUID();
     const cleanupToken = crypto.randomUUID();
     const uploadedPaths: string[] = [];
     let registeredBatchId: string | null = retryBatch?.id ?? null;
     let imageCount = retryBatch?.imageCount ?? 0;
+    const roundLabel =
+      round.count > 1 ? ` (scan ${round.index + 1} of ${round.count})` : "";
 
     try {
       if (registeredBatchId === null) {
-        setPhase({ kind: "compressing", index: 0, total: photos.length });
-        const downscaled = await downscaleImageFiles(
-          photos.map((photo) => photo.file),
-          {
-            onProgress: (index, total) =>
-              setPhase({ kind: "compressing", index, total }),
-          },
-        );
+        setPhase({
+          kind: "compressing",
+          index: 0,
+          total: files.length,
+          roundLabel,
+        });
+        const downscaled = await downscaleImageFiles(files, {
+          onProgress: (index, total) =>
+            setPhase({ kind: "compressing", index, total, roundLabel }),
+        });
 
         const images: Array<{
           objectPath: string;
@@ -261,7 +242,12 @@ export function CaptureStep({
           contentType: string;
         }> = [];
         for (let index = 0; index < downscaled.length; index++) {
-          setPhase({ kind: "uploading", index, total: downscaled.length });
+          setPhase({
+            kind: "uploading",
+            index,
+            total: downscaled.length,
+            roundLabel,
+          });
           const item = downscaled[index];
           const extension =
             item.file.type === "image/png"
@@ -304,7 +290,7 @@ export function CaptureStep({
         imageCount = images.length;
       }
 
-      setPhase({ kind: "scanning" });
+      setPhase({ kind: "scanning", roundLabel });
       const scanController = new AbortController();
       const scanTimeoutId = window.setTimeout(
         () => scanController.abort(),
@@ -322,17 +308,20 @@ export function CaptureStep({
       }
 
       const pagesNeedingReview = scanPagesNeedingReview(payload.warnings ?? []);
-      if (pagesNeedingReview.length === 0)
-        toast.success(
-          `Read ${payload.rowCount} row${payload.rowCount === 1 ? "" : "s"} from ${payload.imagesProcessed} photo${payload.imagesProcessed === 1 ? "" : "s"}.`,
-        );
-      onExtracted({
-        id: registeredBatchId,
-        scheduleId: retryBatch?.scheduleId ?? slot.id,
-        status: "review",
-        imageCount,
-        ...(pagesNeedingReview.length ? { pagesNeedingReview } : {}),
-      });
+      return {
+        batch: {
+          id: registeredBatchId,
+          scheduleId: retryBatch?.scheduleId ?? slot.id,
+          status: "review",
+          imageCount,
+          ...(pagesNeedingReview.length ? { pagesNeedingReview } : {}),
+        },
+        finished: {
+          rowCount: payload.rowCount,
+          imagesProcessed: payload.imagesProcessed,
+          pagesNeedingReview,
+        },
+      };
     } catch (error) {
       // Only uploads that never became part of a batch are orphans. Once the
       // batch exists, an extraction response can be lost after the server has
@@ -375,7 +364,7 @@ export function CaptureStep({
             window.location.replace(
               `/projects/${projectId}/paper-signups?batch=${batchId}`,
             );
-            return;
+            return null;
           }
         }
         // Never leave the browser in an endless spinner when RLS, connectivity,
@@ -385,10 +374,55 @@ export function CaptureStep({
         window.location.replace(
           `/projects/${projectId}/paper-signups?batch=${batchId}`,
         );
-        return;
+        return null;
       }
       setPhase({ kind: "collecting" });
+      return null;
     }
+  };
+
+  const scan = async () => {
+    if (retryBatch) {
+      const result = await scanRound([], { index: 0, count: 1 });
+      if (!result) return;
+      if (result.finished.pagesNeedingReview.length === 0)
+        toast.success(roundsSummary([result.finished]));
+      onExtracted(result.batch);
+      return;
+    }
+    if (photos.length === 0) return;
+    // A capture larger than one scan is read as several scans, in order.
+    const rounds = splitIntoRounds(
+      photos.map((photo) => photo.file),
+      PAPER_SCAN_MAX_IMAGES,
+    );
+    const done: Array<{ batch: PaperScanBatchView; finished: FinishedRound }> =
+      [];
+    for (let index = 0; index < rounds.length; index++) {
+      const result = await scanRound(rounds[index], {
+        index,
+        count: rounds.length,
+      });
+      if (!result) {
+        // Scans already read stay saved; open the first and say what is left.
+        if (done.length > 0) {
+          const skipped = photos.length - index * PAPER_SCAN_MAX_IMAGES;
+          toast.warning(
+            `${roundPhotoRange(index, PAPER_SCAN_MAX_IMAGES, skipped)} were not read. Scan ${skipped === 1 ? "it" : "them"} again after reviewing.`,
+          );
+          onExtracted(done[0].batch);
+        }
+        return;
+      }
+      done.push(result);
+    }
+    const finished = done.map((round) => round.finished);
+    if (
+      done.length > 1 ||
+      finished.every((round) => round.pagesNeedingReview.length === 0)
+    )
+      toast.success(roundsSummary(finished));
+    onExtracted(done[0].batch);
   };
 
   if (existingBatch?.status === "extracting") {
@@ -423,12 +457,12 @@ export function CaptureStep({
     <Card>
       <CardHeader>
         <CardTitle>
-          {retryBatch ? "Retry saved scan" : "Photograph the sheet"}
+          {retryBatch ? "Retry saved scan" : "Photograph the sheets"}
         </CardTitle>
         <CardDescription>
           {retryBatch
             ? `${slot.label} · Your ${retryBatch.imageCount} uploaded photo${retryBatch.imageCount === 1 ? " is" : "s are"} saved. Retry reading them without uploading again.`
-            : `${slot.label} · Lay the sheet flat, fill the frame, and avoid shadows. Add every page of the sheet before scanning.`}
+            : `${slot.label} · Lay each page flat, fill the frame, and avoid shadows. Add up to ${PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE} pages, then scan. Every ${PAPER_SCAN_MAX_IMAGES} pages are read and reviewed as one scan.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -465,43 +499,20 @@ export function CaptureStep({
         {!retryBatch && (
           <PaperScanCameraInput
             disabled={
-              controlsDisabled || photos.length >= PAPER_SCAN_MAX_IMAGES
+              controlsDisabled ||
+              photos.length >= PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE
             }
             onFiles={addFiles}
           />
         )}
 
         {photos.length > 0 && (
-          <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-            {photos.map((photo, index) => (
-              <li key={photo.key} className="relative">
-                <AspectRatio ratio={3 / 4}>
-                  <PaperPhotoPreview
-                    file={photo.file}
-                    label={`Sheet page ${index + 1}`}
-                  />
-                </AspectRatio>
-                <Badge
-                  variant="secondary"
-                  className="absolute left-1 top-1 px-1.5 py-0 text-xs"
-                >
-                  {index + 1}
-                </Badge>
-                {!busy && (
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="secondary"
-                    aria-label={`Remove page ${index + 1}`}
-                    onClick={() => removePhoto(photo.key)}
-                    className="text-destructive absolute top-1 right-1"
-                  >
-                    <Trash2 aria-hidden="true" />
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
+          <CapturePhotoGrid
+            photos={photos}
+            busy={controlsDisabled}
+            roundSize={PAPER_SCAN_MAX_IMAGES}
+            onRemove={removePhoto}
+          />
         )}
 
         {busy && (
@@ -509,11 +520,11 @@ export function CaptureStep({
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Spinner className="size-4" />
               {phase.kind === "compressing" &&
-                `Preparing photo ${phase.index + 1} of ${phase.total}…`}
+                `Preparing photo ${phase.index + 1} of ${phase.total}${phase.roundLabel}…`}
               {phase.kind === "uploading" &&
-                `Uploading photo ${phase.index + 1} of ${phase.total}…`}
+                `Uploading photo ${phase.index + 1} of ${phase.total}${phase.roundLabel}…`}
               {phase.kind === "scanning" &&
-                "Reading the sheet — this can take a minute for several pages…"}
+                `Reading the sheets${phase.roundLabel}. This takes about 20 seconds a page…`}
             </div>
             {(phase.kind === "compressing" || phase.kind === "uploading") && (
               <Progress

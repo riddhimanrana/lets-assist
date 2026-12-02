@@ -4,6 +4,19 @@ import { cn } from "@/lib/utils";
 import type { CustomPlacement } from "./types";
 import type { SignerData } from "@/types/waiver-definitions";
 
+/** Whether the signer has filled this box, so its value should stay readable. */
+export function placementHasValue(
+  placement: Pick<CustomPlacement, "fieldType">,
+  fieldValue: string | boolean | number | null | undefined,
+  signature?: SignerData,
+): boolean {
+  if (placement.fieldType === "signature")
+    return Boolean(signature?.data?.trim());
+  if (typeof fieldValue === "boolean") return fieldValue;
+  if (fieldValue === null || fieldValue === undefined) return false;
+  return String(fieldValue).trim().length > 0;
+}
+
 export function WaiverPlacementValue({
   placement,
   fieldValue,

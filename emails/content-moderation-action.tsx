@@ -67,7 +67,7 @@ export default function ContentModerationActionEmail({
 
             <Section style={content} className="content">
               <Heading style={heading}>Content moderation update</Heading>
-              <Text style={paragraph}>Hi {userName},</Text>
+              <Text style={paragraph}>{`Hi ${userName},`}</Text>
               <Text style={paragraph}>
                 We reviewed your {contentTypeLabel}{" "}
                 <strong>{contentTitle}</strong> and {actionLabel} it.

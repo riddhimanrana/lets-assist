@@ -5,6 +5,7 @@ import {
   composeSlotInstant,
   normalizeTimeString,
   resolveRowWindow,
+  resolveTranscribedInterval,
   transcribedTimeInstant,
 } from "./normalize";
 
@@ -169,5 +170,216 @@ describe("transcribed clock evidence", () => {
   test("repeated fall clock times stay unresolved without an offset", () => {
     const window = windowFor("2026-11-01", "00:00", "03:00");
     expect(transcribedTimeInstant(window, TZ, "1:30am")).toBeNull();
+  });
+});
+
+describe("resolveTranscribedInterval", () => {
+  /** The instant of a wall-clock time on the session's local date. */
+  const at = (date: string, time: string, timezone = TZ) => {
+    const [y, m, d] = date.split("-").map(Number);
+    const [hours, minutes] = time.split(":").map(Number);
+    return new Date(
+      new TZDate(y, m - 1, d, hours, minutes, 0, timezone).getTime(),
+    ).toISOString();
+  };
+  const DAY = "2026-06-15";
+  const morning = windowFor(DAY, "09:00", "12:00");
+  const evening = windowFor(DAY, "18:00", "21:00");
+  const allDay = windowFor(DAY, "08:00", "20:00");
+
+  test("bare times at a morning session can only be the morning", () => {
+    expect(resolveTranscribedInterval(morning, TZ, "9:05", "12")).toEqual({
+      checkIn: at(DAY, "09:05"),
+      checkOut: at(DAY, "12:00"),
+      meridiemAssumed: true,
+    });
+    expect(resolveTranscribedInterval(morning, TZ, "9", "11:30")).toEqual({
+      checkIn: at(DAY, "09:00"),
+      checkOut: at(DAY, "11:30"),
+      meridiemAssumed: true,
+    });
+  });
+
+  test("written AM and PM are used as written and are not an assumption", () => {
+    expect(
+      resolveTranscribedInterval(morning, TZ, "9:05 AM", "12:00 PM"),
+    ).toEqual({
+      checkIn: at(DAY, "09:05"),
+      checkOut: at(DAY, "12:00"),
+      meridiemAssumed: false,
+    });
+    expect(resolveTranscribedInterval(morning, TZ, "9a", "11.45am")).toEqual({
+      checkIn: at(DAY, "09:00"),
+      checkOut: at(DAY, "11:45"),
+      meridiemAssumed: false,
+    });
+  });
+
+  test("24-hour and zero-padded times count as explicit", () => {
+    expect(resolveTranscribedInterval(morning, TZ, "09:05", "1145")).toEqual({
+      checkIn: at(DAY, "09:05"),
+      checkOut: at(DAY, "11:45"),
+      meridiemAssumed: false,
+    });
+    expect(resolveTranscribedInterval(evening, TZ, "18:10", "20:45")).toEqual({
+      checkIn: at(DAY, "18:10"),
+      checkOut: at(DAY, "20:45"),
+      meridiemAssumed: false,
+    });
+  });
+
+  test("one bare time beside an explicit one is still flagged as assumed", () => {
+    expect(resolveTranscribedInterval(morning, TZ, "9am", "12")).toEqual({
+      checkIn: at(DAY, "09:00"),
+      checkOut: at(DAY, "12:00"),
+      meridiemAssumed: true,
+    });
+  });
+
+  test("bare times at an evening session can only be the evening", () => {
+    expect(resolveTranscribedInterval(evening, TZ, "6:10", "8:45")).toEqual({
+      checkIn: at(DAY, "18:10"),
+      checkOut: at(DAY, "20:45"),
+      meridiemAssumed: true,
+    });
+  });
+
+  test("a bare time with two plausible readings stays empty", () => {
+    expect(resolveTranscribedInterval(allDay, TZ, "7", null)).toEqual({
+      checkIn: null,
+      checkOut: null,
+      meridiemAssumed: false,
+    });
+    expect(resolveTranscribedInterval(allDay, TZ, null, "7")).toEqual({
+      checkIn: null,
+      checkOut: null,
+      meridiemAssumed: false,
+    });
+  });
+
+  test("a pair resolves when only one reading leaves after arriving", () => {
+    // 9 then 7 at an 8 AM to 8 PM session: 9 AM to 7 PM is the only order.
+    expect(resolveTranscribedInterval(allDay, TZ, "9", "7")).toEqual({
+      checkIn: at(DAY, "09:00"),
+      checkOut: at(DAY, "19:00"),
+      meridiemAssumed: true,
+    });
+    expect(resolveTranscribedInterval(allDay, TZ, "10", "2")).toEqual({
+      checkIn: at(DAY, "10:00"),
+      checkOut: at(DAY, "14:00"),
+      meridiemAssumed: true,
+    });
+    // An explicit time on one side settles the other.
+    expect(resolveTranscribedInterval(allDay, TZ, "7", "9am")).toEqual({
+      checkIn: at(DAY, "07:00"),
+      checkOut: at(DAY, "09:00"),
+      meridiemAssumed: true,
+    });
+  });
+
+  test("a pair with more than one ordered reading stays empty", () => {
+    // 7 to 9 could be the morning, the evening, or 7 AM to 9 PM.
+    expect(resolveTranscribedInterval(allDay, TZ, "7", "9")).toEqual({
+      checkIn: null,
+      checkOut: null,
+      meridiemAssumed: false,
+    });
+  });
+
+  test("a missing time out keeps the time in and leaves the out empty", () => {
+    expect(resolveTranscribedInterval(morning, TZ, "9:05", null)).toEqual({
+      checkIn: at(DAY, "09:05"),
+      checkOut: null,
+      meridiemAssumed: true,
+    });
+    expect(resolveTranscribedInterval(morning, TZ, "9:05 AM", "")).toEqual({
+      checkIn: at(DAY, "09:05"),
+      checkOut: null,
+      meridiemAssumed: false,
+    });
+    expect(resolveTranscribedInterval(morning, TZ, undefined, "11:40")).toEqual(
+      { checkIn: null, checkOut: at(DAY, "11:40"), meridiemAssumed: true },
+    );
+  });
+
+  test("unreadable text stays empty without guessing", () => {
+    expect(resolveTranscribedInterval(morning, TZ, "later", "??")).toEqual({
+      checkIn: null,
+      checkOut: null,
+      meridiemAssumed: false,
+    });
+    expect(resolveTranscribedInterval(morning, TZ, "9:05", "smudge")).toEqual({
+      checkIn: at(DAY, "09:05"),
+      checkOut: null,
+      meridiemAssumed: true,
+    });
+    expect(resolveTranscribedInterval(morning, TZ, null, null)).toEqual({
+      checkIn: null,
+      checkOut: null,
+      meridiemAssumed: false,
+    });
+  });
+
+  test("written times are never moved to the session's start or end", () => {
+    // Early arrival and late departure inside the plausible margin.
+    expect(resolveTranscribedInterval(morning, TZ, "8:40", "2:15")).toEqual({
+      checkIn: at(DAY, "08:40"),
+      checkOut: at(DAY, "14:15"),
+      meridiemAssumed: true,
+    });
+    // Explicit times far outside the session are kept exactly as written.
+    expect(resolveTranscribedInterval(morning, TZ, "6am", "8pm")).toEqual({
+      checkIn: at(DAY, "06:00"),
+      checkOut: at(DAY, "20:00"),
+      meridiemAssumed: false,
+    });
+  });
+
+  test("a bare time outside the plausible margin is left empty, not clamped", () => {
+    // 6:00 is three hours before a 9 AM start and 18:00 six hours after noon.
+    expect(resolveTranscribedInterval(morning, TZ, "6", "11")).toEqual({
+      checkIn: null,
+      checkOut: at(DAY, "11:00"),
+      meridiemAssumed: true,
+    });
+    // The margin is inclusive: two hours early and three hours late.
+    expect(resolveTranscribedInterval(morning, TZ, "7", "3")).toEqual({
+      checkIn: at(DAY, "07:00"),
+      checkOut: at(DAY, "15:00"),
+      meridiemAssumed: true,
+    });
+    expect(resolveTranscribedInterval(morning, TZ, "6:59", "3:01")).toEqual({
+      checkIn: null,
+      checkOut: null,
+      meridiemAssumed: false,
+    });
+  });
+
+  test("a pair written out of order is kept for the reviewer", () => {
+    expect(resolveTranscribedInterval(morning, TZ, "11", "9")).toEqual({
+      checkIn: at(DAY, "11:00"),
+      checkOut: at(DAY, "09:00"),
+      meridiemAssumed: true,
+    });
+  });
+
+  test("times are placed on the session's local date in its timezone", () => {
+    const eastern = "America/New_York";
+    const window = windowFor("2026-01-10", "13:00", "16:00", eastern);
+    expect(resolveTranscribedInterval(window, eastern, "1:05", "4")).toEqual({
+      checkIn: at("2026-01-10", "13:05", eastern),
+      checkOut: at("2026-01-10", "16:00", eastern),
+      meridiemAssumed: true,
+    });
+    expect(
+      resolveTranscribedInterval(window, eastern, "1:05", "4").checkIn,
+    ).toBe("2026-01-10T18:05:00.000Z");
+  });
+
+  test("transcribedTimeInstant still leaves a bare clock hour unresolved", () => {
+    expect(transcribedTimeInstant(morning, TZ, "9:05")).toBeNull();
+    expect(transcribedTimeInstant(morning, TZ, "9:05 AM")).toBe(
+      at(DAY, "09:05"),
+    );
   });
 });

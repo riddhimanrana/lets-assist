@@ -1,4 +1,4 @@
-import type { getSlotDetails } from "@/utils/project";
+import type { getAttendanceSession } from "@/lib/attendance/schedule";
 
 export type AuthUser = {
   id: string;
@@ -25,10 +25,9 @@ export type LookupResult = {
   error?: string;
 };
 
-export type SessionDetails = NonNullable<ReturnType<typeof getSlotDetails>> & {
-  name?: string;
-  date?: string;
-};
+export type SessionDetails = NonNullable<
+  ReturnType<typeof getAttendanceSession>
+>;
 
 export function parseAnonymousProfileLink(value: string): {
   anonymousSignupId: string;
@@ -61,4 +60,26 @@ export function formatRemainingTime(minutes: number): string {
     result += `${remainingMinutes}m`;
   }
   return result.trim(); // Trim potential trailing space if only hours exist (though unlikely with rounding)
+}
+
+export function getSessionProgress(
+  checkIn: number,
+  endsAt: number,
+  now: number,
+) {
+  const ended = now >= endsAt;
+  const elapsedMs = Math.max(0, Math.min(now, endsAt) - checkIn);
+  const progressPercentage = ended
+    ? 100
+    : endsAt > checkIn
+      ? (100 * elapsedMs) / (endsAt - checkIn)
+      : 0;
+  return {
+    ended,
+    elapsedMs,
+    progressPercentage,
+    remainingTimeFormatted: formatRemainingTime(
+      Math.ceil((endsAt - now) / 60000),
+    ),
+  };
 }

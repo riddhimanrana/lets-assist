@@ -168,6 +168,12 @@ function detectLabelType(
     return { type: "printed_name", confidence: 0.8 };
   }
 
+  // Short labels that end in "name", such as "Volunteer Full Name:" or
+  // "Emergency Contact Name:". Without this they produce no candidate box.
+  if (looksLabelLike && /\bname\s*:?$/.test(compact) && compact.length <= 40) {
+    return { type: "printed_name", confidence: 0.75 };
+  }
+
   return { type: "other", confidence: 0 };
 }
 

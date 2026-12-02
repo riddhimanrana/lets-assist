@@ -1133,14 +1133,35 @@ describe("server-rendered static sections", () => {
 
     expect(second).toBe(first);
     for (const copy of [
-      "From signup to check-in",
+      "Three ways to take attendance",
+      "QR code check-in",
+      "Automatic check-in",
+      "Paper sheet scanning",
+      "New",
       "Waivers at signup",
-      "Scan. Check in. Done.",
-      "Frames from the Let's Assist check-in demo.",
+      "Use signup only",
     ]) {
       expect(text).toContain(copy);
     }
-    expect(elements(root).filter((node) => node.tag === "img")).toHaveLength(4);
+    expect(
+      elements(root)
+        .filter((node) => node.tag === "h3")
+        .map((node) => collapse(allText(node))),
+    ).toEqual([
+      "QR code check-in",
+      "Automatic check-in",
+      "Paper sheet scanning",
+      "Waivers at signup",
+    ]);
+    // The drawn mocks are hidden from assistive technology and described by
+    // a caption instead, so the fictional rows are never read out.
+    expect(text).not.toContain("Alder, Robin");
+    expect(text).not.toContain("Emergency contact");
+    expect(
+      elements(root).filter((node) => node.tag === "figcaption"),
+    ).toHaveLength(3);
+    // Three check-in photos, the sign-in sheet photo and the waiver page.
+    expect(elements(root).filter((node) => node.tag === "img")).toHaveLength(5);
     expect(hiddenFirstRenderStyles(root)).toEqual([]);
   });
 

@@ -26,7 +26,7 @@ export async function requireAttendancePrintAccess(projectId: string) {
   const { data: project, error: projectError } = await admin
     .from("projects")
     .select(
-      "id, creator_id, organization_id, can_be_managed_by_staff, title, event_type, schedule, project_timezone",
+      "id, creator_id, organization_id, can_be_managed_by_staff, title, event_type, schedule, project_timezone, signup_form_schema",
     )
     .eq("id", projectId)
     .single();

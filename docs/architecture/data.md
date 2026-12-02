@@ -286,6 +286,16 @@ change between pages is caught only when it changes a total, so a report is
 not a view of the source at a single instant. The sheet sync saves the built
 report once, under the organization's claim, before it writes.
 
+A sheet sync builds its report for the period saved as `reportPeriod` in the
+sync's `layout_config`: `last_24_months`, `this_calendar_year` or `all_time`.
+A missing or unrecognised value is the default 12-month window, so a sync
+saved before the option existed is unchanged. Because the period is part of
+the saved configuration, a change to it during a run is refused like any other
+configuration change. The size checks above still apply: before building, the
+sync counts the organization's projects and its certificates and attended
+signups over all time, whatever the period, and refuses the sync when they
+exceed those limits.
+
 ## Scheduled organization worker discovery
 
 The calendar and sheet workers each make one call to a service-only function:

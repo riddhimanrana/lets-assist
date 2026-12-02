@@ -1,4 +1,5 @@
-const pageError = /^image_(\d+)_(?:unreadable|failed|illegible|no_rows)$/;
+const pageError =
+  /^image_(\d+)_(?:unreadable|failed|illegible|no_rows|other_session|fallback)$/;
 
 /** Page-level extraction problems that need a coordinator's attention. */
 export function scanPagesNeedingReview(warnings: readonly string[]) {

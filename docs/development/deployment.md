@@ -281,10 +281,15 @@ every minute, and project feedback followups run at minute 17 of each UTC hour.
 The export schedule becomes active only with the approved application release.
 Before promotion, inspect queue and delivery states as described in
 [account exports](account-exports.md); never replay legacy or uncertain sends.
-The other eight cron routes retain their manual
-workflows but have no automatic schedule in `vercel.json`. In particular, waiver
-cleanup is not automatically enabled: it can archive/delete existing data and
-drain Storage deletion work. Enabling additional jobs requires separate review.
+Vercel Cron also calls organization calendar sync at minute 12, organization
+sheet sync at minute 27 and automatic hours publishing at minute 42 of each UTC
+hour. Scheduling does not enable them: each route still checks its own
+Production flags, listed in [environments](environments.md). Their manual
+workflows remain as approval-gated fallbacks. The other five cron routes keep
+their manual workflows but have no automatic schedule in `vercel.json`. In
+particular, waiver cleanup is not automatically enabled: it can archive/delete
+existing data and drain Storage deletion work. Enabling additional jobs
+requires separate review.
 
 Vercel Git deployment is enabled only for `development`. It is disabled for
 feature branches and `main`. The repository-owned ignored-build command applies

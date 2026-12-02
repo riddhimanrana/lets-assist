@@ -64,7 +64,7 @@ export default function PaperSignupRecorded({
 
             <Section style={content}>
               <Heading style={heading1}>Your volunteering was recorded</Heading>
-              <Text style={paragraph}>Hi {volunteerName},</Text>
+              <Text style={paragraph}>{`Hi ${volunteerName},`}</Text>
               <Text style={paragraph}>
                 {organizerName} recorded your attendance at{" "}
                 <strong>{projectName}</strong> from the paper signup sheet you

@@ -1,4 +1,8 @@
 import { columnToIndex } from "@/lib/google-sheets/ranges";
+import {
+  DEFAULT_SHEET_REPORT_PERIOD,
+  type SheetReportPeriod,
+} from "@/lib/google-sheets/report-period";
 
 import type { ReportType } from "../actions";
 
@@ -29,6 +33,25 @@ export const getSyncIntervalLabel = (
     (normalized ? `Every ${normalized} minutes` : "Interval")
   );
 };
+
+export const reportPeriodOptions: ReadonlyArray<{
+  value: SheetReportPeriod;
+  label: string;
+}> = [
+  { value: "last_12_months", label: "Last 12 months" },
+  { value: "last_24_months", label: "Last 24 months" },
+  { value: "this_calendar_year", label: "This calendar year" },
+  { value: "all_time", label: "All time" },
+];
+
+export const getReportPeriodLabel = (
+  value: SheetReportPeriod | null | undefined,
+) =>
+  (
+    reportPeriodOptions.find(
+      (option) => option.value === (value ?? DEFAULT_SHEET_REPORT_PERIOD),
+    ) ?? reportPeriodOptions[0]
+  ).label;
 
 export type SheetOwnerOption = {
   id: string;

@@ -10,6 +10,8 @@ export type AttendancePrintRow = {
   rowNumber: number;
   rowKind: "signup" | "walk_in" | "continuation";
   name: string;
+  /** Option value for the organizer's chosen grouping question, when there is one. */
+  group?: string;
 };
 
 export type AttendancePrintSheet = {
@@ -22,16 +24,18 @@ export type AttendancePrintSheet = {
   rows: AttendancePrintRow[];
 };
 
-export const ATTENDANCE_PRINT_ROWS_PER_PAGE = 10;
+/** A signup-form question whose answer can split the roster into lists. */
+export type AttendanceGroupOption = { value: string; label: string };
 
-export function paginateAttendanceRows(rows: AttendancePrintRow[]) {
-  if (rows.length === 0) return [[]];
-  return Array.from(
-    { length: Math.ceil(rows.length / ATTENDANCE_PRINT_ROWS_PER_PAGE) },
-    (_, index) =>
-      rows.slice(
-        index * ATTENDANCE_PRINT_ROWS_PER_PAGE,
-        (index + 1) * ATTENDANCE_PRINT_ROWS_PER_PAGE,
-      ),
-  );
-}
+export type AttendanceGroupField = {
+  key: string;
+  label: string;
+  /** Stable values and display labels in form order. */
+  options: AttendanceGroupOption[];
+};
+
+/** Names shown in the live preview before a sheet is prepared. */
+export type AttendanceRosterPreview = Record<
+  string,
+  Array<{ name: string; groups: Record<string, string> }>
+>;

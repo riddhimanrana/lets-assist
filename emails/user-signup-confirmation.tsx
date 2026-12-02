@@ -79,7 +79,7 @@ export default function UserSignupConfirmation({
             {/* Header */}
             <Section style={content} className="content">
               <Heading style={heading1}>You're signed up</Heading>
-              <Text style={paragraph}>Hi {userName},</Text>
+              <Text style={paragraph}>{`Hi ${userName},`}</Text>
               <Text style={paragraph}>
                 Your signup for <strong>{projectName}</strong> is confirmed.
                 We&apos;re excited to have you!

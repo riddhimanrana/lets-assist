@@ -24,6 +24,14 @@ for (const [scenario, description] of [
     "interval",
     "editing an interval still clears review and preserves the exception reason",
   ],
+  [
+    "scanned-line",
+    "a scanned line shows where it is on the paper, why it was pre-filled, and can end at the session end",
+  ],
+  [
+    "manual-line",
+    "a hand-added row is titled by its row number and offers session times only when a session is known",
+  ],
 ]) {
   test(
     description,

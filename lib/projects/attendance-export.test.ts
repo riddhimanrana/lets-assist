@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
   attendanceExportCsv,
+  attendanceExportFilename,
   buildAttendanceExportRecords,
   canExportAttendance,
   parseAttendanceExportFilters,
@@ -155,6 +156,62 @@ test("dates, duplicate filters, unknown scopes, and publication flags fail close
     ),
   );
   assert.equal(filters.includeUnpublished, false);
+});
+
+test("the summary format is accepted exactly like csv and json and nothing else is", () => {
+  for (const scope of ["project", "organization"] as const) {
+    for (const format of ["csv", "json", "summary"] as const) {
+      const parsed = parseAttendanceExportFilters(
+        new URLSearchParams({ format, includeUnpublished: "true" }),
+        scope,
+      );
+      assert.equal(parsed.format, format);
+      assert.equal(parsed.includeUnpublished, true);
+    }
+    assert.equal(
+      parseAttendanceExportFilters(new URLSearchParams("format=summary"), scope)
+        .includeUnpublished,
+      false,
+    );
+    for (const query of [
+      "format=Summary",
+      "format=summary%20",
+      "format=",
+      "format=hours-summary",
+      "format=xlsx",
+      "format=summary&format=csv",
+      "format=summary&includeUnpublished=1",
+    ]) {
+      assert.throws(
+        () => parseAttendanceExportFilters(new URLSearchParams(query), scope),
+        /Invalid export/,
+        query,
+      );
+    }
+  }
+  assert.equal(filters.format, "csv");
+  assert.equal(
+    parseAttendanceExportFilters(
+      new URLSearchParams("format=summary&sessionId=oneTime&from=2026-09-19"),
+      "project",
+    ).sessionId,
+    "oneTime",
+  );
+});
+
+test("download names state the format and keep the existing csv and json names", () => {
+  assert.equal(
+    attendanceExportFilename("project", "p1", "csv"),
+    "project-p1-hours.csv",
+  );
+  assert.equal(
+    attendanceExportFilename("organization", "o1", "json"),
+    "organization-o1-hours.json",
+  );
+  assert.equal(
+    attendanceExportFilename("project", "p1", "summary"),
+    "project-p1-hours-summary.csv",
+  );
 });
 
 test("organization project filters validate UUIDs and cannot change project scope", () => {
@@ -389,6 +446,34 @@ test("server transport revalidates authorization, scopes every table, and blocks
   assert.ok(source.includes('.eq("organization_id", scopeId)'));
   assert.ok(source.includes('"private, no-store, max-age=0"'));
   assert.ok(!source.includes("token,"));
+});
+
+test("the summary is serialized from the same validated records and response headers", () => {
+  const source = readFileSync(
+    new URL("./attendance-export-service.ts", import.meta.url),
+    "utf8",
+  );
+  // One record set, one response: the summary adds no read or early return.
+  assert.equal((source.match(/const records = \[\]/g) ?? []).length, 1);
+  assert.equal((source.match(/new Response\(/g) ?? []).length, 1);
+  assert.equal(
+    (source.match(/loadAttendanceExportSources\(/g) ?? []).length,
+    1,
+  );
+  assert.equal(
+    (source.match(/filters\.format === "summary"/g) ?? []).length,
+    1,
+  );
+  const release = source.indexOf(
+    "await assertAccess(admin, scope, scopeId, userId);",
+  );
+  assert.ok(release > 0);
+  assert.ok(source.indexOf("attendanceHoursSummaryCsv(records)") > release);
+  assert.ok(source.indexOf("attendanceExportCsv(records)") > release);
+  assert.ok(
+    source.includes("attendanceExportFilename(scope, scopeId, filters.format)"),
+  );
+  assert.ok(source.includes('"text/csv; charset=utf-8"'));
 });
 
 test("unverified organizations still publish awards, self-reported records do not", () => {
