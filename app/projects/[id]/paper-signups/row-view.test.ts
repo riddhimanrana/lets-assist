@@ -172,3 +172,43 @@ test("an unread later visit does not lower a clear line's confidence", () => {
   expect(row.fieldConfidence.timeIn).toBe(0.98);
   expect(row.fieldConfidence.timeOut).toBe(0.96);
 });
+
+for (const key of ["timeIn", "timeOut"] as const) {
+  test(`a zero-confidence ${key} is retained on the first and later visits`, () => {
+    const clear = { value: "9:00", confidence: 0.98 };
+    const unclear = { value: "9:05", confidence: 0 };
+    for (const raw of [
+      { [key]: unclear },
+      { [key]: clear, intervals: [{ [key]: clear }, { [key]: unclear }] },
+      { [key]: unclear, intervals: [{ [key]: clear }] },
+    ]) {
+      expect(paperRowView({ raw_extraction: raw }).fieldConfidence[key]).toBe(
+        0,
+      );
+    }
+  });
+}
+
+test("a manual row or blank scanned time has no reading to score", () => {
+  const blank = { value: null, confidence: 0.99 };
+  for (const raw of [
+    null,
+    {},
+    { timeIn: blank, intervals: [{ timeOut: blank }] },
+  ]) {
+    const { timeIn, timeOut } = paperRowView({
+      raw_extraction: raw,
+    }).fieldConfidence;
+    expect(timeIn).toBeNull();
+    expect(timeOut).toBeNull();
+  }
+});
+
+test("a transcribed time without a usable score needs review", () => {
+  for (const score of [undefined, "unknown"]) {
+    const row = paperRowView({
+      raw_extraction: { timeIn: { value: "9:00", confidence: score } },
+    });
+    expect(row.fieldConfidence.timeIn).toBe(0);
+  }
+});

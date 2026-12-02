@@ -229,6 +229,8 @@ describe("triageReviewRow time issues", () => {
     for (const fieldConfidence of [
       { name: 1, email: 0, timeIn: below, timeOut: 1 },
       { name: 1, email: 0, timeIn: 1, timeOut: below },
+      { name: 1, email: 0, timeIn: 0, timeOut: 1 },
+      { name: 1, email: 0, timeIn: 1, timeOut: 0 },
     ]) {
       const triage = triageReviewRow(row({ fieldConfidence }), window);
       expect(triage.bucket).toBe("attention");
@@ -260,7 +262,9 @@ describe("triageReviewRow time issues", () => {
   test("a time with no recorded confidence, such as a typed one, is not unclear", () => {
     expect(
       codes(
-        row({ fieldConfidence: { name: 1, email: 0, timeIn: 0, timeOut: 0 } }),
+        row({
+          fieldConfidence: { name: 1, email: 0, timeIn: null, timeOut: null },
+        }),
       ),
     ).toEqual([]);
   });
