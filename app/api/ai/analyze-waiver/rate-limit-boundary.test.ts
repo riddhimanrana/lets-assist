@@ -171,6 +171,16 @@ describe("waiver analysis route cost and error boundary", () => {
     expect(pdfLoadCalls).toBe(0);
   });
 
+  test("signed-out requests receive 401 before quota or document processing", async () => {
+    authResult = { user: null, error: null };
+    const response = await POST(request());
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized" });
+    expect(events).toEqual(["auth"]);
+    expect(pdfLoadCalls).toBe(0);
+    expect(providerCalls).toBe(0);
+  });
+
   test("auth and limiter uncertainty fail closed before multipart work", async () => {
     const errorSpy = spyOn(console, "error").mockImplementation(() => {});
     try {
