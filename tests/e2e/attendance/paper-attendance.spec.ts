@@ -7,12 +7,12 @@ import {
   prepareHostedContext,
   signInHostedFixture,
 } from "./environment";
+import { saveWithReplyLoss } from "./lost-save-response";
 import { hostedJourneyFailure } from "../../../scripts/hosted-development/attendance-stages.mjs";
 
 process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";
 test.use({ trace: "off", video: "off", screenshot: "off" });
 test.setTimeout(180_000);
-
 function checked(error: { message: string } | null) {
   if (error)
     throw new Error(
@@ -546,7 +546,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await expect(reviewLine("Unresolved Fixture")).toContainText(
       "Needs a look",
     );
-    await savePerson.click();
+    await saveWithReplyLoss(page, savePerson, env.hosted);
     await expect
       .poll(async () => {
         const result = await admin
@@ -558,7 +558,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
         return result.data?.length ?? 0;
       })
       .toBe(1);
-    // Saving shows what was saved; the unresolved line keeps the batch open.
+    await openDetails();
     await expect(reviewLine("Walk-in Fixture")).toContainText("Saved");
     await expect(activeReview).toContainText("Unresolved Fixture");
     await page.reload();
