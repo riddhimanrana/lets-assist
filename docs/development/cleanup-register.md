@@ -1,5 +1,15 @@
 # Repository cleanup register
 
+## Organization workflow audit, December 3, 2026
+
+- ORG-AUDIT-20261203-ACTIVE (P1), fixed locally. Invitation management and calendar-event reads accepted inactive memberships. The forward migration requires active membership, and invitation Server Actions require an active administrator. Four permission regressions failed before the repair and pass afterward.
+- ORG-AUDIT-20261203-ACCEPT (P1), fixed locally. Invitation cancellation or a failed acceptance write could leave staff access granted. Acceptance now locks the invitation and commits membership with the acceptance receipt. Database tests cover cancellation, concurrent accepts, replay, expiry, inactive members, and rollback. Joining as a regular member preserves a pending staff invitation.
+- ORG-AUDIT-20261203-ROLE (P2), fixed locally. A role update blocked by RLS could return success. The action validates the actor's active staff/admin role and requires the updated row to be returned.
+- Local evidence covers 134 focused application suites with 1,455 passing tests and 39 database files with 1,428 passing assertions on a fresh isolated migration replay. Typecheck, lint, migration-file validation, and the exact private gitlink check pass. All three isolated browser journeys pass on Node 24 and Bun 1.4.2: new staff invitation, existing-member staff promotion, and personal Calendar connection security/disconnect. Both invitation journeys also verify that a later invitation cannot reactivate an inactive membership. Fictional browser fixtures were cleaned up.
+- Production readback found every inspected organization, signup, and Google-connection table protected by RLS. The latest Calendar and Sheets receipts completed with empty queues. There are zero configured organization calendars and one saved Sheet configuration with automatic sync disabled. Actual Google delivery for an opted-in organization remains unverified.
+- Automatic hours reported two refused sessions. Count-only inspection found one session with pre-release attendance and one with invalid attendance. These records require explicit attendance review. This audit has not changed live attendance or enabled organization sync preferences.
+- Hosted status of these repairs is pending release. Production inspection establishes the current policies and aggregate configuration, not deployment of the local fixes.
+
 ## Product walkthrough, November 30, 2026
 
 | Finding                                                                                                                  | Local verification                                                                                                                                                                                                 | Hosted status                                                                                            |
