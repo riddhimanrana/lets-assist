@@ -265,30 +265,19 @@ export function PaperSignupsClient({
       />
 
       {step === "slot" && (
-        <div className="space-y-3">
-          <ScheduleSlotStep
-            slotOptions={slotOptions}
-            timezone={projectTimezone}
-            selectedSlotId={selectedSlotId}
-            manual={initialMode === "manual"}
-            busy={starting}
-            onSelect={setSelectedSlotId}
-            onContinue={() =>
-              initialMode === "manual"
-                ? void startManual()
-                : selectedSlotId && setStep("capture")
-            }
-          />
-          {initialMode !== "manual" && (
-            <Button
-              variant="outline"
-              disabled={!selectedSlotId || starting}
-              onClick={startManual}
-            >
-              {starting ? "Opening attendance…" : "Add attendance manually"}
-            </Button>
-          )}
-        </div>
+        <ScheduleSlotStep
+          slotOptions={slotOptions}
+          timezone={projectTimezone}
+          selectedSlotId={selectedSlotId}
+          manual={initialMode === "manual"}
+          busy={starting}
+          onSelect={setSelectedSlotId}
+          onContinue={() =>
+            initialMode === "manual"
+              ? void startManual()
+              : selectedSlotId && setStep("capture")
+          }
+        />
       )}
 
       {step === "capture" && selectedSlot && (

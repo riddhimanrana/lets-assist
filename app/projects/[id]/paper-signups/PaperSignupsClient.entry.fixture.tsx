@@ -94,7 +94,7 @@ assert.deepEqual(several.slotStep, {
   selectedSlotId: null,
   manual: false,
 });
-assert.ok(several.markup.includes("Add attendance manually"));
+assert.equal(several.markup.includes("Add attendance manually"), false);
 
 // A sheet's QR code names its session, so the choice is already made.
 const fromSheet = open({
