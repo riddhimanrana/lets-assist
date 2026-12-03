@@ -274,9 +274,6 @@ export function ReviewQuestion({
           {triage.minutes !== null && <p>{formatMinutes(triage.minutes)}</p>}
         </div>
       )}
-      {row.hints?.meridiemAssumed && (
-        <p className="text-sm">AM or PM was inferred from the session.</p>
-      )}
       {triage.issues[0] && (
         <p className="text-muted-foreground text-sm">
           {triage.issues[0].label}

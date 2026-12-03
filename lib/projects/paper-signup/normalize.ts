@@ -11,8 +11,7 @@ import { localDateTime, localDateTimeCandidates } from "./intervals";
  */
 
 const TIME_PATTERN =
-  /^\s*([0-9]{1,2})(?:[:.]([0-9]{2}))?\s*(am|pm|a\.m\.|p\.m\.|a|p)?\s*$/i;
-const MILITARY_PATTERN = /^\s*([01][0-9]|2[0-3])([0-5][0-9])\s*$/;
+  /^\s*([0-9]{1,2})(?:[:.]?([0-9]{2}))?\s*(am|pm|a\.m\.|p\.m\.|a|p)?\s*$/i;
 
 /** "9" | "9am" | "9:30 PM" | "0930" -> "HH:MM" (24h), or null when unreadable. */
 export function normalizeTimeString(
@@ -21,11 +20,6 @@ export function normalizeTimeString(
   if (typeof raw !== "string") return null;
   const value = raw.trim();
   if (value.length === 0) return null;
-
-  const military = MILITARY_PATTERN.exec(value);
-  if (military) {
-    return `${military[1]}:${military[2]}`;
-  }
 
   const match = TIME_PATTERN.exec(value);
   if (!match) return null;
@@ -154,31 +148,35 @@ function transcribedTimeCandidates(
   if (!normalized) return null;
   const hours = Number(normalized.slice(0, 2));
   const minutes = normalized.slice(3);
-  const day = localDateTime(
-    new Date(window.startsAt).toISOString(),
-    timezone,
-  ).slice(0, 10);
-  const instantsFor = (hour: number) => {
-    const candidates = localDateTimeCandidates(
-      `${day}T${String(hour).padStart(2, "0")}:${minutes}`,
-      timezone,
-    );
-    return candidates.length === 1 ? [Date.parse(candidates[0])] : [];
-  };
   const bare =
     hours >= 1 &&
     hours <= 12 &&
     !/[ap]/i.test(raw) &&
     !/^0\d[:.]|^\d{4}$/.test(raw.trim());
-  if (!bare) return { instants: instantsFor(hours), explicit: true };
   const earliest = window.startsAt - MERIDIEM_EARLY_MARGIN_MS;
   const latest = window.endsAt + MERIDIEM_LATE_MARGIN_MS;
-  return {
-    instants: [...instantsFor(hours % 12), ...instantsFor((hours % 12) + 12)]
-      .filter((instant) => instant >= earliest && instant <= latest)
-      .sort((first, second) => first - second),
-    explicit: false,
-  };
+  const localDay = (instant: number) =>
+    localDateTime(new Date(instant).toISOString(), timezone).slice(0, 10);
+  const sessionDays = new Set([
+    localDay(window.startsAt),
+    localDay(window.endsAt),
+  ]);
+  const days = new Set([...sessionDays, localDay(earliest), localDay(latest)]);
+  const clockHours = bare ? [hours % 12, (hours % 12) + 12] : [hours];
+  const nearby: number[] = [];
+  const written: number[] = [];
+  for (const day of days) {
+    for (const hour of clockHours) {
+      const wallTime = `${day}T${String(hour).padStart(2, "0")}:${minutes}`;
+      // Keep both occurrences of a repeated clock time in the comparison.
+      for (const iso of localDateTimeCandidates(wallTime, timezone)) {
+        const instant = Date.parse(iso);
+        if (!bare && sessionDays.has(day)) written.push(instant);
+        if (earliest <= instant && instant <= latest) nearby.push(instant);
+      }
+    }
+  }
+  return { instants: nearby.length ? nearby : written, explicit: !bare };
 }
 
 export interface TranscribedInterval {
@@ -189,14 +187,12 @@ export interface TranscribedInterval {
 }
 
 /**
- * Turn one written time pair into instants on the session's date.
+ * Turn one written time pair into instants in the session's timezone.
  *
  * Most people write "9:05" on a sign-in sheet, not "9:05 AM". A bare clock
- * time is placed only when exactly one reading is plausible: it falls near the
- * session, and the pair reads in order. "9:05" at a 9 AM to noon event can
- * only be the morning. Anything still ambiguous, such as "7" at an 8 AM to
- * 8 PM event, stays empty for the organizer. The written time itself is never
- * moved, rounded, or replaced with the schedule.
+ * time is placed when the handwriting and session identify a unique reading.
+ * Prefer visits inside the session, then consider early arrivals and late
+ * departures. Keep every endpoint that agrees across the remaining readings.
  */
 export function resolveTranscribedInterval(
   window: SlotWindow,
@@ -208,14 +204,25 @@ export function resolveTranscribedInterval(
   const leave = transcribedTimeCandidates(window, timezone, rawOut);
   let arrivals = arrive?.instants ?? [];
   let departures = leave?.instants ?? [];
+  const inside = (instant: number) =>
+    window.startsAt <= instant && instant <= window.endsAt;
   if (arrivals.length > 0 && departures.length > 0) {
     const ordered = arrivals.flatMap((start) =>
       departures.filter((end) => end > start).map((end) => ({ start, end })),
     );
     if (ordered.length > 0) {
-      arrivals = [...new Set(ordered.map((pair) => pair.start))];
-      departures = [...new Set(ordered.map((pair) => pair.end))];
+      const inSession = ordered.filter(
+        ({ start, end }) => inside(start) && inside(end),
+      );
+      const candidates = inSession.length ? inSession : ordered;
+      arrivals = [...new Set(candidates.map((pair) => pair.start))];
+      departures = [...new Set(candidates.map((pair) => pair.end))];
     }
+  } else {
+    const scheduledArrivals = arrivals.filter(inside);
+    const scheduledDepartures = departures.filter(inside);
+    if (scheduledArrivals.length) arrivals = scheduledArrivals;
+    if (scheduledDepartures.length) departures = scheduledDepartures;
   }
   const pick = (instants: number[]) =>
     instants.length === 1 ? new Date(instants[0]).toISOString() : null;

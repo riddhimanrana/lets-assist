@@ -218,12 +218,6 @@ const hasText = (text: string) =>
       .flat()
       .some((child) => typeof child === "string" && child.includes(text)),
   );
-const badge = () =>
-  hasText("Ready to print")
-    ? "Ready to print"
-    : hasText("Not printed yet")
-      ? "Not printed yet"
-      : null;
 const pageRule = () =>
   find(
     (props) =>
@@ -245,7 +239,6 @@ function remount() {
 }
 
 export {
-  badge,
   changeOptions,
   errorText,
   find,

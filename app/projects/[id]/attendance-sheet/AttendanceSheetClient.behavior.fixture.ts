@@ -6,7 +6,6 @@ import {
   type AttendanceSheetOptions,
 } from "@/lib/attendance/sheet-layout";
 import {
-  badge,
   changeOptions,
   errorText,
   find,
@@ -41,15 +40,10 @@ if (scenario === "retry") {
   assert.equal(printButton().label, "Print 1 page");
   assert.equal(printButton().disabled, false);
   assert.equal(status(), "1 page · 3 names · 10 blank lines · US Letter");
-  assert.equal(badge(), "Not printed yet");
   assert.equal(prepared(), "false");
   const [preview] = printable().sheets;
   assert.equal(preview.key, "preview-oneTime");
   assert.equal(preview.code, null, "A preview has no sheet code yet");
-  assert.equal(
-    preview.scanUrl,
-    `https://app.example.test/projects/${projectId}/paper-signups?mode=scan`,
-  );
   assert.deepEqual(names(preview), [
     "Abbott, Alex",
     "Rivera, Maya",
@@ -96,7 +90,6 @@ if (scenario === "retry") {
   );
   assert.equal(errorText(), null);
   assert.equal(prepared(), "true");
-  assert.equal(badge(), "Ready to print");
   assert.equal(printButton().label, "Print again");
   assert.equal(
     harness.prints,
@@ -107,10 +100,6 @@ if (scenario === "retry") {
   assert.equal(sheet.key, sheetIds.oneTime);
   assert.equal(sheet.code, attendanceSheetCode(sheetIds.oneTime));
   assert.equal(sheet.code, "A140-0000");
-  assert.equal(
-    sheet.scanUrl,
-    `https://app.example.test/projects/${projectId}/paper-signups?sheet=${sheetIds.oneTime}`,
-  );
   assert.deepEqual(names(sheet), [
     "Abbott, Alex",
     "Rivera, Maya",
@@ -120,7 +109,7 @@ if (scenario === "retry") {
   assert.ok(hasText("Print at 100% scale on "));
   assert.ok(
     hasText(
-      " After the event, scan the QR code on any page to start reading the sheets.",
+      " After the event, choose Scan completed sheets and add your photos.",
     ),
   );
 
@@ -193,7 +182,6 @@ if (scenario === "retry") {
   // Walk-in lines are recorded with the snapshot, so it must be prepared again.
   changeOptions({ walkInLines: 15 });
   assert.equal(prepared(), "false");
-  assert.equal(badge(), "Not printed yet");
   assert.equal(printButton().label, "Print 1 page");
   assert.equal(printable().sheets[0].code, null);
   assert.equal(harness.prints, 1);
@@ -337,7 +325,7 @@ if (scenario === "retry") {
   // Eleven pages still fit one round of photos, which are read ten at a time.
   assert.ok(
     hasText(
-      " After the event, scan the QR code on any page to start reading the sheets.",
+      " After the event, choose Scan completed sheets and add your photos.",
     ),
   );
   assert.ok(!hasText("pages at a time"));
@@ -419,11 +407,6 @@ if (scenario === "retry") {
   assert.equal(
     find((props) => "data-hydrated" in props)!.props["data-hydrated"],
     false,
-  );
-  // Server markup cannot know the origin; it must not print a broken link.
-  assert.equal(
-    printable().sheets[0].scanUrl,
-    `https://lets-assist.com/projects/${projectId}/paper-signups?mode=scan`,
   );
 } else if (scenario === "preview-fit") {
   let observed = 0;
