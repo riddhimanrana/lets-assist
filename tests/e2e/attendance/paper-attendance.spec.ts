@@ -783,10 +783,12 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await sheetLink.click();
     await expect(rosterPage).toHaveURL(/paper-signups\?batch=/);
     await expect(
-      rosterPage.getByRole("heading", {
-        name: "Unresolved Fixture",
-        exact: true,
-      }),
+      rosterPage
+        .getByRole("region", { name: "Attendance review" })
+        .getByRole("heading", {
+          name: "What times did Unresolved Fixture attend?",
+          exact: true,
+        }),
     ).toBeVisible();
     await rosterPage.close();
 
