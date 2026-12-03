@@ -47,16 +47,15 @@ BEGIN
   IF NOT FOUND THEN
     RETURN jsonb_build_object('status', 'not_found');
   END IF;
-  -- A code join holds the organization FOR UPDATE before its advisory lock.
-  -- Take the FK-compatible parent lock first to avoid the inverse lock cycle.
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    'lets-assist-org-membership:' || invitation_organization_id::text, 0
+  ));
+  -- Staff-link management and code joins use advisory -> parent -> invitation.
   PERFORM 1 FROM public.organizations
   WHERE id = invitation_organization_id FOR KEY SHARE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('status', 'not_found');
   END IF;
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
-    'lets-assist-org-membership:' || invitation_organization_id::text, 0
-  ));
 
   SELECT * INTO invitation
   FROM public.organization_invitations
@@ -151,5 +150,80 @@ $$;
 REVOKE ALL ON FUNCTION public.accept_organization_invitations_on_join()
 FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.accept_organization_invitations_on_join() TO postgres;
+
+-- All membership entry points acquire the shared lock before a parent row lock.
+CREATE OR REPLACE FUNCTION public.join_organization_with_code(
+  p_user_id uuid,
+  p_join_code text
+)
+RETURNS TABLE (
+  organization_id uuid,
+  organization_username text,
+  join_status text
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_organization public.organizations%ROWTYPE;
+  v_inserted_id uuid;
+BEGIN
+  IF p_user_id IS NULL OR p_join_code !~ '^[0-9]{6}$' THEN
+    RETURN;
+  END IF;
+
+  SELECT organizations.*
+  INTO v_organization
+  FROM public.organizations AS organizations
+  WHERE organizations.join_code = p_join_code;
+
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(
+      'lets-assist-org-membership:' || v_organization.id::text,
+      0
+    )
+  );
+
+  -- Revalidate after the shared lock: the code may have changed while waiting.
+  SELECT organizations.* INTO v_organization
+  FROM public.organizations AS organizations
+  WHERE organizations.id = v_organization.id
+    AND organizations.join_code = p_join_code
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+
+  DELETE FROM public.organization_autojoin_suppressions AS suppressions
+  WHERE suppressions.organization_id = v_organization.id
+    AND suppressions.user_id = p_user_id;
+
+  INSERT INTO public.organization_members (
+    organization_id,
+    user_id,
+    role,
+    joined_at
+  )
+  VALUES (v_organization.id, p_user_id, 'member', now())
+  ON CONFLICT ON CONSTRAINT organization_members_organization_id_user_id_key
+    DO NOTHING
+  RETURNING id INTO v_inserted_id;
+
+  organization_id := v_organization.id;
+  organization_username := v_organization.username;
+  join_status := CASE WHEN v_inserted_id IS NULL THEN 'already_member' ELSE 'joined' END;
+  RETURN NEXT;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.join_organization_with_code(uuid, text)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.join_organization_with_code(uuid, text)
+  TO service_role;
 
 COMMIT;

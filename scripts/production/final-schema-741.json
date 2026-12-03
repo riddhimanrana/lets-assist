@@ -3945,7 +3945,7 @@
     },
     {
       "identity": "function:public.accept_organization_invitation(p_user_id uuid, p_token uuid)",
-      "digest": "053163792b87b6ec256e3c8b29c7d955"
+      "digest": "08090ad92093071f9df579ab68100ff6"
     },
     {
       "identity": "function:public.accept_organization_invitations_on_join()",
@@ -4413,7 +4413,7 @@
     },
     {
       "identity": "function:public.join_organization_with_code(p_user_id uuid, p_join_code text)",
-      "digest": "c6eb54ad6e1fea5eafa3d94b0d6ccfc5"
+      "digest": "2449f89d2300993eb4c003250134dd1a"
     },
     {
       "identity": "function:public.link_guest_attendance_account(p_anonymous_id uuid, p_user_id uuid, p_token text)",

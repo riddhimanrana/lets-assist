@@ -1491,5 +1491,5 @@ export const migrationDigests = {
   "20261020031605_project_calendar_deletion_fence.sql":
     "33f971e40a211fa12a4adb1249f0605cb857fc71545d33e53c168da4f5af0c26",
   "20261203224247_require_active_organization_integration_access.sql":
-    "21ec37f5721826fe7f983f5470a8fe20f01d3f38a4f29975f822f56a0941b29c",
+    "b06ca72431ebe87eeef426884c1e036c04dda8f9a1e0c7158ab5766c1c125527",
 };

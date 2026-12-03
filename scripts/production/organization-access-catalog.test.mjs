@@ -17,7 +17,7 @@ const manifest = (count) =>
     readFileSync(new URL(`./final-schema-${count}.json`, import.meta.url)),
   );
 
-test("organization release pins only the four replayed schema changes", () => {
+test("organization release pins only the five replayed schema changes", () => {
   const before = new Map(
     manifest(740).objects.map((row) => [row.identity, row.digest]),
   );
@@ -30,6 +30,7 @@ test("organization release pins only the four replayed schema changes", () => {
     [
       "function:public.accept_organization_invitation(p_user_id uuid, p_token uuid)",
       "function:public.accept_organization_invitations_on_join()",
+      "function:public.join_organization_with_code(p_user_id uuid, p_join_code text)",
       "relation:public.organization_calendar_events",
       "relation:public.organization_invitations",
     ],
