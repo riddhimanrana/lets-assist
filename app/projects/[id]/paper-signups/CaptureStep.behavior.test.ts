@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 for (const [scenario, description] of [
+  ["automatic", "selecting photos starts one scan without another click"],
   ["before-hydration", "saved scan controls wait for their click handlers"],
   [
     "oneTime-alias",

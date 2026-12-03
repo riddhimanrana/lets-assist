@@ -52,7 +52,6 @@ function open(options: {
   initialMode?: "scan" | "manual";
   initialSlotId?: string | null;
   initialBatch?: PaperScanBatchView | null;
-  projectStatus?: string;
 }) {
   capture = null;
   slotStep = null;
@@ -61,7 +60,6 @@ function open(options: {
       projectId="fictional-project"
       projectTitle="Fictional project"
       projectTimezone="UTC"
-      projectStatus={options.projectStatus ?? "completed"}
       publishedState={{}}
       slotOptions={options.slotOptions}
       initialBatch={options.initialBatch ?? null}
@@ -156,19 +154,6 @@ const review = open({
 assert.ok(review.markup.includes("Review step"));
 assert.equal(review.markup.includes("Photo capture step"), false);
 
-// The page says what the tool does and what an unfinished event means.
+// Keep the scan entry focused on the sheet.
 assert.ok(single.markup.includes("Paper attendance"));
-assert.ok(
-  single.markup.includes(
-    "Photograph the completed sheets or enter attendance by hand. Nothing is saved until you have checked it.",
-  ),
-);
 assert.equal(single.markup.includes("hasn&#x27;t finished yet"), false);
-const upcoming = open({ slotOptions: [morning], projectStatus: "upcoming" });
-assert.ok(upcoming.markup.includes("This event hasn&#x27;t finished yet"));
-assert.ok(
-  upcoming.markup.includes(
-    "hours can only be published once the session is over",
-  ),
-);
-assert.ok(upcoming.markup.includes("Photo capture step"));

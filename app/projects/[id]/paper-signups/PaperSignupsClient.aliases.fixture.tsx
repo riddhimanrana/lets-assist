@@ -59,7 +59,6 @@ for (const slot of [
           projectId="fictional-project"
           projectTitle="Fictional project"
           projectTimezone="UTC"
-          projectStatus="completed"
           publishedState={{ [slot.publishKey]: true }}
           slotOptions={[
             {

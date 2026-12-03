@@ -209,6 +209,10 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
         configurable: true,
       });
     });
+    await page.getByText("More options", { exact: true }).click();
+    await page
+      .getByRole("checkbox", { name: "Collect pages before scanning" })
+      .check();
     await page.locator("input[type=file]:not([capture])").setInputFiles({
       name: "fictional-sheet.png",
       mimeType: "image/png",
@@ -224,8 +228,8 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     ).toBeEnabled();
     await page.getByRole("button", { name: "Remove page 1" }).click();
     await expect(
-      page.getByRole("button", { name: "Scan sheet" }),
-    ).toBeDisabled();
+      page.getByRole("button", { name: "Scan 1 photo" }),
+    ).toHaveCount(0);
     await page.reload();
     await expect(
       page.getByRole("button", { name: "Retry scan", exact: true }),
@@ -252,20 +256,17 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       } else {
         // One session leaves nothing to choose, so scanning opens on the photos.
         await expect(
-          page.getByText("Photograph the sheets", { exact: true }),
+          page.getByText("Scan your attendance sheet", { exact: true }),
         ).toBeVisible();
         await expect(page.getByRole("radio")).toHaveCount(0);
         await expect(
-          page.getByRole("button", { name: "Scan sheet", exact: true }),
-        ).toBeDisabled();
-        await page
-          .getByRole("button", { name: "Change session", exact: true })
-          .click();
-        await expect(page.getByRole("radio").first()).toBeChecked();
-        await expect(
-          page.getByRole("button", { name: "Continue to photos", exact: true }),
+          page.getByRole("button", { name: "Choose photos" }),
         ).toBeEnabled();
+        await expect(
+          page.getByRole("button", { name: "Change session" }),
+        ).toHaveCount(0);
       }
+      await page.getByText("Other attendance sheets", { exact: true }).click();
       await expect(
         page.getByRole("link", { name: /Resume scanned sheets/ }).first(),
       ).toBeVisible();
@@ -429,7 +430,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       `/projects/${projectId}/paper-signups?sheet=${printedSheetId}`,
     );
     await expect(
-      page.getByText("Photograph the sheets", { exact: true }),
+      page.getByText("Scan your attendance sheet", { exact: true }),
     ).toBeVisible();
     await expect(page.getByText(/^Main session · /)).toBeVisible();
 

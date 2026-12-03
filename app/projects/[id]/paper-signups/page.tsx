@@ -19,7 +19,7 @@ import {
   getPublishStateKey,
   getScheduleIdAliases,
 } from "@/lib/projects/hours-publish-key";
-import { getMultiDaySlotDisplayName, getProjectStatus } from "@/utils/project";
+import { getMultiDaySlotDisplayName } from "@/utils/project";
 import type { Project } from "@/types";
 
 import {
@@ -214,7 +214,7 @@ export default async function PaperSignupsPage({
   const activeWindow = openBatch
     ? getAttendanceScheduleWindow(project, openBatch.scheduleId)
     : null;
-  const projectStatus = getProjectStatus(project);
+
   const publishedState = (project.published ?? {}) as Record<string, boolean>;
 
   return (
@@ -226,7 +226,6 @@ export default async function PaperSignupsPage({
         projectId={projectId}
         projectTitle={project.title}
         projectTimezone={project.project_timezone || "America/Los_Angeles"}
-        projectStatus={projectStatus}
         publishedState={publishedState}
         slotOptions={slotOptions}
         initialBatch={openBatch}
@@ -237,144 +236,185 @@ export default async function PaperSignupsPage({
             : null
         }
       />
-      <nav
-        aria-label="Saved attendance batches"
-        className="container mx-auto grid max-w-6xl items-start gap-4 px-4 pb-8 sm:grid-cols-2 sm:px-6"
-      >
-        {(
-          [
-            {
-              title: "Unfinished attendance drafts",
-              list: drafts,
-              cursor: "draftsBefore",
-              action: "Resume",
-            },
-            {
-              title: "Saved attendance history",
-              list: history,
-              cursor: "historyBefore",
-              action: "Open",
-            },
-          ] as const
-        ).map(({ title, list, cursor, action }) => (
-          <Card key={cursor} className="gap-0 py-0">
-            <details open={cursor === "draftsBefore" || list.hasCursor}>
-              <summary className="flex items-center gap-2 px-4 py-3 text-sm font-medium">
-                {title}
-                {list.rows.length > 0 ? (
-                  <Badge variant="secondary">{list.rows.length}</Badge>
-                ) : null}
-              </summary>
-              <div className="border-t px-2 py-2">
-                {list.rows.length === 0 ? (
-                  <p className="text-muted-foreground px-2 py-2 text-sm">
-                    No {list.hasCursor ? "older " : ""}
-                    {cursor === "draftsBefore"
-                      ? "unfinished drafts"
-                      : "saved history"}
-                    .
-                  </p>
-                ) : (
-                  <ul className="grid gap-0.5">
-                    {list.rows.map((draft) => (
-                      <li key={draft.id}>
-                        <Link
-                          className="hover:bg-muted focus-visible:ring-ring/50 aria-[current=page]:bg-muted flex items-center justify-between gap-3 rounded-md px-2 py-2 text-sm outline-none focus-visible:ring-[3px]"
-                          aria-current={
-                            draft.id === openBatch?.id ? "page" : undefined
-                          }
-                          href={batchHistoryHref(projectId, queryParams, {
-                            batch: draft.id,
-                          })}
-                        >
-                          <span className="grid min-w-0 gap-0.5">
-                            <span className="truncate font-medium">
-                              {action}{" "}
-                              {draft.input_method === "manual"
-                                ? "manual attendance"
-                                : "scanned sheets"}
-                              :{" "}
-                              {slotOptions.find((slot) =>
-                                slot.aliases?.includes(draft.schedule_id),
-                              )?.label ?? draft.schedule_id}
-                            </span>
-                            <span className="text-muted-foreground text-xs">
-                              {new Date(draft.created_at).toLocaleString(
-                                "en-US",
-                                {
-                                  timeZone:
-                                    project.project_timezone ||
-                                    "America/Los_Angeles",
-                                  dateStyle: "medium",
-                                  timeStyle: "short",
-                                },
-                              )}
-                            </span>
-                          </span>
-                          <Badge
-                            variant={
-                              draft.status === "failed"
-                                ? "destructive"
-                                : draft.status === "review"
-                                  ? "warning"
-                                  : draft.status === "extracting"
-                                    ? "info"
-                                    : draft.status === "draft"
-                                      ? "outline"
-                                      : "success"
-                            }
-                          >
-                            {draft.status === "failed"
-                              ? "Scan needs retry"
-                              : draft.status === "extracting"
-                                ? "Scan in progress"
-                                : draft.status === "review"
-                                  ? "Needs review"
-                                  : draft.status === "draft"
-                                    ? "Draft"
-                                    : "Saved"}
-                          </Badge>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {list.hasCursor || list.nextCursor ? (
-                  <div className="flex gap-1 px-0 pt-1">
-                    {list.hasCursor && (
-                      <Link
-                        className={buttonVariants({
-                          variant: "ghost",
-                          size: "sm",
-                        })}
-                        href={batchHistoryHref(projectId, queryParams, {
-                          [cursor]: null,
-                        })}
-                      >
-                        Newest{" "}
-                        {cursor === "draftsBefore" ? "drafts" : "history"}
-                      </Link>
-                    )}
-                    {list.nextCursor && (
-                      <Link
-                        className={buttonVariants({
-                          variant: "ghost",
-                          size: "sm",
-                        })}
-                        href={batchHistoryHref(projectId, queryParams, {
-                          [cursor]: list.nextCursor,
-                        })}
-                      >
-                        Older {cursor === "draftsBefore" ? "drafts" : "history"}
-                      </Link>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            </details>
-          </Card>
-        ))}
-      </nav>
+      {(openBatch ||
+        drafts.rows.length > 0 ||
+        history.rows.length > 0 ||
+        drafts.hasCursor ||
+        history.hasCursor) && (
+        <nav
+          aria-label="Saved attendance batches"
+          className="container mx-auto max-w-6xl px-4 pb-8 sm:px-6"
+        >
+          <details open={drafts.hasCursor || history.hasCursor}>
+            <summary className="cursor-pointer rounded text-sm text-muted-foreground">
+              Other attendance sheets
+            </summary>
+            <div className="mt-3 grid gap-3">
+              {openBatch && (
+                <Link
+                  className={buttonVariants({
+                    variant: "outline",
+                    size: "sm",
+                    className: "w-fit",
+                  })}
+                  href={batchHistoryHref(projectId, {}, { mode: "scan" })}
+                >
+                  Scan another sheet
+                </Link>
+              )}
+              {(
+                [
+                  {
+                    title: "Unfinished attendance drafts",
+                    list: {
+                      ...drafts,
+                      rows: drafts.rows.filter(
+                        (item) => item.id !== openBatch?.id,
+                      ),
+                    },
+                    cursor: "draftsBefore",
+                    action: "Resume",
+                  },
+                  {
+                    title: "Saved attendance history",
+                    list: {
+                      ...history,
+                      rows: history.rows.filter(
+                        (item) => item.id !== openBatch?.id,
+                      ),
+                    },
+                    cursor: "historyBefore",
+                    action: "Open",
+                  },
+                ] as const
+              )
+                .filter(
+                  ({ list }) =>
+                    list.rows.length || list.nextCursor || list.hasCursor,
+                )
+                .map(({ title, list, cursor, action }) => (
+                  <Card key={cursor} className="gap-0 py-0">
+                    <h2 className="flex items-center gap-2 px-4 py-3 text-sm font-medium">
+                      {title}
+                      {list.rows.length > 0 ? (
+                        <Badge variant="secondary">{list.rows.length}</Badge>
+                      ) : null}
+                    </h2>
+                    <div className="border-t px-2 py-2">
+                      {list.rows.length === 0 ? (
+                        <p className="text-muted-foreground px-2 py-2 text-sm">
+                          No {list.hasCursor ? "older " : ""}
+                          {cursor === "draftsBefore"
+                            ? "unfinished drafts"
+                            : "saved history"}
+                          .
+                        </p>
+                      ) : (
+                        <ul className="grid gap-0.5">
+                          {list.rows.map((draft) => (
+                            <li key={draft.id}>
+                              <Link
+                                className="hover:bg-muted focus-visible:ring-ring/50 aria-[current=page]:bg-muted flex items-center justify-between gap-3 rounded-md px-2 py-2 text-sm outline-none focus-visible:ring-[3px]"
+                                aria-current={
+                                  draft.id === openBatch?.id
+                                    ? "page"
+                                    : undefined
+                                }
+                                href={batchHistoryHref(projectId, queryParams, {
+                                  batch: draft.id,
+                                })}
+                              >
+                                <span className="grid min-w-0 gap-0.5">
+                                  <span className="truncate font-medium">
+                                    {action}{" "}
+                                    {draft.input_method === "manual"
+                                      ? "manual attendance"
+                                      : "scanned sheets"}
+                                    :{" "}
+                                    {slotOptions.find((slot) =>
+                                      slot.aliases?.includes(draft.schedule_id),
+                                    )?.label ?? draft.schedule_id}
+                                  </span>
+                                  <span className="text-muted-foreground text-xs">
+                                    {new Date(draft.created_at).toLocaleString(
+                                      "en-US",
+                                      {
+                                        timeZone:
+                                          project.project_timezone ||
+                                          "America/Los_Angeles",
+                                        dateStyle: "medium",
+                                        timeStyle: "short",
+                                      },
+                                    )}
+                                  </span>
+                                </span>
+                                <Badge
+                                  variant={
+                                    draft.status === "failed"
+                                      ? "destructive"
+                                      : draft.status === "review"
+                                        ? "warning"
+                                        : draft.status === "extracting"
+                                          ? "info"
+                                          : draft.status === "draft"
+                                            ? "outline"
+                                            : "success"
+                                  }
+                                >
+                                  {draft.status === "failed"
+                                    ? "Scan needs retry"
+                                    : draft.status === "extracting"
+                                      ? "Scan in progress"
+                                      : draft.status === "review"
+                                        ? "Needs review"
+                                        : draft.status === "draft"
+                                          ? "Draft"
+                                          : "Saved"}
+                                </Badge>
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {list.hasCursor || list.nextCursor ? (
+                        <div className="flex gap-1 px-0 pt-1">
+                          {list.hasCursor && (
+                            <Link
+                              className={buttonVariants({
+                                variant: "ghost",
+                                size: "sm",
+                              })}
+                              href={batchHistoryHref(projectId, queryParams, {
+                                [cursor]: null,
+                              })}
+                            >
+                              Newest{" "}
+                              {cursor === "draftsBefore" ? "drafts" : "history"}
+                            </Link>
+                          )}
+                          {list.nextCursor && (
+                            <Link
+                              className={buttonVariants({
+                                variant: "ghost",
+                                size: "sm",
+                              })}
+                              href={batchHistoryHref(projectId, queryParams, {
+                                [cursor]: list.nextCursor,
+                              })}
+                            >
+                              Older{" "}
+                              {cursor === "draftsBefore" ? "drafts" : "history"}
+                            </Link>
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  </Card>
+                ))}
+            </div>
+          </details>
+        </nav>
+      )}
     </>
   );
 }

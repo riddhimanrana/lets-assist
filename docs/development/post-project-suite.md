@@ -25,9 +25,9 @@ The existing `/projects/[id]/paper-signups` route remains the review workspace.
   opens `/projects/[id]/paper-signups?sheet=<id>` on the photo step for that
   session. The code and the link identify a snapshot. They grant no access and
   are checked against the current project and session.
-- One capture accepts up to 30 photos. The browser reads them, in order, as
+- Selecting photos starts the scan. To take several photos separately before sending them, select **More options → Collect pages before scanning**. One capture accepts up to 30 photos. The browser reads them, in order, as
   consecutive scans of at most 10 photos (the batch table's limit); the first
-  opens for review and the rest wait under Unfinished attendance drafts.
+  opens for review and the others are available under **Other attendance sheets**.
 - Scanning stages the original extraction and source-photo reference. The
   stronger vision model reads each page first, four pages at a time, because a
   handwritten time credited to the wrong line is hard for a coordinator to

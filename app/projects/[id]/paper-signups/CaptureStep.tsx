@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ArrowLeft, ScanText } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ScanText } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import {
 import { useHydrated } from "@/hooks/useHydrated";
 
 import { createPaperScanBatch, queueOrphanedPaperScanUploads } from "./actions";
+import { CaptureOptions } from "./CaptureOptions";
 import { CapturePhotoGrid, type PendingPhoto } from "./CapturePhotoGrid";
 import { paperScanSlotMatches } from "./slot-match";
 import {
@@ -49,7 +50,9 @@ interface CaptureStepProps {
   projectId: string;
   slot: PaperScanSlotOption;
   existingBatch: PaperScanBatchView | null;
-  onBack: () => void;
+  onBack?: () => void;
+  onManual?: () => void;
+  openingManual?: boolean;
   onUseNewPhotos: () => void;
   onExtracted: (batch: PaperScanBatchView) => void;
 }
@@ -72,18 +75,22 @@ export function CaptureStep({
   slot,
   existingBatch,
   onBack,
+  onManual,
+  openingManual = false,
   onUseNewPhotos,
   onExtracted,
 }: CaptureStepProps) {
   const hydrated = useHydrated();
   const [photos, setPhotos] = useState<PendingPhoto[]>([]);
+  const [collectPages, setCollectPages] = useState(false);
+  const scanInFlight = useRef(false);
   const [phase, setPhase] = useState<Phase>({ kind: "collecting" });
   const [pendingCleanup, setPendingCleanup] = useState<PendingCleanup | null>(
     null,
   );
   const [cleanupBusy, setCleanupBusy] = useState(false);
   const busy = phase.kind !== "collecting" || cleanupBusy;
-  const controlsDisabled = !hydrated || busy;
+  const controlsDisabled = !hydrated || busy || openingManual;
   const retryBatch =
     existingBatch &&
     paperScanSlotMatches(slot, existingBatch.scheduleId) &&
@@ -182,22 +189,23 @@ export function CaptureStep({
   };
 
   const addFiles = (files: File[]) => {
-    setPhotos((current) => {
-      const existing = new Set(current.map((photo) => photo.key));
-      const additions = files
-        .filter((file) => !existing.has(photoKey(file)))
-        .slice(0, PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE - current.length)
-        .map((file) => ({
-          key: photoKey(file),
-          file,
-        }));
-      if (current.length + files.length > PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE) {
+    if (controlsDisabled || pendingCleanup || scanInFlight.current) return;
+    const seen = new Set(photos.map((photo) => photo.key));
+    const next = [...photos];
+    for (const file of files) {
+      const key = photoKey(file);
+      if (seen.has(key)) continue;
+      if (next.length === PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE) {
         toast.warning(
           `Up to ${PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE} photos at a time.`,
         );
+        break;
       }
-      return [...current, ...additions];
-    });
+      seen.add(key);
+      next.push({ key, file });
+    }
+    setPhotos(next);
+    if (!collectPages) return scan(next);
   };
 
   const removePhoto = (key: string) => {
@@ -381,7 +389,7 @@ export function CaptureStep({
     }
   };
 
-  const scan = async () => {
+  const readPhotos = async (selected: PendingPhoto[]) => {
     if (retryBatch) {
       const result = await scanRound([], { index: 0, count: 1 });
       if (!result) return;
@@ -390,10 +398,10 @@ export function CaptureStep({
       onExtracted(result.batch);
       return;
     }
-    if (photos.length === 0) return;
+    if (selected.length === 0) return;
     // A capture larger than one scan is read as several scans, in order.
     const rounds = splitIntoRounds(
-      photos.map((photo) => photo.file),
+      selected.map((photo) => photo.file),
       PAPER_SCAN_MAX_IMAGES,
     );
     const done: Array<{ batch: PaperScanBatchView; finished: FinishedRound }> =
@@ -406,7 +414,7 @@ export function CaptureStep({
       if (!result) {
         // Scans already read stay saved; open the first and say what is left.
         if (done.length > 0) {
-          const skipped = photos.length - index * PAPER_SCAN_MAX_IMAGES;
+          const skipped = selected.length - index * PAPER_SCAN_MAX_IMAGES;
           toast.warning(
             `${roundPhotoRange(index, PAPER_SCAN_MAX_IMAGES, skipped)} were not read. Scan ${skipped === 1 ? "it" : "them"} again after reviewing.`,
           );
@@ -423,6 +431,16 @@ export function CaptureStep({
     )
       toast.success(roundsSummary(finished));
     onExtracted(done[0].batch);
+  };
+
+  const scan = async (selected: PendingPhoto[]) => {
+    if (scanInFlight.current) return;
+    scanInFlight.current = true;
+    try {
+      await readPhotos(selected);
+    } finally {
+      scanInFlight.current = false;
+    }
   };
 
   if (existingBatch?.status === "extracting") {
@@ -457,12 +475,12 @@ export function CaptureStep({
     <Card>
       <CardHeader>
         <CardTitle>
-          {retryBatch ? "Retry saved scan" : "Photograph the sheets"}
+          {retryBatch ? "Retry saved scan" : "Scan your attendance sheet"}
         </CardTitle>
         <CardDescription>
           {retryBatch
             ? `${slot.label} · Your ${retryBatch.imageCount} uploaded photo${retryBatch.imageCount === 1 ? " is" : "s are"} saved. Retry reading them without uploading again.`
-            : `${slot.label} · Lay each page flat, fill the frame, and avoid shadows. Add up to ${PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE} pages, then scan. Every ${PAPER_SCAN_MAX_IMAGES} pages are read and reviewed as one scan.`}
+            : `${slot.label} · Choose a clear photo of each page. We’ll read the names and calculate hours from the times on the sheet.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -500,13 +518,14 @@ export function CaptureStep({
           <PaperScanCameraInput
             disabled={
               controlsDisabled ||
+              pendingCleanup !== null ||
               photos.length >= PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE
             }
             onFiles={addFiles}
           />
         )}
 
-        {photos.length > 0 && (
+        {photos.length > 0 && !busy && (
           <CapturePhotoGrid
             photos={photos}
             busy={controlsDisabled}
@@ -516,7 +535,7 @@ export function CaptureStep({
         )}
 
         {busy && (
-          <div className="space-y-2">
+          <div role="status" className="space-y-2">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Spinner className="size-4" />
               {phase.kind === "compressing" &&
@@ -524,7 +543,7 @@ export function CaptureStep({
               {phase.kind === "uploading" &&
                 `Uploading photo ${phase.index + 1} of ${phase.total}${phase.roundLabel}…`}
               {phase.kind === "scanning" &&
-                `Reading the sheets${phase.roundLabel}. This takes about 20 seconds a page…`}
+                `Reading names and times${phase.roundLabel}…`}
             </div>
             {(phase.kind === "compressing" || phase.kind === "uploading") && (
               <Progress
@@ -536,26 +555,32 @@ export function CaptureStep({
           </div>
         )}
       </CardContent>
-      <CardFooter className="flex flex-col gap-2 sm:flex-row sm:justify-between">
-        <Button variant="ghost" onClick={onBack} disabled={controlsDisabled}>
-          <ArrowLeft data-icon="inline-start" aria-hidden="true" />
-          Change session
-        </Button>
-        <Button
-          onClick={scan}
-          disabled={
-            controlsDisabled ||
-            (!retryBatch && (pendingCleanup !== null || photos.length === 0))
-          }
-          className="w-full sm:w-auto"
-        >
-          <ScanText data-icon="inline-start" aria-hidden="true" />
-          {retryBatch
-            ? "Retry scan"
-            : photos.length > 0
-              ? `Scan ${photos.length} photo${photos.length === 1 ? "" : "s"}`
-              : "Scan sheet"}
-        </Button>
+      <CardFooter className="flex flex-col items-start gap-3">
+        {(retryBatch || (photos.length > 0 && !busy)) && (
+          <Button
+            onClick={() => scan(photos)}
+            disabled={
+              controlsDisabled || (!retryBatch && pendingCleanup !== null)
+            }
+            className="w-full sm:w-auto"
+          >
+            <ScanText data-icon="inline-start" aria-hidden="true" />
+            {retryBatch
+              ? "Retry scan"
+              : `Scan ${photos.length} photo${photos.length === 1 ? "" : "s"}`}
+          </Button>
+        )}
+        {!busy && (
+          <CaptureOptions
+            allowCollect={!retryBatch}
+            collectPages={collectPages}
+            setCollectPages={setCollectPages}
+            disabled={controlsDisabled}
+            hasPhotos={photos.length > 0}
+            onBack={onBack}
+            onManual={onManual}
+          />
+        )}
       </CardFooter>
     </Card>
   );

@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, FileWarning } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -103,7 +103,6 @@ interface PaperSignupsClientProps {
   projectId: string;
   projectTitle: string;
   projectTimezone: string;
-  projectStatus: string;
   publishedState: Record<string, boolean>;
   slotOptions: PaperScanSlotOption[];
   initialBatch: PaperScanBatchView | null;
@@ -120,7 +119,6 @@ export function PaperSignupsClient({
   projectId,
   projectTitle,
   projectTimezone,
-  projectStatus,
   publishedState,
   slotOptions,
   initialBatch,
@@ -264,19 +262,7 @@ export function PaperSignupsClient({
           />
         }
         title="Paper attendance"
-        description="Photograph the completed sheets or enter attendance by hand. Nothing is saved until you have checked it."
       />
-
-      {projectStatus !== "completed" && step !== "done" && (
-        <Alert variant="info">
-          <FileWarning aria-hidden="true" />
-          <AlertTitle>This event hasn&apos;t finished yet</AlertTitle>
-          <AlertDescription>
-            Sheets are usually scanned after the event ends. You can still scan
-            now, but hours can only be published once the session is over.
-          </AlertDescription>
-        </Alert>
-      )}
 
       {step === "slot" && (
         <div className="space-y-3">
@@ -310,7 +296,9 @@ export function PaperSignupsClient({
           projectId={projectId}
           slot={selectedSlot}
           existingBatch={batch}
-          onBack={() => setStep("slot")}
+          onBack={slotOptions.length > 1 ? () => setStep("slot") : undefined}
+          onManual={!batch ? startManual : undefined}
+          openingManual={starting}
           onUseNewPhotos={() => setBatch(null)}
           onExtracted={openReview}
         />
@@ -353,51 +341,57 @@ export function PaperSignupsClient({
               Attendance saved
             </CardTitle>
             <CardDescription>
-              Next, publish the hours. Publishing awards the hours and emails
-              each volunteer their certificate.
+              {commitSummary.rosterOnly > 0
+                ? `${commitSummary.rosterOnly} ${commitSummary.rosterOnly === 1 ? "person was" : "people were"} saved without hours. You can match them to a signup later.`
+                : "Your attendance is recorded. You can see the session’s hours on the Hours page."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <ul className="space-y-1 text-sm">
-              <li>
-                <strong>{commitSummary.created}</strong> new attendance records
-                created
-              </li>
-              <li>
-                <strong>{commitSummary.updated}</strong> existing signups marked
-                attended
-              </li>
-              <li>
-                <strong>{commitSummary.rosterOnly}</strong> roster-only entries
-                (no email)
-              </li>
-              {!!commitSummary.reconciled && (
+            <details>
+              <summary className="cursor-pointer text-sm text-muted-foreground">
+                Save details
+              </summary>
+              <ul className="mt-2 space-y-1 text-sm">
                 <li>
-                  <strong>{commitSummary.reconciled}</strong> saved roster
-                  entries matched to existing attendance. No additional hours
-                  awarded.
+                  <strong>{commitSummary.created}</strong> new attendance
+                  records created
                 </li>
-              )}
-              {commitSummary.overCapacity > 0 && (
                 <li>
-                  <strong>{commitSummary.overCapacity}</strong> recorded over
-                  the slot capacity
+                  <strong>{commitSummary.updated}</strong> existing signups
+                  marked attended
                 </li>
-              )}
-              {commitSummary.notificationsQueued > 0 && (
                 <li>
-                  <strong>{commitSummary.notificationsQueued}</strong>{" "}
-                  attendance notifications queued
+                  <strong>{commitSummary.rosterOnly}</strong> roster-only
+                  entries (no email)
                 </li>
-              )}
-              {commitSummary.certificatesIssued > 0 && (
-                <li>
-                  <strong>{commitSummary.certificatesIssued}</strong>{" "}
-                  certificates issued (this session&apos;s hours were already
-                  published)
-                </li>
-              )}
-            </ul>
+                {!!commitSummary.reconciled && (
+                  <li>
+                    <strong>{commitSummary.reconciled}</strong> saved roster
+                    entries matched to existing attendance. No additional hours
+                    awarded.
+                  </li>
+                )}
+                {commitSummary.overCapacity > 0 && (
+                  <li>
+                    <strong>{commitSummary.overCapacity}</strong> recorded over
+                    the slot capacity
+                  </li>
+                )}
+                {commitSummary.notificationsQueued > 0 && (
+                  <li>
+                    <strong>{commitSummary.notificationsQueued}</strong>{" "}
+                    attendance notifications queued
+                  </li>
+                )}
+                {commitSummary.certificatesIssued > 0 && (
+                  <li>
+                    <strong>{commitSummary.certificatesIssued}</strong>{" "}
+                    certificates issued (this session&apos;s hours were already
+                    published)
+                  </li>
+                )}
+              </ul>
+            </details>
             {commitSummary.certificateErrors.length > 0 && (
               <Alert variant="destructive">
                 <AlertTitle>
@@ -445,9 +439,7 @@ export function PaperSignupsClient({
             )}
             <div className="flex flex-col gap-2 pt-2 sm:flex-row">
               <Button asChild>
-                <Link href={`/projects/${projectId}/hours`}>
-                  Review &amp; publish hours
-                </Link>
+                <Link href={`/projects/${projectId}/hours`}>View hours</Link>
               </Button>
               <Button
                 variant="outline"
