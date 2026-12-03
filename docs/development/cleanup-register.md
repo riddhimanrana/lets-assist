@@ -2,6 +2,8 @@
 
 ## Organization workflow audit, December 3, 2026
 
+- ORG-AUDIT-20261203-DEPENDENCY (P2), fixed locally. CI found GHSA-qm7q-q8h9-jg8q in the existing DOMPurify 3.4.17 override. Updated the override and lockfile to patched 3.4.18; all three independent dependency graphs pass with no advisories.
+
 - ORG-AUDIT-20261203-ACTIVE (P1), fixed locally. Invitation management and calendar-event reads accepted inactive memberships. The forward migration requires active membership, and invitation Server Actions require an active administrator. Four permission regressions failed before the repair and pass afterward.
 - ORG-AUDIT-20261203-ACCEPT (P1), fixed locally. Invitation cancellation or a failed acceptance write could leave staff access granted. Acceptance now locks the invitation and commits membership with the acceptance receipt. Database tests cover cancellation, concurrent accepts, replay, expiry, inactive members, and rollback. Joining as a regular member preserves a pending staff invitation.
 - ORG-AUDIT-20261203-ROLE (P2), fixed locally. A role update blocked by RLS could return success. The action validates the actor's active staff/admin role and requires the updated row to be returned.
