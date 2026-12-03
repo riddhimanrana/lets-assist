@@ -12,9 +12,8 @@ import {
 } from "@/lib/projects/paper-signup/review-state";
 import {
   sessionEndPatch,
-  sessionTrimPatch,
+  CLEAN_TIME_CONFIDENCE,
   triageReviewRow,
-  type ReviewBucket,
 } from "@/lib/projects/paper-signup/review-triage";
 import { rowLocation, type TriagedRow } from "./ReviewRows";
 import {
@@ -34,12 +33,22 @@ import type {
   PaperScanRowView,
 } from "./PaperSignupsClient";
 
-export type ReviewFilter = ReviewBucket | "all";
 const BULK_CHUNK = 30;
 
-/** How lines with time outside the session are confirmed. */
-export type OutsideTimeChoice =
-  { kind: "reason"; reason: string } | { kind: "trim" };
+export function hasExactSignup(row: PaperScanRowView) {
+  return (
+    Boolean(row.matchSignupId) &&
+    row.matchReasons.some((reason) =>
+      ["printed_roster", "exact_name", "exact_email"].includes(reason),
+    )
+  );
+}
+
+export function hasClearTimes(row: PaperScanRowView) {
+  return [row.fieldConfidence.timeIn, row.fieldConfidence.timeOut].every(
+    (confidence) => confidence !== null && confidence >= CLEAN_TIME_CONFIDENCE,
+  );
+}
 
 export function plural(count: number, word = "line") {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -85,8 +94,12 @@ export function useReviewBatch({
   const [images, setImages] = useState<
     Array<{ imageId: string; sequence: number; url: string }>
   >([]);
-  const [matchedNames, setMatchedNames] = useState(
-    () => new Map<string, string>(),
+  const [candidates, setCandidates] = useState<
+    Array<{ id: string; name: string; email: string | null }>
+  >([]);
+  const matchedNames = useMemo(
+    () => new Map(candidates.map(({ id, name }) => [id, name])),
+    [candidates],
   );
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{
@@ -94,7 +107,7 @@ export function useReviewBatch({
     done: number;
     total: number;
   } | null>(null);
-  const [dialog, setDialog] = useState<"confirm" | "time-out" | null>(null);
+  const [dialog, setDialog] = useState<"time-out" | null>(null);
   const [allowOverCapacity, setAllowOverCapacity] = useState(false);
   const commitAttempt = useRef<PaperCommitAttempt | null>(null);
   const [addKey, setAddKey] = useState(() => crypto.randomUUID());
@@ -104,40 +117,65 @@ export function useReviewBatch({
     const labels = new Map(
       rows.map((row) => [row.sheetRowNumber, rowLocation(row).line]),
     );
-    return rows.map((row) => ({
-      row,
-      triage: triageReviewRow(
-        row,
+    return rows.map((row) => {
+      const triage = triageReviewRow(
+        row.outcome === "failed" ? { ...row, reviewAcknowledged: false } : row,
         window,
         (number) => labels.get(number) ?? `row ${number}`,
-      ),
-    }));
+      );
+      if (
+        row.reviewAcknowledged &&
+        !row.identityConfirmed &&
+        triage.minutes !== null &&
+        triage.bucket === "attention"
+      ) {
+        // An explicit visit correction supersedes the scan's time confidence.
+        triage.issues = triage.issues.filter(
+          (issue) => issue.code !== "unclear_time",
+        );
+      }
+      // Stored OCR confidence describes the original scan. It cannot vouch for
+      // a later manual edit, a fuzzy contact match or a time with no reading.
+      if (triage.bucket === "clean") {
+        if (row.reviewRevision > 0 || !window || !hasClearTimes(row)) {
+          triage.issues.push({
+            code: "unclear_time",
+            label: "Check the visits before counting these hours.",
+          });
+        } else if (!hasExactSignup(row)) {
+          triage.issues.push({
+            code: "weak_match",
+            label: "Check which signup belongs to this volunteer.",
+          });
+        }
+        if (triage.issues.length) triage.bucket = "attention";
+      }
+      return { row, triage };
+    });
   }, [rows, window]);
-  const inBucket = (bucket: ReviewBucket) =>
-    triaged.filter((entry) => entry.triage.bucket === bucket);
-  const attention = inBucket("attention");
-  const clean = inBucket("clean");
-  const confirmed = inBucket("confirmed");
-  const saved = inBucket("saved");
-  const skipped = inBucket("skipped");
-  const [filter, setFilter] = useState<ReviewFilter>(() => {
-    const first = initialRows.map((row) => triageReviewRow(row, window).bucket);
-    return first.includes("attention")
-      ? "attention"
-      : first.includes("clean")
-        ? "clean"
-        : "all";
-  });
+  const attention = triaged.filter(
+    ({ triage }) =>
+      triage.bucket === "attention" ||
+      (triage.bucket === "clean" && triage.needsReason),
+  );
+  const clean = triaged.filter(
+    ({ triage }) => triage.bucket === "clean" && !triage.needsReason,
+  );
+  const confirmed = triaged.filter(
+    ({ triage }) => triage.bucket === "confirmed",
+  );
+  const ready = [...clean, ...confirmed];
   const missingTimeOut = triaged.filter(
     ({ row, triage }) =>
       (triage.bucket === "attention" || triage.bucket === "clean") &&
+      !row.outcomeDetail &&
       sessionEndPatch(row, window) !== null,
   );
   const assumedCount = clean.filter(
     ({ row }) => row.hints?.meridiemAssumed,
   ).length;
-  const newPeople = [...clean, ...confirmed].some(
-    ({ row }) => !row.matchSignupId,
+  const newPeople = confirmed.some(
+    ({ row }) => !row.matchSignupId && Boolean(row.email),
   );
 
   const clock = new Intl.DateTimeFormat("en-US", {
@@ -155,16 +193,22 @@ export function useReviewBatch({
     : "the session";
   const endLabel = window ? clock.format(window.endsAt) : "";
 
-  const reload = async (notifyError = true) => {
-    const result = await loadAttendanceReview({ projectId, batchId: batch.id });
+  const load = async () => {
+    const result = await loadAttendanceReview({
+      projectId,
+      batchId: batch.id,
+    }).catch(() => ({
+      error: "Could not refresh attendance. Try Refresh in Attendance details.",
+    }));
     if ("error" in result) {
-      if (notifyError) toast.error(result.error);
+      toast.error(result.error);
       return null;
     }
     setBatchStatus(result.status);
     setRows(result.rows ?? []);
-    return result.rows ?? [];
+    return result;
   };
+  const reload = async () => (await load())?.rows ?? null;
   useEffect(() => {
     let current = true;
     void loadAttendanceReview({ projectId, batchId: batch.id }).then(
@@ -183,14 +227,7 @@ export function useReviewBatch({
     void loadAttendanceCandidates({ projectId, batchId: batch.id }).then(
       (result) => {
         if (current && "candidates" in result)
-          setMatchedNames(
-            new Map(
-              (result.candidates ?? []).map((candidate) => [
-                candidate.id,
-                candidate.name,
-              ]),
-            ),
-          );
+          setCandidates(result.candidates ?? []);
       },
     );
     return () => {
@@ -200,8 +237,6 @@ export function useReviewBatch({
 
   /** Count only acknowledged writes, including those made before a batch closed. */
   const runBulk = async (label: string, updates: BulkRowUpdate[]) => {
-    if (!canEdit || busy || updates.length === 0) return null;
-    setBusy(true);
     setProgress({ label, done: 0, total: updates.length });
     let updated = 0;
     let error: string | undefined;
@@ -227,102 +262,65 @@ export function useReviewBatch({
       error =
         "The request was interrupted. Check the remaining lines before trying again.";
     } finally {
-      try {
-        if (!(await reload(false)))
-          error ??= "Refresh to see the latest attendance.";
-      } catch {
-        error ??= "Refresh to see the latest attendance.";
-      }
       setProgress(null);
-      setBusy(false);
     }
     return { updated, total: updates.length, error };
   };
 
-  /**
-   * Confirms every clean line. Lines with time outside the session either
-   * keep their written times with a reason on record, or are trimmed to the
-   * scheduled session so no one is credited beyond it.
-   */
-  const confirmClean = async (choice: OutsideTimeChoice) => {
-    const updates: BulkRowUpdate[] = [];
-    let leftOut = 0;
-    for (const { row, triage } of clean) {
-      const base = {
+  const answer = async (
+    row: PaperScanRowView,
+    patch: Parameters<typeof updatePaperScanRow>[0]["patch"],
+  ) => {
+    if (!canEdit || busy) return;
+    setBusy(true);
+    try {
+      const result = await updatePaperScanRow({
+        projectId,
+        batchId: batch.id,
         rowId: row.id,
-        expectedRevision: row.reviewRevision,
-        confirm: true,
-      };
-      if (!triage.needsReason) updates.push(base);
-      else if (choice.kind === "reason")
-        updates.push({ ...base, timeExceptionReason: choice.reason });
-      else {
-        const patch = sessionTrimPatch(row, window);
-        if (patch)
-          updates.push({
-            ...base,
-            attendanceIntervals: patch.attendanceIntervals,
-          });
-        else leftOut++;
-      }
-    }
-    const result = await runBulk("Confirming", updates);
-    setDialog(null);
-    const outside =
-      leftOut > 0
-        ? `${plural(leftOut)} had no time inside the session and ${leftOut === 1 ? "still needs" : "still need"} a look.`
-        : "";
-    if (!result) {
-      if (outside) {
-        toast.warning(outside);
-        setFilter("clean");
-      }
-      return;
-    }
-    const complete = result.updated === result.total && !result.error;
-    if (complete) {
-      toast.success(
-        [
-          `${plural(result.updated)} confirmed. Save them when you are ready.`,
-          outside,
-        ]
-          .filter(Boolean)
-          .join(" "),
-      );
-      setFilter(
-        leftOut ? "clean" : attention.length ? "attention" : "confirmed",
-      );
-    } else {
-      showPartialResult(result, "lines confirmed", outside);
-      setFilter("all");
+        patch: { ...patch, expectedRevision: row.reviewRevision },
+      });
+      if ("error" in result) toast.error(result.error);
+      await reload();
+    } catch {
+      toast.error("Refresh to check whether your answer was recorded.");
+    } finally {
+      setBusy(false);
     }
   };
 
   const fillTimeOut = async () => {
-    const result = await runBulk(
-      "Setting times out",
-      missingTimeOut.flatMap(({ row }) => {
-        const patch = sessionEndPatch(row, window);
-        return patch
-          ? [
-              {
-                rowId: row.id,
-                expectedRevision: row.reviewRevision,
-                attendanceIntervals: patch.attendanceIntervals,
-              },
-            ]
-          : [];
-      }),
-    );
-    setDialog(null);
-    if (!result) return;
-    if (result.updated === result.total && !result.error) {
-      toast.success(
-        `${result.updated === 1 ? "1 time out" : `${result.updated} times out`} set to ${endLabel}.`,
+    if (!canEdit || busy) return;
+    setBusy(true);
+    try {
+      const result = await runBulk(
+        "Setting times out",
+        missingTimeOut.flatMap(({ row }) => {
+          const patch = sessionEndPatch(row, window);
+          return patch
+            ? [
+                {
+                  rowId: row.id,
+                  expectedRevision: row.reviewRevision,
+                  attendanceIntervals: patch.attendanceIntervals,
+                },
+              ]
+            : [];
+        }),
       );
-    } else {
-      showPartialResult(result, `times out set to ${endLabel}`);
-      setFilter("all");
+      setDialog(null);
+      if (result.updated === result.total && !result.error) {
+        toast.success(
+          `${result.updated === 1 ? "1 time out" : `${result.updated} times out`} set to ${endLabel}.`,
+        );
+      } else {
+        showPartialResult(result, `times out set to ${endLabel}`);
+      }
+      await reload();
+    } catch {
+      toast.error("Refresh to check the updated times.");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -348,7 +346,13 @@ export function useReviewBatch({
   };
 
   const skip = async (row: PaperScanRowView, skipRow: boolean) => {
-    if (isFinalAttendanceRow(row) || hasPersistedAttendance(row)) return;
+    if (
+      !canEdit ||
+      busy ||
+      isFinalAttendanceRow(row) ||
+      hasPersistedAttendance(row)
+    )
+      return;
     setBusy(true);
     try {
       const result = await updatePaperScanRow({
@@ -368,13 +372,47 @@ export function useReviewBatch({
   };
 
   const commit = async () => {
-    if (!canEdit || busy || confirmed.length === 0) return;
+    if (!canEdit || busy || ready.length === 0) return;
     setBusy(true);
     try {
+      const revisions = new Map(
+        confirmed.map(({ row }) => [row.id, row.reviewRevision]),
+      );
+      if (clean.length) {
+        const result = await runBulk(
+          "Checking attendance",
+          clean.map(({ row }) => ({
+            rowId: row.id,
+            expectedRevision: row.reviewRevision,
+            confirm: true,
+          })),
+        );
+        if (result.error || result.updated !== result.total) {
+          showPartialResult(result, "lines confirmed");
+          await reload();
+          return;
+        }
+        for (const { row } of clean)
+          revisions.set(row.id, row.reviewRevision + 1);
+      }
+      const fresh = await load();
+      if (!fresh || fresh.status !== "review") return;
+      const selected = fresh.rows.filter(
+        (row) =>
+          row.outcome === "pending" &&
+          revisions.get(row.id) === row.reviewRevision &&
+          triageReviewRow(row, window).bucket === "confirmed",
+      );
+      if (selected.length !== revisions.size) {
+        toast.warning(
+          "Attendance changed. Check the updated review before saving.",
+        );
+        return;
+      }
       const attempt = nextPaperCommitAttempt(commitAttempt.current, {
         projectId,
         batchId: batch.id,
-        rows: confirmed.map(({ row }) => row),
+        rows: selected,
         allowOverCapacity,
       });
       commitAttempt.current = attempt;
@@ -387,14 +425,15 @@ export function useReviewBatch({
       });
       if ("error" in result) {
         toast.error(result.error);
+        await reload();
         return;
       }
       setSummary(result);
       commitAttempt.current = null;
-      const next = await reload();
+      const finished = await load();
       if (
-        next &&
-        next.every(
+        finished?.status === "committed" &&
+        finished.rows.every(
           (row) =>
             isFinalAttendanceRow(row) ||
             // Saved without hours: no email or signup match yet. The server
@@ -405,7 +444,6 @@ export function useReviewBatch({
         result.failed.length === 0
       )
         onCommitted(result);
-      else setFilter(result.failed.length > 0 ? "attention" : "saved");
     } catch {
       toast.error(
         "We couldn't confirm whether attendance was saved. Refresh before retrying.",
@@ -415,14 +453,6 @@ export function useReviewBatch({
     }
   };
 
-  const visible =
-    filter === "all"
-      ? triaged
-      : triaged.filter((entry) => entry.triage.bucket === filter);
-  const countFor = (id: ReviewFilter) =>
-    id === "all"
-      ? triaged.length
-      : triaged.filter((entry) => entry.triage.bucket === id).length;
   const unfinished = [...attention, ...clean, ...confirmed].map(
     ({ row }) => row,
   );
@@ -444,12 +474,9 @@ export function useReviewBatch({
     setAllowOverCapacity,
     summary,
     attention,
-    clean,
-    confirmed,
-    saved,
-    skipped,
-    filter,
-    setFilter,
+    ready,
+    candidates,
+    triaged,
     missingTimeOut,
     assumedCount,
     newPeople,
@@ -457,13 +484,12 @@ export function useReviewBatch({
     sessionLabel,
     endLabel,
     reload,
-    confirmClean,
+    answer,
     fillTimeOut,
     add,
     skip,
     commit,
-    visible,
-    countFor,
+    batchStatus,
     unfinished,
   };
 }

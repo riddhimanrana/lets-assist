@@ -440,11 +440,19 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
         .getByRole("list", { name: "Attendance lines", exact: true })
         .getByRole("listitem")
         .filter({ has: page.getByRole("heading", { name, exact: true }) });
-    // Each filter is a pressed button labelled with its count.
-    const lineFilter = (label: string, count: number) =>
-      page
-        .getByLabel("Filter attendance lines", { exact: true })
-        .getByRole("button", { name: new RegExp(`^${label}\\s*${count}$`) });
+    const savePerson = page.getByRole("button", {
+      name: "Save attendance for 1 person",
+      exact: true,
+    });
+    const activeReview = page.getByRole("region", {
+      name: "Attendance review",
+    });
+    const openDetails = async () => {
+      const details = page.getByTestId("attendance-details");
+      if ((await details.getAttribute("open")) === null) {
+        await details.locator(":scope > summary").click();
+      }
+    };
     await page.goto(`/projects/${projectId}/paper-signups?mode=manual`);
     const mainSession = page
       .getByRole("radiogroup", { name: "Session for this sheet" })
@@ -511,6 +519,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       .click();
     await expect(review).not.toBeVisible();
     stage = "S08_SAVE_ROWS";
+    await openDetails();
     // Ticking both confirmations in the editor confirms the line.
     await expect(reviewLine("Walk-in Fixture")).toContainText("Confirmed");
     await expect(reviewLine("Walk-in Fixture")).toContainText("2h");
@@ -537,9 +546,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await expect(reviewLine("Unresolved Fixture")).toContainText(
       "Needs a look",
     );
-    await page
-      .getByRole("button", { name: "Save 1 confirmed line", exact: true })
-      .click();
+    await savePerson.click();
     await expect
       .poll(async () => {
         const result = await admin
@@ -553,15 +560,12 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       .toBe(1);
     // Saving shows what was saved; the unresolved line keeps the batch open.
     await expect(reviewLine("Walk-in Fixture")).toContainText("Saved");
-    await expect(lineFilter("Saved", 1)).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(lineFilter("Needs a look", 1)).toBeVisible();
-
+    await expect(activeReview).toContainText("Unresolved Fixture");
     await page.reload();
-    await expect(reviewLine("Unresolved Fixture")).toBeVisible();
-    await expect(reviewLine("Walk-in Fixture")).toHaveCount(0);
+    await expect(activeReview).toContainText("Unresolved Fixture");
+    await expect(reviewLine("Walk-in Fixture")).toBeHidden();
+    await openDetails();
+    await expect(reviewLine("Walk-in Fixture")).toContainText("Saved");
     await expect(
       page.getByRole("button", {
         name: "Add missed row or walk-in",
@@ -693,6 +697,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     stage = "S11_ROSTER_RECONCILE";
     // A saved name-only entry remains authoritative while its review draft changes.
     await page.goto(`/projects/${projectId}/paper-signups`);
+    await openDetails();
     await page
       .getByRole("button", { name: "Add missed row or walk-in", exact: true })
       .click();
@@ -720,12 +725,9 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     });
     // Saved attendance stays included: its line never offers Skip.
     const skipRoster = rosterLine.getByRole("button", { name: /^Skip / });
-    // The review opened on the lines that need a look; confirmed ones are filed.
-    await lineFilter("Confirmed", 1).click();
+    await openDetails();
     await expect(rosterLine).toContainText("Confirmed");
-    await page
-      .getByRole("button", { name: "Save 1 confirmed line", exact: true })
-      .click();
+    await savePerson.click();
     await expect(
       rosterLine.getByText("Saved without hours", { exact: true }),
     ).toBeVisible();
@@ -802,6 +804,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       .click();
     await expect(rosterReview).not.toBeVisible();
     await page.reload();
+    await openDetails();
     await expect(rosterLine).toContainText("Needs a look");
     await expect(reviewRoster).toBeEnabled();
     await expect(skipRoster).toHaveCount(0);
@@ -910,12 +913,10 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       .getByRole("button", { name: "Save review", exact: true })
       .click();
     await expect(rosterReview).not.toBeVisible();
-    await lineFilter("Confirmed", 1).click();
+    await openDetails();
     await expect(rosterLine).toContainText("Confirmed");
     await expect(skipRoster).toHaveCount(0);
-    await page
-      .getByRole("button", { name: "Save 1 confirmed line", exact: true })
-      .click();
+    await savePerson.click();
     await expect
       .poll(async () => {
         const result = await admin
@@ -942,9 +943,9 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     expect(remainingRoster.data).toEqual([]);
     expect(await readAwardSnapshot()).toEqual(beforeReconciliation);
     await page.reload();
-    // The reloaded review opens on the unresolved line; saved lines are filed.
+    await openDetails();
     await expect(reviewLine("Unresolved Fixture")).toBeVisible();
-    await lineFilter("Saved", 2).click();
+
     await expect(
       rosterLine.getByText("Already recorded", { exact: true }),
     ).toBeVisible();

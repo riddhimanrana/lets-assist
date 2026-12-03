@@ -1,23 +1,20 @@
 "use client";
 
-import { StatStrip } from "@/components/layout/SettingsSection";
+import { ReviewQuestion } from "./ReviewQuestion";
+import { formatMinutes } from "@/lib/projects/paper-signup/review-triage";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
-import {
-  SegmentedControl,
-  SegmentedItem,
-} from "@/components/ui/segmented-control";
 import {
   describeAttendanceFailure,
   hasPersistedAttendance,
 } from "@/lib/projects/paper-signup/review-state";
 import { ReviewRowEditor } from "./ReviewRowEditor";
 import { ReviewCombine } from "./ReviewCombine";
-import { ConfirmCleanDialog, FillTimeOutDialog } from "./ReviewBulkDialogs";
+import { FillTimeOutDialog } from "./ReviewBulkDialogs";
 import { ReviewRows, rowLocation } from "./ReviewRows";
-import { plural, useReviewBatch, type ReviewFilter } from "./useReviewBatch";
+import { plural, useReviewBatch } from "./useReviewBatch";
 import type {
   CommitSummary,
   PaperScanBatchView,
@@ -36,26 +33,6 @@ interface Props {
   onCommitted: (summary: CommitSummary) => void;
 }
 
-const FILTERS: Array<{ id: ReviewFilter; label: string; empty: string }> = [
-  {
-    id: "attention",
-    label: "Needs a look",
-    empty: "No lines need a closer look.",
-  },
-  {
-    id: "clean",
-    label: "Looks right",
-    empty: "No lines are waiting to be confirmed.",
-  },
-  {
-    id: "confirmed",
-    label: "Confirmed",
-    empty: "Confirmed lines appear here until you save them.",
-  },
-  { id: "saved", label: "Saved", empty: "Nothing has been saved yet." },
-  { id: "skipped", label: "Skipped", empty: "No lines were skipped." },
-  { id: "all", label: "All", empty: "No attendance lines yet." },
-];
 const MAX_ROWS = 300;
 
 export function ReviewTable({
@@ -86,12 +63,10 @@ export function ReviewTable({
     setAllowOverCapacity,
     summary,
     attention,
-    clean,
-    confirmed,
-    saved,
-    skipped,
-    filter,
-    setFilter,
+    ready,
+    candidates,
+    triaged,
+    batchStatus,
     missingTimeOut,
     assumedCount,
     newPeople,
@@ -99,13 +74,11 @@ export function ReviewTable({
     sessionLabel,
     endLabel,
     reload,
-    confirmClean,
+    answer,
     fillTimeOut,
     add,
     skip,
     commit,
-    visible,
-    countFor,
     unfinished,
   } = useReviewBatch({
     projectId,
@@ -116,22 +89,22 @@ export function ReviewTable({
     onCommitted,
   });
 
+  const first = canEdit ? attention[0] : undefined;
+  const people = (count: number) =>
+    `${count} ${count === 1 ? "person" : "people"}`;
+  const saved = triaged.filter(
+    ({ triage }) => triage.bucket === "saved",
+  ).length;
+  const attendanceOnly = ready.filter(
+    ({ row }) => !row.email && !row.matchSignupId,
+  ).length;
+  const minutes = ready.reduce(
+    (sum, { row, triage }) =>
+      row.email || row.matchSignupId ? sum + (triage.minutes ?? 0) : sum,
+    0,
+  );
   return (
-    <div className="grid gap-4 pb-6">
-      <StatStrip
-        items={[
-          { label: "Lines read", value: rows.length - skipped.length },
-          {
-            label: "Look right",
-            value: clean.length,
-            helper: clean.length > 0 ? "Waiting for you to confirm" : undefined,
-          },
-          { label: "Need a look", value: attention.length },
-          { label: "Confirmed", value: confirmed.length },
-          { label: "Saved", value: saved.length },
-        ]}
-      />
-
+    <div className="grid min-w-0 gap-4 pb-6">
       {!!batch.pagesNeedingReview?.length && (
         <Alert variant="warning">
           <AlertTitle>
@@ -149,12 +122,12 @@ export function ReviewTable({
         <Alert variant="warning">
           <AlertTitle>This session&apos;s hours are published</AlertTitle>
           <AlertDescription>
-            New reviewed attendees receive certificates when saved. Use the
+            Saving eligible attendees also issues their certificates. Use the
             Hours correction action to change an existing award.
           </AlertDescription>
         </Alert>
       )}
-      {!canEdit && (
+      {batchStatus === "committed" && (
         <Alert>
           <AlertTitle>Saved attendance review</AlertTitle>
           <AlertDescription>
@@ -163,44 +136,21 @@ export function ReviewTable({
           </AlertDescription>
         </Alert>
       )}
-      {canEdit && missingTimeOut.length > 0 && window && (
-        <Alert variant="info">
-          <AlertTitle>
-            {missingTimeOut.length === 1
-              ? "1 person did not write a time out"
-              : `${missingTimeOut.length} people did not write a time out`}
-          </AlertTitle>
-          <AlertDescription className="grid justify-items-start gap-2">
-            <p>
-              Hours cannot be counted without one. Fix them one at a time, or
-              end them all at {endLabel}, when the session finished.
-            </p>
-            <div>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => setDialog("time-out")}
-              >
-                {missingTimeOut.length === 1
-                  ? `Set the missing time out to ${endLabel}`
-                  : `Set ${missingTimeOut.length} missing times out to ${endLabel}`}
-              </Button>
-            </div>
-          </AlertDescription>
-        </Alert>
-      )}
       {summary && (
         <div role="status" className="rounded-lg border p-3 text-sm">
           <p>
-            {summary.created + summary.updated} attendance records saved;{" "}
-            {summary.rosterOnly} uncredited roster entries saved;{" "}
-            {summary.certificatesIssued} certificates available.
+            {people(summary.created + summary.updated + summary.rosterOnly)}{" "}
+            saved in this step.
           </p>
-          <p>
-            {summary.notificationsQueued} notifications queued. Queued does not
-            mean delivered.
-          </p>
+          {summary.rosterOnly > 0 && (
+            <p>{people(summary.rosterOnly)} recorded without hours.</p>
+          )}
+          {summary.certificatesIssued > 0 && (
+            <p>{summary.certificatesIssued} certificates available.</p>
+          )}
+          {summary.notificationsQueued > 0 && (
+            <p>{summary.notificationsQueued} notifications queued.</p>
+          )}
           {!!summary.reconciled && (
             <p>
               {summary.reconciled} saved roster entries matched to existing
@@ -224,60 +174,194 @@ export function ReviewTable({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <SegmentedControl aria-label="Filter attendance lines">
-          {FILTERS.filter(
-            ({ id }) => countFor(id) > 0 || id === filter || id === "all",
-          ).map(({ id, label }) => (
-            <SegmentedItem
-              key={id}
-              active={filter === id}
-              aria-pressed={filter === id}
-              onClick={() => setFilter(id)}
+      {canEdit && (
+        <section
+          aria-label="Attendance review"
+          className="grid gap-4 rounded-xl border bg-card p-4 sm:p-6"
+        >
+          {first && (
+            <>
+              <p className="text-muted-foreground text-sm" role="status">
+                {people(attention.length)} to check
+                {saved > 0 && ` · ${people(saved)} already saved`}
+              </p>
+              <ReviewQuestion
+                key={`${first.row.id}-${first.row.reviewRevision}`}
+                entry={first}
+                busy={busy}
+                timezone={timezone}
+                window={window}
+                candidates={candidates}
+                sourceUrl={
+                  images.find((image) => image.imageId === first.row.imageId)
+                    ?.url
+                }
+                answer={answer}
+                onEdit={() => setEditing(first.row)}
+              />
+            </>
+          )}
+          {ready.length > 0 && (
+            <div className={first ? "grid gap-2 border-t pt-4" : "grid gap-3"}>
+              <h3 className="font-semibold">
+                {people(ready.length)} ready to save
+              </h3>
+              <p className="text-sm">
+                {formatMinutes(minutes)} in volunteer hours
+                {attendanceOnly > 0 &&
+                  ` · ${people(attendanceOnly)} attendance only (no hours)`}
+              </p>
+              {assumedCount > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  AM or PM was inferred from the session ({sessionLabel}) for{" "}
+                  {plural(assumedCount)}.
+                </p>
+              )}
+              {newPeople && (
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={allowOverCapacity}
+                    id="allow-over-capacity"
+                    disabled={busy}
+                    onCheckedChange={(checked) =>
+                      setAllowOverCapacity(checked === true)
+                    }
+                  />
+                  Allow reviewed walk-ins to exceed the scheduled volunteer
+                  capacity
+                </label>
+              )}
+              <Button
+                className="w-full sm:w-fit"
+                variant={first ? "outline" : "default"}
+                disabled={busy || discarding}
+                onClick={commit}
+              >
+                {busy && !progress
+                  ? "Working…"
+                  : `Save attendance for ${people(ready.length)}`}
+              </Button>
+            </div>
+          )}
+          {!first && !ready.length && (
+            <p>
+              {rows.length
+                ? "No more attendance to save."
+                : "Add the first person to this attendance sheet."}
+            </p>
+          )}
+          {!rows.length && (
+            <Button className="w-full sm:w-fit" disabled={busy} onClick={add}>
+              Add missed row or walk-in
+            </Button>
+          )}
+          {progress && (
+            <div role="status">
+              <p>
+                {progress.label} · {progress.done} of {progress.total}
+              </p>
+              <Progress
+                aria-label={progress.label}
+                value={(100 * progress.done) / progress.total}
+              />
+            </div>
+          )}
+        </section>
+      )}
+      {!canEdit && batchStatus !== "committed" && (
+        <p role="status">Batch status: {batchStatus}</p>
+      )}
+      <details className="rounded-xl border" data-testid="attendance-details">
+        <summary className="cursor-pointer px-4 py-3 font-medium">
+          Attendance details
+        </summary>
+        <div className="grid gap-3 border-t p-3">
+          <div className="flex flex-wrap gap-2">
+            {rows.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={add}
+                disabled={busy || !canEdit || rows.length >= MAX_ROWS}
+              >
+                Add missed row or walk-in
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => void reload()}
             >
-              {label}
-              <span className="text-muted-foreground tabular-nums">
-                {countFor(id)}
-              </span>
-            </SegmentedItem>
-          ))}
-        </SegmentedControl>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={add}
-            disabled={busy || !canEdit || rows.length >= MAX_ROWS}
-          >
-            Add missed row or walk-in
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => void reload()}
-          >
-            Refresh
-          </Button>
+              Refresh
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={
+                busy ||
+                !canEdit ||
+                discarding ||
+                rows.some(hasPersistedAttendance)
+              }
+              onClick={onDiscard}
+            >
+              Discard draft
+            </Button>
+          </div>
+          <ReviewRows
+            rows={triaged}
+            timezone={timezone}
+            sessionDay={sessionDay}
+            matchedNames={matchedNames}
+            canEdit={canEdit}
+            busy={busy}
+            emptyMessage="No attendance rows yet."
+            onReview={setEditing}
+            onSkip={(row, skipRow) => void skip(row, skipRow)}
+          />
+          {canEdit && missingTimeOut.length > 0 && window && (
+            <Alert variant="info">
+              <AlertTitle>
+                {missingTimeOut.length === 1
+                  ? "1 person did not write a time out"
+                  : `${missingTimeOut.length} people did not write a time out`}
+              </AlertTitle>
+              <AlertDescription className="grid justify-items-start gap-2">
+                <p>
+                  Hours cannot be counted without one. Fix them one at a time,
+                  or end them all at {endLabel}, when the session finished.
+                </p>
+                <div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => setDialog("time-out")}
+                  >
+                    {missingTimeOut.length === 1
+                      ? `Set the missing time out to ${endLabel}`
+                      : `Set ${missingTimeOut.length} missing times out to ${endLabel}`}
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
+          )}
+          {canEdit && unfinished.length > 1 && (
+            <ReviewCombine
+              projectId={projectId}
+              batchId={batch.id}
+              rows={unfinished}
+              busy={busy}
+              onBusyChange={setBusy}
+              onCombined={async (targetId) => {
+                const next = await reload();
+                setEditing(next?.find((row) => row.id === targetId) ?? null);
+              }}
+            />
+          )}
         </div>
-      </div>
-
-      <ReviewRows
-        rows={visible}
-        timezone={timezone}
-        sessionDay={sessionDay}
-        matchedNames={matchedNames}
-        canEdit={canEdit}
-        busy={busy}
-        emptyMessage={
-          rows.length === 0
-            ? "No attendance rows yet. Add a volunteer manually, or scan a completed sheet."
-            : (FILTERS.find(({ id }) => id === filter)?.empty ?? "")
-        }
-        onReview={setEditing}
-        onSkip={(row, skipRow) => void skip(row, skipRow)}
-      />
-
+      </details>
       {images.length > 0 && (
         <details className="rounded-lg border">
           <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
@@ -306,114 +390,6 @@ export function ReviewTable({
           </div>
         </details>
       )}
-      {canEdit && unfinished.length > 1 && (
-        <ReviewCombine
-          projectId={projectId}
-          batchId={batch.id}
-          rows={unfinished}
-          busy={busy}
-          onBusyChange={setBusy}
-          onCombined={async (targetId) => {
-            const next = await reload();
-            setEditing(next?.find((row) => row.id === targetId) ?? null);
-          }}
-        />
-      )}
-
-      <div className="bg-background sticky bottom-0 grid gap-3 rounded-lg border p-3 shadow-md sm:p-4">
-        {progress ? (
-          <div className="grid gap-2" role="status">
-            <p className="text-sm">
-              {progress.label} {progress.done} of {plural(progress.total)}…
-            </p>
-            <Progress
-              aria-label={progress.label}
-              value={(progress.done / Math.max(progress.total, 1)) * 100}
-              className="h-1.5"
-            />
-          </div>
-        ) : (
-          <p className="text-sm max-sm:sr-only" role="status">
-            {confirmed.length > 0
-              ? `${plural(confirmed.length)} confirmed and ready to save.`
-              : clean.length > 0
-                ? `${plural(clean.length)} ${clean.length === 1 ? "looks right. Confirm it" : "look right. Confirm them"}, then save.`
-                : "Review a line to confirm it, then save."}
-            {attention.length > 0 &&
-              ` ${plural(attention.length)} still ${attention.length === 1 ? "needs" : "need"} a look and can be saved later.`}
-          </p>
-        )}
-        {canEdit && newPeople && (
-          <label
-            htmlFor="allow-over-capacity"
-            className="text-muted-foreground flex items-center gap-2 text-sm"
-          >
-            <Checkbox
-              id="allow-over-capacity"
-              checked={allowOverCapacity}
-              onCheckedChange={(checked) =>
-                setAllowOverCapacity(checked === true)
-              }
-            />
-            Allow reviewed walk-ins to exceed the scheduled volunteer capacity
-          </label>
-        )}
-        <div className="flex flex-wrap gap-2">
-          {clean.length > 0 ? (
-            <>
-              <Button
-                disabled={busy || !canEdit}
-                onClick={() => setDialog("confirm")}
-              >
-                Confirm {plural(clean.length)} that{" "}
-                {clean.length === 1 ? "looks" : "look"} right
-              </Button>
-              {confirmed.length > 0 && (
-                <Button
-                  variant="outline"
-                  disabled={busy || !canEdit}
-                  onClick={commit}
-                >
-                  Save {plural(confirmed.length, "confirmed line")}
-                </Button>
-              )}
-            </>
-          ) : (
-            <Button
-              onClick={commit}
-              disabled={busy || !canEdit || confirmed.length === 0}
-            >
-              {busy && !progress
-                ? "Saving…"
-                : `Save ${plural(confirmed.length, "confirmed line")}`}
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            disabled={
-              busy ||
-              !canEdit ||
-              discarding ||
-              rows.some(hasPersistedAttendance)
-            }
-            onClick={onDiscard}
-          >
-            Discard draft
-          </Button>
-        </div>
-      </div>
-
-      <ConfirmCleanDialog
-        key={`confirm-${clean.length}`}
-        open={dialog === "confirm"}
-        count={clean.length}
-        outsideCount={clean.filter(({ triage }) => triage.needsReason).length}
-        sessionLabel={sessionLabel}
-        assumedCount={assumedCount}
-        busy={busy}
-        onCancel={() => setDialog(null)}
-        onConfirm={(choice) => void confirmClean(choice)}
-      />
       <FillTimeOutDialog
         open={dialog === "time-out"}
         count={missingTimeOut.length}
