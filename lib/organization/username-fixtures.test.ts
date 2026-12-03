@@ -35,6 +35,7 @@ const JAVASCRIPT_ORGANIZATION_WRITERS = [
   "tests/e2e/csf/account-deletion.spec.ts",
   "tests/e2e/csf/chapter-staff-invitation.spec.ts",
   "tests/e2e/csf/home-organization-links.spec.ts",
+  "tests/e2e/csf/platform-organization-invitations.spec.ts",
 ];
 
 function maskSqlComments(source: string): string {
@@ -529,6 +530,21 @@ function javascriptOrganizationUsernameFixtures(): UsernameFixture[] {
     value: "invitation-fixture-abcdef09",
   });
 
+  const auditFile = "tests/e2e/csf/platform-organization-invitations.spec.ts";
+  const auditSource = readFileSync(auditFile, "utf8");
+  const auditExpression =
+    "const username = `invite-audit-${randomUUID().slice(0, 8)}`;";
+  expect(auditSource).toContain(auditExpression);
+  expect(auditSource).toMatch(
+    /name: "Fictional invitation audit",\s+username,/u,
+  );
+  fixtures.push({
+    expression: auditExpression,
+    file: auditFile,
+    line: lineNumber(auditSource, auditSource.indexOf(auditExpression)),
+    value: "invite-audit-abcdef09",
+  });
+
   const homeFile = "tests/e2e/csf/home-organization-links.spec.ts";
   const homeSource = readFileSync(homeFile, "utf8");
   expect(homeSource).toContain("const id = randomUUID();");
@@ -716,7 +732,7 @@ describe("organization username fixture inventory", () => {
 
   test("every JavaScript seed and scale write satisfies the shared product schema", () => {
     const fixtures = javascriptOrganizationUsernameFixtures();
-    expect(fixtures).toHaveLength(11);
+    expect(fixtures).toHaveLength(12);
 
     const invalid = fixtures.filter(
       ({ value }) =>
