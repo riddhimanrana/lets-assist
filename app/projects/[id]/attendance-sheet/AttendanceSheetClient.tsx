@@ -5,15 +5,8 @@ import Link from "next/link";
 import { Printer, ScanLine } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useHydrated } from "@/hooks/useHydrated";
 import type {
   AttendanceGroupField,
@@ -40,7 +33,6 @@ import { SheetOptionsPanel } from "./SheetOptionsPanel";
 import "./print.css";
 
 const MM_TO_PX = 96 / 25.4;
-const FALLBACK_ORIGIN = "https://lets-assist.com";
 
 function plural(count: number, word: string) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -97,7 +89,7 @@ export function AttendanceSheetClient({
     return () => observer.disconnect();
   }, [previewFrame, paperWidthPx]);
 
-  // Printing waits for React to paint the prepared sheets and their QR codes.
+  // Printing waits for React to paint the prepared sheets.
   useEffect(() => {
     if (!printQueued || !prepared) return;
     let second = 0;
@@ -114,7 +106,6 @@ export function AttendanceSheetClient({
   }, [printQueued, prepared]);
 
   const groupField = groupFields.find((field) => field.key === groupFieldKey);
-  const origin = hydrated ? window.location.origin : FALLBACK_ORIGIN;
 
   const sheets = useMemo<PrintableSheet[]>(() => {
     const preferred = groupField?.options ?? [];
@@ -122,7 +113,6 @@ export function AttendanceSheetClient({
       return prepared.map((sheet) => ({
         key: sheet.sheetReference,
         code: attendanceSheetCode(sheet.sheetReference),
-        scanUrl: `${origin}/projects/${projectId}/paper-signups?sheet=${sheet.sheetReference}`,
         projectTitle: sheet.projectTitle,
         sessionLabel: sheet.sessionLabel,
         timezone: sheet.timezone,
@@ -144,7 +134,6 @@ export function AttendanceSheetClient({
       .map((session) => ({
         key: `preview-${session.id}`,
         code: null,
-        scanUrl: `${origin}/projects/${projectId}/paper-signups?mode=scan`,
         projectTitle,
         sessionLabel: session.label,
         timezone,
@@ -167,8 +156,6 @@ export function AttendanceSheetClient({
     options,
     groupField,
     groupFieldKey,
-    origin,
-    projectId,
     projectTitle,
     timezone,
   ]);
@@ -294,10 +281,6 @@ export function AttendanceSheetClient({
               <CardTitle>
                 <h2>Set up the sheet</h2>
               </CardTitle>
-              <CardDescription>
-                The preview updates as you choose. Nothing prints until you
-                press Print.
-              </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
               <SheetOptionsPanel
@@ -342,30 +325,23 @@ export function AttendanceSheetClient({
           </Card>
 
           <div className="attendance-sheet-preview grid min-w-0 gap-3">
-            <div className="attendance-print-controls flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-semibold">Preview</h2>
-                <Badge variant={prepared ? "success" : "neutral"}>
-                  {prepared ? "Ready to print" : "Not printed yet"}
-                </Badge>
-              </div>
-              <p className="text-muted-foreground text-sm" role="status">
-                {sessions.length === 0
-                  ? "No sessions to print"
-                  : selected.length === 0
-                    ? "Choose a session"
-                    : [
-                        plural(pageCount, "page"),
-                        nameLines > 0 ? plural(nameLines, "name") : null,
-                        blankLines > 0
-                          ? plural(blankLines, "blank line")
-                          : null,
-                        paperLabel,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-              </p>
-            </div>
+            <p
+              className="attendance-print-controls text-muted-foreground text-sm"
+              role="status"
+            >
+              {sessions.length === 0
+                ? "No sessions to print"
+                : selected.length === 0
+                  ? "Choose a session"
+                  : [
+                      plural(pageCount, "page"),
+                      nameLines > 0 ? plural(nameLines, "name") : null,
+                      blankLines > 0 ? plural(blankLines, "blank line") : null,
+                      paperLabel,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+            </p>
             {rosterIsEmpty && (
               <Alert variant="info" className="attendance-print-controls">
                 <AlertTitle>Nobody has signed up yet</AlertTitle>
@@ -385,7 +361,7 @@ export function AttendanceSheetClient({
                   Turn off browser headers and footers, or choose Save as PDF.
                   {scanBatches > 1
                     ? ` After the event, photograph up to ${PAPER_SCAN_MAX_PHOTOS_PER_CAPTURE} pages at a time (${plural(scanBatches, "round")}).`
-                    : " After the event, scan the QR code on any page to start reading the sheets."}
+                    : " After the event, choose Scan completed sheets and add your photos."}
                 </AlertDescription>
               </Alert>
             )}

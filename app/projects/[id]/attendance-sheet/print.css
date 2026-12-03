@@ -99,12 +99,7 @@
 }
 .attendance-sheet-code {
   flex: none;
-  width: 30mm;
-  text-align: center;
-}
-.attendance-sheet-code canvas {
-  display: block;
-  margin: 0 auto;
+  text-align: right;
 }
 .attendance-sheet-code-text {
   margin-top: 1mm !important;

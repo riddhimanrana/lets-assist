@@ -173,7 +173,10 @@ describe("triageReviewRow buckets", () => {
 describe("triageReviewRow time issues", () => {
   test("a lone visit without a time out is flagged and can be filled", () => {
     const triage = triageReviewRow(
-      row({ attendanceIntervals: [{ checkIn: IN, checkOut: null }] }),
+      row({
+        fieldConfidence: { name: 1, email: 0, timeIn: 1, timeOut: null },
+        attendanceIntervals: [{ checkIn: IN, checkOut: null }],
+      }),
       window,
     );
     expect(triage.missingTimeOut).toBe(true);
@@ -181,6 +184,19 @@ describe("triageReviewRow time issues", () => {
     expect(triage.issues).toEqual([
       { code: "missing_time_out", label: "No time out was written." },
     ]);
+  });
+
+  test("an unresolved written departure is checked against the sheet even at zero confidence", () => {
+    for (const timeOut of [0, 0.99]) {
+      const scanned = row({
+        fieldConfidence: { name: 1, email: 0, timeIn: 1, timeOut },
+        attendanceIntervals: [{ checkIn: IN, checkOut: null }],
+      });
+      expect(triageReviewRow(scanned, window).issues[0]?.label).toBe(
+        "Check the departure time on the sheet.",
+      );
+      expect(sessionEndPatch(scanned, window)).toBeNull();
+    }
   });
 
   test("a missing time out among several visits is an invalid-times issue", () => {
@@ -201,7 +217,10 @@ describe("triageReviewRow time issues", () => {
 
   test("a time out without a time in is flagged", () => {
     const triage = triageReviewRow(
-      row({ attendanceIntervals: [{ checkIn: null, checkOut: OUT }] }),
+      row({
+        fieldConfidence: { name: 1, email: 0, timeIn: null, timeOut: 1 },
+        attendanceIntervals: [{ checkIn: null, checkOut: OUT }],
+      }),
       window,
     );
     expect(triage.missingTimeOut).toBe(false);
@@ -682,6 +701,7 @@ describe("sessionEndPatch", () => {
 
   test("the patched line becomes countable", () => {
     const unfinished = row({
+      fieldConfidence: { name: 1, email: 0, timeIn: 1, timeOut: null },
       attendanceIntervals: [{ checkIn: IN, checkOut: null }],
     });
     const patch = sessionEndPatch(unfinished, window)!;

@@ -19,12 +19,10 @@ The existing `/projects/[id]/paper-signups` route remains the review workspace.
   `lib/attendance/sheet-layout.ts` decides how many lines fit, and the same
   function drives the preview and the printed pages. Browser printing supports
   Save as PDF.
-- Printing snapshots the roster in a private manifest. Every page carries a QR
-  code, a short sheet code (the first eight hex digits of the manifest id),
-  the page number, and the line number on both sides of each row. The QR code
-  opens `/projects/[id]/paper-signups?sheet=<id>` on the photo step for that
-  session. The code and the link identify a snapshot. They grant no access and
-  are checked against the current project and session.
+- Printing snapshots the roster. Each printed page carries a short sheet code,
+  the page number, and the line number at each end of a row. Organizers can
+  open **Scan completed sheets** from the print screen. Older printed QR
+  links still open the matching session after the organizer signs in.
 - Selecting photos starts the scan. To take several photos separately before sending them, select **More options → Collect pages before scanning**. One capture accepts up to 30 photos. The browser reads them, in order, as
   consecutive scans of at most 10 photos (the batch table's limit); the first
   opens for review and the others are available under **Other attendance sheets**.
@@ -37,14 +35,12 @@ The existing `/projects/[id]/paper-signups` route remains the review workspace.
   could not be read. Handwritten names keep fuzzy matching. Two people who
   share a name, repeated lines, and pages printed for another session are
   flagged.
-- A written time with no AM or PM is placed only when one reading is plausible
-  for the session: "9:05" at a 9 AM to noon event is the morning. Anything
-  still ambiguous stays empty. The row records that the meridiem was assumed,
-  and the coordinator sees the count before confirming. Missing times,
-  overlaps, and reversed dates remain unresolved. Actual times outside the
-  session require a reason unless the coordinator trims them. Times are never
-  replaced with scheduled times or clamped to the session without that
-  explicit choice.
+- When a volunteer leaves out AM or PM, the scanner uses the session's local
+  dates and times to interpret the visit. It prefers an ordered visit within
+  the session, then considers early arrivals and late departures. If several
+  readings still fit, the organizer sees a time question. Scan details retain
+  the original photo and indicate when the session supplied AM or PM.
+  Actual times outside the session require a reason or an explicit trim.
 - One save confirms exact roster matches with clear, in-session times and
   records those people alongside any rows the coordinator already confirmed.
   The review shows their total hours and asks about one uncertain line at a time.

@@ -13,7 +13,6 @@ import {
 } from "@/lib/attendance/sheet-layout";
 
 const sheetId = "91c205a3-1111-4111-8111-111111111111";
-const scanUrl = `https://app.example.test/projects/fictional-project/paper-signups?sheet=${sheetId}`;
 
 function options(
   overrides: Partial<AttendanceSheetOptions> = {},
@@ -33,7 +32,6 @@ function sheet(
   return {
     key: sheetId,
     code: attendanceSheetCode(sheetId),
-    scanUrl,
     projectTitle: "Park <cleanup>",
     sessionLabel: "Morning session",
     timezone: "America/Los_Angeles",
@@ -58,24 +56,6 @@ const count = (html: string, text: string) => html.split(text).length - 1;
 const clock = (time: string, meridiem: "AM" | "PM") =>
   `${time}[ \\u202f]${meridiem}`;
 
-type Element = { type: unknown; props: Record<string, unknown> };
-/** Every element the component returns, without rendering child components. */
-function elements(
-  sheetOptions: AttendanceSheetOptions,
-  sheets: PrintableSheet[],
-) {
-  const found: Element[] = [];
-  function visit(value: unknown) {
-    if (Array.isArray(value)) return value.forEach(visit);
-    if (!value || typeof value !== "object" || !("props" in value)) return;
-    const element = value as Element;
-    found.push(element);
-    Object.values(element.props).forEach(visit);
-  }
-  visit(PrintableAttendanceSheets({ sheets, options: sheetOptions }));
-  return found;
-}
-
 describe("printable attendance sheets", () => {
   test("each page identifies its sheet, session, date, time zone, and page count", () => {
     const sheetOptions = options({ walkInLines: 10 });
@@ -88,7 +68,7 @@ describe("printable attendance sheets", () => {
       "<strong>Morning session</strong> · Sunday, September 20, 2026",
       "<h2>Park &lt;cleanup&gt;</h2>",
       "Attendance sheet",
-      "Example: 9:05 AM",
+      "Write your arrival and departure times.",
       "Keep this sheet private.",
     ])
       expect(count(html, text)).toBe(2);
@@ -107,35 +87,22 @@ describe("printable attendance sheets", () => {
     expect(html).not.toContain("<cleanup>");
   });
 
-  test("a preview is marked as one until the sheet is prepared", () => {
+  test("a sheet without a printed code omits the placeholder", () => {
     const sheetOptions = options();
     const html = render(sheetOptions, [
       sheet(sheetOptions, { key: "preview-oneTime", code: null }),
     ]);
-    expect(html).toContain("Sheet PREVIEW");
+    expect(html).not.toContain("PREVIEW");
+    expect(html).not.toContain("attendance-sheet-code-text");
     expect(html).not.toContain("91C2");
   });
 
-  test("every page carries a QR code that opens the scan page for its sheet", () => {
-    const sheetOptions = options();
-    const printable = sheet(sheetOptions);
-    const codes = elements(sheetOptions, [printable]).filter(
-      ({ props }) => typeof props.value === "string" && "ecLevel" in props,
-    );
-    expect(codes.map(({ props }) => props.value)).toEqual([scanUrl, scanUrl]);
-    expect(codes.map(({ props }) => props.id)).toEqual([
-      `attendance-qr-${sheetId}-1`,
-      `attendance-qr-${sheetId}-2`,
-    ]);
-    // Black on white with no logo, so a phone camera reads it from paper.
-    for (const { props } of codes) {
-      expect(props.fgColor).toBe("#000000");
-      expect(props.bgColor).toBe("#FFFFFF");
-      expect(props).not.toHaveProperty("logoImage");
-    }
-    const html = render(sheetOptions, [printable]);
-    expect(count(html, "<canvas")).toBe(2);
-    expect(html).toContain(`<canvas id="attendance-qr-${sheetId}-1"`);
+  test("printed pages can be photographed without a QR code or handwritten AM/PM", () => {
+    const html = render(options());
+    expect(html).not.toContain("<canvas");
+    expect(html).not.toContain("QR code");
+    expect(html).not.toContain("with AM or PM");
+    expect(html).toContain("Sheet 91C2-05A3");
   });
 
   test("each line prints its number once at both ends and each name once", () => {

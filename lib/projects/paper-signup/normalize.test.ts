@@ -33,6 +33,8 @@ describe("normalizeTimeString", () => {
     ["9 AM", "09:00"],
     ["9:00 AM", "09:00"],
     ["9:30", "09:30"],
+    ["930", "09:30"],
+    ["930pm", "21:30"],
     ["9.30pm", "21:30"],
     ["12pm", "12:00"],
     ["12am", "00:00"],
@@ -49,6 +51,7 @@ describe("normalizeTimeString", () => {
     ["noon"],
     ["25:00"],
     ["9:75"],
+    ["975"],
     ["13pm"],
     ["0am"],
     [""],
@@ -244,16 +247,79 @@ describe("resolveTranscribedInterval", () => {
     });
   });
 
-  test("a bare time with two plausible readings stays empty", () => {
+  test("compact handwritten times use the same session clues as times with a colon", () => {
+    expect(resolveTranscribedInterval(evening, TZ, "615", "845")).toEqual({
+      checkIn: at(DAY, "18:15"),
+      checkOut: at(DAY, "20:45"),
+      meridiemAssumed: true,
+    });
+  });
+
+  test("a single in-session reading wins over one in the arrival margin", () => {
     expect(resolveTranscribedInterval(allDay, TZ, "7", null)).toEqual({
+      checkIn: at(DAY, "19:00"),
+      checkOut: null,
+      meridiemAssumed: true,
+    });
+    expect(resolveTranscribedInterval(allDay, TZ, null, "7")).toEqual({
+      checkIn: null,
+      checkOut: at(DAY, "19:00"),
+      meridiemAssumed: true,
+    });
+  });
+
+  test("uses the one complete in-session visit before considering the margins", () => {
+    const session = windowFor(DAY, "08:00", "18:00");
+    expect(resolveTranscribedInterval(session, TZ, "8", "9")).toEqual({
+      checkIn: at(DAY, "08:00"),
+      checkOut: at(DAY, "09:00"),
+      meridiemAssumed: true,
+    });
+    const longerSession = windowFor(DAY, "06:00", "21:00");
+    expect(resolveTranscribedInterval(longerSession, TZ, "7", "8")).toEqual({
       checkIn: null,
       checkOut: null,
       meridiemAssumed: false,
     });
-    expect(resolveTranscribedInterval(allDay, TZ, null, "7")).toEqual({
-      checkIn: null,
-      checkOut: null,
+  });
+
+  test("bare and explicit departures after midnight land on the next local date", () => {
+    const overnight = windowFor(DAY, "23:00", "02:00");
+    const expected = {
+      checkIn: at(DAY, "23:00"),
+      checkOut: at("2026-06-16", "01:00"),
+    };
+    expect(resolveTranscribedInterval(overnight, TZ, "11", "1")).toEqual({
+      ...expected,
+      meridiemAssumed: true,
+    });
+    expect(resolveTranscribedInterval(overnight, TZ, "11pm", "1am")).toEqual({
+      ...expected,
       meridiemAssumed: false,
+    });
+    expect(resolveTranscribedInterval(overnight, TZ, "11", "12").checkOut).toBe(
+      at("2026-06-16", "00:00"),
+    );
+  });
+
+  test("a repeated fall hour stays ambiguous, including when a PM reading also fits", () => {
+    const fall = windowFor("2026-11-01", "00:00", "14:00");
+    expect(resolveTranscribedInterval(fall, TZ, "1:30", "2pm")).toEqual({
+      checkIn: null,
+      checkOut: at("2026-11-01", "14:00"),
+      meridiemAssumed: false,
+    });
+    expect(
+      resolveTranscribedInterval(fall, TZ, "1:30am", null).checkIn,
+    ).toBeNull();
+  });
+
+  test("a nonexistent local clock time is left for review after a spring transition", () => {
+    const spring = windowFor("2026-03-08", "00:00", "04:00");
+    expect(resolveTranscribedInterval(spring, TZ, "2:30", "4")).toEqual({
+      checkIn: null,
+      checkOut: at("2026-03-08", "04:00"),
+      meridiemAssumed: true,
     });
   });
 
