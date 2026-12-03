@@ -2,7 +2,7 @@
  * One capture can hold more photos than one scan accepts. The photos are
  * split, in the order they were taken, into scans the database already
  * supports. Each scan is reviewed and saved on its own; the extra scans wait
- * under "Unfinished attendance drafts" on the same page.
+ * under "Other attendance sheets" on the same page.
  */
 
 /** Split items into consecutive groups of at most `size`. */
@@ -34,5 +34,5 @@ export function roundsSummary(rounds: readonly FinishedRound[]) {
   const photos = rounds.reduce((sum, round) => sum + round.imagesProcessed, 0);
   const read = `Read ${rows} row${rows === 1 ? "" : "s"} from ${photos} photo${photos === 1 ? "" : "s"}`;
   if (rounds.length <= 1) return `${read}.`;
-  return `${read} in ${rounds.length} scans. Review this one first; the other ${rounds.length - 1 === 1 ? "scan is" : `${rounds.length - 1} scans are`} under Unfinished attendance drafts.`;
+  return `${read} in ${rounds.length} scans. Review this one first; the other ${rounds.length - 1 === 1 ? "scan is" : `${rounds.length - 1} scans are`} under Other attendance sheets.`;
 }

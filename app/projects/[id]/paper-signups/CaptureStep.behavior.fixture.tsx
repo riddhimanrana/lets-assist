@@ -16,6 +16,8 @@ const requests: Array<{ url: string; body: unknown }> = [];
 const recoveryFilters: Array<[string, unknown]> = [];
 let reloads = 0;
 let cameraInputs = 0;
+let selectFiles: ((files: File[]) => void | Promise<void>) | undefined;
+let uploads = 0;
 let startedFresh = false;
 const extracted: PaperScanBatchView[] = [];
 const scenario = process.argv[2];
@@ -31,19 +33,26 @@ mock.module("@/components/ui/button", () => ({
   },
 }));
 mock.module("@/components/projects/paper-signup/PaperScanCameraInput", () => ({
-  PaperScanCameraInput: () => {
+  PaperScanCameraInput: (props: {
+    onFiles: NonNullable<typeof selectFiles>;
+  }) => {
+    selectFiles = props.onFiles;
     cameraInputs++;
     return <input aria-label="Add photos" type="file" />;
   },
 }));
 mock.module("@/components/projects/paper-signup/useImageDownscale", () => ({
   drawPaperPhotoPreview: () => {},
-  downscaleImageFiles: () => {
+  downscaleImageFiles: (files: File[]) => {
+    if (scenario === "automatic")
+      return Promise.resolve(files.map((file) => ({ file })));
     throw new Error("A saved scan must not compress or upload photos again");
   },
 }));
 mock.module("./actions", () => ({
   createPaperScanBatch: () => {
+    if (scenario === "automatic")
+      return Promise.resolve({ batchId: "fresh-batch" });
     throw new Error("A saved scan must not create another batch");
   },
   queueOrphanedPaperScanUploads: () => {
@@ -79,6 +88,13 @@ mock.module("@/lib/supabase/client", () => ({
     },
     storage: {
       from: () => {
+        if (scenario === "automatic")
+          return {
+            upload: async () => {
+              uploads++;
+              return { error: null };
+            },
+          };
         throw new Error("Retry must not touch stored photo objects");
       },
     },
@@ -174,7 +190,7 @@ const markup = renderToStaticMarkup(
   <CaptureStep
     projectId="fictional-project"
     slot={slot}
-    existingBatch={batch}
+    existingBatch={scenario === "automatic" ? null : batch}
     onBack={() => {}}
     onUseNewPhotos={() => {
       startedFresh = true;
@@ -185,19 +201,24 @@ const markup = renderToStaticMarkup(
 const retry = buttons.find((button) =>
   renderToStaticMarkup(<>{button.children}</>).includes("Retry scan"),
 );
-if (scenario === "before-hydration") {
+if (scenario === "automatic") {
+  assert.ok(selectFiles);
+  const page = new File(["fictional"], "sheet.jpg", { type: "image/jpeg" });
+  await Promise.all([selectFiles([page, page]), selectFiles([page])]);
+  assert.equal(uploads, 1);
+  assert.deepEqual(requests, [
+    { url: "/api/ai/scan-signup-sheet", body: { batchId: "fresh-batch" } },
+  ]);
+  assert.equal(extracted[0]?.id, "fresh-batch");
+} else if (scenario === "before-hydration") {
   assert.ok(retry, "The server should render the saved scan");
   assert.ok(buttons.length >= 3);
   assert.ok(buttons.every((button) => button.disabled));
 } else if (scenario === "empty" || scenario === "different-slot") {
   assert.equal(retry, undefined);
   assert.equal(cameraInputs, 1);
-  assert.ok(markup.includes("Photograph the sheets"));
-  assert.ok(
-    markup.includes(
-      "Add up to 30 pages, then scan. Every 10 pages are read and reviewed as one scan.",
-    ),
-  );
+  assert.ok(markup.includes("Scan your attendance sheet"));
+  assert.ok(markup.includes("Choose a clear photo of each page."));
   assert.equal(requests.length, 0);
 } else if (scenario === "extracting") {
   assert.equal(retry, undefined);

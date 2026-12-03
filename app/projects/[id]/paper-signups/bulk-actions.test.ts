@@ -56,6 +56,20 @@ beforeEach(() => {
 });
 
 describe("bulkUpdatePaperScanRows patches", () => {
+  test("bulk interval corrections accept stored numeric UTC offsets", async () => {
+    const attendanceIntervals = [
+      {
+        checkIn: "2020-09-18T02:05:00-07:00",
+        checkOut: "2020-09-18T12:00:00+00:00",
+      },
+    ];
+    expect(
+      await send([
+        { rowId: rowId(1), expectedRevision: 1, attendanceIntervals },
+      ]),
+    ).toEqual({ updated: [rowId(1)], conflicts: [], failed: [] });
+    expect(patches()[0]).toMatchObject({ attendanceIntervals });
+  });
   test("confirming a line acknowledges the review, confirms identity and includes it", async () => {
     expect(
       await send([{ rowId: rowId(1), expectedRevision: 4, confirm: true }]),

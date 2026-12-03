@@ -7,11 +7,11 @@ import { fileURLToPath } from "node:url";
 for (const [scenario, description] of [
   [
     "triage",
-    "lines are sorted into buckets and the list opens on those that need a look",
+    "two pending people get one identity question at a time and an explicit attendance-only option",
   ],
   [
     "confirm-clean",
-    "clean lines are confirmed together only after the dialog, with a reason for times outside the session, then saved",
+    "one save action confirms eligible scans and saves only the reviewed set",
   ],
   [
     "confirm-trim",
@@ -19,11 +19,39 @@ for (const [scenario, description] of [
   ],
   [
     "bulk-chunks",
-    "bulk confirmation is sent in chunks, reports conflicts, and stops on a refused request",
+    "bulk confirmation is sent in chunks, reports conflicts, and leaves partial confirmations available to retry",
   ],
   [
     "interrupted-bulk",
-    "interrupted requests retain acknowledged counts and a failed reload releases the controls",
+    "interrupted bulk requests keep the confirmed rows and retry only the remainder",
+  ],
+  [
+    "contact-conflict",
+    "a conflicting email cannot be used to credit a walk-in",
+  ],
+  [
+    "refresh-failed",
+    "an unavailable refresh prevents commit and supports recovery",
+  ],
+  ["refused", "a refused bulk update stops the save"],
+  [
+    "lost-full",
+    "a closed batch replays a committed receipt after reloading the page",
+  ],
+  [
+    "lost-partial",
+    "a partial save replays the original receipt without saving unresolved people",
+  ],
+  ["lost-and-edited", "intervening edits require fresh review before retrying"],
+  ["retry", "an uncertain commit reuses its request key"],
+  ["stale", "a concurrent revision change prevents saving"],
+  [
+    "visit-correction",
+    "a handwritten walk-in time can be corrected inline before choosing an identity",
+  ],
+  [
+    "departure",
+    "a single missing departure can be answered without confirming an ambiguous identity",
   ],
   [
     "fill-time-out",

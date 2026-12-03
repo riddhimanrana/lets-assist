@@ -201,8 +201,16 @@ const updateRowSchema = z
         name: z.string().trim().max(200).nullable().optional(),
         email: z.string().trim().max(320).nullable().optional(),
         phone: z.string().trim().max(40).nullable().optional(),
-        checkInTime: z.string().datetime().nullable().optional(),
-        checkOutTime: z.string().datetime().nullable().optional(),
+        checkInTime: z
+          .string()
+          .datetime({ offset: true })
+          .nullable()
+          .optional(),
+        checkOutTime: z
+          .string()
+          .datetime({ offset: true })
+          .nullable()
+          .optional(),
         signaturePresent: z.boolean().optional(),
         decision: z.enum(["pending", "include", "exclude"]).optional(),
         matchSignupId: z.string().uuid().nullable().optional(),
@@ -210,8 +218,8 @@ const updateRowSchema = z
           .array(
             z
               .object({
-                checkIn: z.string().datetime().nullable(),
-                checkOut: z.string().datetime().nullable(),
+                checkIn: z.string().datetime({ offset: true }).nullable(),
+                checkOut: z.string().datetime({ offset: true }).nullable(),
               })
               .strict(),
           )
@@ -400,7 +408,7 @@ export async function commitPaperScanBatch(input: {
       certificateErrors: string[];
       notificationsQueued: number;
     }
-  | { error: string }
+  | { error: string; uncertain?: true }
 > {
   const parsed = commitSchema.safeParse(input);
   if (!parsed.success) {
@@ -433,9 +441,19 @@ export async function commitPaperScanBatch(input: {
   );
   if (rpcError) {
     safeConsole.error("Paper commit RPC failed:", rpcError.message);
+    const unknown =
+      !rpcError.code ||
+      !/^[A-Z0-9]{5}$/.test(rpcError.code) ||
+      rpcError.code.startsWith("08") ||
+      rpcError.code === "40003";
+    if (unknown)
+      return {
+        error: "The save result is unknown. Check your last save.",
+        uncertain: true,
+      };
     return {
       error:
-        "We couldn't confirm whether attendance was saved. Refresh saved review before retrying.",
+        "Attendance could not be saved. Check the updated review and try again.",
     };
   }
 

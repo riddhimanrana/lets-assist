@@ -62,10 +62,10 @@ describe("roundsSummary", () => {
 
   test("several scans say where the others wait", () => {
     expect(roundsSummary([round(250, 10), round(248, 10)])).toBe(
-      "Read 498 rows from 20 photos in 2 scans. Review this one first; the other scan is under Unfinished attendance drafts.",
+      "Read 498 rows from 20 photos in 2 scans. Review this one first; the other scan is under Other attendance sheets.",
     );
     expect(roundsSummary([round(250, 10), round(248, 10), round(40, 2)])).toBe(
-      "Read 538 rows from 22 photos in 3 scans. Review this one first; the other 2 scans are under Unfinished attendance drafts.",
+      "Read 538 rows from 22 photos in 3 scans. Review this one first; the other 2 scans are under Other attendance sheets.",
     );
   });
 });
