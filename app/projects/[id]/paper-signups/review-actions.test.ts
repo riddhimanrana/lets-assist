@@ -122,6 +122,27 @@ beforeEach(() => {
   calls.length = 0;
 });
 
+test("review accepts database timestamps with numeric offsets and rejects unzoned times", async () => {
+  const checkInTime = "2026-12-03T09:00:00-08:00";
+  const checkOutTime = "2026-12-03T18:00:00+00:00";
+  const patch = {
+    checkInTime,
+    checkOutTime,
+    attendanceIntervals: [{ checkIn: checkInTime, checkOut: checkOutTime }],
+    expectedRevision: 4,
+  };
+  expect(await updatePaperScanRow({ ...input, patch })).toEqual({
+    success: true,
+  });
+  expect(calls[0].args.p_patch).toEqual(patch);
+  expect(
+    await updatePaperScanRow({
+      ...input,
+      patch: { checkInTime: "2026-12-03T09:00:00" },
+    }),
+  ).toEqual({ error: "Invalid row update." });
+});
+
 test("a concurrent saved-roster exclusion returns an actionable message", async () => {
   rpcError = {
     code: "22023",

@@ -22,8 +22,8 @@ const bulkSchema = z
               .array(
                 z
                   .object({
-                    checkIn: z.string().datetime().nullable(),
-                    checkOut: z.string().datetime().nullable(),
+                    checkIn: z.string().datetime({ offset: true }).nullable(),
+                    checkOut: z.string().datetime({ offset: true }).nullable(),
                   })
                   .strict(),
               )

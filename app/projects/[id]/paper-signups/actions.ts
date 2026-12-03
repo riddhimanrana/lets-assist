@@ -201,8 +201,16 @@ const updateRowSchema = z
         name: z.string().trim().max(200).nullable().optional(),
         email: z.string().trim().max(320).nullable().optional(),
         phone: z.string().trim().max(40).nullable().optional(),
-        checkInTime: z.string().datetime().nullable().optional(),
-        checkOutTime: z.string().datetime().nullable().optional(),
+        checkInTime: z
+          .string()
+          .datetime({ offset: true })
+          .nullable()
+          .optional(),
+        checkOutTime: z
+          .string()
+          .datetime({ offset: true })
+          .nullable()
+          .optional(),
         signaturePresent: z.boolean().optional(),
         decision: z.enum(["pending", "include", "exclude"]).optional(),
         matchSignupId: z.string().uuid().nullable().optional(),
@@ -210,8 +218,8 @@ const updateRowSchema = z
           .array(
             z
               .object({
-                checkIn: z.string().datetime().nullable(),
-                checkOut: z.string().datetime().nullable(),
+                checkIn: z.string().datetime({ offset: true }).nullable(),
+                checkOut: z.string().datetime({ offset: true }).nullable(),
               })
               .strict(),
           )
