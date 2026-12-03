@@ -12,6 +12,15 @@ import type {
 } from "./PaperSignupsClient";
 
 // Each rendered component keeps its own hook state, as it would in React.
+const storage = new Map<string, string>();
+Object.defineProperty(globalThis, "sessionStorage", {
+  configurable: true,
+  value: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  },
+});
 const stores = new Map<string, unknown[]>();
 let current = { key: "ReviewTable", cursor: 0 };
 let effects: Array<() => unknown> = [];
@@ -78,6 +87,10 @@ const review = {
   bulkConflicts: new Set<string>(),
   bulkError: null as string | null,
   throwOnChunk: 0,
+  uncertainCommit: false,
+  loseResponseAfterCommit: false,
+  receiptReads: 0,
+  changeAfterBulk: false,
   reloadUnavailable: false,
   commitFailures: [] as CommitSummary["failed"],
   // Rows the fake server saves without hours (no email and no signup match).
@@ -93,9 +106,16 @@ const review = {
   sessionWindow: window as typeof window | null,
 };
 
+const receipts = new Map<string, CommitSummary>();
 mock.module("./actions", () => ({
   commitPaperScanBatch: async (input: (typeof commits)[number]) => {
     commits.push(input);
+    const prior = receipts.get(input.idempotencyKey);
+    if (prior) {
+      review.receiptReads++;
+      return { ...prior, success: true };
+    }
+    if (review.uncertainCommit) throw new Error("connection interrupted");
     const failed = new Set(
       review.commitFailures.map((failure) => failure.rowId),
     );
@@ -109,7 +129,6 @@ mock.module("./actions", () => ({
                 outcomeDetail: review.commitFailures.find(
                   (failure) => failure.rowId === row.id,
                 )!.detail,
-                reviewAcknowledged: false,
               }
             : review.rosterOnlyRowIds.has(row.id)
               ? { outcome: "roster_only" }
@@ -118,7 +137,17 @@ mock.module("./actions", () => ({
     const rosterOnly = input.rowIds.filter((id) =>
       review.rosterOnlyRowIds.has(id),
     ).length;
-    return {
+    if (
+      server.rows.every(
+        (row) =>
+          row.decision === "exclude" ||
+          ["roster_only", "signup_updated", "signup_created"].includes(
+            row.outcome,
+          ),
+      )
+    )
+      server.status = "committed";
+    const result = {
       success: true,
       created: 0,
       updated: input.rowIds.length - failed.size - rosterOnly,
@@ -130,8 +159,14 @@ mock.module("./actions", () => ({
       certificateErrors: [],
       notificationsQueued: 0,
     };
+    receipts.set(input.idempotencyKey, result);
+    if (review.loseResponseAfterCommit)
+      throw new Error("response lost after commit");
+    return result;
   },
-  getPaperScanImageUrls: async () => ({ urls: [] }),
+  getPaperScanImageUrls: async () => ({
+    urls: [{ imageId: "img", sequence: 0, url: "/private/fixture-image" }],
+  }),
   updatePaperScanRow: async ({
     rowId,
     patch,
@@ -141,7 +176,7 @@ mock.module("./actions", () => ({
   }) => {
     rowPatches.push({ rowId, ...patch });
     const row = server.rows.find((entry) => entry.id === rowId)!;
-    row.decision = patch.decision;
+    Object.assign(row, patch);
     row.reviewRevision += 1;
     return { success: true };
   },
@@ -179,6 +214,7 @@ mock.module("./bulk-actions", () => ({
       row.reviewRevision += 1;
       updated.push(update.rowId);
     }
+    if (review.changeAfterBulk) server.rows[0].reviewRevision++;
     return { updated, conflicts, failed: [] };
   },
 }));
@@ -206,12 +242,12 @@ mock.module("sonner", () => ({
 const { ReviewTable } = await import("./ReviewTable");
 const { ReviewRows } = await import("./ReviewRows");
 const { ReviewCombine } = await import("./ReviewCombine");
-const { ConfirmCleanDialog, FillTimeOutDialog } =
-  await import("./ReviewBulkDialogs");
+const { ReviewQuestion } = await import("./ReviewQuestion");
+const { FillTimeOutDialog } = await import("./ReviewBulkDialogs");
 const expandable = new Map<unknown, string>([
   [ReviewRows, "ReviewRows"],
   [ReviewCombine, "ReviewCombine"],
-  [ConfirmCleanDialog, "ConfirmCleanDialog"],
+  [ReviewQuestion, "ReviewQuestion"],
   [FillTimeOutDialog, "FillTimeOutDialog"],
 ]);
 
@@ -222,7 +258,7 @@ function row(overrides: Partial<PaperScanRowView> = {}): PaperScanRowView {
   return {
     id: `row-${serial}`,
     sheetRowNumber: serial,
-    imageId: null,
+    imageId: "img",
     name: `Fictional Volunteer ${serial}`,
     email: null,
     phone: null,
@@ -247,7 +283,7 @@ function row(overrides: Partial<PaperScanRowView> = {}): PaperScanRowView {
     reviewAcknowledged: false,
     identityConfirmed: false,
     timeExceptionReason: null,
-    reviewRevision: 4,
+    reviewRevision: 0,
     hints: {
       photoNumber: 1,
       pageNumber: 1,
@@ -314,6 +350,7 @@ function renderOnce() {
   };
   visit(
     call("ReviewTable", ReviewTable, {
+      actorId: "fixture-organizer",
       projectId,
       batch: review.batch,
       initialRows: structuredClone(server.rows),
@@ -373,33 +410,6 @@ const labelled = (label: string) =>
     { onClick: () => unknown; disabled?: boolean } | undefined;
 const hasText = (value: string) =>
   elements.some((entry) => text(entry).includes(value));
-function stats() {
-  const strip = find((entry) => Array.isArray(entry.props.items))!;
-  return Object.fromEntries(
-    (strip.props.items as Array<{ label: string; value: number }>).map(
-      (item) => [item.label, item.value],
-    ),
-  );
-}
-/** Filter tabs as label → [count, pressed]. */
-function tabs() {
-  return Object.fromEntries(
-    elements
-      .filter((entry) => "aria-pressed" in entry.props)
-      .map((entry) => {
-        const [label, count] = entry.props.children as [string, Element];
-        return [label, [count.props.children, entry.props["aria-pressed"]]];
-      }),
-  );
-}
-const pressTab = (label: string) =>
-  act(
-    elements.find(
-      (entry) =>
-        "aria-pressed" in entry.props &&
-        (entry.props.children as unknown[])[0] === label,
-    )?.props.onClick,
-  );
 /** Lines on screen as [location, bucket]. */
 function lines() {
   return elements
@@ -424,14 +434,6 @@ function lines() {
       };
     });
 }
-const footer = () =>
-  text(
-    find(
-      (entry) =>
-        entry.props.role === "status" &&
-        String(entry.props.className).includes("max-sm:sr-only"),
-    )!,
-  );
 const dialog = (name: string) =>
   find((entry) => expandable.get(entry.type) === name)!.props as Record<
     string,
@@ -458,13 +460,11 @@ export {
   discardDisabled,
   endLabel,
   find,
-  footer,
   hasButton,
   hasText,
   labelled,
   lines,
   noTimeOut,
-  pressTab,
   remount,
   render,
   review,
@@ -473,8 +473,6 @@ export {
   server,
   sessionEnd,
   sessionLabel,
-  stats,
-  tabs,
   text,
   toasts,
   walkIn,

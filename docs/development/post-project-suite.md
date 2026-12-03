@@ -25,9 +25,9 @@ The existing `/projects/[id]/paper-signups` route remains the review workspace.
   opens `/projects/[id]/paper-signups?sheet=<id>` on the photo step for that
   session. The code and the link identify a snapshot. They grant no access and
   are checked against the current project and session.
-- One capture accepts up to 30 photos. The browser reads them, in order, as
+- Selecting photos starts the scan. To take several photos separately before sending them, select **More options → Collect pages before scanning**. One capture accepts up to 30 photos. The browser reads them, in order, as
   consecutive scans of at most 10 photos (the batch table's limit); the first
-  opens for review and the rest wait under Unfinished attendance drafts.
+  opens for review and the others are available under **Other attendance sheets**.
 - Scanning stages the original extraction and source-photo reference. The
   stronger vision model reads each page first, four pages at a time, because a
   handwritten time credited to the wrong line is hard for a coordinator to
@@ -45,18 +45,14 @@ The existing `/projects/[id]/paper-signups` route remains the review workspace.
   session require a reason unless the coordinator trims them. Times are never
   replaced with scheduled times or clamped to the session without that
   explicit choice.
-- Coordinators confirm identity and attendance for every row. Review sorts
-  rows so that work scales to a few hundred people: rows whose identity is
-  exact and whose times were read clearly can be confirmed together in one
-  explicit action. For lines with time outside the session, that action
-  either keeps the written times with one recorded reason or trims each visit
-  to the scheduled session so no one is credited beyond it (a visit with no
-  time inside the session stays unconfirmed); everything else is listed with
-  the reason it needs a look. A
-  coordinator can choose to end every visit that has no time out at the
-  session's end. Both bulk actions go through the single-row review RPC with
-  each row's expected revision, so a concurrent edit is reported, not
-  overwritten. Projects above the supported candidate limit fail explicitly
+- One save confirms exact roster matches with clear, in-session times and
+  records those people alongside any rows the coordinator already confirmed.
+  The review shows their total hours and asks about one uncertain line at a time.
+  Coordinators can correct times, choose a signup, or record a walk-in without
+  hours. An out-of-session visit needs an explicit trim or a recorded reason.
+  **Attendance details** contains the original photos, all rows and the option
+  to fill missing departures from the session end. Each bulk edit checks the
+  row's expected revision. Projects above the supported candidate limit fail explicitly
   rather than silently losing roster matches.
 - Reviewers can add missed rows, combine related rows explicitly, correct
   transcription, and save valid rows while keeping unresolved rows editable.

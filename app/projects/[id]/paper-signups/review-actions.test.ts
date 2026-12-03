@@ -122,6 +122,27 @@ beforeEach(() => {
   calls.length = 0;
 });
 
+test("review accepts database timestamps with numeric offsets and rejects unzoned times", async () => {
+  const checkInTime = "2026-12-03T09:00:00-08:00";
+  const checkOutTime = "2026-12-03T18:00:00+00:00";
+  const patch = {
+    checkInTime,
+    checkOutTime,
+    attendanceIntervals: [{ checkIn: checkInTime, checkOut: checkOutTime }],
+    expectedRevision: 4,
+  };
+  expect(await updatePaperScanRow({ ...input, patch })).toEqual({
+    success: true,
+  });
+  expect(calls[0].args.p_patch).toEqual(patch);
+  expect(
+    await updatePaperScanRow({
+      ...input,
+      patch: { checkInTime: "2026-12-03T09:00:00" },
+    }),
+  ).toEqual({ error: "Invalid row update." });
+});
+
 test("a concurrent saved-roster exclusion returns an actionable message", async () => {
   rpcError = {
     code: "22023",
@@ -184,6 +205,28 @@ test("revoked organizer access does not call the privileged update", async () =>
 test("an allowed unsaved row still saves its decision", async () => {
   expect(await updatePaperScanRow(input)).toEqual({ success: true });
   expect(calls).toHaveLength(1);
+});
+
+test("an interrupted commit keeps its request for replay and a database refusal lets the organizer edit", async () => {
+  const commit = {
+    projectId: input.projectId,
+    batchId: input.batchId,
+    rowIds: [input.rowId],
+    allowOverCapacity: false,
+    idempotencyKey: "f6666666-6666-4666-8666-666666666666",
+  };
+  for (const code of ["", "08006", "40003", "PGRST003"]) {
+    rpcError = { code, message: "fictional transport error" };
+    expect(await commitPaperScanBatch(commit)).toEqual({
+      error: "The save result is unknown. Check your last save.",
+      uncertain: true,
+    });
+  }
+  rpcError = { code: "22023", message: "fictional database refusal" };
+  expect(await commitPaperScanBatch(commit)).toEqual({
+    error:
+      "Attendance could not be saved. Check the updated review and try again.",
+  });
 });
 
 test("reconciling a saved roster reports existing attendance without issuing credit or delivery", async () => {

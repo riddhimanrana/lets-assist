@@ -38,6 +38,8 @@ const BUCKET_BADGE: Record<
 function badgeFor({ row, triage }: TriagedRow) {
   if (isCombinedAttendanceRow(row))
     return { label: "Combined", variant: "neutral" as const };
+  if (triage.bucket === "clean" && triage.needsReason)
+    return BUCKET_BADGE.attention;
   if (row.outcome === "roster_only")
     return { label: "Saved without hours", variant: "neutral" as const };
   if (row.outcomeDetail === "reconciled_existing_attendance")
@@ -93,6 +95,7 @@ export function ReviewRows({
   const time = (iso: string | null) => {
     if (!iso) return null;
     const date = new Date(iso);
+    if (!Number.isFinite(date.getTime())) return null;
     return sessionDay && day.format(date) === sessionDay
       ? clock.format(date)
       : dated.format(date);
@@ -182,8 +185,7 @@ export function ReviewRows({
               ))}
               {triage.bucket === "clean" && triage.needsReason && (
                 <p className="text-muted-foreground">
-                  Outside the scheduled time. You choose how it counts when you
-                  confirm.
+                  Choose how to count time outside the session.
                 </p>
               )}
             </div>

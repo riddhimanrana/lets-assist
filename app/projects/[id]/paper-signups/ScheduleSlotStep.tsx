@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
@@ -75,11 +74,9 @@ export function ScheduleSlotStep({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Which session is this attendance for?</CardTitle>
-        <CardDescription>
-          Select one session to record attendance. Each session keeps its own
-          roster and reviewed hours.
-        </CardDescription>
+        <CardTitle>
+          {manual ? "Choose a session" : "Which session is on the sheet?"}
+        </CardTitle>
       </CardHeader>
       <CardContent>
         {slotOptions.length === 0 ? (
