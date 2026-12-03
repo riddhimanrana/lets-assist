@@ -264,24 +264,24 @@ export function ReviewQuestion({
       <h3 className="text-xl font-semibold break-words" aria-live="polite">
         {question}
       </h3>
-      <div className="text-sm">
-        {row.attendanceIntervals.map((visit, index) => (
-          <p key={index}>
-            {time(visit.checkIn)} – {time(visit.checkOut)}
-          </p>
-        ))}
-        {triage.minutes !== null && (
-          <p>{formatMinutes(triage.minutes)} recorded</p>
-        )}
-        {row.hints?.meridiemAssumed && (
-          <p>AM or PM was inferred from the session.</p>
-        )}
-      </div>
-      {triage.issues.map(({ code, label }) => (
-        <p key={code} className="text-muted-foreground text-sm">
-          {label}
+      {(!timeForm || endPatch) && (
+        <div className="text-sm">
+          {row.attendanceIntervals.map((visit, index) => (
+            <p key={index}>
+              {time(visit.checkIn)} – {time(visit.checkOut)}
+            </p>
+          ))}
+          {triage.minutes !== null && <p>{formatMinutes(triage.minutes)}</p>}
+        </div>
+      )}
+      {row.hints?.meridiemAssumed && (
+        <p className="text-sm">AM or PM was inferred from the session.</p>
+      )}
+      {triage.issues[0] && (
+        <p className="text-muted-foreground text-sm">
+          {triage.issues[0].label}
         </p>
-      ))}
+      )}
       {identityOnly && (
         <label className="grid gap-1 text-sm font-medium">
           Signup or walk-in

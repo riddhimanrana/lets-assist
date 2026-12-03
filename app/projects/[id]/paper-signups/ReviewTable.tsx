@@ -309,6 +309,34 @@ export function ReviewTable({
               Discard draft
             </Button>
           </div>
+          {images.length > 0 && (
+            <details className="rounded-lg border">
+              <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+                Photos of the sheets ({images.length})
+              </summary>
+              <div className="flex gap-3 overflow-x-auto border-t p-3">
+                {images.map((image) => (
+                  <a
+                    key={image.imageId}
+                    href={image.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-40 shrink-0"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={image.url}
+                      alt={`Source sheet page ${image.sequence + 1}`}
+                      className="h-28 w-full rounded border object-contain"
+                    />
+                    <span className="text-sm underline">
+                      Photo {image.sequence + 1}
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </details>
+          )}
           <ReviewRows
             rows={triaged}
             timezone={timezone}
@@ -362,34 +390,6 @@ export function ReviewTable({
           )}
         </div>
       </details>
-      {images.length > 0 && (
-        <details className="rounded-lg border">
-          <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
-            Photos of the sheets ({images.length})
-          </summary>
-          <div className="flex gap-3 overflow-x-auto border-t p-3">
-            {images.map((image) => (
-              <a
-                key={image.imageId}
-                href={image.url}
-                target="_blank"
-                rel="noreferrer"
-                className="w-40 shrink-0"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={image.url}
-                  alt={`Source sheet page ${image.sequence + 1}`}
-                  className="h-28 w-full rounded border object-contain"
-                />
-                <span className="text-sm underline">
-                  Photo {image.sequence + 1}
-                </span>
-              </a>
-            ))}
-          </div>
-        </details>
-      )}
       <FillTimeOutDialog
         open={dialog === "time-out"}
         count={missingTimeOut.length}
