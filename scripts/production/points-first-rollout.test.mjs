@@ -1,3 +1,4 @@
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -21,7 +22,9 @@ import {
 } from "./points-first-rollout.mjs";
 import { productionRunTarget } from "./production-run-authority.mjs";
 
-const cwd = resolve(import.meta.dirname, "../..");
+const fixtureRoot = historicalReleaseTestFixture("20261020031605");
+process.once("exit", fixtureRoot.dispose);
+const cwd = fixtureRoot.cwd;
 const source = "a".repeat(40);
 const now = Date.parse("2026-10-16T10:00:00Z");
 const stateAt = (count) =>

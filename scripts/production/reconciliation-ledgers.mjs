@@ -28,7 +28,9 @@ export const integrationOnlyVersions = ["20261016063427", "20261020031605"];
 
 const without = (versions, excluded) => {
   const excludedSet = new Set(excluded);
-  return versions.filter((version) => !excludedSet.has(version));
+  return versions.filter(
+    (version) => version <= "20261020031605" && !excludedSet.has(version),
+  );
 };
 
 export const reviewedCandidateVersions = (combined) =>

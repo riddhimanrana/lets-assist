@@ -1,3 +1,4 @@
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
@@ -24,7 +25,9 @@ import { finalSchemaCatalog, ledgerDigest } from "./final-schema-manifest.mjs";
 import { csfSubmissionDeletionCatalog } from "./csf-submission-deletion-catalog.mjs";
 import { migrationDigests } from "./migration-digests.mjs";
 import { pointsFirstRolloutStates } from "./points-first-rollout-catalog.mjs";
-const repository = resolve(import.meta.dirname, "../..");
+const historical = historicalReleaseTestFixture("20261020031605");
+process.once("exit", historical.dispose);
+const repository = historical.cwd;
 const cwd = mkdtempSync(resolve(tmpdir(), "request-fence-bootstrap-"));
 mkdirSync(resolve(cwd, "supabase/migrations"), { recursive: true });
 const names = readdirSync(resolve(repository, "supabase/migrations"))

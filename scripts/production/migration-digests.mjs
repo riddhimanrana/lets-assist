@@ -1490,4 +1490,6 @@ export const migrationDigests = {
     "f4f3254fe0c1aa4600b204ef167ef5c4164df64cc500a9a7813d291abe617fa4",
   "20261020031605_project_calendar_deletion_fence.sql":
     "33f971e40a211fa12a4adb1249f0605cb857fc71545d33e53c168da4f5af0c26",
+  "20261203224247_require_active_organization_integration_access.sql":
+    "e4b87b28fe7e96bf4c56076ac8fbf291d41bb3972e4708d91e223266c5cde2da",
 };

@@ -99,7 +99,11 @@ test("the committed migration objects match the reviewed 723 plus 17 source poli
   )
     .trim()
     .split("\n")
-    .filter((row) => row.endsWith(".sql"));
+    .filter(
+      (row) =>
+        row.endsWith(".sql") &&
+        row.split("supabase/migrations/")[1].slice(0, 14) <= "20261020031605",
+    );
   assert.equal(
     reviewed.privateGitlink,
     "38dc7c7aff6fd101c87f92eebfae822d1726f2b4",

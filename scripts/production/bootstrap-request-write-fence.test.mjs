@@ -1,3 +1,4 @@
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -21,7 +22,9 @@ import { pointsFirstRolloutStates } from "./points-first-rollout-catalog.mjs";
 
 const source = "a".repeat(40);
 const now = Date.parse("2026-10-07T12:00:00Z");
-const cwd = resolve(import.meta.dirname, "../..");
+const historical = historicalReleaseTestFixture("20261020031605");
+process.once("exit", historical.dispose);
+const cwd = historical.cwd;
 const database = productionBootstrapTarget.database;
 function environment() {
   return {

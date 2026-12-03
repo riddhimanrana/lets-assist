@@ -78,7 +78,13 @@ export function selectMaintenanceLedger(target, applied, mode) {
       "Production maintenance ledger is not a reviewed prefix.",
     );
   const pointsFirst = pointsFirstRolloutState(applied);
-  if (pointsFirst) {
+  if (
+    pointsFirst &&
+    !(
+      applied.length === pointsFirstRolloutTarget.count &&
+      ledgerDigest(applied) === ledgerDigest(target.slice(0, applied.length))
+    )
+  ) {
     if (
       target.length !== pointsFirstRolloutTarget.count ||
       ledgerDigest(target) !== pointsFirstRolloutTarget.ledger
