@@ -207,6 +207,28 @@ test("an allowed unsaved row still saves its decision", async () => {
   expect(calls).toHaveLength(1);
 });
 
+test("an interrupted commit keeps its request for replay and a database refusal lets the organizer edit", async () => {
+  const commit = {
+    projectId: input.projectId,
+    batchId: input.batchId,
+    rowIds: [input.rowId],
+    allowOverCapacity: false,
+    idempotencyKey: "f6666666-6666-4666-8666-666666666666",
+  };
+  for (const code of ["", "08006", "40003", "PGRST003"]) {
+    rpcError = { code, message: "fictional transport error" };
+    expect(await commitPaperScanBatch(commit)).toEqual({
+      error: "The save result is unknown. Check your last save.",
+      uncertain: true,
+    });
+  }
+  rpcError = { code: "22023", message: "fictional database refusal" };
+  expect(await commitPaperScanBatch(commit)).toEqual({
+    error:
+      "Attendance could not be saved. Check the updated review and try again.",
+  });
+});
+
 test("reconciling a saved roster reports existing attendance without issuing credit or delivery", async () => {
   rpcData = [
     {

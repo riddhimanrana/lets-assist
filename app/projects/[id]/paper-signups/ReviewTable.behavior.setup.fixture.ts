@@ -12,6 +12,15 @@ import type {
 } from "./PaperSignupsClient";
 
 // Each rendered component keeps its own hook state, as it would in React.
+const storage = new Map<string, string>();
+Object.defineProperty(globalThis, "sessionStorage", {
+  configurable: true,
+  value: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  },
+});
 const stores = new Map<string, unknown[]>();
 let current = { key: "ReviewTable", cursor: 0 };
 let effects: Array<() => unknown> = [];
@@ -79,6 +88,8 @@ const review = {
   bulkError: null as string | null,
   throwOnChunk: 0,
   uncertainCommit: false,
+  loseResponseAfterCommit: false,
+  receiptReads: 0,
   changeAfterBulk: false,
   reloadUnavailable: false,
   commitFailures: [] as CommitSummary["failed"],
@@ -95,9 +106,15 @@ const review = {
   sessionWindow: window as typeof window | null,
 };
 
+const receipts = new Map<string, CommitSummary>();
 mock.module("./actions", () => ({
   commitPaperScanBatch: async (input: (typeof commits)[number]) => {
     commits.push(input);
+    const prior = receipts.get(input.idempotencyKey);
+    if (prior) {
+      review.receiptReads++;
+      return { ...prior, success: true };
+    }
     if (review.uncertainCommit) throw new Error("connection interrupted");
     const failed = new Set(
       review.commitFailures.map((failure) => failure.rowId),
@@ -130,7 +147,7 @@ mock.module("./actions", () => ({
       )
     )
       server.status = "committed";
-    return {
+    const result = {
       success: true,
       created: 0,
       updated: input.rowIds.length - failed.size - rosterOnly,
@@ -142,6 +159,10 @@ mock.module("./actions", () => ({
       certificateErrors: [],
       notificationsQueued: 0,
     };
+    receipts.set(input.idempotencyKey, result);
+    if (review.loseResponseAfterCommit)
+      throw new Error("response lost after commit");
+    return result;
   },
   getPaperScanImageUrls: async () => ({
     urls: [{ imageId: "img", sequence: 0, url: "/private/fixture-image" }],
@@ -329,6 +350,7 @@ function renderOnce() {
   };
   visit(
     call("ReviewTable", ReviewTable, {
+      actorId: "fixture-organizer",
       projectId,
       batch: review.batch,
       initialRows: structuredClone(server.rows),

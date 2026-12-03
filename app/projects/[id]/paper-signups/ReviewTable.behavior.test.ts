@@ -34,6 +34,15 @@ for (const [scenario, description] of [
     "an unavailable refresh prevents commit and supports recovery",
   ],
   ["refused", "a refused bulk update stops the save"],
+  [
+    "lost-full",
+    "a closed batch replays a committed receipt after reloading the page",
+  ],
+  [
+    "lost-partial",
+    "a partial save replays the original receipt without saving unresolved people",
+  ],
+  ["lost-and-edited", "intervening edits require fresh review before retrying"],
   ["retry", "an uncertain commit reuses its request key"],
   ["stale", "a concurrent revision change prevents saving"],
   [

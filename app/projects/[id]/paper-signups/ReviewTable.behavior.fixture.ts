@@ -196,11 +196,37 @@ if (scenario === "triage") {
     assert.ok(toasts.at(-1)?.[1].includes("Attendance changed"));
   } else {
     review.uncertainCommit = false;
-    await act(button("Save attendance for 1 person").onClick);
+    await act(button("Recover save").onClick);
     assert.equal(commits.length, 2);
     assert.equal(bulkCalls.length, 1);
     assert.equal(commits[0].idempotencyKey, commits[1].idempotencyKey);
     assert.equal(committed.length, 1);
+  }
+} else if (
+  ["lost-full", "lost-partial", "lost-and-edited"].includes(scenario)
+) {
+  const partial = scenario === "lost-partial";
+  const edited = scenario === "lost-and-edited";
+  server.rows = partial ? [row(), row(walkIn)] : [row()];
+  review.loseResponseAfterCommit = !edited;
+  review.uncertainCommit = edited;
+  await render();
+  await act(button("Save attendance for 1 person").onClick);
+  if (edited) server.rows[0].reviewRevision++;
+  else assert.equal(server.rows[0].savedAttendance, true);
+  remount();
+  await render();
+  await act(button("Recover save").onClick);
+  assert.equal(hasButton("Recover save"), false);
+  assert.equal(bulkCalls.length, 1);
+  if (edited) {
+    assert.equal(commits.length, 1);
+    assert.match(toasts.at(-1)?.[1] ?? "", /changed/);
+  } else {
+    assert.deepEqual(commits[0], commits[1]);
+    assert.equal(review.receiptReads, 1);
+    assert.equal(committed.length, partial ? 0 : 1);
+    if (partial) assert.ok(hasText("saved in this step."));
   }
 } else if (scenario === "visit-correction") {
   server.rows = [

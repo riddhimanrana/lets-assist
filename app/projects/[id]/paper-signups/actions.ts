@@ -408,7 +408,7 @@ export async function commitPaperScanBatch(input: {
       certificateErrors: string[];
       notificationsQueued: number;
     }
-  | { error: string }
+  | { error: string; uncertain?: true }
 > {
   const parsed = commitSchema.safeParse(input);
   if (!parsed.success) {
@@ -441,9 +441,19 @@ export async function commitPaperScanBatch(input: {
   );
   if (rpcError) {
     safeConsole.error("Paper commit RPC failed:", rpcError.message);
+    const unknown =
+      !rpcError.code ||
+      !/^[A-Z0-9]{5}$/.test(rpcError.code) ||
+      rpcError.code.startsWith("08") ||
+      rpcError.code === "40003";
+    if (unknown)
+      return {
+        error: "The save result is unknown. Check your last save.",
+        uncertain: true,
+      };
     return {
       error:
-        "We couldn't confirm whether attendance was saved. Refresh saved review before retrying.",
+        "Attendance could not be saved. Check the updated review and try again.",
     };
   }
 

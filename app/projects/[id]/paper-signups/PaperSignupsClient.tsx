@@ -100,6 +100,7 @@ export interface CommitSummary {
 }
 
 interface PaperSignupsClientProps {
+  actorId: string;
   projectId: string;
   projectTitle: string;
   projectTimezone: string;
@@ -116,6 +117,7 @@ interface PaperSignupsClientProps {
 type Step = "slot" | "capture" | "review" | "done";
 
 export function PaperSignupsClient({
+  actorId,
   projectId,
   projectTitle,
   projectTimezone,
@@ -295,6 +297,7 @@ export function PaperSignupsClient({
 
       {step === "review" && batch && (
         <ReviewTable
+          actorId={actorId}
           projectId={projectId}
           batch={batch}
           initialRows={initialRows}

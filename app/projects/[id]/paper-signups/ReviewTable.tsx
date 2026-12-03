@@ -22,6 +22,7 @@ import type {
 } from "./PaperSignupsClient";
 
 interface Props {
+  actorId: string;
   projectId: string;
   batch: PaperScanBatchView;
   initialRows: PaperScanRowView[];
@@ -36,6 +37,7 @@ interface Props {
 const MAX_ROWS = 300;
 
 export function ReviewTable({
+  actorId,
   projectId,
   batch,
   initialRows,
@@ -79,8 +81,10 @@ export function ReviewTable({
     add,
     skip,
     commit,
+    recovery,
     unfinished,
   } = useReviewBatch({
+    actorId,
     projectId,
     batch,
     initialRows,
@@ -174,6 +178,17 @@ export function ReviewTable({
         </div>
       )}
 
+      {recovery && (
+        <section
+          aria-label="Save recovery"
+          className="grid justify-items-start gap-3 rounded-xl border bg-card p-4"
+        >
+          <p>Check the result of your last save.</p>
+          <Button disabled={busy} onClick={commit}>
+            {busy ? "Checking…" : "Recover save"}
+          </Button>
+        </section>
+      )}
       {canEdit && (
         <section
           aria-label="Attendance review"
@@ -268,7 +283,7 @@ export function ReviewTable({
           )}
         </section>
       )}
-      {!canEdit && batchStatus !== "committed" && (
+      {!canEdit && !recovery && batchStatus !== "committed" && (
         <p role="status">Batch status: {batchStatus}</p>
       )}
       <details className="rounded-xl border" data-testid="attendance-details">

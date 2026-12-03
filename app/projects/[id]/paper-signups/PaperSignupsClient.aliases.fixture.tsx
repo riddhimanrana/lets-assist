@@ -56,6 +56,7 @@ for (const slot of [
       };
       const markup = renderToStaticMarkup(
         <PaperSignupsClient
+          actorId="fictional-coordinator"
           projectId="fictional-project"
           projectTitle="Fictional project"
           projectTimezone="UTC"

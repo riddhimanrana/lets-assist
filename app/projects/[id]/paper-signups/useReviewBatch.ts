@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   nextPaperCommitAttempt,
+  readPaperCommitAttempt,
+  storePaperCommitAttempt,
   type PaperCommitAttempt,
 } from "@/lib/projects/paper-signup/commit-attempt";
 import {
@@ -73,6 +75,7 @@ function showPartialResult(
 
 /** State and reviewed actions for one attendance batch under review. */
 export function useReviewBatch({
+  actorId,
   projectId,
   batch,
   initialRows,
@@ -80,6 +83,7 @@ export function useReviewBatch({
   window,
   onCommitted,
 }: {
+  actorId: string;
   projectId: string;
   batch: PaperScanBatchView;
   initialRows: PaperScanRowView[];
@@ -88,7 +92,16 @@ export function useReviewBatch({
   onCommitted: (summary: CommitSummary) => void;
 }) {
   const [batchStatus, setBatchStatus] = useState(batch.status);
-  const canEdit = batchStatus === "review";
+  const storageKey = `paper-attendance-save:${actorId}:${projectId}:${batch.id}`;
+  const [recovery, setRecovery] = useState<PaperCommitAttempt | null>(null);
+  useEffect(() => {
+    setRecovery(readPaperCommitAttempt(storageKey));
+  }, [storageKey]);
+  const remember = (attempt: PaperCommitAttempt | null) => {
+    storePaperCommitAttempt(storageKey, attempt);
+    setRecovery(attempt);
+  };
+  const canEdit = batchStatus === "review" && !recovery;
   const [rows, setRows] = useState(initialRows);
   const [editing, setEditing] = useState<PaperScanRowView | null>(null);
   const [images, setImages] = useState<
@@ -109,7 +122,6 @@ export function useReviewBatch({
   } | null>(null);
   const [dialog, setDialog] = useState<"time-out" | null>(null);
   const [allowOverCapacity, setAllowOverCapacity] = useState(false);
-  const commitAttempt = useRef<PaperCommitAttempt | null>(null);
   const [addKey, setAddKey] = useState(() => crypto.randomUUID());
   const [summary, setSummary] = useState<CommitSummary | null>(null);
 
@@ -371,65 +383,96 @@ export function useReviewBatch({
     }
   };
 
-  const commit = async () => {
-    if (!canEdit || busy || ready.length === 0) return;
-    setBusy(true);
-    try {
-      const revisions = new Map(
-        confirmed.map(({ row }) => [row.id, row.reviewRevision]),
+  const prepareCommit = async (): Promise<PaperCommitAttempt | null> => {
+    const revisions = new Map(
+      confirmed.map(({ row }) => [row.id, row.reviewRevision]),
+    );
+    if (clean.length) {
+      const result = await runBulk(
+        "Checking attendance",
+        clean.map(({ row }) => ({
+          rowId: row.id,
+          expectedRevision: row.reviewRevision,
+          confirm: true,
+        })),
       );
-      if (clean.length) {
-        const result = await runBulk(
-          "Checking attendance",
-          clean.map(({ row }) => ({
-            rowId: row.id,
-            expectedRevision: row.reviewRevision,
-            confirm: true,
-          })),
-        );
-        if (result.error || result.updated !== result.total) {
-          showPartialResult(result, "lines confirmed");
-          await reload();
+      if (result.error || result.updated !== result.total) {
+        showPartialResult(result, "lines confirmed");
+        await reload();
+        return null;
+      }
+      for (const { row } of clean)
+        revisions.set(row.id, row.reviewRevision + 1);
+    }
+    const fresh = await load();
+    if (!fresh || fresh.status !== "review") return null;
+    const selected = fresh.rows.filter(
+      (row) =>
+        row.outcome === "pending" &&
+        revisions.get(row.id) === row.reviewRevision &&
+        triageReviewRow(row, window).bucket === "confirmed",
+    );
+    if (selected.length !== revisions.size) {
+      toast.warning(
+        "Attendance changed. Check the updated review before saving.",
+      );
+      return null;
+    }
+    return nextPaperCommitAttempt(null, {
+      projectId,
+      batchId: batch.id,
+      rows: selected,
+      allowOverCapacity,
+    });
+  };
+
+  const commit = async () => {
+    if (busy || (!recovery && (!canEdit || ready.length === 0))) return;
+    setBusy(true);
+    let attempt = recovery;
+    try {
+      if (attempt) {
+        const fresh = await load();
+        if (!fresh) return;
+        // Saving changes outcomes, but only edits advance review revisions.
+        // Include saved rows so the RPC can return its original receipt.
+        const ids = new Set(attempt.rowIds);
+        const originalRows = fresh.rows.filter((row) => ids.has(row.id));
+        if (
+          nextPaperCommitAttempt(attempt, {
+            projectId,
+            batchId: batch.id,
+            rows: originalRows,
+            allowOverCapacity: attempt.allowOverCapacity,
+          }) !== attempt
+        ) {
+          remember(null);
+          toast.warning(
+            "Attendance changed. Check the updated review before saving.",
+          );
           return;
         }
-        for (const { row } of clean)
-          revisions.set(row.id, row.reviewRevision + 1);
+      } else {
+        attempt = await prepareCommit();
+        if (!attempt) return;
+        storePaperCommitAttempt(storageKey, attempt);
       }
-      const fresh = await load();
-      if (!fresh || fresh.status !== "review") return;
-      const selected = fresh.rows.filter(
-        (row) =>
-          row.outcome === "pending" &&
-          revisions.get(row.id) === row.reviewRevision &&
-          triageReviewRow(row, window).bucket === "confirmed",
-      );
-      if (selected.length !== revisions.size) {
-        toast.warning(
-          "Attendance changed. Check the updated review before saving.",
-        );
-        return;
-      }
-      const attempt = nextPaperCommitAttempt(commitAttempt.current, {
-        projectId,
-        batchId: batch.id,
-        rows: selected,
-        allowOverCapacity,
-      });
-      commitAttempt.current = attempt;
       const result = await commitPaperScanBatch({
         projectId,
         batchId: batch.id,
         rowIds: attempt.rowIds,
-        allowOverCapacity,
+        allowOverCapacity: attempt.allowOverCapacity,
         idempotencyKey: attempt.key,
       });
       if ("error" in result) {
+        remember(result.uncertain ? attempt : null);
         toast.error(result.error);
         await reload();
         return;
       }
+      attempt = null;
+      remember(null);
       setSummary(result);
-      commitAttempt.current = null;
       const finished = await load();
       if (
         finished?.status === "committed" &&
@@ -445,9 +488,12 @@ export function useReviewBatch({
       )
         onCommitted(result);
     } catch {
-      toast.error(
-        "We couldn't confirm whether attendance was saved. Refresh before retrying.",
-      );
+      if (attempt) {
+        remember(attempt);
+        toast.error("We couldn't confirm whether attendance was saved.");
+      } else {
+        toast.error("Refresh to check the latest attendance.");
+      }
     } finally {
       setBusy(false);
     }
@@ -489,6 +535,7 @@ export function useReviewBatch({
     add,
     skip,
     commit,
+    recovery,
     batchStatus,
     unfinished,
   };

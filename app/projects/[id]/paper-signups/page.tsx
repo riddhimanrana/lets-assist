@@ -172,6 +172,10 @@ export default async function PaperSignupsPage({
   ]);
 
   if (queryParams.batch !== undefined && !batchRow) notFound();
+  // Reloading an automatically resumed review must open the same sheet even
+  // when its last save closed it or another draft has since been started.
+  if (!queryParams.batch && batchRow?.status === "review")
+    redirect(batchHistoryHref(projectId, queryParams, { batch: batchRow.id }));
 
   let openBatch: PaperScanBatchView | null = null;
   let rows: PaperScanRowView[] = [];
@@ -220,6 +224,7 @@ export default async function PaperSignupsPage({
   return (
     <>
       <PaperSignupsClient
+        actorId={user.id}
         key={queryParams.batch ?? queryParams.mode ?? "current"}
         initialMode={queryParams.mode === "manual" ? "manual" : "scan"}
         initialSlotId={sheetSlotId}
