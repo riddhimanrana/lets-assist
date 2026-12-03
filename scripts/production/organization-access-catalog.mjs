@@ -18,7 +18,7 @@ export function organizationAccessCatalog(versions) {
   );
   if (
     createHash("sha256").update(bytes).digest("hex") !==
-    "7ee7a47d0f7a511b2de3813163cca5228b714284d102e2ecc360a7a15a543a89"
+    "1fd472734df397a19d4214ab9bf7608e9456d88aa6409e7e120faf667c60a99b"
   )
     throw new Error("Organization access catalog bytes are not reviewed.");
   let catalog = finalSchemaCatalog(JSON.parse(bytes), versions);

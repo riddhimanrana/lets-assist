@@ -37,11 +37,30 @@ DECLARE
   invitation public.organization_invitations%ROWTYPE;
   member public.organization_members%ROWTYPE;
   actor_email text;
+  invitation_organization_id uuid;
   joined_now boolean := false;
 BEGIN
+  -- Resolve the lock key without locking the invitation. Existing code/domain
+  -- joins hold this advisory lock before their insert trigger accepts invites.
+  SELECT organization_id INTO invitation_organization_id
+  FROM public.organization_invitations WHERE token = p_token;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('status', 'not_found');
+  END IF;
+  -- A code join holds the organization FOR UPDATE before its advisory lock.
+  -- Take the FK-compatible parent lock first to avoid the inverse lock cycle.
+  PERFORM 1 FROM public.organizations
+  WHERE id = invitation_organization_id FOR KEY SHARE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('status', 'not_found');
+  END IF;
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    'lets-assist-org-membership:' || invitation_organization_id::text, 0
+  ));
+
   SELECT * INTO invitation
   FROM public.organization_invitations
-  WHERE token = p_token
+  WHERE token = p_token AND organization_id = invitation_organization_id
   FOR UPDATE;
 
   IF NOT FOUND THEN

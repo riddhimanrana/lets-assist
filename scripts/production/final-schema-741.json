@@ -3945,7 +3945,7 @@
     },
     {
       "identity": "function:public.accept_organization_invitation(p_user_id uuid, p_token uuid)",
-      "digest": "cce3c557a33cf53208ddb3bd37c496fb"
+      "digest": "053163792b87b6ec256e3c8b29c7d955"
     },
     {
       "identity": "function:public.accept_organization_invitations_on_join()",
