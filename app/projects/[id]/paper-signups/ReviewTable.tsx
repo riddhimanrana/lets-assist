@@ -14,7 +14,7 @@ import { ReviewRowEditor } from "./ReviewRowEditor";
 import { ReviewCombine } from "./ReviewCombine";
 import { FillTimeOutDialog } from "./ReviewBulkDialogs";
 import { ReviewRows, rowLocation } from "./ReviewRows";
-import { plural, useReviewBatch } from "./useReviewBatch";
+import { useReviewBatch } from "./useReviewBatch";
 import type {
   CommitSummary,
   PaperScanBatchView,
@@ -70,10 +70,8 @@ export function ReviewTable({
     triaged,
     batchStatus,
     missingTimeOut,
-    assumedCount,
     newPeople,
     sessionDay,
-    sessionLabel,
     endLabel,
     reload,
     answer,
@@ -226,12 +224,6 @@ export function ReviewTable({
                 {attendanceOnly > 0 &&
                   ` · ${people(attendanceOnly)} attendance only (no hours)`}
               </p>
-              {assumedCount > 0 && (
-                <p className="text-sm text-muted-foreground">
-                  AM or PM was inferred from the session ({sessionLabel}) for{" "}
-                  {plural(assumedCount)}.
-                </p>
-              )}
               {newPeople && (
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox

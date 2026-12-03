@@ -297,6 +297,7 @@ function row(overrides: Partial<PaperScanRowView> = {}): PaperScanRowView {
 }
 const confirmed = { reviewAcknowledged: true, identityConfirmed: true };
 const noTimeOut = {
+  fieldConfidence: { name: 1, email: 0, phone: 0, timeIn: 1, timeOut: null },
   checkOutTime: null,
   attendanceIntervals: [
     { checkIn: "2020-09-18T09:05:00.000Z", checkOut: null },

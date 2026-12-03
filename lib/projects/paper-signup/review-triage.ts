@@ -174,14 +174,23 @@ export function triageReviewRow(
   if (missingTimeOut)
     issues.push({
       code: "missing_time_out",
-      label: "No time out was written.",
+      label:
+        row.fieldConfidence.timeOut == null
+          ? "No time out was written."
+          : "Check the departure time on the sheet.",
     });
   else if (
     row.attendanceIntervals.some(
       (interval) => !interval.checkIn && interval.checkOut,
     )
   )
-    issues.push({ code: "missing_time_in", label: "No time in was written." });
+    issues.push({
+      code: "missing_time_in",
+      label:
+        row.fieldConfidence.timeIn == null
+          ? "No time in was written."
+          : "Check the arrival time on the sheet.",
+    });
   else if (inspection.problems.length > 0)
     issues.push({ code: "invalid_times", label: inspection.problems[0] });
 
@@ -259,10 +268,16 @@ export function formatMinutes(minutes: number | null) {
 
 /** The patch that sets a lone missing time out to the session's end. */
 export function sessionEndPatch(
-  row: Pick<TriageRow, "attendanceIntervals">,
+  row: Pick<TriageRow, "attendanceIntervals"> &
+    Partial<Pick<TriageRow, "fieldConfidence">>,
   window: SlotWindow,
 ): { attendanceIntervals: AttendanceInterval[]; checkOutTime: string } | null {
-  if (!window || row.attendanceIntervals.length !== 1) return null;
+  if (
+    !window ||
+    row.attendanceIntervals.length !== 1 ||
+    row.fieldConfidence?.timeOut != null
+  )
+    return null;
   const [visit] = row.attendanceIntervals;
   if (!visit.checkIn || visit.checkOut) return null;
   if (Date.parse(visit.checkIn) >= window.endsAt) return null;

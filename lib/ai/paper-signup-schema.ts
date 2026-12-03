@@ -46,7 +46,7 @@ export const paperSignupRowSchema = z.object({
 
 export const paperSignupExtractionSchema = z.object({
   sheetLegible: z.boolean(),
-  /** "Sheet XXXX-XXXX" printed under the QR code of a Let's Assist sheet. */
+  /** "Sheet XXXX-XXXX" printed in the header of a Let's Assist sheet. */
   sheetCode: z.string().max(40).nullable().optional(),
   /** N from "Page N of M" in the same corner. */
   pageNumber: z.number().int().min(1).max(999).nullable().optional(),

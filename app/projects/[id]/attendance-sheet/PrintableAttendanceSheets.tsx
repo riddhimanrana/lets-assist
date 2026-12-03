@@ -1,4 +1,3 @@
-import { QRCode } from "react-qrcode-logo";
 import type {
   AttendanceSheetBlock,
   AttendanceSheetLayout,
@@ -9,8 +8,6 @@ export interface PrintableSheet {
   key: string;
   /** Printed sheet code, or null while the sheet is only a preview. */
   code: string | null;
-  /** Where the page's QR code sends the organizer's phone. */
-  scanUrl: string;
   projectTitle: string;
   sessionLabel: string;
   timezone: string;
@@ -163,24 +160,15 @@ export function PrintableAttendanceSheets({
                 </p>
                 <p className="attendance-sheet-session">{when.time}</p>
                 <p className="attendance-sheet-instruction">
-                  Write the time you arrive and the time you leave, with AM or
-                  PM. Example: 9:05 AM
+                  Write your arrival and departure times.
                 </p>
               </div>
               <div className="attendance-sheet-code">
-                <QRCode
-                  id={`attendance-qr-${sheet.key}-${page.pageNumber}`}
-                  value={sheet.scanUrl}
-                  size={264}
-                  quietZone={0}
-                  ecLevel="M"
-                  fgColor="#000000"
-                  bgColor="#FFFFFF"
-                  style={{ width: "22mm", height: "22mm" }}
-                />
-                <p className="attendance-sheet-code-text">
-                  Sheet {sheet.code ?? "PREVIEW"}
-                </p>
+                {sheet.code && (
+                  <p className="attendance-sheet-code-text">
+                    Sheet {sheet.code}
+                  </p>
+                )}
                 <p className="attendance-sheet-page-number">
                   Page {page.pageNumber} of {page.pageCount}
                 </p>
@@ -192,10 +180,7 @@ export function PrintableAttendanceSheets({
               ))}
             </div>
             <footer className="attendance-sheet-footer">
-              <span>
-                Organizer: when the event ends, scan the QR code and photograph
-                every page. Keep this sheet private.
-              </span>
+              <span>Keep this sheet private.</span>
               <span>lets-assist.com</span>
             </footer>
           </section>

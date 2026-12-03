@@ -57,6 +57,7 @@ describe("buildPaperSignupExtractionPrompt", () => {
   test("keeps the rules that stop invented attendance", () => {
     // AM/PM is inferred by the server from the session, never by the model.
     expect(prompt).toContain("never add it yourself");
+    expect(prompt).toMatch(/omitted AM or PM does not\s+lower time confidence/);
     expect(prompt).toContain(
       "A typeset name with every time cell empty is NOT evidence of attendance",
     );

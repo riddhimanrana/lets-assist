@@ -52,10 +52,6 @@ export function hasClearTimes(row: PaperScanRowView) {
   );
 }
 
-export function plural(count: number, word = "line") {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
-
 function showPartialResult(
   result: { updated: number; total: number; error?: string },
   outcome: string,
@@ -183,9 +179,6 @@ export function useReviewBatch({
       !row.outcomeDetail &&
       sessionEndPatch(row, window) !== null,
   );
-  const assumedCount = clean.filter(
-    ({ row }) => row.hints?.meridiemAssumed,
-  ).length;
   const newPeople = confirmed.some(
     ({ row }) => !row.matchSignupId && Boolean(row.email),
   );
@@ -200,9 +193,6 @@ export function useReviewBatch({
         window.startsAt,
       )
     : null;
-  const sessionLabel = window
-    ? `${clock.format(window.startsAt)} to ${clock.format(window.endsAt)}`
-    : "the session";
   const endLabel = window ? clock.format(window.endsAt) : "";
 
   const load = async () => {
@@ -524,10 +514,8 @@ export function useReviewBatch({
     candidates,
     triaged,
     missingTimeOut,
-    assumedCount,
     newPeople,
     sessionDay,
-    sessionLabel,
     endLabel,
     reload,
     answer,

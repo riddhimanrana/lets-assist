@@ -317,10 +317,8 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       page.getByRole("radio", { name: /Blank sign-in lines/ }),
     ).toBeChecked();
     await expect(printPages).toHaveCount(2);
-    await expect(sheetCode.first()).toHaveText("Sheet PREVIEW");
-    await expect(
-      page.getByText("Not printed yet", { exact: true }),
-    ).toBeVisible();
+    await expect(sheetCode).toHaveCount(0);
+    await expect(printPages.locator("canvas")).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Print 2 pages", exact: true }),
     ).toBeEnabled();
@@ -374,9 +372,6 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     stage = "S05_PRINT_PREVIEW";
     await expect(printPages).toHaveCount(1);
     await expect(printPages.first()).toBeVisible();
-    await expect(
-      page.getByText("Ready to print", { exact: true }),
-    ).toBeVisible();
     await expect(sheetCode).toHaveText(/^Sheet [0-9A-F]{4}-[0-9A-F]{4}$/);
     await expect(page.locator(".attendance-sheet-page-number")).toHaveText(
       "Page 1 of 1",
@@ -425,7 +420,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
         path: testInfo.outputPath("print-desktop.png"),
         fullPage: true,
       });
-    // The QR code printed on every page opens the photo step for its session.
+    // Links on previously printed sheets still open their session for scanning.
     await page.goto(
       `/projects/${projectId}/paper-signups?sheet=${printedSheetId}`,
     );
