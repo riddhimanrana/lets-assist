@@ -349,13 +349,23 @@ export async function cancelInvitation(
     return { success: false, error: "Not authorized" };
   }
 
-  const { error } = await supabase
+  const { data: cancelled, error } = await supabase
     .from("organization_invitations")
     .update({ status: "cancelled" })
-    .eq("id", invitationId);
+    .eq("id", invitationId)
+    .eq("organization_id", invitation.organization_id)
+    .eq("status", "pending")
+    .select("id")
+    .maybeSingle();
 
   if (error) {
     return { success: false, error: error.message };
+  }
+  if (!cancelled) {
+    return {
+      success: false,
+      error: "Couldn’t cancel this invitation. Refresh the list.",
+    };
   }
 
   return { success: true };

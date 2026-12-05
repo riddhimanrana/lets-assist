@@ -1,7 +1,12 @@
 import { normalizeRedirectPath } from "@/app/signup/redirect-utils";
 
 export type StaffInviteStatus =
-  "success" | "invalid_token" | "expired_token" | "org_not_found" | "error";
+  | "success"
+  | "invalid_token"
+  | "expired_token"
+  | "org_not_found"
+  | "paused"
+  | "error";
 
 export interface StaffInviteOutcome {
   status: StaffInviteStatus;
@@ -59,6 +64,11 @@ export function getStaffInviteToastContent(
         title: "Invite could not be applied",
         description: `The organization "${orgLabel}" could not be found.`,
       };
+    case "paused":
+      return {
+        title: "Staff signups are paused",
+        description: `You’re signed in. Try your staff invitation for "${orgLabel}" again shortly.`,
+      };
     case "error":
     default:
       return {
@@ -76,7 +86,7 @@ export function buildStaffInviteRedirectPath(
     normalizeRedirectPath(options.fallbackPath) ?? "/organization";
 
   const targetPath =
-    outcome.status === "org_not_found"
+    outcome.status === "org_not_found" || outcome.status === "paused"
       ? normalizedFallbackPath
       : `/organization/${outcome.orgUsername}`;
 

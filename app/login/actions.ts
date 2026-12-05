@@ -105,8 +105,11 @@ export async function applyPostLoginAffiliations(
     typeof metadata.pending_staff_org_username === "string"
       ? metadata.pending_staff_org_username
       : null;
-  const resolvedStaffToken = staffToken || pendingStaffToken;
-  const resolvedOrgUsername = orgUsername || pendingOrgUsername;
+  const hasExplicitInvite = Boolean(staffToken && orgUsername);
+  const resolvedStaffToken = hasExplicitInvite ? staffToken : pendingStaffToken;
+  const resolvedOrgUsername = hasExplicitInvite
+    ? orgUsername
+    : pendingOrgUsername;
 
   const inviteOutcome =
     resolvedStaffToken && resolvedOrgUsername
@@ -117,11 +120,15 @@ export async function applyPostLoginAffiliations(
         })
       : null;
 
-  if (pendingStaffToken || pendingOrgUsername) {
+  if (
+    inviteOutcome &&
+    inviteOutcome.status !== "paused" &&
+    resolvedStaffToken === pendingStaffToken &&
+    resolvedOrgUsername === pendingOrgUsername
+  ) {
     const admin = getAdminClient();
     await admin.auth.admin.updateUserById(user.id, {
       user_metadata: {
-        ...metadata,
         pending_staff_token: null,
         pending_staff_org_username: null,
       },

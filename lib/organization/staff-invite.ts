@@ -39,6 +39,7 @@ export async function applyStaffInviteForUser(
       p_redeemed_at: now.toISOString(),
     });
     if (error) {
+      if (error.code === "55006") return { status: "paused", orgUsername };
       safeConsole.error("Error redeeming staff invite:", error);
       return { status: "error", orgUsername };
     }

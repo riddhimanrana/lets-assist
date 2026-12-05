@@ -1,5 +1,8 @@
 # Production cutover runbook
 
+The [proposed narrower cutover for organization permissions](organization-permissions-cutover.md)
+records the rehearsal, legacy-client drain and outstanding review gates for migration 741.
+
 ## Current maintenance preflight
 
 Use `deploy-schema.yml` for a reviewed release that changes client permissions.

@@ -1,5 +1,7 @@
 # Repository cleanup register
 
+- ORG-INVITE-CUTOVER-20261205 (P2). A stale cancellation could overwrite a committed acceptance. A paused staff redemption could clear the pending invitation at login. Both fixes have local regression coverage. The proposed enrollment-only release still needs a hosted drain and recovery rehearsal before Production. [Cutover proposal and evidence](organization-permissions-cutover.md)
+
 - DELIVERY-20261205 (P2). Release PR #961 passed full validation on `cd9cc886` in 7m19s, including both database shards and all four browser shards. Hosted Development acceptance passed in 2m27s. After merge, GitHub cleared the run's PR association. The release verifier now checks the merged PR on the release commit, and marked GitHub PR titles can start the Development build and acceptance together. Production still requires the maintenance update for migration 741. [Full CI](https://github.com/riddhimanrana/lets-assist/actions/runs/47575109311) · [Hosted acceptance](https://github.com/riddhimanrana/lets-assist/actions/runs/47575339205)
 
 - RELEASE-741-PLAN (P1). The permissions migration was present in the accepted ledger, but the maintenance runner still required migration 740 as its final target. Production was verified at 740 before any write pause.
