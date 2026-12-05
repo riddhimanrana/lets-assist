@@ -198,10 +198,10 @@ describe("CI delivery modes", () => {
     ).toBe(3);
   });
 
-  test("database and browser validation runs only outside pull requests and queued merges", () => {
+  test("database and browser validation uses the full-path predicate", () => {
     for (const name of ["database", "browser"]) {
       expect(job(name)).toContain(`    if: ${FULL_PATH}\n`);
-      expect(job(name)).not.toContain("github.event.pull_request.draft");
+      expect(job(name)).toContain("github.event.pull_request.draft == false");
     }
     const replay = job("db-replay-validation");
     expect(replay).toContain(`      always() &&\n      (${FULL_PATH})\n`);
