@@ -88,9 +88,29 @@ export async function verifySchemaReleaseCi(
       }));
   // Only the listed release-controller files may differ. App, database,
   // dependency and private-plugin bytes must match the accepted source.
-  const run = sourceOnly
-    ? null
-    : await verifyFullCi(api, accepted, repository, release);
+  let run = null;
+  if (!sourceOnly) {
+    // A controller correction can follow the Development-to-main merge. Find
+    // that merge on main's first-parent history; GitHub still has to confirm
+    // its merged PR, exact Development head, repository and passing checks.
+    const merges = git(
+      "log",
+      "--first-parent",
+      "--merges",
+      "--format=%H %P",
+      `${accepted}..${release}`,
+    );
+    const releaseMerge = merges
+      .split("\n")
+      .map((line) => line.split(" "))
+      .find((parents) => parents.length === 3 && parents[2] === accepted);
+    run = await verifyFullCi(
+      api,
+      accepted,
+      repository,
+      releaseMerge?.[0] ?? release,
+    );
+  }
   return {
     release,
     accepted,
