@@ -1085,7 +1085,7 @@ describe("CSF Production release preflight", () => {
     // (full-quality and db-replay-validation) need every one of those jobs and
     // fail unless each succeeded, so the preflight still requires all of them.
     const full =
-      "github.event_name != 'pull_request' && github.event_name != 'merge_group'";
+      "(github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false)";
     const quality = jobBlock(ciWorkflow, "quality");
     const replay = jobBlock(ciWorkflow, "db-replay-validation");
 
@@ -1103,7 +1103,9 @@ describe("CSF Production release preflight", () => {
     }
 
     const database = jobBlock(ciWorkflow, "database");
-    expect(database).toContain("supabase test db");
+    expect(database).toContain(
+      "node scripts/ci/database-shards.mjs ${{ matrix.shard }} 2",
+    );
     expect(database).toContain("bun run db:test:hours-concurrency");
     expect(jobBlock(ciWorkflow, "browser")).toContain(
       "run: bun run test:e2e:platform",
