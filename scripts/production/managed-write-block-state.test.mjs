@@ -1,11 +1,13 @@
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolve } from "node:path";
 import { managedWriteBlockState } from "./managed-write-block-state.mjs";
 import { managedBackupDigest } from "./recovery-receipt.mjs";
 import { pointsFirstRolloutStates } from "./points-first-rollout-catalog.mjs";
 import { productionRef } from "./app-release-checks.mjs";
-const cwd = resolve(import.meta.dirname, "../..");
+const historical = historicalReleaseTestFixture("20261020031605");
+process.once("exit", historical.dispose);
+const cwd = historical.cwd;
 const source = "a".repeat(40);
 const now = Date.now();
 function fixture() {

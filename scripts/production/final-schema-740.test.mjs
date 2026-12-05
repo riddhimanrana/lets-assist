@@ -1,3 +1,4 @@
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -17,13 +18,15 @@ const currentBytes = read("./final-schema-740.json");
 const current = JSON.parse(currentBytes);
 const deltaBytes = read("./project-calendar-deletion-740-catalog.json");
 const delta = JSON.parse(deltaBytes);
-const versions = expectedVersions(new URL("../../", import.meta.url).pathname);
+const fixtureRoot = historicalReleaseTestFixture("20261020031605");
+process.once("exit", fixtureRoot.dispose);
+const versions = expectedVersions(fixtureRoot.cwd);
 
 test("740 accepts only the exact calendar fence ledger and catalog delta", () => {
   assert.equal(versions.length, 740);
   assert.equal(versions.at(-1), "20261020031605");
   assert.equal(current.ledger, ledgerDigest(versions));
-  assert.deepEqual(maintenanceTarget(process.cwd()), versions);
+  assert.deepEqual(maintenanceTarget(fixtureRoot.cwd), versions);
   assert.equal(current.inventory, previous.inventory);
   const before = new Map(
     previous.objects.map((row) => [row.identity, row.digest]),

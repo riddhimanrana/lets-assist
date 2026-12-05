@@ -1,3 +1,4 @@
+import { organizationAccessCatalog } from "./organization-access-catalog.mjs";
 import { projectStatusCronCatalog } from "./project-status-cron-catalog.mjs";
 import { pointsFirstCatalogQuery } from "./points-first-rollout-catalog.mjs";
 import { platformWorkflowRepairCatalog } from "./platform-workflow-repair-catalog.mjs";
@@ -357,6 +358,8 @@ function reconcileCsf620SupersededStorageChecks(catalog) {
 }
 
 export function acceptedCatalogQuery(source, versions) {
+  const organizationAccess = organizationAccessCatalog(versions);
+  if (organizationAccess) return organizationAccess;
   const pointsFirst = pointsFirstCatalogQuery(versions);
   if (pointsFirst) return pointsFirst;
   if (
