@@ -101,7 +101,21 @@ describe("Vercel build policy", () => {
     ).toBe(true);
   });
 
-  test("uses only the exact first line for Development release selection", () => {
+  test("a marked PR title starts Preview and acceptance on a normal GitHub merge", () => {
+    const merge = "Merge pull request #962 from riddhimanrana/fix/release";
+    expect(
+      isDevelopmentReleaseCommitMessage(
+        merge + "\n\n[deploy-development] Release fixes",
+      ),
+    ).toBe(true);
+    expect(
+      isDevelopmentReleaseCommitMessage(
+        merge + "\n\nOrdinary title\n\n[deploy-development] Release later",
+      ),
+    ).toBe(false);
+  });
+
+  test("ignores markers in ordinary commit bodies", () => {
     expect(
       isDevelopmentReleaseCommitMessage(
         "fix(csf): ordinary change\n\n[deploy-development]",

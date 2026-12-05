@@ -122,7 +122,7 @@ export function selectQualityChecks(runs, repository) {
   return selected;
 }
 
-export async function verifyFullCi(request, sha, repository) {
+export async function verifyFullCi(request, sha, repository, releaseSha) {
   const checks = await request(`commits/${sha}/check-runs?per_page=100`);
   if (checks.total_count > 100)
     throw new ReleaseCheckError(
@@ -157,18 +157,6 @@ export async function verifyFullCi(request, sha, repository) {
   const run = await request(`actions/runs/${runId}`);
   if (
     run.path !== ".github/workflows/ci.yml" ||
-    !(
-      ["workflow_dispatch", "workflow_call"].includes(run.event) ||
-      (run.event === "pull_request" &&
-        run.pull_requests?.some(
-          (pr) =>
-            Number.isSafeInteger(run.repository?.id) &&
-            pr.base?.ref === "main" &&
-            pr.head?.sha === sha &&
-            pr.head?.repo?.name === repository.split("/")[1] &&
-            pr.head?.repo?.id === run.repository?.id,
-        ))
-    ) ||
     run.head_sha !== sha ||
     run.repository?.full_name !== repository ||
     run.head_repository?.full_name !== repository ||
@@ -179,6 +167,41 @@ export async function verifyFullCi(request, sha, repository) {
       "Required CI run does not verify the accepted application.",
     );
   }
+  if (["workflow_dispatch", "workflow_call"].includes(run.event)) return runId;
+  const repoId = run.repository?.id;
+  if (
+    run.event !== "pull_request" ||
+    !Number.isSafeInteger(repoId) ||
+    run.head_repository?.id !== repoId ||
+    run.head_branch !== "development"
+  )
+    throw new ReleaseCheckError(
+      "Required CI run does not verify the accepted application.",
+    );
+
+  // Run associations change when a PR closes or its branch is reused. The
+  // merged PR on the release commit retains the accepted head and both repos.
+  const pulls = releaseSha
+    ? await request(`commits/${requireSha(releaseSha)}/pulls?per_page=100`)
+    : run.pull_requests;
+  if (
+    !Array.isArray(pulls) ||
+    !pulls.some(
+      (pr) =>
+        pr.base?.ref === "main" &&
+        pr.base?.repo?.id === repoId &&
+        pr.head?.ref === "development" &&
+        pr.head?.sha === sha &&
+        pr.head?.repo?.id === repoId &&
+        (!releaseSha ||
+          (pr.state === "closed" &&
+            !!pr.merged_at &&
+            pr.merge_commit_sha === releaseSha)),
+    )
+  )
+    throw new ReleaseCheckError(
+      "Required CI run has no matching release pull request.",
+    );
   return runId;
 }
 
@@ -410,7 +433,7 @@ export async function verifySource(
         repository,
       );
     }
-    await verifyFullCi(request, acceptedSha, repository);
+    await verifyFullCi(request, acceptedSha, repository, releaseSha);
   }
   return {
     releaseSha,

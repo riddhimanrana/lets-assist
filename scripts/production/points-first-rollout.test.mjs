@@ -52,7 +52,7 @@ function environment() {
   };
 }
 const config = () => productionPointsFirstConfig(environment(), cwd);
-function fixture(count = 736) {
+function fixture(count = 736, sourceDirectory = cwd) {
   const data = {
     "": {
       ...productionRunTarget,
@@ -145,7 +145,10 @@ function fixture(count = 736) {
     query: (_url, sql) => {
       if (sql === maintenanceLedgerQuery) return JSON.stringify(state.versions);
       if (sql.endsWith("SELECT 'points-first-migration-applied';")) {
-        const next = preparePointsFirstMigration(cwd, state.versions);
+        const next = preparePointsFirstMigration(
+          sourceDirectory,
+          state.versions,
+        );
         assert.equal(sql, pointsFirstMutationSql(next));
         state.writes++;
         if (!state.rollback) state.versions = [...next.after.versions];
@@ -322,6 +325,63 @@ test("acknowledged migrations avoid duplicate ledger reads but reject actual led
     }
     assert.equal(ledgerReads, 1);
   }
+});
+
+test("the organization release applies the reviewed 741 file only from 740 and retries as a no-op", async () => {
+  const root = resolve(import.meta.dirname, "../..");
+  const releaseConfig = productionPointsFirstConfig(environment(), root);
+  const { state, dependencies } = fixture(740, root);
+  const name =
+    "20261203224247_require_active_organization_integration_access.sql";
+  const file = resolve(root, "supabase/migrations", name);
+  const sql = readFileSync(file, "utf8");
+  const next = preparePointsFirstMigration(root, state.versions);
+  assert.equal(next.migration.migration, name);
+  assert.equal(next.sql, sql);
+  assert.equal(
+    next.body,
+    sql.replace("BEGIN;\n", "").replace(/\s*COMMIT;\s*$/u, ""),
+  );
+  assert.equal(next.after.count, 741);
+  assert.equal(next.after.versions.at(-1), "20261203224247");
+  assert.throws(
+    () => pointsFirstPlan(root, stateAt(739).versions),
+    /exact 740 predecessor/u,
+  );
+  assert.throws(
+    () => pointsFirstPlan(root, [...state.versions].reverse()),
+    /exact 740 predecessor/u,
+  );
+  assert.throws(
+    () =>
+      preparePointsFirstMigration(root, state.versions, (path, encoding) =>
+        path === file ? sql + " " : readFileSync(path, encoding),
+      ),
+    /bytes/u,
+  );
+
+  const planned = await runProductionPointsFirst(
+    releaseConfig,
+    "plan",
+    dependencies,
+  );
+  assert.equal(planned.remaining.length, 1);
+  assert.equal(state.writes, 0);
+  const result = await runProductionPointsFirst(
+    releaseConfig,
+    "apply",
+    dependencies,
+  );
+  assert.equal(result.phase, "verified");
+  assert.equal(result.targetMigrations, 741);
+  assert.deepEqual(state.versions, next.after.versions);
+  const retry = await runProductionPointsFirst(
+    releaseConfig,
+    "apply",
+    dependencies,
+  );
+  assert.equal(retry.migrations.length, 0);
+  assert.equal(state.writes, 1);
 });
 
 test("an already verified target performs no write", async () => {

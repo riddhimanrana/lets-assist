@@ -59,6 +59,11 @@ env:
 jobs:
   platform-release-gates:
     name: Platform release gates
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
     needs: production-recovery-gate
     runs-on: ubuntu-latest
     steps:

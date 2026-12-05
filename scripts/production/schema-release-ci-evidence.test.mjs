@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { verifySchemaReleaseCi } from "./schema-release-ci-evidence.mjs";
 
 const accepted = "a".repeat(40);
@@ -109,6 +118,75 @@ test("reuses app and database evidence for only the reviewed controller paths", 
       }),
     );
   }
+});
+
+test("a controller correction reuses the PR run of the original main merge", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "schema-release-history-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Release Test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    ).trim();
+  git("init", "-b", "main");
+  git("commit", "--allow-empty", "-m", "Initial");
+  git("checkout", "-b", "development");
+  git("commit", "--allow-empty", "-m", "Accepted Development");
+  const head = git("rev-parse", "HEAD");
+  git("checkout", "main");
+  git("merge", "--no-ff", "development", "-m", "Release");
+  const merge = git("rev-parse", "HEAD");
+  const controller = "scripts/production/vercel-curl.sh";
+  mkdirSync(join(cwd, "scripts/production"), { recursive: true });
+  writeFileSync(join(cwd, controller), "# controller correction\n");
+  git("add", controller);
+  git("commit", "-m", "Correct release controller");
+  const release = git("rev-parse", "HEAD");
+  const base = fixture();
+  const mergedPr = {
+    state: "closed",
+    merged_at: "2026-12-05T00:00:00Z",
+    merge_commit_sha: merge,
+    base: { ref: "main", repo: { id: 123 } },
+    head: { ref: "development", sha: head, repo: { id: 123 } },
+  };
+  async function verify(pull) {
+    const request = async (path) => {
+      if (path === `commits/${merge}/pulls?per_page=100`) return [pull];
+      if (path === "actions/runs/42") {
+        const repo = { id: 123, full_name: repository };
+        return {
+          ...(await base.request(path)),
+          event: "pull_request",
+          head_sha: head,
+          head_branch: "development",
+          repository: repo,
+          head_repository: repo,
+          pull_requests: [],
+        };
+      }
+      assert.equal(path, `commits/${head}/check-runs?per_page=100`);
+      return base.request(path);
+    };
+    return verifySchemaReleaseCi(
+      { ...config, accepted: head, release },
+      { git, request },
+    );
+  }
+  assert.equal((await verify(mergedPr)).run, "42");
+  await assert.rejects(
+    verify({ ...mergedPr, merge_commit_sha: release }),
+    /no matching release pull request/,
+  );
 });
 
 test("only exact rollout budget and duplicate-read transformations may differ from accepted source", async () => {
