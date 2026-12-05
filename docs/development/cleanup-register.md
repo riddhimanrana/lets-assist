@@ -1,5 +1,7 @@
 # Repository cleanup register
 
+- RELEASE-961-DEPENDENCIES (P2), repaired locally, private integration ready. December 5 CI reports cross-spawn GHSA-w3gc-668g-rf8f, DOMPurify GHSA-hrxw-jjj6-2g2j, Engine.IO GHSA-c8pq-854x-25q2 and minimatch GHSA-3924-r96c-gp9w. Root overrides advance to 7.1.1, 3.5.0, 6.6.13 and 11.0.10 respectively; private app cross-spawn/minimatch advanced through merged private PR 678; root pins merge 9082946. All three package audits and 61 dependency tests pass locally; private app lint/typecheck and 28 tests pass. No Production deployment yet.
+
 ## Organization workflow audit, December 3, 2026
 
 - ORG-AUDIT-20261203-DEPENDENCY (P2), fixed locally. CI found GHSA-qm7q-q8h9-jg8q in the existing DOMPurify 3.4.17 override. Updated the override and lockfile to patched 3.4.18; all three independent dependency graphs pass with no advisories.
