@@ -8,7 +8,7 @@ Use the narrowest focused regression first, then expand to the appropriate gate.
 
 1. While coding, run the focused regression for the behavior you changed. Add the relevant static check when the change affects types, lint rules, formatting, dependencies, migrations, or agent configuration.
 2. Before updating the integration pull request, run all focused checks for that deliverable locally. `bun run ci:preflight` runs the pull request gate's own steps on your machine, and `bun run ci:pins` reports every hand-maintained pin that is out of date. The hosted pull-request `ci-gate` remains short and deterministic. See [CI pipeline](ci-pipeline.md).
-3. After the coherent candidate is integrated, dispatch `Code quality` once. That manual run owns the full tests, production build, isolated database replay, and platform browser suites used by release verification.
+3. After the coherent candidate is integrated, open the `development` to `main` release PR. Its automatic full `Code quality` run owns the full tests, production build, isolated database replay, and platform browser suites used by release verification.
 
 For club-specific maintenance, dispatch `Code quality` with `csf_maintenance` enabled. Run the separate manual CSF hosted workflow when a club change needs hosted member or officer verification.
 
@@ -49,7 +49,7 @@ The pull-request gate runs these static checks, seed safety, dependency audits f
 
 `bun run security:audit` audits all dependencies in the root, standalone SDK, and every private package without installing or running package scripts. It requires the exact initialized private checkout. The daily `Dependency security` workflow scans both protected branches even when no pull requests are open. An advisory or registry failure blocks the audit; there are no ignored advisories. See [dependency security](dependency-security.md) for the patch rationale and open upstream blocker.
 
-The production build and database/browser suites remain in the manual or reusable release gate.
+The production build and database/browser suites run automatically on Production release PRs and remain available through manual or reusable release gates.
 
 ## Database and plugin gates
 

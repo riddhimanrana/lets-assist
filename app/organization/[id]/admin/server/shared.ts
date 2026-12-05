@@ -9,12 +9,12 @@ export async function isOrgAdmin(
 ): Promise<boolean> {
   const { data } = await supabase
     .from("organization_members")
-    .select("role")
+    .select("role, status")
     .eq("organization_id", organizationId)
     .eq("user_id", userId)
     .single();
 
-  return data?.role === "admin";
+  return data?.role === "admin" && data.status === "active";
 }
 
 function normalizeImportedProfileData(value: unknown): Record<string, string> {

@@ -1,3 +1,4 @@
+import { historicalReleaseTestFixture } from "../production/historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -11,7 +12,9 @@ import {
 } from "./cutover-database.mjs";
 import { controllerFixture } from "./cutover.fixture.mjs";
 
-const target = maintenanceTarget(process.cwd());
+const historical = historicalReleaseTestFixture("20261020031605");
+process.once("exit", historical.dispose);
+const target = maintenanceTarget(historical.cwd);
 const development = reviewedDevelopmentVersions(target);
 
 test("Development accepts only its exact reviewed 729 history before the bound 740 target", () => {
@@ -53,7 +56,7 @@ test("the accepted Development history still runs full maintenance catalog and p
   const f = controllerFixture("prepare");
   let maintenanceSql;
   const result = verifyDevelopmentMaintenance(
-    { ...f.config, cwd: process.cwd() },
+    { ...f.config, cwd: historical.cwd },
     "before",
     (_url, sql) => {
       if (sql.includes("json_agg(version::text"))
@@ -73,7 +76,7 @@ test("the accepted Development history still runs full maintenance catalog and p
   assert.throws(
     () =>
       verifyDevelopmentMaintenance(
-        { ...f.config, cwd: process.cwd() },
+        { ...f.config, cwd: historical.cwd },
         "before",
         (_url, sql) =>
           sql.includes("json_agg(version::text")

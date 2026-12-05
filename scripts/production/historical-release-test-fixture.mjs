@@ -15,7 +15,7 @@ import {
 // Historical release tests must not implicitly approve new platform migrations.
 // Keep their filesystem ledger at the reviewed boundary while reading the real,
 // immutable SQL bytes so the controller's digest checks still run unchanged.
-export function historicalReleaseTestFixture() {
+export function historicalReleaseTestFixture(cutoff) {
   const repository = resolve(import.meta.dirname, "../..");
   const names = readdirSync(resolve(repository, "supabase/migrations"))
     .filter((name) => /^\d{14}_.+\.sql$/u.test(name))
@@ -24,8 +24,13 @@ export function historicalReleaseTestFixture() {
     ...names.slice(0, REVIEWED_PREFIX_LENGTH).map((name) => name.slice(0, 14)),
     ...APPROVED_TAIL,
   ]);
-  const approvedNames = names.filter((name) => versions.has(name.slice(0, 14)));
-  if (approvedNames.length !== REVIEWED_PREFIX_LENGTH + APPROVED_TAIL.length)
+  const approvedNames = names.filter((name) =>
+    cutoff ? name.slice(0, 14) <= cutoff : versions.has(name.slice(0, 14)),
+  );
+  if (
+    !cutoff &&
+    approvedNames.length !== REVIEWED_PREFIX_LENGTH + APPROVED_TAIL.length
+  )
     throw new Error(
       "Historical release fixture is missing approved migrations",
     );

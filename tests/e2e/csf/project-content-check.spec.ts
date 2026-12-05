@@ -95,13 +95,23 @@ async function verifyProjectReviewPrivacy(
         exact: true,
       }),
     ).toBeVisible();
+    // This shared fixture has a fixed schedule and legitimately changes status
+    // as the calendar advances. Privacy must hold in every discovery tab.
     const discovery = await publicPage.evaluate(async () => {
-      const response = await fetch(
-        "/api/projects?search=Santa%20Cruz%20Beach%20Cleanup&limit=10",
+      const results = await Promise.all(
+        ["upcoming", "in-progress", "completed", "cancelled"].map(
+          async (status) => {
+            const response = await fetch(
+              `/api/projects?search=Santa%20Cruz%20Beach%20Cleanup&limit=10&status=${status}`,
+            );
+            if (!response.ok)
+              throw new Error(`Discovery failed: ${response.status}`);
+            return response.json();
+          },
+        ),
       );
-      return { status: response.status, data: await response.json() };
+      return { data: results.flat() };
     });
-    expect(discovery.status).toBe(200);
     expect(
       discovery.data.some(
         (project: { id: string }) => project.id === publicProjectId,

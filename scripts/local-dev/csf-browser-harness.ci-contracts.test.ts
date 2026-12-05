@@ -31,7 +31,7 @@ function workflowJob(name: string) {
 const databaseJob = () => workflowJob("database");
 const browserJob = () => workflowJob("browser");
 const FULL_PATH =
-  "github.event_name != 'pull_request' && github.event_name != 'merge_group'";
+  "(github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false)";
 describe("local replay gate is separated from hosted readiness", () => {
   test("by default the audit does not run and the gate says so explicitly", async () => {
     const sandbox = await createSandbox("csf-verifier-");
@@ -433,7 +433,7 @@ describe("CI replays the twelve-route cron smoke in the right order", () => {
     expect(browser).not.toContain("dev:test:cron");
   });
 
-  test("the full DB replay runs only for candidate rehearsals and release calls", () => {
+  test("the full DB replay runs for release PRs, candidate rehearsals and release calls", () => {
     const workflow = ciWorkflowSource();
 
     expect(workflow).toContain("  workflow_dispatch:");
@@ -442,14 +442,14 @@ describe("CI replays the twelve-route cron smoke in the right order", () => {
       "  push:\n    branches:\n      - development",
     );
     expect(workflow).not.toContain("dorny/paths-filter");
-    // Pull requests and queued merges both skip the replay.
+    // Development PRs and queued merges skip replay; ready Main PRs run it.
     for (const job of [databaseJob(), browserJob()]) {
       expect(job).toContain(`    if: ${FULL_PATH}\n`);
-      expect(job).not.toContain("github.event.pull_request.draft");
+      expect(job).toContain("github.event.pull_request.draft == false");
     }
     const summary = workflowJob("db-replay-validation");
     expect(summary).toContain(`      always() &&\n      (${FULL_PATH})\n`);
-    expect(summary).not.toContain("github.event.pull_request.draft");
+    expect(summary).toContain("github.event.pull_request.draft == false");
   });
 
   test("CI still contacts neither Production nor preview", () => {

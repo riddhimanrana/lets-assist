@@ -1,3 +1,4 @@
+import { historicalReleaseTestFixture } from "../production/historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cutoverConfig, validateReceipt } from "./cutover-authority.mjs";
@@ -14,6 +15,8 @@ import {
 } from "./cutover-cron-control-sql.mjs";
 import { validateCronPauseReceipt } from "./cutover-cron-control.mjs";
 
+const historical = historicalReleaseTestFixture("20261020031605");
+process.once("exit", historical.dispose);
 const jobs = () =>
   [
     [
@@ -53,7 +56,7 @@ const paused = (value) => value.map((job) => ({ ...job, active: false }));
 
 function cronFixture(phase = "pause-cron", receipt) {
   const f = controllerFixture(phase);
-  f.config.cwd = process.cwd();
+  f.config.cwd = historical.cwd;
   f.state.jobs = phase === "pause-cron" ? jobs() : paused(receipt.cronBefore);
   f.state.running = 0;
   f.query = (_url, sql) => {

@@ -13,6 +13,9 @@ export async function updateMemberRole(
   membershipId: string,
   newRole: string,
 ) {
+  if (!["admin", "staff", "member"].includes(newRole)) {
+    return { error: "Invalid member role" };
+  }
   const supabase = await createClient();
 
   // Authenticate the user
@@ -26,13 +29,17 @@ export async function updateMemberRole(
   // Verify the user has permission to update roles
   const { data: currentUserMembership } = await supabase
     .from("organization_members")
-    .select("role")
+    .select("role, status")
     .eq("organization_id", organizationId)
     .eq("user_id", user.id)
     .single();
 
-  if (!currentUserMembership) {
-    return { error: "You are not a member of this organization" };
+  if (
+    !currentUserMembership ||
+    currentUserMembership.status !== "active" ||
+    !["admin", "staff"].includes(currentUserMembership.role)
+  ) {
+    return { error: "Active admin or staff access is required" };
   }
 
   // Only admins can make other users admins
@@ -86,16 +93,15 @@ export async function updateMemberRole(
     }
   }
 
-  // Update the member's role
-  const { error: updateError } = (await supabase
+  const { data: updated, error: updateError } = await supabase
     .from("organization_members")
     .update({ role: newRole })
     .eq("id", membershipId)
-    .eq("organization_id", organizationId)) as {
-    error: { message?: string } | null;
-  };
+    .eq("organization_id", organizationId)
+    .select("id")
+    .maybeSingle();
 
-  if (updateError) {
+  if (updateError || !updated) {
     safeConsole.error("Error updating member role:", updateError);
     return { error: "Failed to update member role" };
   }
@@ -142,13 +148,17 @@ export async function removeMember(
     // If not removing self, verify permissions
     const { data: currentUserMembership } = await supabase
       .from("organization_members")
-      .select("role")
+      .select("role, status")
       .eq("organization_id", organizationId)
       .eq("user_id", user.id)
       .single();
 
-    if (!currentUserMembership) {
-      return { error: "You are not a member of this organization" };
+    if (
+      !currentUserMembership ||
+      currentUserMembership.status !== "active" ||
+      !["admin", "staff"].includes(currentUserMembership.role)
+    ) {
+      return { error: "Active admin or staff access is required" };
     }
 
     // Only admins can remove admins

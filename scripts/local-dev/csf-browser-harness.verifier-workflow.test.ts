@@ -171,7 +171,7 @@ const stackJobs = () =>
     ["browser", browserJob()],
   ] as const;
 const FULL_PATH =
-  "github.event_name != 'pull_request' && github.event_name != 'merge_group'";
+  "(github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false)";
 
 describe("db-replay-validation CI job contract", () => {
   test("runs for manual candidate rehearsals and reusable release preflight calls", () => {
@@ -183,14 +183,14 @@ describe("db-replay-validation CI job contract", () => {
     expect(workflow).toContain("  workflow_call:");
     for (const [name, job] of stackJobs()) {
       expect(job, name).toContain(`    if: ${FULL_PATH}\n`);
-      expect(job, name).not.toContain("github.event.pull_request.draft");
+      expect(job, name).toContain("github.event.pull_request.draft == false");
     }
     // The check release verification reads fails unless both succeeded.
     const summary = workflowJob("db-replay-validation");
     expect(summary).toContain("      - database\n      - browser\n");
     expect(summary).toContain('[[ "${DATABASE_CHECKS_RESULT}" == "success" ]]');
     expect(summary).toContain('[[ "${BROWSER_RESULT}" == "success" ]]');
-    expect(summary).not.toContain("github.event.pull_request.draft");
+    expect(summary).toContain("github.event.pull_request.draft == false");
   });
 
   test("starts exactly one launcher and never resets or nests a replay", () => {
@@ -211,7 +211,9 @@ describe("db-replay-validation CI job contract", () => {
       expect(job, name).not.toContain("bun run dv:test:");
     }
     // pgTAP runs once, in the database job.
-    expect(databaseJob().match(/supabase test db --workdir/gu)?.length).toBe(1);
+    expect(
+      databaseJob().match(/node scripts\/ci\/database-shards.mjs/gu)?.length,
+    ).toBe(1);
     expect(browserJob()).not.toContain("supabase test db");
   });
 
@@ -440,7 +442,7 @@ describe("db-replay-validation CI job contract", () => {
       "uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
     );
     expect(metadata).toContain(
-      "name: unreviewed-release-schema-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}\n",
+      "name: unreviewed-release-schema-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}\n",
     );
     expect(metadata).toContain(
       "path: .artifacts/release-schema/unreviewed-schema.json\n",
