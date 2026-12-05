@@ -6,6 +6,8 @@ import {
   maintenanceMutationVerificationSql,
   maintenanceTarget,
 } from "./maintenance-preflight.mjs";
+import { migrationDigests } from "./migration-digests.mjs";
+import { organizationAccessLedger } from "./organization-access-catalog.mjs";
 import { ledgerDigest } from "./final-schema-manifest.mjs";
 import {
   pointsFirstRemainingMigrations,
@@ -19,17 +21,51 @@ const requireCondition = (condition, message) => {
   if (!condition) throw new ReleaseCheckError(message);
 };
 
+const organizationMigration =
+  "20261203224247_require_active_organization_integration_access.sql";
+
 export function verifyPointsFirstSource(cwd, read = readFileSync) {
   const versions = maintenanceTarget(cwd, read);
+  const ledger = ledgerDigest(versions);
   requireCondition(
-    versions.length === pointsFirstRolloutTarget.count &&
-      ledgerDigest(versions) === pointsFirstRolloutTarget.ledger,
-    "The bounded Production rollout requires its exact reviewed 740 source.",
+    (versions.length === pointsFirstRolloutTarget.count &&
+      ledger === pointsFirstRolloutTarget.ledger) ||
+      (versions.length === 741 && ledger === organizationAccessLedger),
+    "The bounded Production rollout requires an exact reviewed source.",
   );
+  return versions;
 }
 
 export function pointsFirstPlan(cwd, versions, read = readFileSync) {
-  verifyPointsFirstSource(cwd, read);
+  const sourceVersions = verifyPointsFirstSource(cwd, read);
+  if (sourceVersions.length === 741) {
+    // Migration 741 has its own captured catalog. Its only approved starting
+    // state is the completed 740 rollout, never a partial historical state.
+    const target = {
+      count: 741,
+      ledger: organizationAccessLedger,
+      versions: sourceVersions,
+    };
+    if (JSON.stringify(versions) === JSON.stringify(sourceVersions))
+      return { state: target, target, remaining: [], nextState: null };
+    const state = pointsFirstRolloutState(versions);
+    requireCondition(
+      state?.ledger === pointsFirstRolloutTarget.ledger,
+      "The organization access rollout requires its exact 740 predecessor.",
+    );
+    return {
+      state,
+      target,
+      nextState: target,
+      remaining: [
+        {
+          migration: organizationMigration,
+          version: organizationMigration.slice(0, 14),
+          sha256: migrationDigests[organizationMigration],
+        },
+      ],
+    };
+  }
   const state = pointsFirstRolloutState(versions);
   requireCondition(
     state && state.index > 0,
@@ -39,6 +75,7 @@ export function pointsFirstPlan(cwd, versions, read = readFileSync) {
     state,
     remaining: pointsFirstRemainingMigrations(versions),
     target: pointsFirstRolloutTarget,
+    nextState: pointsFirstRolloutStates[state.index + 1] ?? null,
   };
 }
 
@@ -72,9 +109,7 @@ export function preparePointsFirstMigration(
       !/\b(?:CREATE|DROP)\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\b/iu.test(body),
     "The next migration cannot run inside the reviewed atomic transaction.",
   );
-  const after = pointsFirstRolloutState(
-    pointsFirstRolloutStates[plan.state.index + 1].versions,
-  );
+  const after = plan.nextState;
   return { before: plan.state, after, migration, sql, body };
 }
 

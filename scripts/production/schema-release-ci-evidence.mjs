@@ -88,7 +88,9 @@ export async function verifySchemaReleaseCi(
       }));
   // Only the listed release-controller files may differ. App, database,
   // dependency and private-plugin bytes must match the accepted source.
-  const run = sourceOnly ? null : await verifyFullCi(api, accepted, repository);
+  const run = sourceOnly
+    ? null
+    : await verifyFullCi(api, accepted, repository, release);
   return {
     release,
     accepted,

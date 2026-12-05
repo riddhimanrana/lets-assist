@@ -52,9 +52,16 @@ export function shouldRunVercelBuild({
 
 export function isDevelopmentReleaseCommitMessage(commitMessage) {
   const normalizedMessage = normalizeOptional(commitMessage) ?? "";
-  const firstLine = normalizedMessage.split(/\r?\n/u, 1)[0] ?? "";
+  const [firstLine, separator, title] = normalizedMessage.split(/\r?\n/u, 3);
 
   if (firstLine.includes(DEVELOPMENT_RELEASE_MARKER)) return true;
+  // GitHub's default merge message places the PR title after a blank line.
+  if (
+    /^Merge pull request #[1-9][0-9]* from [^\s/]+\/\S+$/u.test(firstLine) &&
+    separator === "" &&
+    title?.startsWith(DEVELOPMENT_RELEASE_MARKER + " ")
+  )
+    return true;
 
   return INTEGRATION_MERGE_PATTERN.test(firstLine);
 }
