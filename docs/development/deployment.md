@@ -14,9 +14,7 @@ Permission contractions require the [Development maintenance cutover](developmen
 
 ## Explicit Development builds
 
-A normal Development merge builds only when the first commit-message line carries
-`[deploy-development]` or matches the signed CSF integration convention. A manual
-Vercel redeploy retains that message, so it can be canceled by the same rule.
+Prefix the PR title with `[deploy-development]` to start a Preview build and hosted acceptance when GitHub merges it into Development. The selector also accepts a marked commit subject and the signed CSF integration convention. Vercel reuses the original commit message on redeploy.
 
 For an approved manual Preview build of the current Development revision, set
 `LETS_ASSIST_EXPLICIT_DEVELOPMENT_SHA` on that deployment to its full Git SHA.
