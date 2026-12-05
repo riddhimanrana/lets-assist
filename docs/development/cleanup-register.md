@@ -1,5 +1,7 @@
 # Repository cleanup register
 
+- DELIVERY-20261205 (P2), implemented, CI verification pending. Separate full-run failures were hidden behind the latest short PR check. Production release PRs now run full validation automatically on the exact head, with two isolated SQL shards that cover every test once. Release verification accepts only successful same-repository Main-targeted PR evidence for that SHA. The privacy browser test now searches every project status because its fixed-date fixture legitimately stopped being upcoming. Local verification: 186 CI/release tests and 18 release-controller tests pass. Measured previous full run: 9m15s; no speedup claimed until the new run completes. Removed 24 ancestor-proven local branches and seven missing-worktree registrations; dirty and unique work preserved.
+
 - RELEASE-961-DEPENDENCIES (P2), repaired locally, private integration ready. December 5 CI reports cross-spawn GHSA-w3gc-668g-rf8f, DOMPurify GHSA-hrxw-jjj6-2g2j, Engine.IO GHSA-c8pq-854x-25q2 and minimatch GHSA-3924-r96c-gp9w. Root overrides advance to 7.1.1, 3.5.0, 6.6.13 and 11.0.10 respectively; private app cross-spawn/minimatch advanced through merged private PR 678; root pins merge 9082946. All three package audits and 61 dependency tests pass locally; private app lint/typecheck and 28 tests pass. No Production deployment yet.
 
 ## Organization workflow audit, December 3, 2026

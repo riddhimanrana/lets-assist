@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { YAML } from "bun";
+import { evaluateExpression } from "./workflow-plan.mjs";
 
 const workflow = readFileSync(
   join(import.meta.dir, "../..", ".github/workflows/ci.yml"),
@@ -10,9 +11,9 @@ const workflow = readFileSync(
 );
 
 const SHORT_PATH =
-  "github.event_name == 'pull_request' || github.event_name == 'merge_group'";
+  "(github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main') || github.event_name == 'merge_group'";
 const FULL_PATH =
-  "github.event_name != 'pull_request' && github.event_name != 'merge_group'";
+  "(github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false)";
 const NOT_DRAFT =
   "github.event_name != 'pull_request' || github.event.pull_request.draft == false";
 
@@ -236,7 +237,11 @@ describe("CI delivery modes", () => {
         expect(
           ci.jobs[id].steps.find((step) => step.name === name)?.if,
           name,
-        ).toBe(maintenance);
+        ).toBe(
+          id === "database"
+            ? maintenance + " && matrix.shard == 1"
+            : maintenance,
+        );
       }
     }
     const platformBrowser = ci.jobs.browser.steps.find(
@@ -265,9 +270,6 @@ describe("CI delivery modes", () => {
       .replaceAll(NOT_DRAFT, "");
     expect(expressions).not.toMatch(
       /github\.event_name != 'pull_request'(?! && github\.event_name != 'merge_group')/u,
-    );
-    expect(expressions).not.toMatch(
-      /github\.event_name == 'pull_request'(?! \|\| github\.event_name == 'merge_group')/u,
     );
     expect(job("quality")).toContain(
       `name: \${{ (${SHORT_PATH}) && 'pr-quality' || 'full-quality' }}`,
@@ -526,7 +528,7 @@ describe("CI delivery modes", () => {
     const database = job("database");
     const browser = job("browser");
     for (const once of [
-      "supabase test db --workdir",
+      "node scripts/ci/database-shards.mjs",
       "node scripts/csf/check-decision-release-timeout.mjs",
       "bun run csf:test:retired-code-backfill",
       "bun run db:test:hours-concurrency",
@@ -538,7 +540,40 @@ describe("CI delivery modes", () => {
       expect(database.split(once).length - 1, once).toBe(1);
       expect(browser, once).not.toContain(once);
     }
-    expect(database).not.toContain("strategy:");
+    expect(YAML.parse(workflow).jobs.database.strategy.matrix.shard).toEqual([
+      1, 2,
+    ]);
     expect(database).not.toContain("csf:test:e2e");
   });
+});
+
+test("release PRs automatically run full validation; development PRs stay short", () => {
+  const parsed = YAML.parse(workflow);
+  for (const [event, base, full] of [
+    ["pull_request", "main", true],
+    ["pull_request", "development", false],
+    ["merge_group", "main", false],
+    ["workflow_dispatch", "", true],
+    ["workflow_call", "", true],
+  ]) {
+    const context = {
+      github: {
+        event_name: event,
+        event: {
+          pull_request:
+            event === "pull_request"
+              ? { base: { ref: base }, draft: false }
+              : undefined,
+        },
+      },
+    };
+    for (const name of ["build", "database", "browser"])
+      expect(evaluateExpression(parsed.jobs[name].if, context)).toBe(full);
+  }
+  for (const name of ["static", "unit", "build", "database", "browser"]) {
+    expect(
+      parsed.jobs[name].steps.find((step) => step.name === "Checkout root").with
+        .ref,
+    ).toBe("${{ github.event.pull_request.head.sha || github.sha }}");
+  }
 });
