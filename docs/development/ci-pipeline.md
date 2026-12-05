@@ -5,6 +5,27 @@ required status check, `ci-gate`. This page describes its jobs, when each one
 runs, how the test suites are split across runners, and the two local commands
 that mirror it.
 
+## Delivery loop
+
+Use one task branch from `development` and one integration PR. Run focused tests
+while editing, then `bun run ci:preflight` before pushing. Development PRs run the
+short gate. Open one `development` → `main` release PR when the batch is ready:
+it automatically runs the full build, unit, database and browser checks on its
+exact head SHA. The required `ci-gate` includes all of them, so a separate manual
+run cannot fail invisibly behind a green release PR. Do not dispatch a duplicate
+full run for that release. Manual dispatch remains for diagnosing a candidate
+before promotion; club maintenance and visual audits remain opt-in.
+
+A merge is not a deployment. Hosted Development acceptance and the existing
+schema/application release controllers still verify source, catalog and provider
+identity. Do not bypass these checks or call live workers to make a release green.
+
+Keep only `main` and `development` long-lived. Delete task branches after proving
+their commits are merged. Retire only clean, inactive worktrees; preserve unique
+commits and dirty work for review. `git fetch --prune` clears stale remote refs,
+and `git worktree prune` clears registrations for already missing directories.
+Do not create more PRs for corrections to an open deliverable.
+
 ## Job graph
 
 ```text
@@ -12,7 +33,7 @@ static-checks        \
 unit-tests (n/N)      +--> pr-quality or full-quality --+
 production-build     /     (the build is full path only) |
                                                          +--> ci-gate
-database-validation  \                                   |
+database-validation (n/2) \                                   |
 platform-browser (n/4)     +--> db-replay-validation ---------+
                            (full path only)
 ```
@@ -23,7 +44,7 @@ platform-browser (n/4)     +--> db-replay-validation ---------+
 | `unit`                 | `unit-tests (n/N)`             | One share of the unit tests. Two runners on the short path, three on the full path.                                                                                                                                                 |
 | `build`                | `production-build`             | `bun run build`. Full path only.                                                                                                                                                                                                    |
 | `quality`              | `pr-quality` or `full-quality` | No repository code. Fails unless `static`, `unit`, and (on the full path) `build` succeeded.                                                                                                                                        |
-| `database`             | `database-validation`          | An isolated Supabase migration replay, release catalog, pgTAP, security advisors, volunteer-hours concurrency, fixture seed, and cron auth and shape. Full path only.                                                               |
+| `database`             | `database-validation (n/2)`    | Two isolated Supabase migration replay, release catalog, pgTAP, security advisors, volunteer-hours concurrency, fixture seed, and cron auth and shape. Full path only.                                                              |
 | `browser`              | `platform-browser (n/4)`       | One isolated Supabase stack per runner, seeded the same way, then one quarter of the platform Playwright suite. Full path only.                                                                                                     |
 | `db-replay-validation` | `db-replay-validation`         | No repository code. Fails unless `database` and every `browser` shard succeeded. Full path only.                                                                                                                                    |
 | `ci-gate`              | `ci-gate`                      | No repository code. Needs every job above and checks each result.                                                                                                                                                                   |
@@ -46,17 +67,18 @@ workflow without being added to the gate.
 
 ## What runs when
 
-| Event                                  | Path  | Jobs                                                                        |
-| -------------------------------------- | ----- | --------------------------------------------------------------------------- |
-| Pull request (not a draft)             | Short | `static`, `unit` (2 shards), `quality` as `pr-quality`, `ci-gate`           |
-| Draft pull request                     | None  | Every job is skipped, as before                                             |
-| Queued merge (`merge_group`)           | Short | The same jobs as a pull request                                             |
-| `workflow_dispatch`                    | Full  | Platform jobs. `unit` uses 3 shards and `quality` reports as `full-quality` |
-| `workflow_call` (Production preflight) | Full  | The same as a manual dispatch                                               |
+| Event                                  | Path  | Jobs                                                                                     |
+| -------------------------------------- | ----- | ---------------------------------------------------------------------------------------- |
+| Development PR (not a draft)           | Short | `static`, `unit` (2 shards), `quality` as `pr-quality`, `ci-gate`                        |
+| Production release PR                  | Full  | Build, full units, two isolated SQL shards, four browser shards, required aggregate gate |
+| Draft pull request                     | None  | Every job is skipped, as before                                                          |
+| Queued merge (`merge_group`)           | Short | The same jobs as a pull request                                                          |
+| `workflow_dispatch`                    | Full  | Platform jobs. `unit` uses 3 shards and `quality` reports as `full-quality`              |
+| `workflow_call` (Production preflight) | Full  | The same as a manual dispatch                                                            |
 
 The workflow has no `push` trigger. A merge to `development` or `main` does not
-start it. The full path runs when someone dispatches `Code quality` for the
-integrated candidate, or when `deploy-schema.yml` calls it.
+start it. The full path runs automatically on a Production release PR, on an explicit
+candidate rehearsal, or when `deploy-schema.yml` calls it.
 
 A queued merge takes the short path on purpose. The queue tests the commit that
 would land, so the short gate proves the merged result still passes what the
@@ -253,3 +275,17 @@ repeat the reusable workflow or start a second database reset. The full run's
 isolated database job owns the warn-level security advisor check. A changed
 source tree requires fresh evidence. App-only releases retain their separate
 build and smoke path.
+
+### Database sharding
+
+Each of two runners replays the complete schema and verifies the catalog before
+running its disjoint SQL test set. `scripts/ci/database-shards.mjs` assigns every
+SQL file exactly once using deterministic size balancing. Tests remain sequential
+inside each owned database, preserving concurrency tests and transaction fixtures.
+Only shard 1 runs the additional hours-concurrency, seeded worker and optional
+club maintenance suites. The aggregate gate requires both shards. Never parallelize
+SQL files against one shared database to save time.
+
+Measured baseline (December 5): the full run took 9m15s; database SQL tests took
+5m40s, browser shards 4m39s–6m29s, and the build 2m33s. Sharding is intended to
+reduce the database critical path; report the new CI timing before claiming a gain.

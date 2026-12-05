@@ -157,7 +157,18 @@ export async function verifyFullCi(request, sha, repository) {
   const run = await request(`actions/runs/${runId}`);
   if (
     run.path !== ".github/workflows/ci.yml" ||
-    !["workflow_dispatch", "workflow_call"].includes(run.event) ||
+    !(
+      ["workflow_dispatch", "workflow_call"].includes(run.event) ||
+      (run.event === "pull_request" &&
+        run.pull_requests?.some(
+          (pr) =>
+            Number.isSafeInteger(run.repository?.id) &&
+            pr.base?.ref === "main" &&
+            pr.head?.sha === sha &&
+            pr.head?.repo?.name === repository.split("/")[1] &&
+            pr.head?.repo?.id === run.repository?.id,
+        ))
+    ) ||
     run.head_sha !== sha ||
     run.repository?.full_name !== repository ||
     run.head_repository?.full_name !== repository ||

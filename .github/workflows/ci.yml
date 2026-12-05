@@ -52,37 +52,16 @@ env:
 
 # Two delivery modes share this file.
 #
-# Short path: pull requests and queued merges (merge_group). It runs the static
+# Short path: Development pull requests and queued merges (merge_group). It runs the static
 # checks and the affected unit tests, and skips the build, the database replay,
 # and the browser suites.
 #
-# Full path: workflow_dispatch and workflow_call (the reusable Production
-# preflight). Club maintenance and layout capture require a manual opt-in.
-#
-# A queued merge takes the short path on purpose. The queue tests the exact
-# commit that will land, so the short gate proves the merged result still
-# passes what the pull request passed. The full path is a release decision: it
-# runs once on the integrated candidate through a manual dispatch or the
-# Production preflight, and release verification reads its full-quality and
-# db-replay-validation checks from that run. Running the database and browser
-# replay for every queue entry would repeat that work without changing what a
-# release requires. Its quality check is named pr-quality so release
-# verification can never mistake a queued short run for a full one.
-#
-# Job graph (each job that checks out code validates the exact private gitlink):
-#
-#   static-checks        \
-#   unit-tests (n/N)      +--> pr-quality or full-quality --+
-#   production-build     /     (the build is full path only) |
-#                                                            +--> ci-gate
-#   database-validation  \                                   |
-#   platform-browser (n/4)     +--> db-replay-validation ---------+
-#                              (full path only)
-#
-# full-quality and db-replay-validation are the two check names release
-# verification reads (scripts/production/app-release-checks.mjs). Each one
-# succeeds only when every job it summarizes succeeded, so their meaning is the
-# same as when each was a single job.
+# Development PRs and merge queues use the short gate. PRs targeting Main,
+# explicit rehearsals and reusable Production preflights use the full gate.
+# The release PR's ci-gate includes both database shards and all browser shards,
+# so no separate manual-run failure can be hidden by a green short PR check.
+# Every checkout pins the exact PR head (or dispatch SHA), with an exact private gitlink.
+# Database shards own separate fresh stacks; each SQL file runs once.
 
 jobs:
   static:
@@ -109,6 +88,7 @@ jobs:
       - name: Checkout root
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
 
@@ -191,18 +171,18 @@ jobs:
         run: bun run plugin:apps:check
 
       - name: Build and test the versioned plugin SDK
-        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+        if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false)
         run: bun run plugin:sdk:test
 
       - name: Test signed plugin release integration
-        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+        if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false)
         run: bun run plugin:test:release-integration
 
       - name: Typecheck
         run: bun run typecheck
 
       - name: Test pull request tooling contracts
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: (github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main') || github.event_name == 'merge_group'
         run: bun test scripts/ci/*.test.mjs scripts/audit-agent-tooling.test.mjs
 
   unit:
@@ -217,7 +197,7 @@ jobs:
         # Two runners for the short path, three for the full suite. Each runner
         # takes one share of the same sorted test inventory; see
         # scripts/ci/test-shards.mjs.
-        shard: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'merge_group') && '[1, 2]' || '[1, 2, 3]') }}
+        shard: ${{ fromJSON(((github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main') || github.event_name == 'merge_group') && '[1, 2]' || '[1, 2, 3]') }}
     steps:
       - name: Require private submodule access
         env:
@@ -231,6 +211,7 @@ jobs:
       - name: Checkout root
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
 
@@ -282,7 +263,7 @@ jobs:
       # This is the same interface developers run. A shard keeps each file in the
       # process group it has unsharded.
       - name: Platform and host plugin tests
-        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+        if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false)
         run: bun run test --platform-only --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Private club unit tests
@@ -290,7 +271,7 @@ jobs:
         run: bun run test:private-plugins --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Test affected pull request units
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: (github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main') || github.event_name == 'merge_group'
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: bun run test:affected "$PR_BASE_SHA" --shard=${{ matrix.shard }}/${{ strategy.job-total }}
@@ -299,7 +280,7 @@ jobs:
     name: production-build
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false)
     steps:
       - name: Require private submodule access
         env:
@@ -313,6 +294,7 @@ jobs:
       - name: Checkout root
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
 
@@ -365,7 +347,7 @@ jobs:
           NEXT_PUBLIC_SITE_URL: http://localhost:3000
 
   quality:
-    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'pr-quality' || 'full-quality' }}
+    name: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main') || github.event_name == 'merge_group') && 'pr-quality' || 'full-quality' }}
     needs:
       - static
       - unit
@@ -382,7 +364,7 @@ jobs:
       # fails it.
       - name: Require the applicable quality jobs
         env:
-          FULL_VALIDATION: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+          FULL_VALIDATION: ${{ (github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false) }}
           STATIC_RESULT: ${{ needs.static.result }}
           UNIT_RESULT: ${{ needs.unit.result }}
           BUILD_RESULT: ${{ needs.build.result }}
@@ -397,13 +379,17 @@ jobs:
           fi
 
   database:
-    name: database-validation
+    name: database-validation (${{ matrix.shard }}/2)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 65
     # Full database, scale, and worker validation belongs to a manual candidate
     # rehearsal or the reusable Production preflight, not each pull request or
     # queued merge. These checks run once, on their own isolated stack.
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false)
     env:
       # Keep listening ports below Linux's usual ephemeral port range.
       CSF_ISOLATED_BASE_PORT: "25320"
@@ -420,6 +406,7 @@ jobs:
       - name: Checkout root
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Resolve exact private plugin gitlink
@@ -457,7 +444,7 @@ jobs:
         run: bun run plugin:submodules:check:strict
 
       - name: Require DVHS CSF private plugin and browser suite
-        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance && matrix.shard == 1
         run: |
           if [[ ! -f "lib/plugins/private/plugins/dvhs-csf/plugin.tsx" ]]; then
             echo "DVHS CSF private plugin is required for database and browser validation."
@@ -477,7 +464,7 @@ jobs:
       # The shared installer scrubs ambient credentials, uses a disposable
       # home/cache, and disables dependency lifecycle scripts.
       - name: Install private plugin application dependencies
-        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance && matrix.shard == 1
         run: bun run plugin:apps:check -- --install-only
 
       - name: Setup Supabase CLI
@@ -567,7 +554,7 @@ jobs:
       - name: Retain unreviewed schema metadata for source review
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: unreviewed-release-schema-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: unreviewed-release-schema-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
           path: .artifacts/release-schema/unreviewed-schema.json
           if-no-files-found: error
           retention-days: 7
@@ -594,23 +581,25 @@ jobs:
           echo "The clean isolated schema matches the reviewed release catalog."
 
       - name: Validate database tests on the same running isolated stack
-        run: SUPABASE_PROJECT_ID="$(node scripts/local-dev/supabase-project-id.mjs --workdir "${CSF_ISOLATED_WORK_DIR}")" supabase test db --workdir "${CSF_ISOLATED_WORK_DIR}"
+        run: node scripts/ci/database-shards.mjs ${{ matrix.shard }} 2
 
       - name: Run security advisors on the same isolated stack
         run: supabase db advisors --local --output-format json --fail-on warn --workdir "${CSF_ISOLATED_WORK_DIR}"
 
       - name: Validate CSF decision release REST timeout and rollback
-        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance && matrix.shard == 1
         run: node scripts/csf/check-decision-release-timeout.mjs
 
       - name: Replay the retired-class join-code backfill
-        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance && matrix.shard == 1
         run: bun run csf:test:retired-code-backfill
 
       - name: Validate volunteer-hours lock concurrency
+        if: matrix.shard == 1
         run: bun run db:test:hours-concurrency
 
       - name: Seed fictional platform fixtures
+        if: matrix.shard == 1
         run: |
           # JavaScript-managed fictional records only. The migration and SQL-seed
           # replay already happened when the launcher created its new volume.
@@ -624,11 +613,11 @@ jobs:
           CSF_LOCAL_TEST_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-CsfTest!
 
       - name: Validate CSF database workflows
-        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance && matrix.shard == 1
         run: bun run csf:test:workflows
 
       - name: Validate CSF scale and cleanup
-        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance && matrix.shard == 1
         run: |
           bun run csf:test:scale
           bun run csf:test:import:scale
@@ -639,6 +628,7 @@ jobs:
       # The browser shards run on their own stacks, so no browser run can change
       # these rows first.
       - name: Validate cron auth/shape on the seeded isolated stack
+        if: matrix.shard == 1
         run: bun run dev:test:cron
 
       - name: Verify isolated Supabase remains healthy
@@ -658,7 +648,7 @@ jobs:
           fi
 
       - name: Rehearse the bounded points-first Production controller
-        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance
+        if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance && matrix.shard == 1
         timeout-minutes: 25
         run: node scripts/production/rehearse-points-first-rollout.mjs
 
@@ -680,7 +670,7 @@ jobs:
     # The browser suite is split across runners with Playwright's own --shard.
     # Each runner starts and seeds its own isolated stack the same way, so no
     # two shards share a database, and each keeps one ordered worker.
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false)
     strategy:
       # Every shard reports and uploads its own evidence.
       fail-fast: false
@@ -703,6 +693,7 @@ jobs:
       - name: Checkout root
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Resolve exact private plugin gitlink
@@ -1156,7 +1147,7 @@ jobs:
     # of a skipped one.
     if: >-
       always() &&
-      (github.event_name != 'pull_request' && github.event_name != 'merge_group')
+      ((github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1194,7 +1185,7 @@ jobs:
       # cancelled, or a skip that should not have happened) fails the gate.
       - name: Require the applicable validation jobs
         env:
-          FULL_VALIDATION: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+          FULL_VALIDATION: ${{ (github.event_name != 'pull_request' && github.event_name != 'merge_group') || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.draft == false) }}
           STATIC_RESULT: ${{ needs.static.result }}
           UNIT_RESULT: ${{ needs.unit.result }}
           BUILD_RESULT: ${{ needs.build.result }}
