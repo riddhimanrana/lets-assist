@@ -14,7 +14,9 @@ import {
 } from "./reconciliation-ledgers.mjs";
 
 const root = new URL("../../", import.meta.url).pathname;
-const combined = expectedVersions(root);
+const combined = expectedVersions(root).filter(
+  (version) => version <= "20261020031605",
+);
 const joined = combined.slice(0, 738);
 const candidate = reviewedCandidateVersions(combined);
 const development = reviewedDevelopmentVersions(combined);

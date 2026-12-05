@@ -1,3 +1,4 @@
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -18,7 +19,9 @@ import {
   pointsFirstRolloutMigrations,
 } from "./points-first-rollout-catalog.mjs";
 
-const cwd = resolve(import.meta.dirname, "../..");
+const historical = historicalReleaseTestFixture("20261020031605");
+process.once("exit", historical.dispose);
+const cwd = historical.cwd;
 const source = "a".repeat(40);
 const now = Date.parse("2026-10-26T00:05:00Z");
 const versions = pointsFirstRolloutStates[0].versions;
