@@ -24,7 +24,7 @@ export const INVITATION_SOURCE_HASHES = Object.freeze({
   "app/organization/[id]/admin/actions.ts":
     "be4702d85ab4f1575a4d0b42a98729751147ea6de57534d8f4143a036b50ab11",
   "app/organization/[id]/admin/server/invitations.ts":
-    "9f41662bb378a9b5b4ac4e46cc9b355821cd641711cef86e3d58adb91b90bfb2",
+    "8454a089c2e87243bbea306c7c296d14afad957c908c081521fe0fe72fe33f56",
   "lib/organization/active-membership.ts":
     "952f712bf7d520b461d10d67601938bfcbf8edda520ca18ba667c8f5b0199e4c",
   "lib/supabase/auth-errors.ts":
