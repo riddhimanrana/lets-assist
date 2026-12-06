@@ -1,3 +1,7 @@
+import {
+  isOrganizationEnrollmentPaused,
+  ENROLLMENT_PAUSED_MESSAGE,
+} from "@/lib/organization/enrollment-admission";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -39,6 +43,8 @@ async function runInvitationDelivery({
     return { success: false, error: UNKNOWN };
   const previousTime = previousAttempt ? Date.parse(previousAttempt) : 0;
   if (!Number.isFinite(previousTime)) return { success: false, error: UNKNOWN };
+  if (isOrganizationEnrollmentPaused())
+    return { success: false, error: ENROLLMENT_PAUSED_MESSAGE };
   const attemptedAt = new Date(
     Math.max(Date.now(), previousTime + 1),
   ).toISOString();

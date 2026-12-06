@@ -1,4 +1,8 @@
 "use server";
+import {
+  isOrganizationEnrollmentPaused,
+  ENROLLMENT_PAUSED_MESSAGE,
+} from "@/lib/organization/enrollment-admission";
 import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
@@ -22,6 +26,8 @@ export async function acceptInvitation(
   if (!isInvitationToken(token)) {
     return { success: false, error: "Invitation not found" };
   }
+  if (isOrganizationEnrollmentPaused())
+    return { success: false, error: ENROLLMENT_PAUSED_MESSAGE };
   const supabase = await createClient({ invitationToken: token });
   const { user } = await getAuthUser();
 

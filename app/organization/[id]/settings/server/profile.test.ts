@@ -495,3 +495,31 @@ test("membership loss at the actual RLS update never reports a successful profil
   expect(result.error).toContain("could not be confirmed");
   expect(appliedUpdate).toBeNull();
 });
+
+test("ordinary profile edits on a held deployment never write back a stale enrollment setting", async () => {
+  const prior = process.env.ORGANIZATION_ENROLLMENT_MODE;
+  process.env.ORGANIZATION_ENROLLMENT_MODE = "paused";
+  try {
+    currentOrgRow!.auto_join_domain = "example.test";
+    for (const autoJoinDomain of [undefined, "example.test"]) {
+      const result = await updateOrganization({
+        ...baseUpdateData,
+        username: "acme-nonprofit",
+        autoJoinDomain,
+      });
+      expect(result).toMatchObject({ success: true });
+      expect(appliedUpdate).not.toHaveProperty("auto_join_domain");
+    }
+    updateCalled = false;
+    const result = await updateOrganization({
+      ...baseUpdateData,
+      username: "acme-nonprofit",
+      autoJoinDomain: "different.test",
+    });
+    expect(result.error).toMatch(/temporarily paused/);
+    expect(updateCalled).toBe(false);
+  } finally {
+    if (prior === undefined) delete process.env.ORGANIZATION_ENROLLMENT_MODE;
+    else process.env.ORGANIZATION_ENROLLMENT_MODE = prior;
+  }
+});

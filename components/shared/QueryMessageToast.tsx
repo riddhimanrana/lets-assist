@@ -13,6 +13,7 @@ const STAFF_INVITE_STATUSES: StaffInviteStatus[] = [
   "success",
   "invalid_token",
   "expired_token",
+  "paused",
   "org_not_found",
   "error",
 ];

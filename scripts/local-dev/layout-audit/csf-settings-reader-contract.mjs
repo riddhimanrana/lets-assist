@@ -29,7 +29,9 @@ export const CSF_SETTINGS_SOURCE_HASHES = Object.freeze({
   "lib/plugins/private/plugins/dvhs-csf/components/CsfSheetSemesterLedger.tsx":
     "83fbbcc33e77812121221e17887e35d31b34eb169051c2e3a349ee59f6ab6d2b",
   "lib/plugins/private/plugins/dvhs-csf/sheet-sync-actions.ts":
-    "90ab30b23f282065732e580c8004bf0867c37b7613755dde1b90b16a489c6ce6",
+    "d0d3f2852a51e9aedff06e44e6dcbe2482f907e7787dfd25ea6cc5e29d6bd547",
+  "lib/plugins/private/plugins/dvhs-csf/server/enrollment-admission.ts":
+    "4762b9e384632cf3a0a1bd01f7adcbe302f8ba18425fcd57d8cc487efd1d64d8",
   "lib/plugins/private/plugins/dvhs-csf/sheet-semester-ledger-actions.ts":
     "b1a591b55285fc4da7ade7f91fe380b25c4edfc92edfbc2e3e99e8315cf6fb1c",
   "lib/plugins/private/plugins/dvhs-csf/server/actions/import-google.ts":

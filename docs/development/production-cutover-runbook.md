@@ -1,5 +1,8 @@
 # Production cutover runbook
 
+For migration 741, the [organization permissions controller](organization-permissions-cutover.md)
+keeps sign-in and attendance available while it pauses enrollment, drains legacy writers and verifies the database transition.
+
 ## Current maintenance preflight
 
 Use `deploy-schema.yml` for a reviewed release that changes client permissions.

@@ -1,7 +1,7 @@
 -- Committed fictional fixtures permit a second connection to exercise row locks.
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
-SELECT extensions.plan(26);
+SELECT extensions.plan(30);
 INSERT INTO auth.users(id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 VALUES ('ab140300-0000-4000-8000-000000000001','authenticated','authenticated','invite-race@local.test',now(),'{}','{}',now(),now());
 INSERT INTO public.organizations(id,name,username,type,join_code)
@@ -160,6 +160,28 @@ SELECT extensions.ok(pg_temp.rotate_join_code(),'rotation can lock the parent wh
 COMMIT;
 SELECT extensions.is((SELECT count(*) FROM extensions.dblink_get_result('invitation_race') AS result(result text)),0::bigint,'rotated code is revalidated and cannot create a membership');
 SELECT * FROM extensions.dblink_get_result('invitation_race') AS result(result text);
+
+-- The admin screen read "pending" before the recipient accepted. Its write
+-- must recheck that state after the accepting transaction releases its lock.
+UPDATE public.organization_invitations SET status='pending',accepted_at=NULL,accepted_by=NULL
+WHERE token='ab140320-0000-4000-8000-000000000001';
+BEGIN;
+SELECT extensions.is(public.accept_organization_invitation('ab140300-0000-4000-8000-000000000001',
+  'ab140320-0000-4000-8000-000000000001')->>'status','accepted','recipient accepts before admin cancellation commits');
+SELECT extensions.dblink_send_query('invitation_race',$query$
+  WITH cancelled AS (
+    UPDATE public.organization_invitations SET status='cancelled'
+    WHERE token='ab140320-0000-4000-8000-000000000001' AND status='pending' RETURNING id
+  ) SELECT count(*) FROM cancelled
+$query$);
+SELECT pg_sleep(0.2);
+SELECT extensions.is(extensions.dblink_is_busy('invitation_race'),1,'admin cancellation waits behind the recipient');
+COMMIT;
+SELECT extensions.is((SELECT affected FROM extensions.dblink_get_result('invitation_race') AS result(affected bigint)),
+  0::bigint,'conditional cancellation reports zero changed rows');
+SELECT * FROM extensions.dblink_get_result('invitation_race') AS result(affected bigint);
+SELECT extensions.is((SELECT status::text FROM public.organization_invitations
+  WHERE token='ab140320-0000-4000-8000-000000000001'),'accepted','acceptance still has its durable receipt');
 SELECT extensions.dblink_disconnect('invitation_race');
 DELETE FROM public.organizations WHERE id='ab140310-0000-4000-8000-000000000001';
 DELETE FROM auth.users WHERE id IN ('ab140300-0000-4000-8000-000000000001','ab140300-0000-4000-8000-000000000002');

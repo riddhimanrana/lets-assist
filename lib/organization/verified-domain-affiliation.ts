@@ -1,9 +1,11 @@
+import { isOrganizationEnrollmentPaused } from "@/lib/organization/enrollment-admission";
 import "server-only";
 import { safeConsole } from "@/lib/safe-console";
 
 import { getAdminClient } from "@/lib/supabase/admin";
 
 export async function applyVerifiedDomainAffiliation(userId: string) {
+  if (isOrganizationEnrollmentPaused()) return { status: "paused" as const };
   const admin = getAdminClient();
   const { data: userResult, error: userError } =
     await admin.auth.admin.getUserById(userId);
@@ -48,7 +50,6 @@ export async function applyVerifiedDomainAffiliation(userId: string) {
 
   await admin.auth.admin.updateUserById(userId, {
     user_metadata: {
-      ...(user.user_metadata ?? {}),
       auto_joined_org_id: affiliation.organization_id,
       auto_joined_org_name: affiliation.organization_name,
     },

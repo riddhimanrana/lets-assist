@@ -28,7 +28,10 @@ const SQL_FIXTURE_PATTERNS = [
 const EXEMPTION_MARKER = "organization-username-fixture-exempt:";
 const RESERVED_SLUG_DATABASE_TEST =
   "supabase/tests/database/organization_username_reserved_slugs.test.sql";
+const cutoverFile =
+  "scripts/hosted-development/organization-cutover-fixtures.mjs";
 const JAVASCRIPT_ORGANIZATION_WRITERS = [
+  cutoverFile,
   "scripts/local-dev/seed-dvsd.mjs",
   "scripts/local-dev/seed-platform.mjs",
   "scripts/local-dev/test-dvhs-csf-scale.mjs",
@@ -437,6 +440,17 @@ function javascriptOrganizationUsernameFixtures(): UsernameFixture[] {
   expect(discoveredWriters).toEqual(JAVASCRIPT_ORGANIZATION_WRITERS);
 
   const fixtures: UsernameFixture[] = [];
+  const cutoverSource = readFileSync(cutoverFile, "utf8");
+  const expression = "const username = `cutover-${suffix}`;";
+  expect(cutoverSource).toContain("const suffix = organizationId.slice(0, 8);");
+  expect(cutoverSource).toContain(expression);
+  fixtures.push({
+    expression,
+    file: cutoverFile,
+    line: lineNumber(cutoverSource, cutoverSource.indexOf(expression)),
+    value: "cutover-89abcdef",
+  });
+
   const platformFile = "scripts/local-dev/seed-platform.mjs";
   const platformSource = readFileSync(platformFile, "utf8");
   const platformOrganizationArray = platformSource.match(
@@ -732,7 +746,7 @@ describe("organization username fixture inventory", () => {
 
   test("every JavaScript seed and scale write satisfies the shared product schema", () => {
     const fixtures = javascriptOrganizationUsernameFixtures();
-    expect(fixtures).toHaveLength(12);
+    expect(fixtures).toHaveLength(13);
 
     const invalid = fixtures.filter(
       ({ value }) =>

@@ -1,10 +1,16 @@
 import { redirect } from "next/navigation";
 import { Metadata } from "next";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import LoginClient from "./LoginClient";
+import { continueSavedStaffInvitation } from "./actions";
+import { Button } from "@/components/ui/button";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { applyStaffInviteForUser } from "@/lib/organization/staff-invite";
-import { buildStaffInviteRedirectPath } from "@/lib/organization/staff-invite-outcome";
+import {
+  buildStaffInviteRedirectPath,
+  savedStaffInviteOrganization,
+} from "@/lib/organization/staff-invite-outcome";
 import { resolvePostAuthRedirectPath } from "@/lib/auth/mfa";
 import { DEV_PREVIEW_SOURCE_COOKIE } from "@/lib/supabase/preview-source";
 
@@ -56,7 +62,10 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     }
   }
 
-  const { user } = await getAuthUser({ allowMfaPending: true });
+  const { user, requiresMfa } = await getAuthUser({
+    sensitive: true,
+    allowMfaPending: true,
+  });
 
   // If user is already logged in with an invite token, redirect to the invite acceptance page
   if (user && inviteToken && !staff_token) {
@@ -67,6 +76,30 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
   // Existing staff invite handling
   if (user && !(staff_token && org)) {
+    const savedOrg = savedStaffInviteOrganization(user.user_metadata);
+    if (!requiresMfa && savedOrg) {
+      return (
+        <section className="mx-auto grid max-w-md gap-5 px-4 py-14">
+          {/* Native form submissions need the page origin for Next's action check. */}
+          <meta name="referrer" content="same-origin" />
+          <h1 className="text-2xl font-semibold">Saved staff invitation</h1>
+          <p>You have a staff invitation for {savedOrg}.</p>
+          <form
+            action={continueSavedStaffInvitation.bind(
+              null,
+              user.id,
+              savedOrg,
+              defaultRedirectPath,
+            )}
+          >
+            <Button type="submit">Continue with saved staff invitation</Button>
+          </form>
+          <Link className="underline" href={defaultRedirectPath}>
+            Skip for now
+          </Link>
+        </section>
+      );
+    }
     redirect(defaultRedirectPath);
   }
 

@@ -1,4 +1,8 @@
 "use server";
+import {
+  isOrganizationEnrollmentPaused,
+  ENROLLMENT_PAUSED_MESSAGE,
+} from "@/lib/organization/enrollment-admission";
 import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
@@ -37,7 +41,8 @@ export async function bulkInviteMembers({
   const supabase = await createClient();
   const { user } = await getAuthUser();
 
-  if (!user) {
+  if (!user || isOrganizationEnrollmentPaused()) {
+    const error = !user ? "Not authenticated" : ENROLLMENT_PAUSED_MESSAGE;
     return {
       total: emails.length,
       successful: 0,
@@ -45,7 +50,7 @@ export async function bulkInviteMembers({
       results: emails.map((email) => ({
         email,
         success: false,
-        error: "Not authenticated",
+        error,
       })),
     };
   }
@@ -317,6 +322,8 @@ export async function cancelInvitation(
   invitationId: string,
 ): Promise<{ success: boolean; error?: string }> {
   "use server";
+  if (isOrganizationEnrollmentPaused())
+    return { success: false, error: ENROLLMENT_PAUSED_MESSAGE };
   const supabase = await createClient();
   const { user } = await getAuthUser();
 
@@ -349,13 +356,23 @@ export async function cancelInvitation(
     return { success: false, error: "Not authorized" };
   }
 
-  const { error } = await supabase
+  const { data: cancelled, error } = await supabase
     .from("organization_invitations")
     .update({ status: "cancelled" })
-    .eq("id", invitationId);
+    .eq("id", invitationId)
+    .eq("organization_id", invitation.organization_id)
+    .eq("status", "pending")
+    .select("id")
+    .maybeSingle();
 
   if (error) {
     return { success: false, error: error.message };
+  }
+  if (!cancelled) {
+    return {
+      success: false,
+      error: "Couldn’t cancel this invitation. Refresh the list.",
+    };
   }
 
   return { success: true };
@@ -367,6 +384,8 @@ export async function deleteInvitations(params: {
 }): Promise<{ success: boolean; deleted?: number; error?: string }> {
   "use server";
   const { organizationId, invitationIds } = params;
+  if (isOrganizationEnrollmentPaused())
+    return { success: false, error: ENROLLMENT_PAUSED_MESSAGE };
   const supabase = await createClient();
   const { user } = await getAuthUser();
 

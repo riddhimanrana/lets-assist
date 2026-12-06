@@ -1,4 +1,8 @@
 "use server";
+import {
+  isOrganizationEnrollmentPaused,
+  ENROLLMENT_PAUSED_MESSAGE,
+} from "@/lib/organization/enrollment-admission";
 import { safeConsole } from "@/lib/safe-console";
 
 import { preparePublicImage } from "@/lib/storage/public-image";
@@ -79,6 +83,8 @@ export async function checkOrgUsername(username: string): Promise<boolean> {
  * 3. Update organization logoUrl only after the admin is added.
  */
 export async function createOrganization(data: OrganizationCreationData) {
+  if (isOrganizationEnrollmentPaused())
+    return { error: ENROLLMENT_PAUSED_MESSAGE };
   const supabase = await createClient();
 
   // Verify that user is authenticated
@@ -277,6 +283,8 @@ export async function createOrganization(data: OrganizationCreationData) {
 }
 
 export async function regenerateJoinCode(organizationId: string) {
+  if (isOrganizationEnrollmentPaused())
+    return { error: ENROLLMENT_PAUSED_MESSAGE };
   const supabase = await createClient();
 
   // Verify the user is authenticated and is an admin

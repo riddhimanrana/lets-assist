@@ -663,8 +663,41 @@ test("platform acceptance runs only platform checks on the exact served revision
   );
   expect(Object.keys(config.jobs).sort()).toEqual([
     "hosted-acceptance",
+    "organization-rehearsal",
     "release-selection",
   ]);
+  const rehearsal = config.jobs["organization-rehearsal"];
+  expect(rehearsal.uses).toBe(
+    "./.github/workflows/rehearse-organization-cutover.yml",
+  );
+  expect(rehearsal.if).toBe(
+    "github.ref == 'refs/heads/development' && github.event_name == 'workflow_dispatch' && inputs.confirmation == format('rehearse-organization-cutover:{0}', github.sha)",
+  );
+  expect(rehearsal.secrets).toEqual({
+    PRIVATE_SUBMODULE_SSH_KEY: "${{ secrets.PRIVATE_SUBMODULE_SSH_KEY }}",
+    CUTOVER_BRANCH_BUNDLE: "${{ secrets.CUTOVER_BRANCH_BUNDLE }}",
+  });
+  const child = parse(
+    readFileSync(
+      new URL(
+        "../../.github/workflows/rehearse-organization-cutover.yml",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  expect(child.on.workflow_call.secrets.CUTOVER_BRANCH_BUNDLE).toEqual({
+    required: true,
+  });
+  const preflight = child.jobs.rehearse.steps.find(
+    (step: { name?: string }) =>
+      step.name === "Verify current Development release and confirmation",
+  );
+  expect(preflight.env.BRANCH_BUNDLE_PRESENT).toBe(
+    "${{ secrets.CUTOVER_BRANCH_BUNDLE != '' }}",
+  );
+  expect(preflight.run).toContain('[[ "${BRANCH_BUNDLE_PRESENT}" == true ]]');
+
   expect(config.permissions).toEqual({ contents: "read" });
   const job = config.jobs["hosted-acceptance"];
   expect(config.concurrency).toBeUndefined();

@@ -33,6 +33,12 @@ export function normalizeRedirectPath(
     const safeOrigin = "https://lets-assist.invalid";
     const parsed = new URL(candidate, safeOrigin);
     if (parsed.origin !== safeOrigin) return null;
+    // A local path may contain another URL as a query value. Validate the
+    // decoded destination above, but retain the query parameter boundaries.
+    if (value.startsWith(parsed.pathname + "?")) {
+      const original = new URL(value, safeOrigin);
+      return original.pathname + original.search + original.hash;
+    }
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return null;

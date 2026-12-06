@@ -1,4 +1,5 @@
 name: Platform hosted Development acceptance
+run-name: ${{ github.event_name == 'workflow_dispatch' && startsWith(inputs.confirmation, 'rehearse-organization-cutover:') && format('Rehearse organization cutover {0}', inputs.branch_id) || github.event.head_commit.message || github.workflow }}
 
 on:
   push:
@@ -6,16 +7,37 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: "attendance-hosted-development:<Development project ref>"
+        description: "Attendance confirmation or rehearse-organization-cutover:<Development SHA>"
         required: true
+        type: string
+
+      branch_id:
+        description: "Disposable branch UUID for the organization cutover rehearsal"
+        required: false
+        type: string
+      branch_ref:
+        description: "Disposable project ref for the organization cutover rehearsal"
+        required: false
         type: string
 
 permissions:
   contents: read
 
 jobs:
+  organization-rehearsal:
+    name: Organization enrollment rehearsal
+    if: github.ref == 'refs/heads/development' && github.event_name == 'workflow_dispatch' && inputs.confirmation == format('rehearse-organization-cutover:{0}', github.sha)
+    uses: ./.github/workflows/rehearse-organization-cutover.yml
+    with:
+      confirmation: ${{ inputs.confirmation }}
+      branch_id: ${{ inputs.branch_id }}
+      branch_ref: ${{ inputs.branch_ref }}
+    secrets:
+      PRIVATE_SUBMODULE_SSH_KEY: ${{ secrets.PRIVATE_SUBMODULE_SSH_KEY }}
+      CUTOVER_BRANCH_BUNDLE: ${{ secrets.CUTOVER_BRANCH_BUNDLE }}
+
   release-selection:
-    if: github.ref == 'refs/heads/development'
+    if: github.ref == 'refs/heads/development' && (github.event_name != 'workflow_dispatch' || inputs.confirmation != format('rehearse-organization-cutover:{0}', github.sha))
     name: Select marked Development release
     runs-on: ubuntu-latest
     outputs:

@@ -1,3 +1,4 @@
+import { isOrganizationEnrollmentPaused } from "@/lib/organization/enrollment-admission";
 import { safeConsole } from "@/lib/safe-console";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { type StaffInviteOutcome } from "@/lib/organization/staff-invite-outcome";
@@ -28,10 +29,11 @@ export async function applyStaffInviteForUser(
   options: ApplyStaffInviteOptions = {},
 ): Promise<StaffInviteOutcome> {
   const { userId, staffToken, orgUsername } = params;
-  const adminClient = options.adminClient ?? getAdminClient();
-  const now = options.now ?? new Date();
-
+  if (isOrganizationEnrollmentPaused())
+    return { status: "paused", orgUsername };
   try {
+    const adminClient = options.adminClient ?? getAdminClient();
+    const now = options.now ?? new Date();
     const { data, error } = await adminClient.rpc("redeem_staff_join_token", {
       p_user_id: userId,
       p_staff_token: staffToken,
@@ -39,8 +41,9 @@ export async function applyStaffInviteForUser(
       p_redeemed_at: now.toISOString(),
     });
     if (error) {
+      if (error.code === "55006") return { status: "paused", orgUsername };
       safeConsole.error("Error redeeming staff invite:", error);
-      return { status: "error", orgUsername };
+      return { status: "error", orgUsername, retryable: true };
     }
 
     const row = (
@@ -56,7 +59,7 @@ export async function applyStaffInviteForUser(
         "error",
       ].includes(row.status)
     ) {
-      return { status: "error", orgUsername };
+      return { status: "error", orgUsername, retryable: true };
     }
 
     return {
@@ -66,6 +69,6 @@ export async function applyStaffInviteForUser(
     };
   } catch (error) {
     safeConsole.error("Error processing staff invite:", error);
-    return { status: "error", orgUsername };
+    return { status: "error", orgUsername, retryable: true };
   }
 }

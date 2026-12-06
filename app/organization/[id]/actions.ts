@@ -1,4 +1,8 @@
 "use server";
+import {
+  isOrganizationEnrollmentPaused,
+  ENROLLMENT_PAUSED_MESSAGE,
+} from "@/lib/organization/enrollment-admission";
 import { safeConsole } from "@/lib/safe-console";
 
 import { createClient } from "@/lib/supabase/server";
@@ -16,6 +20,8 @@ export async function updateMemberRole(
   if (!["admin", "staff", "member"].includes(newRole)) {
     return { error: "Invalid member role" };
   }
+  if (isOrganizationEnrollmentPaused())
+    return { error: ENROLLMENT_PAUSED_MESSAGE };
   const supabase = await createClient();
 
   // Authenticate the user
@@ -119,6 +125,8 @@ export async function removeMember(
   organizationId: string,
   membershipId: string,
 ) {
+  if (isOrganizationEnrollmentPaused())
+    return { error: ENROLLMENT_PAUSED_MESSAGE };
   const supabase = await createClient();
 
   // Authenticate the user

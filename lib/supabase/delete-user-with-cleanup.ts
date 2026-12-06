@@ -1,3 +1,7 @@
+import {
+  isOrganizationEnrollmentPaused,
+  ENROLLMENT_PAUSED_MESSAGE,
+} from "@/lib/organization/enrollment-admission";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
@@ -96,6 +100,8 @@ export async function resumeAccountDeletionOperation(
   client: SupabaseClient,
   operationId: string,
 ): Promise<DeleteUserCleanupReport> {
+  if (isOrganizationEnrollmentPaused())
+    throw new Error(ENROLLMENT_PAUSED_MESSAGE);
   let operation = await receiptRpc(client, "claim_account_deletion_cleanup", {
     p_operation: z.uuid().parse(operationId),
   });
@@ -222,6 +228,20 @@ export async function deleteUserWithCleanup(
       completedNow: false,
     };
   }
+  // The database and external cleanup phases can both touch protected
+  // references. A preflight read cannot rule out a concurrent enrollment.
+  if (isOrganizationEnrollmentPaused()) {
+    return {
+      userId,
+      phase: "blocked",
+      blockedBySoleAdminOrgs: [],
+      blockers: { organization_enrollment_paused: true },
+      deletedCounts: {},
+      skipped: [],
+      notes: [],
+      completedNow: false,
+    };
+  }
   const operation = await receiptRpc(client, "begin_account_deletion", {
     ...args,
     p_reason: options.reason?.trim() || null,
@@ -251,6 +271,8 @@ export async function findSoleAdminOrgs(
 export function accountDeletionFailureMessage(
   result: DeleteUserCleanupReport,
 ): string {
+  if (result.blockers.organization_enrollment_paused)
+    return ENROLLMENT_PAUSED_MESSAGE;
   if (result.blockedBySoleAdminOrgs.length)
     return `Add another active admin before deleting this account: ${result.blockedBySoleAdminOrgs
       .map(

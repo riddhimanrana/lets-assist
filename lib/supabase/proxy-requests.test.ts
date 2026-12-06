@@ -21,6 +21,7 @@ async function runAuthenticatedRequest(options: {
   recoverAfterFirstRead?: boolean;
   userError?: string;
   freshUserId?: string;
+  freshUserMetadata?: Record<string, unknown>;
   expired?: boolean;
   refreshStatus?: number;
 }) {
@@ -113,6 +114,7 @@ async function runAuthenticatedRequest(options: {
         return Response.json({
           ...user,
           id: options.freshUserId ?? actorId,
+          user_metadata: options.freshUserMetadata ?? {},
           factors: options.factors ?? [],
         });
       }
@@ -173,6 +175,47 @@ test("authenticated login links reach the page that resolves their continuation"
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.response.headers.get("location"), null);
+  }
+});
+
+test("a saved staff invitation reaches the login page, including after MFA", async () => {
+  const freshUserMetadata = {
+    pending_staff_token: "fictional-staff-token",
+    pending_staff_org_username: "fictional-org",
+  };
+  const plain = await runAuthenticatedRequest({
+    pathname: "/login",
+    freshUserMetadata,
+  });
+  assert.equal(plain.response.status, 200);
+  for (const pathname of [
+    "/login",
+    "/login?redirect=%2Fprojects%3Fsort%3Ddate%26page%3D2",
+  ]) {
+    const challenge = await runAuthenticatedRequest({
+      pathname,
+      freshUserMetadata,
+      factors: [verifiedFactor],
+    });
+    const destination = new URL(challenge.response.headers.get("location")!);
+    assert.equal(destination.pathname, "/auth/mfa");
+    const resume = new URL(
+      destination.searchParams.get("redirect")!,
+      destination.origin,
+    );
+    const original = new URL(pathname, destination.origin);
+    assert.equal(resume.pathname, "/login");
+    assert.equal(
+      resume.searchParams.get("redirect"),
+      original.searchParams.get("redirect"),
+    );
+    const after = await runAuthenticatedRequest({
+      pathname: resume.pathname + resume.search,
+      freshUserMetadata,
+      aal: "aal2",
+      factors: [verifiedFactor],
+    });
+    assert.equal(after.response.status, 200);
   }
 });
 

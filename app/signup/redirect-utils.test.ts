@@ -20,6 +20,18 @@ test("accepts only same-origin relative redirect paths", () => {
   assert.equal(normalizeRedirectPath("/home\nSet-Cookie: bad"), null);
 });
 
+test("repeated normalization preserves a nested login destination as one parameter", () => {
+  const destination = "/projects?sort=date&page=2#upcoming";
+  const login = "/login?" + new URLSearchParams({ redirect: destination });
+  const once = normalizeRedirectPath(login);
+  assert.equal(once, login);
+  assert.equal(normalizeRedirectPath(once), login);
+  assert.equal(
+    new URL(login, "https://app.example.test").searchParams.get("redirect"),
+    destination,
+  );
+});
+
 test("recognizes CSF cohort connect redirect paths", () => {
   assert.equal(
     isCsfConnectRedirect("/organization/dvhs/plugins/dvhs-csf/connect"),
