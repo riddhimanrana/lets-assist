@@ -404,6 +404,7 @@ test("a snapshot above 1,000 entries is never truncated into a publication", asy
 test("held backlog is reported beside the ready session it does not starve", async () => {
   claimResult = claim({
     sessions: [session(1)],
+    excludedBeforeApproval: { historical: 500, invalidAttendance: 3 },
     heldSessions: {
       historical: 500,
       oversized: 2,
@@ -420,6 +421,7 @@ test("held backlog is reported beside the ready session it does not starve", asy
     counted: true,
     contended: false,
     pendingSessions: 0,
+    excludedBeforeApproval: { historical: 500, invalidAttendance: 3 },
     heldSessions: {
       historical: 500,
       oversized: 2,
@@ -427,6 +429,14 @@ test("held backlog is reported beside the ready session it does not starve", asy
       missingCreator: 1,
       invalidSchedule: 3,
     },
+  });
+  expect(publicationInputs).toHaveLength(1);
+  expect(
+    classifyWorkerResponse("auto-publish-hours", 200, result),
+  ).toMatchObject({
+    outcome: "partial",
+    completed: 1,
+    refused: 10,
   });
 });
 
@@ -605,6 +615,14 @@ test("a failed or malformed claim throws a sanitized error instead of an empty p
     [],
     { contended: false, counted: true, sessions: [], heldSessions: noHeld },
     claim({ heldSessions: { ...noHeld, historical: -1 } }).data,
+    claim({
+      sessions: [session(1)],
+      excludedBeforeApproval: { historical: 1, invalidAttendance: 0 },
+    }).data,
+    claim({
+      sessions: [session(1)],
+      heldSessions: { ...noHeld, unknownHold: 1 },
+    }).data,
     claim({ sessions: Array.from({ length: 11 }, () => session(1)) }).data,
     claim({ sessions: [{ ...session(1), creatorId: null }] }).data,
     claim({

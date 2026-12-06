@@ -85,24 +85,34 @@ test("durably accepted recovery can complete work without inventing a new sessio
   );
   expect(result).toMatchObject({ outcome: "processed", completed: 1 });
 });
-test("held historical or invalid-schedule work never produces a green empty result", () => {
-  for (const category of [
-    "historical",
-    "oversized",
-    "invalidAttendance",
-    "missingCreator",
-    "invalidSchedule",
-  ]) {
-    const body = pass();
+test("historical holds do not change the outcome of an eligible publication", () => {
+  for (const success of [true, false]) {
     expect(
       classifyWorkerResponse(
         "auto-publish-hours",
         200,
         pass({
-          heldSessions: { ...body.heldSessions, [category]: 1 },
+          heldSessions: {
+            ...pass().heldSessions,
+            historical: 1,
+            invalidAttendance: 1,
+          },
+          discovery: {
+            counted: true,
+            contended: false,
+            excludedBeforeApproval: { historical: 1, invalidAttendance: 1 },
+          },
+          processedSessions: 1,
+          successfulSessions: success ? 1 : 0,
+          results: [{ success, errors: success ? [] : ["publication failed"] }],
         }),
-      ).outcome,
-    ).toBe("partial");
+      ),
+    ).toMatchObject({
+      outcome: success ? "processed" : "failed",
+      completed: success ? 1 : 0,
+      failed: success ? 0 : 1,
+      refused: 0,
+    });
   }
 });
 test("unconfirmed settlement remains partial rather than confirmed delivery", () => {
