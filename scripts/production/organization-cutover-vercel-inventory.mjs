@@ -94,17 +94,21 @@ export function skewCoverage(project, createdAt, date) {
   );
 }
 
-export async function inventory(api, config, publicId, allowOpen) {
-  const [{ project, date }, team, rows, aliases] = await Promise.all([
-    api.binding(),
-    api.get(`/v2/teams/${root.team}`),
-    api.list(),
-    api.pages("/v4/aliases", "aliases", { projectId: root.project }),
-  ]);
+export async function verifyTeamPlan(api) {
+  const team = await api.get(`/v2/teams/${root.team}`);
   check(
     team.id === root.team && team.billing?.plan === "pro",
     "The invocation ceiling requires the authenticated root Pro team.",
   );
+}
+
+export async function inventory(api, config, publicId, allowOpen) {
+  const [{ project, date }, rows, aliases] = await Promise.all([
+    api.binding(),
+    api.list(),
+    api.pages("/v4/aliases", "aliases", { projectId: root.project }),
+    verifyTeamPlan(api),
+  ]);
   const details = await mapBatches(
     rows.filter((row) => !terminal.has(row.readyState)),
     async (row) => {

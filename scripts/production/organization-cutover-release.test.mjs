@@ -98,6 +98,7 @@ function harness(initial = "clean-740", serving = "predecessor") {
       return { state };
     },
     hosting: {
+      preflight: service("preflight"),
       current: async () => ({ kind, id: kind }),
       hold: async () => {
         kind = "held";
@@ -165,6 +166,20 @@ test("unknown database outcome keeps enrollment closed and can resume on a fresh
   assert.ok(!retry.calls.includes("apply"));
   assert.ok(retry.calls.includes("reopen"));
 });
+test("unavailable retirement prerequisites stop before closing enrollment", async () => {
+  const { services, calls } = harness();
+  services.hosting.preflight = async () => {
+    throw Error("firewall unavailable");
+  };
+  for (const mode of ["plan", "release"]) {
+    await assert.rejects(
+      runOrganizationRelease({ ...config, mode }, services),
+      /firewall unavailable/,
+    );
+  }
+  assert.ok(!calls.includes("hold"));
+});
+
 test("failed admission or drain leaves all database transitions untouched", async () => {
   for (const gate of [
     "verifyRetired",

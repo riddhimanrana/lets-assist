@@ -64,6 +64,14 @@ async function rules(api) {
   return { active, draft: versions.draft };
 }
 
+export async function verifyFirewallReady(api) {
+  const { draft } = await rules(api);
+  check(
+    !draft,
+    "Finish the existing firewall draft before pausing enrollment.",
+  );
+}
+
 function earlierRulesSafe(rules, hosts) {
   return rules.every((rule) => {
     if (

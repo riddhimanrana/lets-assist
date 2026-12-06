@@ -623,3 +623,14 @@ test("failed stages with serving history or incomplete evidence cannot be replac
     );
   }
 });
+
+test("host prerequisites are read-only and reject a disabled firewall or an unfinished draft", async () => {
+  const { hosting, state } = fixture();
+  await hosting().preflight();
+  state.draft = structuredClone(state.active);
+  await assert.rejects(hosting().preflight(), /draft/);
+  state.draft = null;
+  state.active.firewallEnabled = false;
+  await assert.rejects(hosting().preflight(), /WAF/);
+  assert.deepEqual(state.writes, []);
+});

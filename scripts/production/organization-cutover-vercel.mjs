@@ -14,8 +14,12 @@ import {
   ownedMode,
   pending,
   verifyUnservedStages,
+  verifyTeamPlan,
 } from "./organization-cutover-vercel-inventory.mjs";
-import { firewall } from "./organization-cutover-vercel-firewall.mjs";
+import {
+  firewall,
+  verifyFirewallReady,
+} from "./organization-cutover-vercel-firewall.mjs";
 
 const sha = /^[a-f0-9]{40}$/u;
 function kind(d, config) {
@@ -497,6 +501,9 @@ export function createOrganizationHosting(
 
   return {
     current,
+    async preflight() {
+      await Promise.all([verifyTeamPlan(api), verifyFirewallReady(api)]);
+    },
     async hold(previous) {
       const prior = await expectCurrent(previous);
       if (prior.kind === "held") return prior;

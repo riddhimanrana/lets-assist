@@ -186,6 +186,7 @@ export async function runOrganizationRelease(config, services) {
           (current.kind === "open" && state === "reopened-741"),
     "The serving deployment disagrees with the release-owned database state.",
   );
+  if (current.kind === "predecessor") await hosting.preflight();
   if (config.mode === "plan") return { state, deployment: current.id };
   if (current.kind === "open") {
     await hosting.verifyRetired();
