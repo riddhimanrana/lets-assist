@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation";
 import { Metadata } from "next";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import LoginClient from "./LoginClient";
+import { continueSavedStaffInvitation } from "./actions";
+import { Button } from "@/components/ui/button";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { applyStaffInviteForUser } from "@/lib/organization/staff-invite";
 import { buildStaffInviteRedirectPath } from "@/lib/organization/staff-invite-outcome";
@@ -56,7 +59,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     }
   }
 
-  const { user } = await getAuthUser({ allowMfaPending: true });
+  const { user, requiresMfa } = await getAuthUser({ allowMfaPending: true });
 
   // If user is already logged in with an invite token, redirect to the invite acceptance page
   if (user && inviteToken && !staff_token) {
@@ -67,6 +70,34 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
   // Existing staff invite handling
   if (user && !(staff_token && org)) {
+    const savedOrg = user.user_metadata?.pending_staff_org_username;
+    if (
+      !requiresMfa &&
+      typeof savedOrg === "string" &&
+      savedOrg &&
+      typeof user.user_metadata?.pending_staff_token === "string" &&
+      user.user_metadata.pending_staff_token
+    ) {
+      return (
+        <section className="mx-auto grid max-w-md gap-5 px-4 py-14">
+          <h1 className="text-2xl font-semibold">Saved staff invitation</h1>
+          <p>You have a staff invitation for {savedOrg}.</p>
+          <form
+            action={continueSavedStaffInvitation.bind(
+              null,
+              user.id,
+              savedOrg,
+              defaultRedirectPath,
+            )}
+          >
+            <Button type="submit">Continue with saved staff invitation</Button>
+          </form>
+          <Link className="underline" href={defaultRedirectPath}>
+            Skip for now
+          </Link>
+        </section>
+      );
+    }
     redirect(defaultRedirectPath);
   }
 

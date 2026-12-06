@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { boundQueries } from "./organization-cutover-branch.mjs";
-import { client, checked } from "./organization-cutover-fixtures.mjs";
+import {
+  client,
+  checked,
+  fixtureRoles,
+} from "./organization-cutover-fixtures.mjs";
 
 const identifier = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 export function testEmail(email) {
@@ -73,13 +77,12 @@ export async function readPreparedConsent(bundle, branch) {
       .single(),
   );
   assert.deepEqual(org, { name: fixture.name, username: fixture.username });
-  const people = ["coordinator", "legacy", "invited", "inactive", "staff"];
-  const ids = people.map((role) => {
+  const ids = fixtureRoles.map((role) => {
     assert.equal(fixture[role].email, `cutover.${role}.${suffix}@local.test`);
     return uuid(fixture[role].id);
   });
-  assert.equal(new Set(ids).size, people.length);
-  for (const role of people) {
+  assert.equal(new Set(ids).size, fixtureRoles.length);
+  for (const role of fixtureRoles) {
     const user = checked(
       await admin.auth.admin.getUserById(fixture[role].id),
     ).user;

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
-import { loginWithEmail } from "../../tests/e2e/csf/helpers.ts";
 import {
   checked,
   invitation,
@@ -15,14 +14,6 @@ const acceptButton = (page) =>
 const welcome = (page, f) =>
   page.getByRole("heading", { name: `Welcome to ${f.name}!` });
 const activeStaff = [{ role: "staff", status: "active" }];
-
-async function login(browser, origin, user, path) {
-  const context = await browser.newContext({ baseURL: origin });
-  const page = await context.newPage();
-  page.setDefaultTimeout(60000);
-  await loginWithEmail(page, user.email, path);
-  return page;
-}
 
 async function importEmail(context, origin, f, email) {
   const response = await context.request.post(
@@ -62,18 +53,16 @@ async function mail(f) {
   return message.MessageID.replace(/^<|>$/gu, "");
 }
 
-export async function legacyDrain(browser, f, relay) {
-  const joined = await login(
-    browser,
+export async function legacyDrain(sessions, f, relay) {
+  const joined = await sessions.openPage(
     legacyOrigin,
-    f.legacy,
+    "legacy",
     invitePath(f.legacyToken),
   );
-  const sender = await login(browser, legacyOrigin, f.coordinator, "/home");
-  const observer = await login(
-    browser,
+  const sender = await sessions.openPage(legacyOrigin, "coordinator", "/home");
+  const observer = await sessions.openPage(
     candidateOrigin,
-    f.coordinator,
+    "coordinator",
     "/home",
   );
   const legacy = relay.hold("legacy"),
@@ -164,18 +153,16 @@ export async function legacyDrain(browser, f, relay) {
   }
 }
 
-async function savedStaffLogin(browser, f, expected) {
-  const context = await browser.newContext({ baseURL: candidateOrigin });
+async function savedStaffLogin(sessions, f, expected) {
+  const page = await sessions.openPage(
+    candidateOrigin,
+    "staff",
+    "/login?redirect=%2Fhome",
+  );
   try {
-    const page = await context.newPage();
-    await page.goto("/login?redirect=%2Fhome");
-    const form = page.locator('form[data-hydrated="true"]');
-    await expect(
-      form.getByText("Secure check ready", { exact: true }),
-    ).toBeVisible({ timeout: 60000 });
-    await form.getByRole("textbox", { name: "Email" }).fill(f.staff.email);
-    await form.getByLabel("Password").fill(f.staff.password);
-    await form.getByRole("button", { name: "Login", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Continue with saved staff invitation" })
+      .click();
     await page.waitForURL(
       (url) =>
         url.origin === candidateOrigin &&
@@ -198,15 +185,14 @@ async function savedStaffLogin(browser, f, expected) {
       assert.deepEqual(await members(f, f.staff), activeStaff);
     }
   } finally {
-    await context.close();
+    await page.context().close();
   }
 }
 
-export async function pausedInvitation(browser, f) {
-  const invited = await login(
-    browser,
+export async function pausedInvitation(sessions, f) {
+  const invited = await sessions.openPage(
     candidateOrigin,
-    f.invited,
+    "invited",
     invitePath(f.inviteToken),
   );
   await acceptButton(invited).click();
@@ -220,14 +206,13 @@ export async function pausedInvitation(browser, f) {
   await invited.context().close();
 }
 
-export async function guardedTraffic(browser, branch, f) {
-  await pausedInvitation(browser, f);
-  await savedStaffLogin(browser, f, "paused");
-  await verifyStorage(branch, f);
-  const organizer = await login(
-    browser,
+export async function guardedTraffic(sessions, f) {
+  await pausedInvitation(sessions, f);
+  await savedStaffLogin(sessions, f, "paused");
+  await verifyStorage(sessions, f);
+  const organizer = await sessions.openPage(
     candidateOrigin,
-    f.coordinator,
+    "coordinator",
     `/projects/${f.projectId}/attendance`,
   );
   await organizer
@@ -250,21 +235,19 @@ export async function guardedTraffic(browser, branch, f) {
     .toBe(true);
 }
 
-export async function reopenedTraffic(browser, f, relay) {
-  await savedStaffLogin(browser, f, "success");
-  const invited = await login(
-    browser,
+export async function reopenedTraffic(sessions, f, relay) {
+  await savedStaffLogin(sessions, f, "success");
+  const invited = await sessions.openPage(
     candidateOrigin,
-    f.invited,
+    "invited",
     invitePath(f.inviteToken),
   );
   const retry = await invited.context().newPage();
   await retry.goto(invitePath(f.inviteToken));
   await acceptButton(retry).waitFor();
-  const admin = await login(
-    browser,
+  const admin = await sessions.openPage(
     candidateOrigin,
-    f.coordinator,
+    "coordinator",
     `/organization/${f.username}/settings?section=invitations`,
   );
   const gate = relay.hold("cancel");
