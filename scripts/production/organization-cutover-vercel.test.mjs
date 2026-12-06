@@ -276,7 +276,14 @@ function fixture(extraBypass) {
     }
     if (p === `/v2/teams/${root.team}`)
       return response({ id: root.team, billing: { plan: state.teamPlan } });
-    if (p === `/v9/projects/${root.project}`) return response(state.project);
+    if (p === `/v9/projects/${root.project}`)
+      return response({
+        ...state.project,
+        lastAliasRequest:
+          u.searchParams.get("rollbackInfo") === "true"
+            ? (state.project.lastAliasRequest ?? null)
+            : null,
+      });
     if (p.includes("/rolling-release"))
       return response({ rollingRelease: null });
     if (p.endsWith("/domains"))
@@ -441,6 +448,20 @@ test("a ready stage is reused after a lost invocation across different runs with
   );
 });
 
+test("a competing alias promotion or rollback stops the cutover before staging", async () => {
+  for (const type of ["promote", "rollback"]) {
+    const f = fixture();
+    f.state.project.lastAliasRequest = {
+      type,
+      jobStatus: "pending",
+      fromDeploymentId: "dpl_old1",
+      toDeploymentId: "dpl_old2",
+    };
+    await assert.rejects(f.hold(), /alias operation is outstanding/);
+    assert.equal(f.state.writes.length, 0);
+  }
+});
+
 test("a competing nonterminal Production build, unknown bypass or alien Git origin stops before staging", async () => {
   for (const mutate of [
     (f) => {
@@ -458,6 +479,20 @@ test("a competing nonterminal Production build, unknown bypass or alien Git orig
     await assert.rejects(f.hold());
     assert.equal(f.state.writes.length, 0);
   }
+});
+
+test("the credential mismatch reports only counts and the primary match", async () => {
+  const f = fixture();
+  f.state.project.protectionBypass = {
+    "unconfigured-fixture": { scope: "automation-bypass" },
+    "integration-fixture": { scope: "integration-automation-bypass" },
+    "unknown-fixture": { scope: "unrecognized-fixture-scope" },
+  };
+  await assert.rejects(f.hold(), {
+    message:
+      "Vercel project credential inventory mismatch (primary matched: false, configured matches: 0, automation grants: 1, integration grants: 1, other grants: 1).",
+  });
+  assert.equal(f.state.writes.length, 0);
 });
 
 test("unreviewed legacy hosts, skew age, unsafe firewall ordering and unfinished unrelated drafts stop retirement", async () => {
