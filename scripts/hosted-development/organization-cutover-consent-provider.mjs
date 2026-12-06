@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { GOOGLE_EVENT_ID_PATTERN } from "../../lib/google-calendar-identifiers.ts";
 import { boundQueries } from "./organization-cutover-branch.mjs";
 import { checked } from "./organization-cutover-fixtures.mjs";
 import {
@@ -80,6 +81,7 @@ async function providerClient(f, kind, binding, email) {
       headers: {
         Authorization: `Bearer ${access}`,
         ...(body && { "Content-Type": "application/json" }),
+        ...(method === "GET" && { "Cache-Control": "no-cache" }),
       },
       body: body && JSON.stringify(body),
       redirect: "error",
@@ -213,7 +215,12 @@ export async function calendarIdentity(f, request, dest, allowMissing = false) {
   );
   assert.match(dest.id, calendarPattern);
   const url = `${calendar}/${encodeURIComponent(dest.id)}`;
-  const current = await request(url, "GET", undefined, allowMissing);
+  const current = await request(
+    url + "?fields=kind,id,summary,dataOwner",
+    "GET",
+    undefined,
+    allowMissing,
+  );
   if (current) {
     // Google sets dataOwner only for secondary calendars. This check uses
     // the same app-created-calendar permission as the worker itself.
@@ -228,87 +235,190 @@ export async function calendarIdentity(f, request, dest, allowMissing = false) {
   return current ? url : null;
 }
 
-export async function verifyGoogleRemoval(request, url, pause = delay) {
-  // A successful delete can precede the resource disappearing from reads.
-  for (const waitMs of [
-    0, 1000, 3000, 8000, 16000, 32000, 60000, 120000, 120000,
-  ]) {
-    if (waitMs) await pause(waitMs);
-    if ((await request(url, "GET", undefined, true)) === null) return;
+class RemovalPending extends Error {}
+
+async function googleStep(report, label, action) {
+  try {
+    await action();
+  } catch (error) {
+    // Provider errors may include IDs, row values or tokens. Only report our
+    // fixed operation name and a numeric status supplied by the transport.
+    const status = error?.status;
+    const http =
+      Number.isInteger(status) && status >= 100 && status <= 599
+        ? ` (HTTP ${status})`
+        : "";
+    report(
+      error instanceof RemovalPending ? "Pending" : "Failed",
+      label + http,
+    );
+    throw error;
   }
-  throw new Error(
-    "Google still returns the run-owned resource after deletion.",
+  report("Passed", label);
+}
+
+export async function verifyGoogleRemoval(request, url, pause = delay) {
+  const limit = 15 * 60_000;
+  let elapsed = 0,
+    wait = 1000;
+  for (;;) {
+    try {
+      if ((await request(url, "GET", undefined, true)) === null) return;
+    } catch (error) {
+      if (!(
+        error?.status === 429 ||
+        (error?.status >= 500 && error?.status <= 599)
+      ))
+        throw error;
+    }
+    if (elapsed >= limit) break;
+    const ms = Math.min(wait, limit - elapsed);
+    await pause(ms);
+    elapsed += ms;
+    wait = Math.min(60_000, wait * 2);
+  }
+  throw new RemovalPending(
+    "Google still returns the run-owned resource or has not confirmed its absence.",
   );
 }
 
-export async function cleanupGoogleConsent(f, email) {
+export async function removeGoogleFixtureResource({
+  request,
+  url,
+  readUrl,
+  claim,
+  release,
+  pause,
+}) {
+  // A prior request may have committed even when its response was lost. Only
+  // the process that obtains the durable claim may send the delete.
+  if (claim()) {
+    try {
+      await request(url, "DELETE", undefined, true);
+    } catch (error) {
+      if ([400, 401, 403, 405, 422, 429].includes(error?.status)) {
+        release();
+        throw error;
+      }
+      // Reconcile an unknown outcome with GET, including network errors and 5xx.
+    }
+  }
+  await verifyGoogleRemoval(request, readUrl, pause);
+}
+
+const printReceipt = (status, label) => console.info(`${status} — ${label}`);
+
+export async function cleanupGoogleConsent(f, email, report = printReceipt) {
   assert.equal(testEmail(email), f.consentAccount);
   const bindings = await readProductBindings(f);
   const { read, write } = stateQueries(f);
   const table = "organization_cutover_rehearsal_owner.google_fixture";
+  const where = `WHERE digest='${f.consent.digest}'`;
   const current = JSON.parse(
-    read(
-      `SELECT row_to_json(s) FROM ${table} s WHERE digest='${f.consent.digest}'`,
-    ),
+    read(`SELECT row_to_json(s) FROM ${table} s ${where}`),
   );
   const dest = recordedCalendar(f);
-  const results = await Promise.allSettled([
-    (async () => {
-      if (!dest) return;
-      const request = await providerClient(
-        f,
-        "calendar",
-        bindings.organization_calendar,
-        email,
-      );
-      const url = await calendarIdentity(
-        f,
-        request,
-        dest,
-        current.calendar_deleting,
-      );
-      if (url) {
-        write(
-          `UPDATE ${table} SET calendar_deleting=true WHERE digest='${f.consent.digest}'`,
+  await settleGoogleOperations([
+    dest &&
+      googleStep(report, "Run-owned Google Calendar removal", async () => {
+        const request = await providerClient(
+          f,
+          "calendar",
+          bindings.organization_calendar,
+          email,
         );
-        await request(url, "DELETE");
-        await verifyGoogleRemoval(request, url);
-      }
-    })(),
-    (async () => {
-      if (!current.sheet_requested) return;
-      const request = await providerClient(
-        f,
-        "sheets",
-        bindings.organization_sheets,
-        email,
-      );
-      const ids = await ownedSheets(f, request);
-      if (!ids.length) {
-        assert.ok(
-          current.sheet_id && current.sheet_deleting,
-          "A prior Sheet create or delete requires reconciliation.",
-        );
-        await verifyGoogleRemoval(
+        const url = await calendarIdentity(
+          f,
           request,
-          `${drive}/${current.sheet_id}?fields=id`,
+          dest,
+          current.calendar_deleting,
         );
-        return;
-      }
-      const [id] = ids;
-      assert.ok(!current.sheet_id || current.sheet_id === id);
-      write(
-        `UPDATE ${table} SET sheet_id='${id}',sheet_deleting=true WHERE digest='${f.consent.digest}'`,
-      );
-      await request(`${drive}/${id}`, "DELETE");
-      await verifyGoogleRemoval(request, `${drive}/${id}?fields=id`);
-    })(),
+        if (!url) return;
+        await removeGoogleFixtureResource({
+          request,
+          url,
+          readUrl: url + "?fields=kind,id,dataOwner",
+          claim: () =>
+            write(
+              `UPDATE ${table} SET calendar_deleting=true ${where} AND NOT calendar_deleting RETURNING 1`,
+            ) === "1",
+          release: () =>
+            write(`UPDATE ${table} SET calendar_deleting=false ${where}`),
+        });
+      }),
+    current.sheet_requested &&
+      googleStep(report, "Run-owned Google Sheet removal", async () => {
+        const request = await providerClient(
+          f,
+          "sheets",
+          bindings.organization_sheets,
+          email,
+        );
+        if (current.sheet_deleting) {
+          assert.match(current.sheet_id, idPattern);
+          await verifyGoogleRemoval(
+            request,
+            `${drive}/${current.sheet_id}?fields=id,trashed`,
+          );
+          return;
+        }
+        const ids = await ownedSheets(f, request);
+        assert.equal(
+          ids.length,
+          1,
+          "A prior Sheet creation needs reconciliation.",
+        );
+        const [id] = ids;
+        assert.ok(!current.sheet_id || current.sheet_id === id);
+        const url = `${drive}/${id}`;
+        await removeGoogleFixtureResource({
+          request,
+          url,
+          readUrl: url + "?fields=id,trashed",
+          claim: () =>
+            write(
+              `UPDATE ${table} SET sheet_id='${id}',sheet_deleting=true ${where} AND NOT sheet_deleting RETURNING 1`,
+            ) === "1",
+          release: () =>
+            write(
+              `UPDATE ${table} SET sheet_deleting=false ${where} AND sheet_id='${id}'`,
+            ),
+        });
+      }),
   ]);
-  for (const result of results)
-    if (result.status === "rejected") throw result.reason;
 }
 
-export async function withProductConsent(env, f, run) {
+async function settleGoogleOperations(operations) {
+  const results = await Promise.allSettled(operations);
+  const errors = results
+    .filter((result) => result.status === "rejected")
+    .map((result) => result.reason);
+  if (errors.length)
+    throw new AggregateError(errors, "Google verification did not finish.");
+}
+
+export async function withGoogleCleanup(
+  exercise,
+  cleanup,
+  report = printReceipt,
+) {
+  const failures = [];
+  for (const [operation, label] of [
+    [exercise, "Google fixture setup and sync verification"],
+    [cleanup, "Google fixture cleanup"],
+  ]) {
+    try {
+      await operation();
+    } catch (error) {
+      report("Failed", label);
+      failures.push(error);
+    }
+  }
+  if (failures.length)
+    throw new AggregateError(failures, "Google rehearsal did not finish.");
+}
+
+export async function withProductConsent(env, f, run, report = printReceipt) {
   const email = env.CUTOVER_GOOGLE_TEST_EMAIL;
   assert.equal(testEmail(email), f.consentAccount);
   const bindings = await readProductBindings(f);
@@ -334,7 +444,7 @@ export async function withProductConsent(env, f, run) {
   );
   const dest = recordedCalendar(f);
   const url = await calendarIdentity(f, calApi, dest);
-  try {
+  async function exercise() {
     const id = await provisionSheet(f, sheetApi);
     const info = await sheetApi(
       `${sheets}/${id}?fields=spreadsheetId,sheets(properties(title))`,
@@ -392,56 +502,111 @@ export async function withProductConsent(env, f, run) {
         tab,
         url,
         title,
+        report,
       }),
     );
-  } finally {
-    await cleanupGoogleConsent(f, email);
   }
+  await withGoogleCleanup(
+    exercise,
+    () => cleanupGoogleConsent(f, email, report),
+    report,
+  );
 }
 
 export async function verifyProductWorkerWrites(
-  { f, origin, cron, sheetApi, calApi, id, tab, url, title },
+  {
+    f,
+    origin,
+    cron,
+    sheetApi,
+    calApi,
+    id,
+    tab,
+    url,
+    title,
+    report = printReceipt,
+  },
   workerFetch = fetch,
 ) {
   for (const type of ["sheet", "calendar"]) {
-    const response = await workerFetch(
-      `${origin}/api/cron/organization-${type}-sync`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${cron}` },
-        redirect: "error",
-        signal: AbortSignal.timeout(120000),
+    await googleStep(
+      report,
+      type === "sheet"
+        ? "Sheets worker and database receipt"
+        : "Calendar worker and database receipt",
+      async () => {
+        const response = await workerFetch(
+          `${origin}/api/cron/organization-${type}-sync`,
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${cron}` },
+            redirect: "error",
+            signal: AbortSignal.timeout(120000),
+          },
+        );
+        if (response.status !== 200)
+          throw Object.assign(new Error("Worker request failed."), {
+            status: response.status,
+          });
+        verifyWorker(await response.json(), f.organizationId);
+        const receipt = checked(
+          await f.admin
+            .from(`organization_${type}_syncs`)
+            .select("auto_sync,last_synced_at")
+            .match({
+              organization_id: f.organizationId,
+              created_by: f.coordinator.id,
+            })
+            .single(),
+        );
+        assert.ok(
+          receipt.auto_sync === true &&
+            Number.isFinite(Date.parse(receipt.last_synced_at)),
+        );
       },
     );
-    assert.equal(response.status, 200);
-    verifyWorker(await response.json(), f.organizationId);
-    const receipt = checked(
-      await f.admin
-        .from(`organization_${type}_syncs`)
-        .select("auto_sync,last_synced_at")
-        .match({
-          organization_id: f.organizationId,
-          created_by: f.coordinator.id,
-        })
-        .single(),
-    );
-    assert.ok(
-      receipt.auto_sync === true &&
-        Number.isFinite(Date.parse(receipt.last_synced_at)),
-    );
   }
-  const values = await sheetApi(
-    `${sheets}/${id}/values/${encodeURIComponent(`'${tab.replaceAll("'", "''")}'!A1:Z100`)}`,
-  );
-  assert.ok(
-    values.values?.some((row) => row.includes(title)),
-    "The new fictional project was missing from the provider Sheet.",
-  );
-  const events = await calApi(`${url}/events?q=${encodeURIComponent(title)}`);
-  assert.equal(
-    events.items?.filter(
-      (event) => event.status !== "cancelled" && event.summary === title,
-    ).length,
-    1,
-  );
+  await settleGoogleOperations([
+    googleStep(
+      report,
+      "Fictional project row read back from Google Sheets",
+      async () => {
+        const values = await sheetApi(
+          `${sheets}/${id}/values/${encodeURIComponent(`'${tab.replaceAll("'", "''")}'!A1:Z100`)}`,
+        );
+        assert.ok(
+          values.values?.some((row) => row.includes(title)),
+          "The new fictional project was missing from the provider Sheet.",
+        );
+      },
+    ),
+    googleStep(
+      report,
+      "Fictional event read back from Google Calendar",
+      async () => {
+        const record = checked(
+          await f.admin
+            .from("organization_calendar_events")
+            .select("event_id")
+            .match({
+              organization_id: f.organizationId,
+              source_kind: "project_schedule",
+              source_id: f.projectId,
+              occurrence_key: "oneTime",
+            })
+            .single(),
+        );
+        assert.match(record?.event_id, GOOGLE_EVENT_ID_PATTERN);
+        const event = await calApi(
+          `${url}/events/${encodeURIComponent(record.event_id)}?fields=id,status,summary`,
+        );
+        assert.ok(
+          event.id === record.event_id &&
+            ["confirmed", "tentative"].includes(event.status) &&
+            event.summary === title,
+          "The committed event did not match the fictional project on its recorded calendar.",
+        );
+      },
+    ),
+  ]);
 }
