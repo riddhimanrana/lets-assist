@@ -161,6 +161,10 @@ test("signed-in navigation offers the saved invitation and submits the normal pa
   expect(html).toContain('<meta name="referrer" content="same-origin"');
   expect(html).not.toContain("saved-token");
   expect(redeem).not.toHaveBeenCalled();
+  expect(readAuth).toHaveBeenLastCalledWith({
+    sensitive: true,
+    allowMfaPending: true,
+  });
 
   redeem.mockResolvedValueOnce({ status: "paused", orgUsername: "test-org" });
   await expect(submit()).rejects.toThrow("/home?invite_status=paused");

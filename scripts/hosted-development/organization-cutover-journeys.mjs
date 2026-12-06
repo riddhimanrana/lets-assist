@@ -179,6 +179,13 @@ async function savedStaffLogin(sessions, f, expected) {
         !metadata.pending_staff_token && !metadata.pending_staff_org_username,
       );
       assert.deepEqual(await members(f, f.staff), activeStaff);
+      await page.goto(new URL("/login?redirect=%2Fhome", candidateOrigin).href);
+      await expect(page).toHaveURL(new URL("/home", candidateOrigin).href);
+      await expect(
+        page.getByRole("button", {
+          name: "Continue with saved staff invitation",
+        }),
+      ).toHaveCount(0);
     }
   } finally {
     await page.context().close();
