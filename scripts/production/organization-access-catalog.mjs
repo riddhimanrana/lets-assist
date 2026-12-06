@@ -1,3 +1,8 @@
+import {
+  classifierCatalogDigest,
+  classifierIdentity,
+  classifierLedger,
+} from "./hours-classifier-catalog.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { finalSchemaCatalog, ledgerDigest } from "./final-schema-manifest.mjs";
@@ -12,7 +17,9 @@ import { platformWorkflowRepairCatalog } from "./platform-workflow-repair-catalo
 export const organizationAccessLedger =
   "a1a0f75680923ea7f995551b940a92e060624e7dcee514ebe85a869e2f36d632";
 export function organizationAccessCatalog(versions) {
-  if (ledgerDigest(versions) !== organizationAccessLedger) return null;
+  const ledger = ledgerDigest(versions);
+  if (ledger !== organizationAccessLedger && ledger !== classifierLedger)
+    return null;
   const bytes = readFileSync(
     new URL("./final-schema-741.json", import.meta.url),
   );
@@ -21,7 +28,19 @@ export function organizationAccessCatalog(versions) {
     "d8f4734d0624ea6381239fe9e14b0920107dca111901de4c7e48d8adb35b4d3a"
   )
     throw new Error("Organization access catalog bytes are not reviewed.");
-  let catalog = finalSchemaCatalog(JSON.parse(bytes), versions);
+  const manifest = JSON.parse(bytes);
+  if (ledger === classifierLedger) {
+    const claim = manifest.objects.find(
+      (object) => object.identity === classifierIdentity,
+    );
+    if (ledgerDigest(versions.slice(0, -1)) !== manifest.ledger || !claim)
+      throw new Error(
+        "The classifier predecessor differs from the reviewed catalog.",
+      );
+    manifest.ledger = ledger;
+    claim.digest = classifierCatalogDigest;
+  }
+  let catalog = finalSchemaCatalog(manifest, versions);
   catalog = csfSubmissionDeletionCatalog(catalog);
   catalog = accountDeletionStorageCatalog(catalog);
   catalog = publicImageStorageCatalog(catalog);

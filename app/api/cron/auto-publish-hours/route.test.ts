@@ -8,6 +8,9 @@ mock.module("@/lib/safe-console", () => ({
 let claimFailure = false;
 let recoveryFailure = false;
 let heldHistorical = 0;
+let heldInvalidAttendance = 0;
+let excludedBeforeApproval:
+  { historical: number; invalidAttendance: number } | undefined;
 let pendingDeliveries = 0;
 let heldDeliveries = 0;
 let probe: NextResponse | null = null;
@@ -54,11 +57,12 @@ mock.module("@supabase/supabase-js", () => ({
                 contended: false,
                 counted: true,
                 sessions: [],
+                excludedBeforeApproval,
                 pendingSessions: 0,
                 heldSessions: {
                   historical: heldHistorical,
                   oversized: 0,
-                  invalidAttendance: 0,
+                  invalidAttendance: heldInvalidAttendance,
                   missingCreator: 0,
                   invalidSchedule: 0,
                 },
@@ -127,6 +131,8 @@ beforeEach(() => {
   claimFailure = false;
   recoveryFailure = false;
   heldHistorical = 0;
+  heldInvalidAttendance = 0;
+  excludedBeforeApproval = undefined;
   pendingDeliveries = 0;
   heldDeliveries = 0;
   workerCalls.length = 0;
@@ -271,22 +277,38 @@ test("a confirmed empty claim records one enabled empty pass with separate recov
     p_result: { outcome: "no_run", code: "empty_queue" },
   });
 });
-test("held historical sessions are reported top-level and never record an empty pass", async () => {
-  heldHistorical = 2;
+test("the manual fallback reports pre-cutoff sessions and an empty authorized queue", async () => {
+  heldHistorical = 1;
+  heldInvalidAttendance = 1;
+  excludedBeforeApproval = { historical: 1, invalidAttendance: 1 };
   const response = await POST(request());
-  expect(response.status).toBe(503);
+  expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({
     approvalStatus: "approved",
     discoveryCounted: true,
-    heldSessions: { historical: 2, invalidSchedule: 0 },
+    heldSessions: { historical: 1, invalidAttendance: 1 },
+    discovery: { excludedBeforeApproval },
     pendingSessions: 0,
   });
   expect(receipts[1].parameters.p_result).toMatchObject({
-    outcome: "partial",
-    code: "partial_work",
+    outcome: "no_run",
+    code: "empty_queue",
+    attempted: 0,
     completed: 0,
+    refused: 0,
+  });
+  expect(heartbeatStatus(response)).toBe("not_sent");
+});
+test("a claim from before migration 742 keeps both unchecked holds actionable", async () => {
+  heldHistorical = 1;
+  heldInvalidAttendance = 1;
+  const response = await GET(scheduled());
+  expect(response.status).toBe(503);
+  expect(receipts.at(-1)?.parameters.p_result).toMatchObject({
+    outcome: "partial",
     refused: 2,
   });
+  expect(heartbeatStatus(response)).toBe("failed_signaled");
 });
 test("fallback retries pending or held recovery without receiving a false success", async () => {
   for (const held of [false, true]) {
@@ -321,9 +343,18 @@ test("fallback retries pending or held recovery without receiving a false succes
   expect(heartbeatStatus(retry)).toBe("not_sent");
   expect(pings).toHaveLength(0);
 });
-test("the scheduled Production GET owns the heartbeat and reports an authoritative empty pass", async () => {
+test("the scheduled GET reports an empty authorized queue with historical sessions still held", async () => {
+  heldHistorical = 1;
+  heldInvalidAttendance = 1;
+  excludedBeforeApproval = { historical: 1, invalidAttendance: 1 };
   const response = await GET(scheduled());
   expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    heldSessions: { historical: 1, invalidAttendance: 1 },
+    discovery: { excludedBeforeApproval },
+    results: [],
+    recovery: { deliveries: 0 },
+  });
   expect(receipts[1].parameters.p_result).toMatchObject({
     outcome: "no_run",
     code: "empty_queue",
@@ -335,7 +366,9 @@ test("the scheduled Production GET owns the heartbeat and reports an authoritati
   // One ping, to the success endpoint, after the receipt was written.
   expect(pings).toEqual([heartbeatUrl]);
 });
-test("the scheduled heartbeat fails for pending mail, held sessions, and missing approval", async () => {
+test("historical holds cannot hide pending mail, invalid attendance, or missing approval", async () => {
+  heldHistorical = 1;
+  excludedBeforeApproval = { historical: 1, invalidAttendance: 0 };
   pendingDeliveries = 1;
   let response = await GET(scheduled());
   expect(response.status).toBe(503);
@@ -349,12 +382,16 @@ test("the scheduled heartbeat fails for pending mail, held sessions, and missing
   expect(heartbeatStatus(response)).toBe("failed_signaled");
 
   pendingDeliveries = 0;
-  heldHistorical = 1;
+  heldInvalidAttendance = 1;
   response = await GET(scheduled());
   expect(response.status).toBe(503);
+  expect(receipts.at(-1)?.parameters.p_result).toMatchObject({
+    outcome: "partial",
+    refused: 1,
+  });
   expect(heartbeatStatus(response)).toBe("failed_signaled");
 
-  heldHistorical = 0;
+  heldInvalidAttendance = 0;
   delete process.env.AUTO_PUBLISH_APPROVED_FROM;
   response = await GET(scheduled());
   expect(response.status).toBe(503);

@@ -16,6 +16,7 @@ const workflows = new Set([
   ".github/workflows/production-request-fence-bootstrap.yml",
   ".github/workflows/deploy-schema.yml",
   ".github/workflows/reconcile-dec6-rollback.yml",
+  ".github/workflows/deploy-forward-migrations.yml",
 ]);
 
 export function productionRunReader(config, fetcher = fetch) {

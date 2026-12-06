@@ -327,8 +327,10 @@ test("acknowledged migrations avoid duplicate ledger reads but reject actual led
   }
 });
 
-test("the organization release applies the reviewed 741 file only from 740 and retries as a no-op", async () => {
-  const root = resolve(import.meta.dirname, "../..");
+test("the organization release applies the reviewed 741 file only from 740 and retries as a no-op", async (t) => {
+  const historical = historicalReleaseTestFixture("20261203224247");
+  t.after(historical.dispose);
+  const root = historical.cwd;
   const releaseConfig = productionPointsFirstConfig(environment(), root);
   const { state, dependencies } = fixture(740, root);
   const name =

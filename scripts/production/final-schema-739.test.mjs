@@ -1,3 +1,4 @@
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -9,7 +10,9 @@ import {
   selectMaintenanceLedger,
 } from "./maintenance-preflight.mjs";
 
-const root = new URL("../../", import.meta.url).pathname;
+const reviewed = historicalReleaseTestFixture("20261016063427");
+process.once("exit", reviewed.dispose);
+const root = reviewed.cwd;
 const targetVersions = expectedVersions(root);
 const versions = targetVersions.slice(0, 739);
 const current = JSON.parse(

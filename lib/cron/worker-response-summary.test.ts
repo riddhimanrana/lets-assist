@@ -94,11 +94,19 @@ const approvalAndDiscovery: Expected[] = [
     "invalid_response",
   ],
   [
-    "a held historical session",
-    { ...hours, heldSessions: { ...hours.heldSessions, historical: 1 } },
-    true,
-    "partial",
-    "partial_work",
+    "an evidenced pre-cutoff hold",
+    {
+      ...hours,
+      heldSessions: { ...hours.heldSessions, historical: 1 },
+      discovery: {
+        counted: true,
+        contended: false,
+        excludedBeforeApproval: { historical: 1, invalidAttendance: 0 },
+      },
+    },
+    false,
+    "no_run",
+    "empty_queue",
   ],
   [
     "a held session with an invalid schedule",
@@ -108,16 +116,14 @@ const approvalAndDiscovery: Expected[] = [
     "partial_work",
   ],
   [
-    // The aggregate counts only the reviewed categories, so it reads as
-    // empty. The heartbeat policy is what refuses the unknown one.
     "a held category this file does not know",
     {
       ...hours,
       heldSessions: { ...hours.heldSessions, futureHeldCategory: 1 },
     },
     true,
-    "no_run",
-    "empty_queue",
+    "failed",
+    "invalid_response",
   ],
   [
     "a negative held count",
