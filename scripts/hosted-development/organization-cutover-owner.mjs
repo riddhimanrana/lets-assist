@@ -49,6 +49,16 @@ function digest(owner, nonce) {
 }
 
 export function verifyLease(env, bundle, read) {
+  return verifyBranchLease(env, bundle, read, false);
+}
+
+// Cleanup can resume after an outage outlives the credential lease. Its caller
+// must independently establish current provider ownership from the local receipt.
+export function verifyLeaseForCleanup(env, bundle, read) {
+  return verifyBranchLease(env, bundle, read, true);
+}
+
+function verifyBranchLease(env, bundle, read, cleanupOnly) {
   const { owner, nonce, info } = bundle;
   const resource = authority(owner);
   if (
@@ -56,7 +66,8 @@ export function verifyLease(env, bundle, read) {
     env.BRANCH_ID !== resource.id ||
     env.BRANCH_REF !== resource.project_ref ||
     !Number.isSafeInteger(owner.expires) ||
-    owner.expires <= Date.now() ||
+    owner.expires <= 0 ||
+    (!cleanupOnly && owner.expires <= Date.now()) ||
     owner.expires > Date.now() + 24 * 3600000
   )
     throw new Error("Expired lease or independent dispatch identity mismatch.");
@@ -81,6 +92,48 @@ function saveReceipt(dir, owner) {
   const temporary = join(dir, `receipt-${randomUUID()}.tmp`);
   writeFileSync(temporary, JSON.stringify(owner), { mode: 0o600, flag: "wx" });
   renameSync(temporary, join(dir, "receipt.json"));
+}
+
+// Publish removal intent before reading the consent receipt. The consent owner
+// writes its intent before checking this marker, so simultaneous starts cannot
+// both proceed without observing each other.
+export function prepareBranchRemoval(dir, owner) {
+  const branch = authority(owner);
+  try {
+    writeFileSync(join(dir, "branch-removal-started.json"), "{}\n", {
+      flag: "wx",
+      mode: 0o600,
+    });
+  } catch (err) {
+    if (err.code !== "EEXIST") throw err;
+  }
+  let consent;
+  try {
+    consent = JSON.parse(
+      readFileSync(join(dir, "consent-started.json"), "utf8"),
+    );
+  } catch (err) {
+    if (err.code === "ENOENT") return;
+    throw err;
+  }
+  assert.ok(
+    consent.branchId === branch.id &&
+      consent.branchRef === branch.project_ref &&
+      consent.sha === owner.sha &&
+      /^[a-f0-9]{64}$/u.test(consent.digest),
+    "The Google consent receipt does not belong to this rehearsal.",
+  );
+  const cleanup = JSON.parse(
+    readFileSync(join(dir, "google-cleanup.json"), "utf8"),
+  );
+  assert.ok(
+    cleanup.cleaned === true &&
+      cleanup.branchId === consent.branchId &&
+      cleanup.branchRef === consent.branchRef &&
+      cleanup.sha === consent.sha &&
+      cleanup.digest === consent.digest,
+    "Google fixture cleanup must be verified before deleting this branch.",
+  );
 }
 
 async function provision(dir, sha) {
@@ -136,7 +189,13 @@ async function provision(dir, sha) {
       }),
     );
   } catch (error) {
-    if (owner.provider) await removeOwnedBranch(owner.provider);
+    if (owner.provider) {
+      prepareBranchRemoval(dir, owner);
+      await removeOwnedBranch(owner.provider);
+    } else
+      console.error(
+        `No confirmed creation receipt for ${name}. Check the provider and private receipt in ${dir} before retrying.`,
+      );
     throw error;
   }
 }
@@ -144,6 +203,7 @@ async function provision(dir, sha) {
 async function cleanup(dir) {
   const receipt = JSON.parse(readFileSync(join(dir, "receipt.json"), "utf8"));
   const owned = authority(receipt);
+  prepareBranchRemoval(dir, receipt);
   await removeOwnedBranch(owned);
   rmSync(join(dir, "branch.json"), { force: true });
   saveReceipt(dir, { ...receipt, removedAt: new Date().toISOString() });

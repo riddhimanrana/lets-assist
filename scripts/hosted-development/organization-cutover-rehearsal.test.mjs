@@ -1,19 +1,34 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   assertOwner,
+  providerCli,
   provisionBranch,
   removeOwnedBranch,
   validateCredentials,
   verifyDispatch,
 } from "./organization-cutover-branch.mjs";
-import { branchRelay, candidateOrigin } from "./organization-cutover-http.mjs";
 import {
+  branchRelay,
+  candidateOrigin,
+  verifyLegacyClosed,
+} from "./organization-cutover-http.mjs";
+import {
+  prepareBranchRemoval,
   verifyLease,
+  verifyLeaseForCleanup,
   verifyRunIdentity,
 } from "./organization-cutover-owner.mjs";
 import { verifyWorker } from "./organization-cutover-google.mjs";
@@ -53,6 +68,32 @@ const env = {
   BRANCH_ID: provider.id,
   BRANCH_REF: ref,
 };
+
+test("pinned CLI create receipts retain their provider ID despite the stdout banner", () => {
+  const raw = JSON.stringify(provider);
+  const process = (stdout) => () => stdout;
+  const create = ["create", name, "--no-with-data", "--no-persistent"];
+  assert.deepEqual(
+    providerCli(
+      create,
+      true,
+      process("Created preview branch:\n" + raw + "\n"),
+    ),
+    provider,
+  );
+  assert.deepEqual(providerCli(["list"], true, process("[" + raw + "]")), [
+    provider,
+  ]);
+  for (const unrecognized of ["unexpected output\n" + raw, raw + "\n" + raw])
+    assert.throws(() => providerCli(create, true, process(unrecognized)));
+  assert.throws(() =>
+    providerCli(
+      ["get", provider.id],
+      true,
+      process("Created preview branch:\n" + raw),
+    ),
+  );
+});
 
 test("owner retains the creation response, verifies an independent listing and deletes only its exact returned id", async () => {
   const calls = [];
@@ -152,6 +193,45 @@ test("cleanup refuses shared, data-bearing, default, renamed or reassigned ident
   }
 });
 
+test("branch removal waits for a Google cleanup receipt bound to the same fixture grant", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "cutover-removal-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const owner = { sha, name, provider };
+  const consent = {
+    branchId: provider.id,
+    branchRef: ref,
+    sha,
+    digest: "e".repeat(64),
+  };
+  const save = (file, value) =>
+    writeFileSync(join(dir, file), JSON.stringify(value));
+  // A run without Google consent can be removed, and records the fence before
+  // returning so an overlapping consent setup observes it before launching.
+  prepareBranchRemoval(dir, owner);
+  assert.ok(existsSync(join(dir, "branch-removal-started.json")));
+  save("consent-started.json", consent);
+  assert.throws(() => prepareBranchRemoval(dir, owner));
+  for (const change of [
+    { cleaned: false },
+    { branchId: "different" },
+    { branchRef: "other" },
+    { sha: "b".repeat(40) },
+    { digest: "c".repeat(64) },
+  ]) {
+    save("google-cleanup.json", { ...consent, cleaned: true, ...change });
+    assert.throws(() => prepareBranchRemoval(dir, owner));
+  }
+  save("google-cleanup.json", { ...consent, cleaned: true });
+  prepareBranchRemoval(dir, owner);
+  save("consent-started.json", { ...consent, sha: "b".repeat(40) });
+  save("google-cleanup.json", {
+    ...consent,
+    sha: "b".repeat(40),
+    cleaned: true,
+  });
+  assert.throws(() => prepareBranchRemoval(dir, owner));
+});
+
 test("runner checks dispatch, independent ID/ref, project-bound keys and provider-installed proof before a write", () => {
   verifyDispatch(env);
   assert.throws(() =>
@@ -210,6 +290,51 @@ test("runner checks dispatch, independent ID/ref, project-bound keys and provide
     },
   ])
     assert.throws(() => validateCredentials(provider, { ...info, ...change }));
+});
+
+test("only verified cleanup may inspect a stale but otherwise valid branch lease", () => {
+  const owner = { sha, name, provider, expires: Date.now() - 3600000 };
+  const bundle = { owner, nonce: "f".repeat(64), info };
+  const seal = createHash("sha256")
+    .update(
+      JSON.stringify([
+        sha,
+        name,
+        provider.id,
+        ref,
+        owner.expires,
+        bundle.nonce,
+      ]),
+    )
+    .digest("hex");
+  const read = (_url, sql) => (sql.includes(seal) ? "t" : "f");
+  assert.throws(() => verifyLease(env, bundle, read));
+  assert.equal(
+    verifyLeaseForCleanup(env, bundle, read).resource.id,
+    provider.id,
+  );
+  assert.throws(() =>
+    verifyLeaseForCleanup({ ...env, BRANCH_REF: "wrong" }, bundle, read),
+  );
+  assert.throws(() =>
+    verifyLeaseForCleanup(env, { ...bundle, nonce: "0".repeat(64) }, read),
+  );
+});
+
+test("legacy retirement requires TCP refusal on the runner's loopback port", async () => {
+  const listener = createServer();
+  listener.listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const port = listener.address().port;
+  try {
+    await assert.rejects(verifyLegacyClosed(port), /still reachable/u);
+  } finally {
+    const closed = once(listener, "close");
+    listener.close();
+    listener.closeAllConnections();
+    await closed;
+  }
+  await verifyLegacyClosed(port);
 });
 
 test("loopback relay suspends the two real settlement PATCHes independently, forwards other traffic and preserves upstream failures", async (t) => {

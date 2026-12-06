@@ -2,12 +2,35 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { createConnection } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 export const legacyOrigin = "http://127.0.0.1:4111";
 export const candidateOrigin = "http://127.0.0.1:4112";
 const appOrigins = new Set([legacyOrigin, candidateOrigin]);
+
+export async function verifyLegacyClosed(
+  port = Number(new URL(legacyOrigin).port),
+) {
+  const socket = createConnection({ host: "127.0.0.1", port });
+  try {
+    await new Promise((resolve, reject) => {
+      socket.once("connect", () =>
+        reject(new Error("Legacy application is still reachable.")),
+      );
+      socket.once("error", (error) => {
+        if (error.code === "ECONNREFUSED") resolve();
+        else reject(error);
+      });
+      socket.setTimeout(3000, () =>
+        reject(new Error("Legacy listener shutdown could not be verified.")),
+      );
+    });
+  } finally {
+    socket.destroy();
+  }
+}
 
 // Delay the second real PostgREST request. Both the first commit and the SMTP
 // acceptance have already happened. No Supabase or provider result is synthesized.

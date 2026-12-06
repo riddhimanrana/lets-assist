@@ -59,8 +59,8 @@ export function assertOwner(row, name, created) {
 
 // Only the owner CLI calls Management. The Actions runner receives credentials
 // scoped to the freshly created child project and never receives this session.
-export function providerCli(args, json = true) {
-  const out = execFileSync(
+export function providerCli(args, json = true, execute = execFileSync) {
+  const out = execute(
     "supabase",
     [
       "branches",
@@ -72,7 +72,15 @@ export function providerCli(args, json = true) {
     ],
     { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000 },
   );
-  return json ? JSON.parse(out) : undefined;
+  if (!json) return;
+  // Pinned CLI 2.120.0 prints this line on create even with --output json.
+  // List and get return bare JSON. Reject any other leading or trailing output.
+  const banner = "Created preview branch:\n";
+  const value =
+    args[0] === "create" && out.startsWith(banner)
+      ? out.slice(banner.length)
+      : out;
+  return JSON.parse(value);
 }
 
 export async function provisionBranch(
