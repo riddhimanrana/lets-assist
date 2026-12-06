@@ -20,11 +20,13 @@ export const INVITATION_SOURCE_HASHES = Object.freeze({
   "app/organization/[id]/settings/actions.ts":
     "39513ccf7d7b8ff1fd689adc2633b12fb7b1880edae89f7d92f0b00d008481a1",
   "app/organization/[id]/settings/server/profile.ts":
-    "64935c929485fb33f6bb5d87a919c0b59ac965e0c2a704a7a2a5ea6b4f33b1c5",
+    "88a0d7a918ebb2642b66b07dfde0c87dbe53dfd80bf66c29830bd4cf4ad9d4ef",
   "app/organization/[id]/admin/actions.ts":
     "be4702d85ab4f1575a4d0b42a98729751147ea6de57534d8f4143a036b50ab11",
   "app/organization/[id]/admin/server/invitations.ts":
-    "9f41662bb378a9b5b4ac4e46cc9b355821cd641711cef86e3d58adb91b90bfb2",
+    "3e8f674ff9f6ee0ebe23cd622f387a89b4ccb23213b4521ddcf9216ce211858b",
+  "lib/organization/enrollment-admission.ts":
+    "fc7bc7de19c628a1cbdb0ab7f68965d14ec03071be1723d8086188870e3e61d1",
   "lib/organization/active-membership.ts":
     "952f712bf7d520b461d10d67601938bfcbf8edda520ca18ba667c8f5b0199e4c",
   "lib/supabase/auth-errors.ts":

@@ -162,6 +162,32 @@ beforeEach(() => {
 });
 
 describe("applyStaffInviteForUser active authority", () => {
+  test("a database hold preserves sign-in and points the user back to their invite", async () => {
+    const result = await applyStaffInviteForUser(
+      {
+        userId: "invitee",
+        staffToken: "staff-token",
+        orgUsername: "fictional",
+      },
+      {
+        adminClient: {
+          rpc: async () => ({ data: null, error: { code: "55006" } }),
+        } as never,
+      },
+    );
+    expect(result.status).toBe("paused");
+    const { buildStaffInviteRedirectPath, getStaffInviteToastContent } =
+      await import("./staff-invite-outcome");
+    const target = new URL(
+      buildStaffInviteRedirectPath(result, { fallbackPath: "/home" }),
+      "https://example.test",
+    );
+    expect(target.pathname).toBe("/home");
+    expect(target.searchParams.get("invite_status")).toBe("paused");
+    expect(getStaffInviteToastContent(result.status, "fictional").title).toBe(
+      "Staff signups are paused",
+    );
+  });
   test("denies redemption when the organization has no current active admin", async () => {
     memberships = [
       {
@@ -318,4 +344,20 @@ describe("applyStaffInviteForUser active authority", () => {
       memberships.find((membership) => membership.user_id === "invitee"),
     ).toMatchObject({ role: "staff", status: "active" });
   });
+});
+
+test("a transport failure or malformed receipt cannot clear a saved staff signup", async () => {
+  for (const rpc of [
+    async () => {
+      throw new Error("Synthetic interruption");
+    },
+    async () => ({ data: null, error: { code: "network_error" } }),
+    async () => ({ data: [], error: null }),
+  ]) {
+    const result = await applyStaffInviteForUser(
+      { userId: "invitee", staffToken: "staff-token", orgUsername: "fixture" },
+      { adminClient: { rpc } as never },
+    );
+    expect(result).toMatchObject({ status: "error", retryable: true });
+  }
 });

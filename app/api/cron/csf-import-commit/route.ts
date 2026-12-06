@@ -1,3 +1,7 @@
+import {
+  isOrganizationEnrollmentPaused,
+  ENROLLMENT_PAUSED_MESSAGE,
+} from "@/lib/organization/enrollment-admission";
 import "server-only";
 import { observeWorkerRun } from "@/lib/cron/worker-observation";
 import { isCsfWorkerEnabled } from "@/lib/cron/csf-worker-controls";
@@ -68,6 +72,8 @@ export async function POST(request: NextRequest) {
   if (!isAuthorized(request)) return json({ error: "Unauthorized" }, 401);
   const probe = cronAuthShapeProbe("csf-import-commit", request);
   if (probe) return probe;
+  if (isOrganizationEnrollmentPaused())
+    return json({ error: ENROLLMENT_PAUSED_MESSAGE, claimed: 0 }, 503);
   if (!(await isCsfWorkerEnabled("import_commit"))) {
     return json({ enabled: false, claimed: 0, completed: 0, blocked: 0 });
   }

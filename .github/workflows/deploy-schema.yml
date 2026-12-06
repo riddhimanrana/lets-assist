@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       production_confirmation:
-        description: "Type deploy-production:fotdmeakexgrkronxlof to deploy from main"
+        description: "Use deploy-production:fotdmeakexgrkronxlof for maintenance or deploy-organization-permissions:fotdmeakexgrkronxlof for the scoped release"
         required: true
         type: string
       hosted_development_sha:
@@ -20,7 +20,7 @@ on:
         required: false
         type: string
       external_writers_confirmation:
-        description: "Type external-writers-stopped:<exact main SHA> after stopping every external writer, including Vercel Cron Jobs"
+        description: "Maintenance requires external-writers-stopped:<SHA>. For scoped enrollment use its documented client and routing hold."
         required: true
         type: string
       application_writes_blocked_confirmation:
@@ -34,6 +34,10 @@ on:
       recovery_capture_confirmation:
         description: "Type recovery-capture-verified:<exact main SHA>:<CAPTURE.manifest SHA-256> after encrypted-artifact, database-restore, and storage checks pass, or managed-backup-accepted:<exact main SHA>:<record SHA-256> to accept the named daily physical backup as the restore point"
         required: true
+        type: string
+      organization_cutover:
+        description: "Scoped release only. JSON with mode (plan or release), rehearsalRun and previousDeployment."
+        required: false
         type: string
       managed_backup_inserted_at:
         description: "Only for managed-backup-accepted: the exact inserted_at of the accepted daily physical backup from the Management API backup list, with milliseconds, for example 2026-10-25T12:34:14.676Z"
@@ -183,9 +187,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
+      - name: Validate selected Production release path
+        env:
+          CONFIRMATION: ${{ inputs.production_confirmation }}
+          SCOPED_OPTIONS: ${{ inputs.organization_cutover }}
+          WAIVER: ${{ inputs.hosted_acceptance_waiver }}
+          WAIVER_REASON: ${{ inputs.hosted_acceptance_waiver_reason }}
+        run: |
+          set -euo pipefail
+          case "${CONFIRMATION}" in
+            deploy-production:fotdmeakexgrkronxlof)
+              [[ -z "${SCOPED_OPTIONS}" ]] ;;
+            deploy-organization-permissions:fotdmeakexgrkronxlof)
+              [[ -n "${SCOPED_OPTIONS}" && -z "${WAIVER}" && -z "${WAIVER_REASON}" ]]
+              jq -e 'type == "object" and (keys == ["mode","previousDeployment","rehearsalRun"]) and (.mode == "plan" or .mode == "release")' \
+                <<<"${SCOPED_OPTIONS}" >/dev/null ;;
+            *) exit 1 ;;
+          esac
       - name: Refuse re-runs and unresolved Production recovery
         timeout-minutes: 5
         env:
+          REQUESTED_CONFIRMATION: ${{ inputs.production_confirmation }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -275,6 +297,28 @@ jobs:
               if [[ "${manifest_count}" == "0" ]]; then
                 source_jobs="$(gh api \
                   "repos/${GITHUB_REPOSITORY}/actions/runs/${source_run_id}/attempts/${source_run_attempt}/jobs?per_page=100")"
+                if jq -e '[.jobs[] | select(.name == "Apply scoped organization permissions") | .steps[]?
+                      | select(.name == "Run the release-owned organization cutover" and .conclusion != "skipped")] | length > 0'\
+                    <<<"${source_jobs}" >/dev/null; then
+                  if [[ "${REQUESTED_CONFIRMATION}" == "deploy-organization-permissions:fotdmeakexgrkronxlof" && "${GITHUB_SHA}" == "${source_sha}" ]]; then
+                    # The controller reconciles the actual alias and release-owned database state before resuming.
+                    continue
+                  fi
+                  scoped_resolved=false
+                  while read -r completed_id; do
+                    completed_jobs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${completed_id}/jobs?filter=latest&per_page=100")"
+                    if jq -e '[.jobs[] | select(.name == "Apply scoped organization permissions" and .conclusion == "success") | .steps[]?
+                          | select(.name == "Confirm completed scoped release" and .conclusion == "success")] | length == 1'\
+                        <<<"${completed_jobs}" >/dev/null; then
+                      scoped_resolved=true
+                      break
+                    fi
+                  done < <(jq -r --arg sha "${source_sha}" --argjson prior "${source_run_number}"\
+                    '.[] | .workflow_runs[] | select(.head_sha == $sha and .run_number > $prior and .conclusion == "success") | .id' <<<"${source_runs}")
+                  if [[ "${scoped_resolved}" == "true" ]]; then continue; fi
+                  echo "A previous scoped enrollment release requires reconciliation before another Production release." >&2
+                  exit 1
+                fi
                 deploy_job_count="$(jq -r \
                   '[.jobs[]? | select(.name == "Deploy to Production")] | length' \
                   <<<"${source_jobs}")"
@@ -344,6 +388,73 @@ jobs:
             | [(.id | tostring), (.run_attempt | tostring), .head_sha, .status, (.run_number | tostring)]
             | @tsv
           ' <<<"${source_runs}")
+
+  organization-permissions:
+    name: Apply scoped organization permissions
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.production_confirmation == 'deploy-organization-permissions:fotdmeakexgrkronxlof'
+    needs:
+      [
+        platform-release-gates,
+        hosted-development-acceptance,
+        production-recovery-gate,
+        validate-migrations,
+      ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: production
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+      - name: Verify Vercel project and competing releases
+        env:
+          EXPECTED_GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
+          VERCEL_ROOT_PROJECT_ID: ${{ vars.VERCEL_ROOT_PROJECT_ID }}
+          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: scripts/production/verify-vercel-project.sh
+      - name: Inspect the scoped release and recovery state
+        env: &organization_release_environment
+          GH_TOKEN: ${{ github.token }}
+          ACCEPTED_SHA: ${{ inputs.hosted_development_sha }}
+          HOSTED_ACCEPTANCE_WAIVER: ${{ inputs.hosted_acceptance_waiver }}
+          HOSTED_ACCEPTANCE_WAIVER_REASON: ${{ inputs.hosted_acceptance_waiver_reason }}
+          PRODUCTION_DEPLOY_CONFIRMATION: ${{ inputs.production_confirmation }}
+          EXPECTED_GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
+          VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_BYPASS_SECRET }}
+          ORGANIZATION_CUTOVER: ${{ inputs.organization_cutover }}
+          EXTERNAL_WRITERS_CONFIRMATION: ${{ inputs.external_writers_confirmation }}
+          APPLICATION_WRITES_BLOCKED_CONFIRMATION: ${{ inputs.application_writes_blocked_confirmation }}
+          RECOVERY_CAPTURE_SHA256: ${{ inputs.recovery_capture_sha256 }}
+          RECOVERY_CAPTURE_CONFIRMATION: ${{ inputs.recovery_capture_confirmation }}
+          MANAGED_BACKUP_INSERTED_AT: ${{ inputs.managed_backup_inserted_at }}
+          SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ROOT_PROJECT_ID: ${{ vars.VERCEL_ROOT_PROJECT_ID }}
+          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: node scripts/production/run-organization-cutover.mjs --inspect
+      - name: Run the release-owned organization cutover
+        if: success() && fromJSON(inputs.organization_cutover).mode == 'release'
+        env: *organization_release_environment
+        run: node scripts/production/run-organization-cutover.mjs
+      - name: Confirm completed scoped release
+        if: success() && fromJSON(inputs.organization_cutover).mode == 'release'
+        run: echo "The release controller verified the open deployment and its owned schema 741."
 
   # Stage 1: Validate migrations locally before connecting to prod
   validate-migrations:
@@ -442,7 +553,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' &&
-      inputs.production_confirmation == 'deploy-production:fotdmeakexgrkronxlof'
+      inputs.production_confirmation == 'deploy-production:fotdmeakexgrkronxlof' &&
+      inputs.organization_cutover == ''
     environment: production
     steps:
       - name: Record Production job start

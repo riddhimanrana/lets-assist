@@ -1,3 +1,7 @@
+import {
+  isOrganizationEnrollmentPaused,
+  ENROLLMENT_PAUSED_MESSAGE,
+} from "@/lib/organization/enrollment-admission";
 import { safeConsole } from "@/lib/safe-console";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -30,6 +34,13 @@ export async function POST(
       return NextResponse.json(
         { success: false, error: "Unauthorized" },
         { status: 401 },
+      );
+    }
+
+    if (isOrganizationEnrollmentPaused()) {
+      return NextResponse.json(
+        { success: false, error: ENROLLMENT_PAUSED_MESSAGE },
+        { status: 503 },
       );
     }
 

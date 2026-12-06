@@ -329,3 +329,20 @@ describe("CSF import commit worker route", () => {
     });
   });
 });
+
+test("an enabled import worker defers before observing or claiming a job during the enrollment pause", async () => {
+  const prior = process.env.ORGANIZATION_ENROLLMENT_MODE;
+  process.env.ORGANIZATION_ENROLLMENT_MODE = "paused";
+  process.env.CSF_IMPORT_WORKER_ENABLED = "true";
+  try {
+    expect((await POST(request("wrong"))).status).toBe(401);
+    const response = await POST(request());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ claimed: 0 });
+    expect(rpcCalls).toHaveLength(0);
+    expect(observationCalls).toHaveLength(0);
+  } finally {
+    if (prior === undefined) delete process.env.ORGANIZATION_ENROLLMENT_MODE;
+    else process.env.ORGANIZATION_ENROLLMENT_MODE = prior;
+  }
+});

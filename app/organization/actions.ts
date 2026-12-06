@@ -1,4 +1,8 @@
 "use server";
+import {
+  isOrganizationEnrollmentPaused,
+  ENROLLMENT_PAUSED_MESSAGE,
+} from "@/lib/organization/enrollment-admission";
 import { safeConsole } from "@/lib/safe-console";
 
 import { createClient } from "@/lib/supabase/server";
@@ -15,6 +19,8 @@ type MembershipRow = {
  * Join an organization with a join code
  */
 export async function joinOrganization(joinCode: string) {
+  if (isOrganizationEnrollmentPaused())
+    return { error: ENROLLMENT_PAUSED_MESSAGE };
   const supabase = await createClient();
 
   // Verify the user is authenticated
@@ -77,6 +83,8 @@ export async function joinOrganization(joinCode: string) {
  * Leave an organization
  */
 export async function leaveOrganization(organizationId: string) {
+  if (isOrganizationEnrollmentPaused())
+    return { error: ENROLLMENT_PAUSED_MESSAGE };
   const supabase = await createClient();
 
   // Verify the user is authenticated

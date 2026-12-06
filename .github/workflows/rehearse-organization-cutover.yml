@@ -1,0 +1,149 @@
+name: Rehearse organization cutover
+run-name: Rehearse organization cutover ${{ inputs.branch_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch_id:
+        description: "UUID in the local owner receipt"
+        required: true
+        type: string
+      branch_ref:
+        description: "Distinct disposable project ref from the provider"
+        required: true
+        type: string
+      confirmation:
+        description: "rehearse-organization-cutover:<full current Development SHA>"
+        required: true
+        type: string
+
+  workflow_call:
+    inputs:
+      confirmation:
+        required: true
+        type: string
+      branch_id:
+        required: true
+        type: string
+      branch_ref:
+        required: true
+        type: string
+    secrets:
+      PRIVATE_SUBMODULE_SSH_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rehearse:
+    if: github.repository == 'riddhimanrana/lets-assist' && github.ref == 'refs/heads/development'
+    runs-on: ubuntu-latest
+    environment: platform-acceptance
+    timeout-minutes: 120
+    concurrency:
+      group: hosted-organization-cutover
+      cancel-in-progress: false
+    outputs:
+      verified_sha: ${{ steps.run.outputs.verified_sha }}
+    defaults:
+      run:
+        working-directory: candidate
+    services:
+      mailpit:
+        image: axllent/mailpit@sha256:6abc8e633df15eaf785cfcf38bae48e66f64beecdc03121e249d0f9ec15f0707 # v1.27.8
+        ports:
+          - 127.0.0.1:1025:1025
+          - 127.0.0.1:8025:8025
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          path: candidate
+          persist-credentials: false
+
+      - name: Verify current Development release and confirmation
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          [[ "${CONFIRMATION}" == "rehearse-organization-cutover:${GITHUB_SHA}" ]]
+          [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]]
+          [[ "$(git ls-remote origin refs/heads/development | cut -f1)" == "${GITHUB_SHA}" ]]
+          git merge-base --is-ancestor ff669c9635d51035af35a3627765a90ce704fef3 HEAD
+
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          ref: cc209a4d9b47513f8189a83390f3cd6e97f488cf
+          path: legacy
+          persist-credentials: false
+
+      - name: Resolve both pinned private gitlinks
+        id: gitlinks
+        run: |
+          echo "candidate=$(git rev-parse HEAD:lib/plugins/private)" >> "$GITHUB_OUTPUT"
+          echo "legacy=$(git -C ../legacy rev-parse HEAD:lib/plugins/private)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          repository: riddhimanrana/lets-assist-plugins
+          ref: ${{ steps.gitlinks.outputs.candidate }}
+          path: candidate/lib/plugins/private
+          ssh-key: ${{ secrets.PRIVATE_SUBMODULE_SSH_KEY }}
+          persist-credentials: false
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          repository: riddhimanrana/lets-assist-plugins
+          ref: ${{ steps.gitlinks.outputs.legacy }}
+          path: legacy/lib/plugins/private
+          ssh-key: ${{ secrets.PRIVATE_SUBMODULE_SSH_KEY }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: candidate/.node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: supabase/setup-cli@3c2f5e2ae34c34e428e8e206e2c4d21fa2d20fbf # v2.1.1
+        with:
+          version: 2.120.0
+
+      - name: Install reviewed dependencies and browser
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile
+          (cd ../legacy && bun install --frozen-lockfile)
+          bunx playwright install --with-deps chromium
+          psql --version
+
+      - name: Run the disposable branch rehearsal
+        id: run
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+          BRANCH_ID: ${{ inputs.branch_id }}
+          BRANCH_REF: ${{ inputs.branch_ref }}
+          CUTOVER_BRANCH_BUNDLE: ${{ secrets.CUTOVER_BRANCH_BUNDLE }}
+          CUTOVER_GOOGLE_TEST_EMAIL: ${{ vars.CUTOVER_GOOGLE_TEST_EMAIL }}
+        run: bun --conditions=react-server scripts/hosted-development/organization-cutover-rehearsal.mjs
+
+      - name: Recheck the Development head
+        run: |
+          set -euo pipefail
+          [[ "$(git ls-remote origin refs/heads/development | cut -f1)" == "${GITHUB_SHA}" ]]
+
+  verify:
+    name: Verify hosted organization cutover
+    if: always()
+    needs: rehearse
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all scenarios and runner cleanup on this Development SHA
+        env:
+          RESULT: ${{ needs.rehearse.result }}
+          VERIFIED_SHA: ${{ needs.rehearse.outputs.verified_sha }}
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_REF}" == refs/heads/development ]]
+          [[ "${RESULT}" == success && "${VERIFIED_SHA}" == "${GITHUB_SHA}" ]]

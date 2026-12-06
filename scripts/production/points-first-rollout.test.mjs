@@ -571,7 +571,14 @@ test("workflow keeps the trusted recovery topology and replaces every broad db p
   assert.doesNotMatch(yaml, /supabase db push/u);
   assert.equal(yaml.match(/points-first-rollout\.mjs plan/gu)?.length, 2);
   assert.equal(yaml.match(/points-first-rollout\.mjs apply/gu)?.length, 1);
-  assert.equal(yaml.match(/^ {4}environment: production$/gmu)?.length, 1);
+  const protectedJobs = yaml
+    .split(/^ {2}(?=[a-z][a-z-]+:\n)/gmu)
+    .filter((job) => /^ {4}environment: production$/mu.test(job))
+    .map((job) => job.split(":")[0]);
+  assert.deepEqual(protectedJobs, [
+    "organization-permissions",
+    "deploy-to-production",
+  ]);
   assert.match(yaml, /- name: Push schema to production/u);
   assert.match(yaml, /production-recovery-gate:/u);
   assert.match(

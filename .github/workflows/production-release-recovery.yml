@@ -78,6 +78,12 @@ jobs:
 
           source_jobs="$(gh api \
             "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN_ID}/attempts/${SOURCE_RUN_ATTEMPT}/jobs?per_page=100")"
+          if jq -e '[.jobs[] | select(.name == "Apply scoped organization permissions")
+              | .steps[]? | select(.name == "Run the release-owned organization cutover" and .conclusion != "skipped")] | length > 0'\
+              <<<"${source_jobs}" >/dev/null; then
+            echo "This scoped attempt requires reconciliation by the same release controller. It will inspect the serving deployment, database guard and ledger on a fresh dispatch." >&2
+            exit 1
+          fi
           deploy_job_count="$(jq -r \
             '[.jobs[]? | select(.name == "Deploy to Production")] | length' \
             <<<"${source_jobs}")"
