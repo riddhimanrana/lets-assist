@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import committedRouting from "../../microfrontends.json" with { type: "json" };
+import targets from "../../lib/plugins/application-deployment-targets.json" with { type: "json" };
 import { createOrganizationHosting } from "./organization-cutover-vercel.mjs";
 import {
   root,
@@ -7,6 +9,50 @@ import {
 } from "./organization-cutover-vercel-provider.mjs";
 
 const date = Date.UTC(2026, 11, 5, 18);
+const child = targets["dvhs-csf"];
+const childId = "dpl_FQY8bdXyycMxBoLi5eRY5i8Tj2AC";
+const childRoute =
+  "/organization/:organizationId/plugins/dvhs-csf/access-proof";
+const rootFallback = "lets-assist-prod-lets-assist-team.vercel.app";
+const childFallback = "lets-assist-csf-prod-lets-assist-team.vercel.app";
+function aliasMfe(id) {
+  const host = { projectId: root.project, fallbackHost: rootFallback };
+  const plugin = { projectId: child.projectId, fallbackHost: childFallback };
+  if (id) {
+    Object.assign(host, {
+      branchAlias: "lets-assist-git-main-lets-assist-team.vercel.app",
+      deploymentId: id,
+      branchDeploymentId: id,
+      fallbackDeploymentId: "dpl_old25",
+    });
+    Object.assign(plugin, {
+      branchAlias: "lets-assist-csf-git-main-lets-assist-team.vercel.app",
+      fallbackDeploymentId: childId,
+    });
+  }
+  return {
+    defaultApp: { projectId: root.project },
+    applications: [plugin, host],
+  };
+}
+function devAliasMfe() {
+  const mfe = aliasMfe();
+  Object.assign(mfe.applications[0], {
+    branchAlias: "lets-assist-csf-git-development-lets-assist-team.vercel.app",
+    fallbackHost: "lets-assist-csf-env-preview-lets-assist-team.vercel.app",
+  });
+  Object.assign(mfe.applications[1], {
+    branchAlias: "lets-assist-git-development-lets-assist-team.vercel.app",
+    fallbackHost: root.dev,
+  });
+  return mfe;
+}
+function providerConfig() {
+  const config = structuredClone(committedRouting);
+  config.applications["lets-assist"].projectId = root.project;
+  config.applications[child.projectName].projectId = child.projectId;
+  return config;
+}
 const config = {
   source: "a".repeat(40),
   accepted: "b".repeat(40),
@@ -43,6 +89,13 @@ function makeDeployment(id, createdAt, source) {
     target: "production",
     plan: "pro",
     readyState: "READY",
+    microfrontends: {
+      isDefaultApp: true,
+      defaultAppProjectName: "lets-assist",
+      defaultRoute: "/",
+      groupIds: [root.group],
+      mfeConfigUploadState: "success",
+    },
     gitSource: { type: "github", sha: source, repoId: root.repo },
     meta: {},
     alias: [],
@@ -66,6 +119,10 @@ function fixture(extraBypass) {
     alias,
     projectId: root.project,
     deploymentId: id,
+    microfrontends:
+      alias === root.dev
+        ? devAliasMfe()
+        : aliasMfe([root.apex, root.www].includes(alias) ? undefined : id),
     createdAt: date - 86400_000,
     updatedAt: date,
   });
@@ -108,7 +165,14 @@ function fixture(extraBypass) {
     draft: null,
     project: {
       id: root.project,
+      name: "lets-assist",
       accountId: root.team,
+      microfrontends: {
+        enabled: true,
+        groupIds: [root.group],
+        isDefaultApp: true,
+        defaultRoute: "/",
+      },
       autoExposeSystemEnvs: true,
       skewProtectionMaxAge: 600,
       link: { repoId: root.repo, type: "github", productionBranch: "main" },
@@ -116,8 +180,45 @@ function fixture(extraBypass) {
         [env.VERCEL_AUTOMATION_BYPASS_SECRET]: { scope: "automation-bypass" },
       },
     },
+    groupConfig: providerConfig(),
+    deploymentConfigs: new Map(),
+    childProject: {
+      id: child.projectId,
+      name: child.projectName,
+      accountId: root.team,
+      microfrontends: {
+        enabled: true,
+        groupIds: [root.group],
+        isDefaultApp: false,
+        defaultRoute: childRoute,
+      },
+    },
+    child: {
+      id: childId,
+      projectId: child.projectId,
+      ownerId: root.team,
+      name: child.projectName,
+      target: "production",
+      readyState: "READY",
+      microfrontends: {
+        groupIds: [root.group],
+        isDefaultApp: false,
+        defaultAppProjectName: "lets-assist",
+        defaultRoute: childRoute,
+      },
+      meta: {
+        githubCommitSha: "f742c18df694e4c9e77ea68e2ea9eddc96556c01",
+        pluginKey: "dvhs-csf",
+        pluginVersion: "1.2.31",
+        releaseTag: "dvhs-csf/v1.2.31",
+      },
+    },
   };
   function resolve(h) {
+    if (h === "lets-assist-git-development-lets-assist-team.vercel.app")
+      return dev;
+    if (h === rootFallback) return resolve(root.apex);
+    if (h === childFallback) return state.child;
     const id =
       state.aliases.find((a) => a.alias === h)?.deploymentId ??
       state.hosts[h] ??
@@ -286,6 +387,19 @@ function fixture(extraBypass) {
       });
     if (p.includes("/rolling-release"))
       return response({ rollingRelease: null });
+    if (p === `/v1/microfrontends/groups/${root.group}/projects`)
+      return response({
+        projects: state.members ?? [state.project, state.childProject],
+      });
+    if (
+      p === `/v1/microfrontends/projects/${root.project}/production-mfe-config`
+    )
+      return response({ config: state.groupConfig });
+    if (p.startsWith("/v1/microfrontends/") && p.endsWith("/config"))
+      return response({
+        config:
+          state.deploymentConfigs.get(p.split("/")[3]) ?? providerConfig(),
+      });
     if (p.endsWith("/domains"))
       return page(
         u,
@@ -316,10 +430,22 @@ function fixture(extraBypass) {
           })),
       );
     if (p === "/v4/aliases") return page(u, "aliases", state.aliases);
-    if (p.startsWith("/v4/aliases/"))
-      return response(
-        state.aliases.find((a) => a.alias === p.split("/").at(-1)),
-      );
+    if (p.startsWith("/v4/aliases/")) {
+      const host = p.split("/").at(-1);
+      if (state.aliasOverride?.alias === host)
+        return response(state.aliasOverride);
+      const alias = state.aliases.find((a) => a.alias === host);
+      if (alias) return response(alias);
+      const d = resolve(host);
+      if (host === rootFallback || host === childFallback)
+        return response({
+          alias: host,
+          deploymentId: d.id,
+          projectId: d.projectId,
+          microfrontends: aliasMfe(),
+        });
+      return d ? response(makeAlias(host, d.id)) : response({}, 404);
+    }
     if (p.startsWith("/v13/deployments/")) {
       const d = resolve(p.split("/").at(-1));
       return d ? response(d) : response({}, 404);
@@ -410,6 +536,224 @@ test("25 legacy deployments, alternate hosts and skew pins retire under one exac
   }
 });
 
+test("the group must contain exactly the reviewed root and child projects", async () => {
+  for (const drift of [
+    (s) => {
+      s.project.microfrontends.enabled = false;
+    },
+    (s) => {
+      s.project.microfrontends.groupIds.push("mfe_other");
+    },
+    (s) => {
+      s.project.microfrontends.isDefaultApp = false;
+    },
+    (s) => {
+      s.childProject.accountId = "team_other";
+    },
+    (s) => {
+      s.childProject.id = "prj_other";
+    },
+    (s) => {
+      s.childProject.microfrontends.isDefaultApp = true;
+    },
+    (s) => {
+      s.members = [s.project, s.childProject, s.childProject];
+    },
+  ]) {
+    const { state, api } = fixture();
+    drift(state);
+    await assert.rejects(api.current(), /microfrontend/);
+    assert.equal(state.writes.length, 0);
+    assert.equal(state.http.length, 0);
+  }
+});
+
+test("Production and immutable deployment configs must keep enrollment and root health on the default app", async () => {
+  for (const drift of [
+    (c) => {
+      c.applications[child.projectName].routing[0].paths.push(
+        "/organization/:path*",
+      );
+    },
+    (c) => {
+      c.applications[child.projectName].routing[0].paths = ["/api/:path*"];
+    },
+    (c) => {
+      c.options.disableOverrides = false;
+    },
+    (c) => {
+      c.applications[child.projectName].assetPrefix = "api";
+    },
+    (c) => {
+      c.applications[child.projectName].projectId = root.project;
+    },
+  ]) {
+    const { state, api } = fixture();
+    drift(state.groupConfig);
+    await assert.rejects(api.current(), /microfrontend routing/);
+    state.deploymentConfigs.set(config.previousDeployment, state.groupConfig);
+    state.groupConfig = providerConfig();
+    await assert.rejects(api.current(), /microfrontend routing/);
+    assert.equal(state.writes.length, 0);
+    assert.equal(state.http.length, 0);
+  }
+});
+
+test("the root alias, active fallback and child identity must agree before probing any origin", async () => {
+  for (const drift of [
+    (s) => {
+      s.aliases[0].microfrontends.defaultApp.projectId = child.projectId;
+    },
+    (s) => {
+      s.aliases[0].microfrontends.applications[0].fallbackHost = rootFallback;
+    },
+    (s) => {
+      s.aliases[0].microfrontends.applications[1].deploymentId = "dpl_old2";
+    },
+    (s) => {
+      s.aliases[1].microfrontends.applications[1].fallbackHost = rootFallback;
+    },
+    (s) => {
+      s.child.id = "dpl_another";
+    },
+    (s) => {
+      s.child.meta.githubCommitSha = config.source;
+    },
+    (s) => {
+      s.d[0].microfrontends.mfeConfigUploadState = "waiting_on_build";
+    },
+  ]) {
+    const { state, api } = fixture();
+    drift(state);
+    await assert.rejects(
+      api.current(),
+      /microfrontend|fallback|child deployment/,
+    );
+    assert.equal(state.writes.length, 0);
+    assert.equal(state.http.length, 0);
+  }
+});
+
+test("a historical child snapshot on a denied root host is bound into the retirement proof", async () => {
+  const { state, api, hold, legacyAlias } = fixture();
+  const snapshot = state.aliases.find((a) => a.alias === legacyAlias);
+  snapshot.microfrontends.applications[0].fallbackDeploymentId = "dpl_archived";
+  const held = await hold();
+  const proof = await api.retire(held);
+  snapshot.microfrontends.applications[0].fallbackDeploymentId = "dpl_changed";
+  await assert.rejects(api.verifyRetired(held, proof), /drift|changed/i);
+  assert.equal(
+    state.http.some((r) => r.host === childFallback),
+    false,
+  );
+});
+
+test("stage promotion requires the reviewed child and the exact immutable root config", async () => {
+  for (const change of ["child", "routes"]) {
+    const { state, hold } = fixture();
+    if (change === "child") {
+      state.aliasOverride = {
+        alias: "app-paused.vercel.app",
+        projectId: root.project,
+        deploymentId: "dpl_paused",
+        microfrontends: aliasMfe("dpl_paused"),
+      };
+      state.aliasOverride.microfrontends.applications[0].fallbackDeploymentId =
+        "dpl_other";
+    } else {
+      const changed = providerConfig();
+      changed.applications[child.projectName].routing[0].paths.push("/:path*");
+      state.deploymentConfigs.set("dpl_paused", changed);
+    }
+    await assert.rejects(hold(), /child deployment|microfrontend routing/);
+    assert.equal(
+      state.writes.filter((w) => w.p.includes("/promote/")).length,
+      0,
+    );
+    assert.equal(
+      state.http.some((r) => r.bypass),
+      false,
+    );
+  }
+});
+
+test("retirement reconciles branch, snapshot and project-list routing before writing the firewall", async () => {
+  for (const drift of [
+    (a) => {
+      a.microfrontends.applications[1].deploymentId = "dpl_old2";
+    },
+    (a) => {
+      a.microfrontends.applications[0].unexpectedSelector = "unreviewed";
+    },
+    (a) => {
+      a.microfrontends.applications[0].fallbackDeploymentId = "dpl_changed";
+    },
+    (a) => {
+      a.microfrontends = devAliasMfe();
+      a.microfrontends.applications[0].fallbackHost = childFallback;
+      a.microfrontends.applications[1].fallbackHost = rootFallback;
+    },
+  ]) {
+    const { state, api, hold, legacyAlias } = fixture();
+    const held = await hold();
+    state.aliasOverride = structuredClone(
+      state.aliases.find((a) => a.alias === legacyAlias),
+    );
+    drift(state.aliasOverride);
+    await assert.rejects(api.retire(held), /alias|routing|selector/);
+    assert.equal(
+      state.writes.some((w) => w.method === "PATCH"),
+      false,
+    );
+  }
+});
+
+test("a Preview snapshot with a captured legacy fallback requires a READY nonlegacy primary", async () => {
+  for (const ready of [true, false]) {
+    const { state, api, hold } = fixture();
+    const held = await hold();
+    const preview = {
+      ...makeDeployment("dpl_preview", date - 2000, config.source),
+      target: null,
+      readyState: ready ? "READY" : "CANCELED",
+    };
+    state.d.push(preview);
+    state.aliases.push({
+      alias: "preview-snapshot.vercel.app",
+      projectId: root.project,
+      deploymentId: preview.id,
+      microfrontends: aliasMfe(preview.id),
+    });
+    if (ready) await api.retire(held);
+    else {
+      await assert.rejects(api.retire(held), /unretired microfrontend alias/);
+      assert.equal(
+        state.writes.some((w) => w.method === "PATCH"),
+        false,
+      );
+    }
+  }
+});
+
+test("single-project routing requires consistent direct records and detects a mode switch", async () => {
+  const { state, api } = fixture();
+  delete state.project.microfrontends;
+  state.d.forEach((d) => {
+    delete d.microfrontends;
+  });
+  state.aliases.forEach((a) => {
+    delete a.microfrontends;
+  });
+  assert.equal((await api.current()).kind, "predecessor");
+  state.project.microfrontends = {
+    enabled: true,
+    isDefaultApp: true,
+    groupIds: [root.group],
+    defaultRoute: "/",
+  };
+  await assert.rejects(api.current(), /mode changed/);
+});
+
 test("staging and promotion detect a competing alias without issuing a second POST", async () => {
   const { state, hold } = fixture();
   state.competitor = "dpl_old2";
@@ -424,6 +768,7 @@ test("www can serve the release directly; provider and HTTP must agree on the op
     alias: root.www,
     projectId: root.project,
     deploymentId: config.previousDeployment,
+    microfrontends: aliasMfe(),
   });
   await hold();
   assert.ok(state.http.some((r) => r.host === root.www));

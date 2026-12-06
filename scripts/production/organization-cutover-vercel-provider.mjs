@@ -1,7 +1,11 @@
+import { isDeepStrictEqual } from "node:util";
+import committedRouting from "../../microfrontends.json" with { type: "json" };
+import targets from "../../lib/plugins/application-deployment-targets.json" with { type: "json" };
 import { ReleaseCheckError } from "./app-release-checks.mjs";
 
 export const root = Object.freeze({
   project: "prj_XUDpEktrouxF4dc2VGMegoL00dlE",
+  group: "mfe_W64mCurqcnCgOvWojPr0FoRQUluS",
   team: "team_CjhwP5Wl7iAhbDrSFJRFxJjE",
   repo: "713042374",
   apex: "lets-assist.com",
@@ -9,6 +13,144 @@ export const root = Object.freeze({
   dev: "dev.lets-assist.com",
   predecessorSha: "cc209a4d9b47513f8189a83390f3cd6e97f488cf",
 });
+const rootName = "lets-assist";
+const child = targets["dvhs-csf"];
+const childRoute =
+  "/organization/:organizationId/plugins/dvhs-csf/access-proof";
+// The signed dvhs-csf/v1.2.31 Production artifact deployed by workflow
+// 34652150007. Its delegated health handler is GET-only; the other prefix
+// serves namespaced assets. The root owns the enrollment routes and actions.
+const childDeployment = "dpl_FQY8bdXyycMxBoLi5eRY5i8Tj2AC";
+const rootFallback = "lets-assist-prod-lets-assist-team.vercel.app";
+const childFallback = "lets-assist-csf-prod-lets-assist-team.vercel.app";
+const expectedConfig = {
+  ...committedRouting,
+  applications: {
+    [rootName]: {
+      ...committedRouting.applications[rootName],
+      projectId: root.project,
+    },
+    [child.routingApplication]: {
+      ...committedRouting.applications[child.routingApplication],
+      projectId: child.projectId,
+    },
+  },
+};
+
+function verifyMember(project, isRoot) {
+  const mfe = project?.microfrontends;
+  check(
+    project?.accountId === root.team &&
+      project.id === (isRoot ? root.project : child.projectId) &&
+      project.name === (isRoot ? rootName : child.projectName) &&
+      mfe?.enabled === true &&
+      isDeepStrictEqual(mfe.groupIds, [root.group]) &&
+      mfe.isDefaultApp === isRoot &&
+      mfe.defaultRoute === (isRoot ? "/" : childRoute) &&
+      [undefined, false].includes(mfe.doNotRouteWithMicrofrontendsRouting) &&
+      [undefined, false].includes(mfe.doNotInheritDefaultAppManagedRules),
+    "Vercel microfrontend project, group or default application changed.",
+  );
+}
+
+function verifyChild(d) {
+  check(
+    d?.id === childDeployment &&
+      d.ownerId === root.team &&
+      d.projectId === child.projectId &&
+      d.name === child.projectName &&
+      d.target === "production" &&
+      d.readyState === "READY" &&
+      d.meta?.githubCommitSha === "f742c18df694e4c9e77ea68e2ea9eddc96556c01" &&
+      d.meta.pluginKey === "dvhs-csf" &&
+      d.meta.pluginVersion === "1.2.31" &&
+      d.meta.releaseTag === "dvhs-csf/v1.2.31" &&
+      d.microfrontends?.isDefaultApp === false &&
+      d.microfrontends.defaultAppProjectName === rootName &&
+      d.microfrontends.defaultRoute === childRoute &&
+      isDeepStrictEqual(d.microfrontends.groupIds, [root.group]),
+    "The CSF fallback differs from the reviewed read-only child deployment.",
+  );
+}
+
+function verifyConfig(data) {
+  const apps = data?.config?.applications;
+  check(
+    Object.keys(committedRouting.applications).length === 2 &&
+      isDeepStrictEqual(data?.config, expectedConfig) &&
+      data.config.options.disableOverrides === true &&
+      !Object.hasOwn(apps[rootName], "routing") &&
+      !Object.hasOwn(apps[child.routingApplication], "assetPrefix") &&
+      isDeepStrictEqual(apps[child.routingApplication].routing, [
+        {
+          group: "dvhs-csf-health",
+          paths: ["/api/plugins/dvhs-csf/health", "/vc-ap-5431dc/:path*"],
+        },
+      ]),
+    "Vercel microfrontend routing differs from the committed root configuration.",
+  );
+}
+
+const deploymentSelectors = [
+  "deploymentId",
+  "branchDeploymentId",
+  "fallbackDeploymentId",
+];
+// /v4/aliases exposes production, branch and immutable routing records. Only
+// the immutable form may pin a deployment. Reject unknown selectors.
+export function aliasApplications(alias) {
+  const mfe = alias.microfrontends;
+  const apps = mfe?.applications;
+  check(
+    isDeepStrictEqual(Object.keys(mfe ?? {}).sort(), [
+      "applications",
+      "defaultApp",
+    ]) &&
+      isDeepStrictEqual(mfe.defaultApp, { projectId: root.project }) &&
+      Array.isArray(apps) &&
+      apps.length === 2,
+    "Unrecognized microfrontend alias routing or default application.",
+  );
+  function app(projectId, name) {
+    const app = apps.find((a) => a?.projectId === projectId);
+    check(
+      app &&
+        Object.keys(app).every((key) =>
+          [
+            "projectId",
+            "fallbackHost",
+            "branchAlias",
+            ...deploymentSelectors,
+          ].includes(key),
+        ) &&
+        (!Object.hasOwn(app, "branchAlias") ||
+          (generated(app.branchAlias) &&
+            app.branchAlias.startsWith(name + "-git-") &&
+            app.branchAlias.endsWith("-lets-assist-team.vercel.app"))) &&
+        deploymentSelectors.every(
+          (key) => !Object.hasOwn(app, key) || deploymentId(app[key]),
+        ),
+      "Unreviewed microfrontend project or alias selector.",
+    );
+    return app;
+  }
+  return [app(root.project, rootName), app(child.projectId, child.projectName)];
+}
+
+function verifyMovingAlias(alias) {
+  const [host, plugin] = aliasApplications(alias);
+  check(
+    isDeepStrictEqual(host, {
+      projectId: root.project,
+      fallbackHost: rootFallback,
+    }) &&
+      isDeepStrictEqual(plugin, {
+        projectId: child.projectId,
+        fallbackHost: childFallback,
+      }),
+    "Public microfrontend alias no longer follows the two Production fallback hosts.",
+  );
+}
 export const generated = (s) =>
   typeof s === "string" &&
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/u.test(s);
@@ -79,6 +221,10 @@ export function vercelProvider(env, fetcher) {
     "Invalid root protection credential.",
   );
   let activeSlots = [];
+  let microfrontendGroupId;
+  // Re-read each immutable config once per fresh project observation. The
+  // hostname and deployment identity are still read immediately before HTTP.
+  let verifiedConfigs = new Set();
   async function request(path, params = {}, options = {}) {
     const url = new URL(path, "https://api.vercel.com");
     check(url.origin === "https://api.vercel.com", "Invalid provider origin.");
@@ -196,15 +342,57 @@ export function vercelProvider(env, fetcher) {
     activeSlots = configured.flatMap((key, index) =>
       Object.hasOwn(p.protectionBypass, key) ? [index] : [],
     );
+    const mfe = p.microfrontends;
+    const direct =
+      mfe == null ||
+      (mfe.enabled === false && isDeepStrictEqual(mfe.groupIds, []));
+    const groupId = direct ? null : root.group;
     check(
-      !p.microfrontends?.enabled,
-      "Microfrontend routing requires separate verification.",
+      microfrontendGroupId === undefined || microfrontendGroupId === groupId,
+      "The project's microfrontend routing mode changed during the release.",
     );
+    if (!direct) await verifyGroup(p);
+    microfrontendGroupId = groupId;
+    verifiedConfigs = new Set();
     check(
       Number.isFinite(project.date),
       "Vercel omitted the authenticated observation time.",
     );
-    return { project: p, date: project.date };
+    return { project: p, date: project.date, microfrontendGroupId };
+  }
+  async function verifyGroup(project) {
+    verifyMember(project, true);
+    const [group, productionConfig, fallback, fallbackAlias] =
+      await Promise.all([
+        get(`/v1/microfrontends/groups/${root.group}/projects`),
+        get(
+          `/v1/microfrontends/projects/${root.project}/production-mfe-config`,
+        ),
+        get(`/v13/deployments/${childFallback}`),
+        get(`/v4/aliases/${childFallback}`),
+      ]);
+    check(
+      Array.isArray(group?.projects) && group.projects.length === 2,
+      "Unexpected Vercel microfrontend group membership.",
+    );
+    verifyMember(
+      group.projects.find((member) => member.id === root.project),
+      true,
+    );
+    verifyMember(
+      group.projects.find((member) => member.id === child.projectId),
+      false,
+    );
+    verifyConfig(productionConfig);
+    verifyChild(fallback);
+    check(
+      fallbackAlias.alias === childFallback &&
+        fallbackAlias.projectId === child.projectId &&
+        fallbackAlias.deploymentId === childDeployment &&
+        !fallbackAlias.redirect,
+      "The CSF Production alias does not select the reviewed child deployment.",
+    );
+    verifyMovingAlias(fallbackAlias);
   }
   async function detail(idOrHost, allowMissing = false) {
     check(
@@ -223,10 +411,37 @@ export function vercelProvider(env, fetcher) {
         d.ownerId === root.team &&
         deploymentId(d.id) &&
         (!deploymentId(idOrHost) || d.id === idOrHost) &&
-        generated(d.url) &&
-        !d.microfrontends,
+        generated(d.url),
       "Deployment lookup does not establish root project ownership.",
     );
+    const mfe = d.microfrontends;
+    if (microfrontendGroupId === null) {
+      check(
+        mfe == null,
+        "Single-project deployment has unexpected microfrontend routing.",
+      );
+      return d;
+    }
+    if (mfe != null || d.readyState === "READY") {
+      check(
+        mfe?.isDefaultApp === true &&
+          mfe.defaultAppProjectName === rootName &&
+          mfe.defaultRoute === "/" &&
+          isDeepStrictEqual(mfe.groupIds, [root.group]),
+        "Deployment does not belong to the reviewed default microfrontend.",
+      );
+    }
+    if (d.readyState === "READY") {
+      check(
+        mfe.mfeConfigUploadState === "success",
+        "Ready deployment has no successful microfrontend configuration.",
+      );
+      const observed = verifiedConfigs;
+      if (!observed.has(d.id)) {
+        verifyConfig(await get(`/v1/microfrontends/${d.id}/config`));
+        observed.add(d.id);
+      }
+    }
     return d;
   }
   async function list(sha) {
@@ -249,6 +464,114 @@ export function vercelProvider(env, fetcher) {
       ids.add(row.uid);
     }
     return rows;
+  }
+  async function verifyHostAlias(host, d) {
+    const record = await request(
+      `/v4/aliases/${host}`,
+      {},
+      {
+        allowMissing: microfrontendGroupId === null && d.url === host,
+      },
+    );
+    if (!record) return null;
+    const a = record.data;
+    check(
+      a.alias === host &&
+        a.projectId === root.project &&
+        a.deploymentId === d.id &&
+        !a.redirect &&
+        !Object.keys(a.protectionBypass ?? {}).length,
+      "Root alias ownership, redirect or bypass changed.",
+    );
+    if (microfrontendGroupId === null) {
+      check(
+        a.microfrontends == null,
+        "Unexpected single-project alias microfrontend routing.",
+      );
+      return null;
+    }
+    const [app, plugin] = aliasApplications(a);
+    check(
+      app.fallbackHost === rootFallback &&
+        plugin.fallbackHost === childFallback,
+      "Unexpected Production microfrontend fallback host.",
+    );
+    if (host === root.apex || host === root.www || !app.branchAlias) {
+      verifyMovingAlias(a);
+      const [active, alias] = await Promise.all([
+        detail(rootFallback),
+        get(`/v4/aliases/${rootFallback}`),
+      ]);
+      check(
+        active.id === d.id &&
+          active.target === "production" &&
+          alias.alias === rootFallback &&
+          alias.projectId === root.project &&
+          alias.deploymentId === d.id &&
+          !alias.redirect,
+        "Root Production fallback disagrees with the alias.",
+      );
+      verifyMovingAlias(alias);
+    } else if (deploymentSelectors.some((key) => key in app || key in plugin)) {
+      check(
+        app.deploymentId === d.id && plugin.branchAlias,
+        "Immutable microfrontend alias does not select its root deployment.",
+      );
+      if (d.meta?.organizationCutoverMode) {
+        check(
+          [
+            plugin.deploymentId,
+            plugin.branchDeploymentId,
+            plugin.fallbackDeploymentId,
+          ]
+            .filter((id) => id !== undefined)
+            .every((id) => id === childDeployment) &&
+            plugin.fallbackDeploymentId === childDeployment,
+          "Release stage points outside the reviewed child deployment.",
+        );
+      }
+    } else {
+      check(plugin.branchAlias, "Incomplete microfrontend branch alias.");
+      const branch =
+        host === app.branchAlias ? d : await detail(app.branchAlias, true);
+      const selected = branch ?? (await detail(rootFallback));
+      check(
+        selected.id === d.id && selected.target === "production",
+        "Microfrontend branch alias selects a different root deployment.",
+      );
+    }
+    return [app, plugin];
+  }
+  async function verifyDevAlias(d) {
+    const alias = await get(`/v4/aliases/${root.dev}`);
+    const [host, plugin] = aliasApplications(alias);
+    const branch = "lets-assist-git-development-lets-assist-team.vercel.app";
+    check(
+      alias.alias === root.dev &&
+        alias.projectId === root.project &&
+        alias.deploymentId === d.id &&
+        !alias.redirect &&
+        isDeepStrictEqual(host, {
+          projectId: root.project,
+          fallbackHost: root.dev,
+          branchAlias: branch,
+        }) &&
+        isDeepStrictEqual(plugin, {
+          projectId: child.projectId,
+          fallbackHost:
+            "lets-assist-csf-env-preview-lets-assist-team.vercel.app",
+          branchAlias:
+            "lets-assist-csf-git-development-lets-assist-team.vercel.app",
+        }),
+      "Development microfrontend alias differs from the reviewed preview routing.",
+    );
+    const selected = await detail(branch);
+    check(
+      selected.id === d.id &&
+        selected.target !== "production" &&
+        selected.readyState === "READY",
+      "The Development microfrontend branch points to a different deployment.",
+    );
   }
   async function publicRoutes() {
     const rows = await pages(
@@ -289,10 +612,15 @@ export function vercelProvider(env, fetcher) {
       alias.projectId === root.project &&
         alias.alias === root.apex &&
         deploymentId(alias.deploymentId) &&
-        !alias.redirect &&
-        !alias.microfrontends,
+        !alias.redirect,
       "The public apex does not have a unique root deployment.",
     );
+    if (microfrontendGroupId) verifyMovingAlias(alias);
+    else
+      check(
+        alias.microfrontends == null,
+        "Unexpected public apex microfrontend routing.",
+      );
     const [d, devDeployment] = await Promise.all([
       detail(alias.deploymentId),
       detail(root.dev),
@@ -303,16 +631,22 @@ export function vercelProvider(env, fetcher) {
         devDeployment.target !== "production",
       "Public routing is unhealthy or Development is serving Production.",
     );
+    if (microfrontendGroupId) await verifyDevAlias(devDeployment);
     if (!www.redirect) {
       const aliasWww = await get(`/v4/aliases/${root.www}`);
       check(
         aliasWww.alias === root.www &&
           aliasWww.projectId === root.project &&
           aliasWww.deploymentId === d.id &&
-          !aliasWww.redirect &&
-          !aliasWww.microfrontends,
+          !aliasWww.redirect,
         "The www alias differs from the apex.",
       );
+      if (microfrontendGroupId) verifyMovingAlias(aliasWww);
+      else
+        check(
+          aliasWww.microfrontends == null,
+          "Unexpected www microfrontend routing.",
+        );
     }
     return {
       d,
@@ -356,6 +690,7 @@ export function vercelProvider(env, fetcher) {
       target.id === id && target.target === "production",
       "HTTP target moved before the probe.",
     );
+    await verifyHostAlias(host, target);
     try {
       return await fetcher(url, {
         method: "GET",
@@ -398,6 +733,7 @@ export function vercelProvider(env, fetcher) {
     binding,
     detail,
     list,
+    verifyHostAlias,
     publicRoutes,
     proofAccess: () => [
       {},
