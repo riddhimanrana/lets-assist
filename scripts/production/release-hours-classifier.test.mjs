@@ -192,6 +192,62 @@ test("the database owner comes from the trusted prior job, including a successfu
     assert.throws(() => readLog(lines));
 });
 
+test("the 742 controller reads ANSI-bearing 741 receipts on new and old GitHub CLIs", () => {
+  const receipt = `2026-12-06T19:20:10.123Z ${JSON.stringify({
+    phase: "serving",
+    state: "reopened-741",
+    deployment: "dpl_Test",
+    releaseId: owner,
+  })}`;
+  for (const supportsFlag of [true, false]) {
+    const calls = [];
+    const read = (command, args, options) => {
+      assert.equal(command, "gh");
+      assert.deepEqual(options.stdio, ["ignore", "pipe", "pipe"]);
+      assert.deepEqual(options.env, {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        GH_TOKEN: "fixture-token",
+      });
+      assert.equal(options.timeout, 30_000);
+      assert.equal(options.maxBuffer, 4 * 1024 * 1024);
+      calls.push(args);
+      if (args.includes("--help"))
+        return supportsFlag ? "--allow-escape-sequences[=true|false]" : "";
+      if (args.includes("--allow-escape-sequences") !== supportsFlag)
+        throw new Error("incompatible CLI option for this response");
+      return `\u001b[0m log preamble\n${receipt}`;
+    };
+    assert.equal(completedOrganizationOwner(901, "fixture-token", read), owner);
+    assert.deepEqual(calls, [
+      ["api", "--help"],
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        ...(supportsFlag ? ["--allow-escape-sequences"] : []),
+        "repos/riddhimanrana/lets-assist/actions/jobs/901/logs",
+      ],
+    ]);
+  }
+});
+
+test("741 job log and CLI help failures suppress raw command output", () => {
+  for (const failHelp of [true, false]) {
+    const read = (_command, args) => {
+      if (args.includes("--help") && !failHelp)
+        return "--allow-escape-sequences";
+      throw new Error("private raw process output");
+    };
+    assert.throws(
+      () => completedOrganizationOwner(901, "fixture-token", read),
+      {
+        message: "The completed 741 job log could not be verified.",
+      },
+    );
+  }
+});
+
 test("the accepted catalog delta is confined to one function and the maintenance and legacy online paths remain closed", () => {
   const versions = expectedVersions(cwd);
   const before = acceptedCatalogQuery("", versions.slice(0, -1)),

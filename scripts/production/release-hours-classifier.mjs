@@ -172,26 +172,33 @@ export function completedOrganizationOwner(
   execute = execFileSync,
 ) {
   let log;
+  const options = {
+    encoding: "utf8",
+    timeout: 30_000,
+    maxBuffer: 4 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      GH_TOKEN: token,
+    },
+  };
   try {
+    // Recent gh versions require an opt-in for ANSI bytes even in a private pipe.
+    const help = execute("gh", ["api", "--help"], options);
+    const flags = help.includes("--allow-escape-sequences")
+      ? ["--allow-escape-sequences"]
+      : [];
     log = execute(
       "gh",
       [
         "api",
         "--hostname",
         "github.com",
+        ...flags,
         `repos/${productionRunTarget.repository}/actions/jobs/${jobId}/logs`,
       ],
-      {
-        encoding: "utf8",
-        timeout: 30_000,
-        maxBuffer: 4 * 1024 * 1024,
-        stdio: ["ignore", "pipe", "pipe"],
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          GH_TOKEN: token,
-        },
-      },
+      options,
     );
   } catch {
     throw new ReleaseCheckError(
