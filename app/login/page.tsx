@@ -80,6 +80,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     if (!requiresMfa && savedOrg) {
       return (
         <section className="mx-auto grid max-w-md gap-5 px-4 py-14">
+          {/* Native form submissions need the page origin for Next's action check. */}
+          <meta name="referrer" content="same-origin" />
           <h1 className="text-2xl font-semibold">Saved staff invitation</h1>
           <p>You have a staff invitation for {savedOrg}.</p>
           <form

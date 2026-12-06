@@ -158,6 +158,7 @@ test("signed-in navigation offers the saved invitation and submits the normal pa
   const { page, submit } = await savedInviteForm();
   const html = renderToStaticMarkup(page);
   expect(html).toContain("Continue with saved staff invitation");
+  expect(html).toContain('<meta name="referrer" content="same-origin"');
   expect(html).not.toContain("saved-token");
   expect(redeem).not.toHaveBeenCalled();
 
