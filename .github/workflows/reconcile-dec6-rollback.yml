@@ -1,0 +1,53 @@
+name: Reconcile December 6 scoped rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type inspect-dec6-rollback:<current main SHA>"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  deployments: read
+
+concurrency:
+  group: production-schema-deployment
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    name: Reconcile the December 6 Production rollback
+    if: github.repository == 'riddhimanrana/lets-assist' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+      - name: Check out the original catalog and ledger inspector
+        run: git worktree add --detach "$RUNNER_TEMP/dec6-release-source" 977db20f12be26d24019118b911c7e7691ce480e
+      - name: Verify the historical release and restored Production state
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
+          EXPECTED_SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_ID }}
+          PRODUCTION_READONLY_URL: ${{ secrets.PRODUCTION_READONLY_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
+          VERCEL_ROOT_PROJECT_ID: ${{ vars.VERCEL_ROOT_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_BYPASS_SECRET }}
+        run: node scripts/production/reconcile-dec6-rollback.mjs

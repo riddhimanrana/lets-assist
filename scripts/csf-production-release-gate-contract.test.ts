@@ -130,7 +130,7 @@ describe("CSF Production release preflight", () => {
       {
         source: deploymentWorkflow,
         counts: {
-          "actions/checkout": 5,
+          "actions/checkout": 6,
           "oven-sh/setup-bun": 2,
           "supabase/setup-cli": 1,
         },
@@ -148,6 +148,17 @@ describe("CSF Production release preflight", () => {
         counts: {
           "actions/checkout": 2,
           "oven-sh/setup-bun": 1,
+          "supabase/setup-cli": 0,
+        },
+      },
+      {
+        source: readFileSync(
+          join(repositoryRoot, ".github/workflows/reconcile-dec6-rollback.yml"),
+          "utf8",
+        ),
+        counts: {
+          "actions/checkout": 1,
+          "oven-sh/setup-bun": 0,
           "supabase/setup-cli": 0,
         },
       },

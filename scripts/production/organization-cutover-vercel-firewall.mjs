@@ -72,6 +72,20 @@ export async function verifyFirewallReady(api) {
   );
 }
 
+// Use the same canonical policy digest recorded when installing the cutover rule.
+export async function verifyRestoredFirewall(api, version, expectedPolicy) {
+  const { active, draft } = await rules(api);
+  check(
+    draft === null &&
+      active.version === version &&
+      active.rules.every(
+        (rule) => !rule.name?.startsWith("organization-enrollment-"),
+      ) &&
+      policy(active, active.rules) === expectedPolicy,
+    "The active WAF revision, restored policy or draft differs from the rollback.",
+  );
+}
+
 function earlierRulesSafe(rules, hosts) {
   return rules.every((rule) => {
     if (
