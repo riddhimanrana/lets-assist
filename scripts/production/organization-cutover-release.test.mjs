@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { managedBackupDigest } from "./recovery-receipt.mjs";
 import {
@@ -224,7 +228,7 @@ test("a read-only plan and a verified completed release perform no writes", asyn
     );
   }
 });
-test("release requires an actual completed Development rehearsal job for the same source", async () => {
+function rehearsalReceipt(rehearsed) {
   const ident = { id: 713042374 };
   const run = {
     id: 123,
@@ -234,7 +238,7 @@ test("release requires an actual completed Development rehearsal job for the sam
     head_branch: "development",
     display_title:
       "Rehearse organization cutover 11111111-2222-3333-4444-555555555555",
-    head_sha: accepted,
+    head_sha: rehearsed,
     path: ".github/workflows/rehearse-organization-cutover.yml",
     event: "workflow_dispatch",
     status: "completed",
@@ -244,12 +248,16 @@ test("release requires an actual completed Development rehearsal job for the sam
     name: "Verify hosted organization cutover",
     run_id: 123,
     run_attempt: 1,
-    head_sha: accepted,
+    head_sha: rehearsed,
     status: "completed",
     conclusion: "success",
   };
-  const read = (r, j) => async (path) =>
-    path.includes("/jobs?") ? { total_count: 1, jobs: [j] } : r;
+  return { run, job };
+}
+const read = (r, j) => async (path) =>
+  path.includes("/jobs?") ? { total_count: 1, jobs: [j] } : r;
+test("release requires an actual completed Development rehearsal job for the same source", async () => {
+  const { run, job } = rehearsalReceipt(accepted);
   await verifyOrganizationRehearsal(read(run, job), config);
   const wrapper = {
     ...run,
@@ -269,7 +277,121 @@ test("release requires an actual completed Development rehearsal job for the sam
     [{ ...run, head_repository: { id: 1 } }, job],
     [run, { ...job, conclusion: "skipped" }],
     [run, { ...job, run_attempt: 2 }],
+    [run, { ...job, run_id: 456 }],
+    [
+      { ...run, head_sha: "--all" },
+      { ...job, head_sha: "--all" },
+    ],
   ]) {
     await assert.rejects(verifyOrganizationRehearsal(read(r, j), config));
   }
+});
+
+test("reuses the hosted receipt only for an ancestor with identical rehearsal inputs", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "organization-rehearsal-tree-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const file = (path, value) => {
+    mkdirSync(dirname(join(cwd, path)), { recursive: true });
+    writeFileSync(join(cwd, path), value);
+  };
+  git("init", "-q");
+  git("config", "user.email", "fixture@example.invalid");
+  git("config", "user.name", "Fixture");
+  git("config", "commit.gpgsign", "false");
+  const adapter = "scripts/production/organization-cutover-vercel-provider.mjs";
+  const correctionFiles = [
+    adapter,
+    "scripts/production/organization-cutover-vercel.test.mjs",
+    "scripts/production/organization-cutover-release.mjs",
+    "scripts/production/organization-cutover-release.test.mjs",
+  ];
+  const criticalFiles = [
+    "app/page.tsx",
+    "lib/organization/enrollment-admission.ts",
+    "supabase/migrations/20261203224247_require_active_organization_integration_access.sql",
+    "scripts/production/organization-cutover-db.mjs",
+    "scripts/hosted-development/organization-cutover-rehearsal.mjs",
+    ".github/workflows/rehearse-organization-cutover.yml",
+    "bun.lock",
+  ];
+  for (const path of [...correctionFiles, ...criticalFiles])
+    file(path, "original\n");
+  git("add", ".");
+  git("commit", "-qm", "Seed fixture");
+  const first = git("rev-parse", "HEAD");
+  const gitlink = "lib/plugins/private";
+  git("update-index", "--add", "--cacheinfo", `160000,${first},${gitlink}`);
+  git("commit", "-qm", "Rehearsed");
+  const rehearsed = git("rev-parse", "HEAD");
+  const { run, job } = rehearsalReceipt(rehearsed);
+  const verify = (candidate, receipt = job) =>
+    verifyOrganizationRehearsal(read(run, receipt), {
+      ...config,
+      cwd,
+      accepted: candidate,
+    });
+  // Commit index changes as children of the genuinely rehearsed commit.
+  const candidate = () =>
+    git("commit-tree", git("write-tree"), "-p", rehearsed, "-m", "Candidate");
+
+  for (const path of correctionFiles) file(path, "corrected controller\n");
+  git("add", ...correctionFiles);
+  const corrected = candidate();
+  await verify(corrected);
+  await assert.rejects(
+    verify(corrected, { ...job, head_sha: corrected }),
+    /lacks its completed cutover verification job/,
+  );
+  const sibling = git(
+    "commit-tree",
+    git("write-tree"),
+    "-p",
+    first,
+    "-m",
+    "Sibling",
+  );
+  await assert.rejects(verify(sibling), /ancestor/);
+
+  const rejectDrift = async () => {
+    await assert.rejects(verify(candidate()), /outside the rehearsed/);
+    git("read-tree", corrected);
+  };
+  for (const path of criticalFiles) {
+    file(path, "changed\n");
+    git("add", path);
+    await rejectDrift();
+  }
+  git("update-index", "--cacheinfo", `160000,${rehearsed},${gitlink}`);
+  await rejectDrift();
+  git("update-index", "--chmod=+x", adapter);
+  await rejectDrift();
+  git(
+    "update-index",
+    "--cacheinfo",
+    `120000,${git("rev-parse", `:${adapter}`)},${adapter}`,
+  );
+  await rejectDrift();
+  git("rm", "--cached", "-q", adapter);
+  await rejectDrift();
+  const disguised = `${adapter}\nscripts/production/fake.mjs`;
+  file(disguised, "unexpected\n");
+  git("add", disguised);
+  await rejectDrift();
+  const empty = git("mktree");
+  const newRoot = execFileSync("git", ["mktree"], {
+    cwd,
+    encoding: "utf8",
+    input: `${git("ls-tree", corrected)}\n040000 tree ${empty}\tunexpected-dir\n`,
+  }).trim();
+  const addedTree = git(
+    "commit-tree",
+    newRoot,
+    "-p",
+    rehearsed,
+    "-m",
+    "Extra tree",
+  );
+  await assert.rejects(verify(addedTree), /outside the rehearsed/);
 });

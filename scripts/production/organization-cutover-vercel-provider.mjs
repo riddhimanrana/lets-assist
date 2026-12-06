@@ -147,7 +147,7 @@ export function vercelProvider(env, fetcher) {
   async function binding(expectedOperation) {
     const path = `/v9/projects/${root.project}`;
     const [project, config, state] = await Promise.all([
-      request(path),
+      request(path, { rollbackInfo: "true" }),
       get(`/v1/projects/${root.project}/rolling-release/config`),
       get(`/v1/projects/${root.project}/rolling-release`),
     ]);
@@ -179,13 +179,19 @@ export function vercelProvider(env, fetcher) {
           ["pending", "in-progress"].includes(p.lastAliasRequest.jobStatus)),
       "A Vercel alias operation is outstanding.",
     );
+    const grants = Object.entries(p.protectionBypass ?? {});
+    const automation = grants.filter(
+      ([, grant]) => grant?.scope === "automation-bypass",
+    );
+    const integration = grants.filter(
+      ([, grant]) => grant?.scope === "integration-automation-bypass",
+    );
+    const matched = automation.filter(([key]) => configured.includes(key));
+    const primaryMatches =
+      p.protectionBypass?.[bypass]?.scope === "automation-bypass";
     check(
-      p.protectionBypass?.[bypass]?.scope === "automation-bypass" &&
-        Object.entries(p.protectionBypass).every(
-          ([key, grant]) =>
-            configured.includes(key) && grant?.scope === "automation-bypass",
-        ),
-      "Every enabled root automation credential must be available for the retirement check.",
+      primaryMatches && matched.length === grants.length,
+      `Vercel project credential inventory mismatch (primary matched: ${primaryMatches}, configured matches: ${matched.length}, automation grants: ${automation.length}, integration grants: ${integration.length}, other grants: ${grants.length - automation.length - integration.length}).`,
     );
     activeSlots = configured.flatMap((key, index) =>
       Object.hasOwn(p.protectionBypass, key) ? [index] : [],
