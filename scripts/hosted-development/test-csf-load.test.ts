@@ -663,8 +663,19 @@ test("platform acceptance runs only platform checks on the exact served revision
   );
   expect(Object.keys(config.jobs).sort()).toEqual([
     "hosted-acceptance",
+    "organization-rehearsal",
     "release-selection",
   ]);
+  const rehearsal = config.jobs["organization-rehearsal"];
+  expect(rehearsal.uses).toBe(
+    "./.github/workflows/rehearse-organization-cutover.yml",
+  );
+  expect(rehearsal.if).toBe(
+    "github.ref == 'refs/heads/development' && github.event_name == 'workflow_dispatch' && inputs.confirmation == format('rehearse-organization-cutover:{0}', github.sha)",
+  );
+  expect(rehearsal.secrets).toEqual({
+    PRIVATE_SUBMODULE_SSH_KEY: "${{ secrets.PRIVATE_SUBMODULE_SSH_KEY }}",
+  });
   expect(config.permissions).toEqual({ contents: "read" });
   const job = config.jobs["hosted-acceptance"];
   expect(config.concurrency).toBeUndefined();
