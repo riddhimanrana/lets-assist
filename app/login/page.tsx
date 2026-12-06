@@ -7,7 +7,10 @@ import { continueSavedStaffInvitation } from "./actions";
 import { Button } from "@/components/ui/button";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { applyStaffInviteForUser } from "@/lib/organization/staff-invite";
-import { buildStaffInviteRedirectPath } from "@/lib/organization/staff-invite-outcome";
+import {
+  buildStaffInviteRedirectPath,
+  savedStaffInviteOrganization,
+} from "@/lib/organization/staff-invite-outcome";
 import { resolvePostAuthRedirectPath } from "@/lib/auth/mfa";
 import { DEV_PREVIEW_SOURCE_COOKIE } from "@/lib/supabase/preview-source";
 
@@ -59,7 +62,10 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     }
   }
 
-  const { user, requiresMfa } = await getAuthUser({ allowMfaPending: true });
+  const { user, requiresMfa } = await getAuthUser({
+    sensitive: true,
+    allowMfaPending: true,
+  });
 
   // If user is already logged in with an invite token, redirect to the invite acceptance page
   if (user && inviteToken && !staff_token) {
@@ -70,14 +76,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
   // Existing staff invite handling
   if (user && !(staff_token && org)) {
-    const savedOrg = user.user_metadata?.pending_staff_org_username;
-    if (
-      !requiresMfa &&
-      typeof savedOrg === "string" &&
-      savedOrg &&
-      typeof user.user_metadata?.pending_staff_token === "string" &&
-      user.user_metadata.pending_staff_token
-    ) {
+    const savedOrg = savedStaffInviteOrganization(user.user_metadata);
+    if (!requiresMfa && savedOrg) {
       return (
         <section className="mx-auto grid max-w-md gap-5 px-4 py-14">
           <h1 className="text-2xl font-semibold">Saved staff invitation</h1>

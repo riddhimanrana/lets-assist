@@ -1,5 +1,17 @@
 import { normalizeRedirectPath } from "@/app/signup/redirect-utils";
 
+export function savedStaffInviteOrganization(
+  metadata?: Record<string, unknown> | null,
+) {
+  const organization = metadata?.pending_staff_org_username;
+  return typeof organization === "string" &&
+    organization &&
+    typeof metadata?.pending_staff_token === "string" &&
+    metadata.pending_staff_token
+    ? organization
+    : null;
+}
+
 export type StaffInviteStatus =
   | "success"
   | "invalid_token"

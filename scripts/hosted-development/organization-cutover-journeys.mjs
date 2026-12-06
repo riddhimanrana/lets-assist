@@ -154,11 +154,7 @@ export async function legacyDrain(sessions, f, relay) {
 }
 
 async function savedStaffLogin(sessions, f, expected) {
-  const page = await sessions.openPage(
-    candidateOrigin,
-    "staff",
-    "/login?redirect=%2Fhome",
-  );
+  const page = await sessions.openPage(candidateOrigin, "staff", "/login");
   try {
     await page
       .getByRole("button", { name: "Continue with saved staff invitation" })

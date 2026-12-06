@@ -9,7 +9,10 @@ import {
   buildMfaRedirectPath,
   resolvePostAuthRedirectPath,
 } from "@/lib/auth/mfa";
-import { buildStaffInviteRedirectPath } from "@/lib/organization/staff-invite-outcome";
+import {
+  buildStaffInviteRedirectPath,
+  savedStaffInviteOrganization,
+} from "@/lib/organization/staff-invite-outcome";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { applyStaffInviteForUser } from "@/lib/organization/staff-invite";
@@ -123,9 +126,7 @@ export async function continueSavedStaffInvitation(
   if (
     user.id !== expectedUserId ||
     !expectedOrg ||
-    user.user_metadata?.pending_staff_org_username !== expectedOrg ||
-    typeof user.user_metadata.pending_staff_token !== "string" ||
-    !user.user_metadata.pending_staff_token
+    savedStaffInviteOrganization(user.user_metadata) !== expectedOrg
   )
     redirect(fallbackPath);
 
