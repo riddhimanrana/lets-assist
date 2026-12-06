@@ -159,12 +159,19 @@ export async function verifyOrphanedPreviewHealth(origins, fetcher) {
       signal: AbortSignal.timeout(15_000),
     });
     await res.body?.cancel();
+    // Vercel returns 410/GONE while a retention-deleted deployment is recoverable.
+    const providerError = res.headers.get("x-vercel-error");
+    const retentionDeleted =
+      res.status === 410 &&
+      providerError === "GONE" &&
+      res.headers.get("server")?.toLowerCase() === "vercel" &&
+      !res.headers.has("location");
     check(
       res.headers.get("x-vercel-id") &&
         ((res.status === 403 &&
           res.headers.get("x-vercel-mitigated") === "deny") ||
-          (res.status === 404 &&
-            res.headers.get("x-vercel-error") === "DEPLOYMENT_NOT_FOUND")),
+          (res.status === 404 && providerError === "DEPLOYMENT_NOT_FOUND") ||
+          retentionDeleted),
       `Orphaned Preview ${host} did not prove a provider denial or a missing deployment.`,
     );
   });
