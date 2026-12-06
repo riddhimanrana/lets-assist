@@ -44,11 +44,33 @@ function kind(d, config) {
   return mode === "paused" ? "held" : "open";
 }
 
-async function health(api, host, d, config, options) {
-  await verifyHealthResponse(await api.http(host, d.id, options), d, config);
+async function health(api, host, d, config, options, prior) {
+  return verifyHealthResponse(
+    await api.http(host, d.id, options),
+    d,
+    config,
+    prior,
+  );
 }
-async function verifyHealthResponse(res, d, config) {
+function matchesReleaseHealth(body, d, config) {
   const role = kind(d, config);
+  if (role === "predecessor") {
+    // This pinned source returned only status, mode and an ISO timestamp.
+    return (
+      typeof body.timestamp === "string" &&
+      Number.isFinite(Date.parse(body.timestamp)) &&
+      Object.keys(body).every((k) =>
+        ["status", "mode", "timestamp"].includes(k),
+      )
+    );
+  }
+  return (
+    body.enrollmentMode === (role === "held" ? "paused" : "open") &&
+    body.source === config.source &&
+    body.deploymentId === d.id
+  );
+}
+async function verifyHealthResponse(res, d, config, prior) {
   check(res.status === 200, "Root health check failed.");
   let body;
   try {
@@ -60,15 +82,11 @@ async function verifyHealthResponse(res, d, config) {
     body?.status === "ok" && body.mode === "default",
     "Root health endpoint is unhealthy.",
   );
-  // The reviewed predecessor predates the release health fields. Its exact Git
-  // source is verified above and the HTTP request uses a provider-bound origin.
-  if (role !== "predecessor")
-    check(
-      body.enrollmentMode === (role === "held" ? "paused" : "open") &&
-        body.source === config.source &&
-        body.deploymentId === d.id,
-      "Health enrollment mode, source or deployment ID disagrees with Vercel.",
-    );
+  if (matchesReleaseHealth(body, d, config)) return true;
+  if (prior && matchesReleaseHealth(body, prior, config)) return false;
+  throw new ReleaseCheckError(
+    "Health enrollment mode, source or deployment ID disagrees with Vercel.",
+  );
 }
 
 function payload(config, mode) {
@@ -143,13 +161,16 @@ export function createOrganizationHosting(
       "Fresh database inspection must prove this release reopened 741.",
     );
   }
-  async function serving() {
+  async function serving(prior) {
     await api.binding();
     const route = await api.publicRoutes();
-    await health(api, root.apex, route.d, config);
+    let ready = await health(api, root.apex, route.d, config, undefined, prior);
     if (route.wwwRedirect) await api.wwwRedirect(route.wwwCode);
-    else await health(api, root.www, route.d, config);
-    return route;
+    else
+      ready =
+        (await health(api, root.www, route.d, config, undefined, prior)) &&
+        ready;
+    return { ...route, ready };
   }
   async function current() {
     const { d } = await serving();
@@ -383,7 +404,7 @@ export function createOrganizationHosting(
         (!op ||
           (op.toDeploymentId === target.id && op.jobStatus === "succeeded"))
       ) {
-        const after = await serving();
+        const after = await serving(before.d);
         const result = { id: after.d.id, kind: kind(after.d, config) };
         check(
           result.id === target.id &&
@@ -391,7 +412,7 @@ export function createOrganizationHosting(
             after.wwwRedirect === before.wwwRedirect,
           "Public routing drifted during promotion readback.",
         );
-        return result;
+        if (after.ready) return result;
       }
       await pause(3000);
     }
@@ -440,7 +461,14 @@ export function createOrganizationHosting(
       authorize,
     );
     const immutable = new Set(inv.deployments.map((d) => d.url));
-    await verifyChildRetirement(api, inv.childOrigins, fetcher);
+    const policyAge = Date.now() - Date.parse(policy.activeAt);
+    const settling = install && policyAge >= 0 && policyAge < 120_000;
+    await verifyChildRetirement(
+      api,
+      inv.childOrigins,
+      fetcher,
+      settling ? pause : undefined,
+    );
     await verifyOrphanedPreviewHealth(inv.orphanedPreviews, fetcher);
     const anonymousChallenges = await mapBatches(
       inv.origins,
@@ -547,7 +575,10 @@ export function createOrganizationHosting(
     async preflight() {
       await Promise.all([verifyTeamPlan(api), verifyFirewallReady(api)]);
       const live = await preflightRoutes(api, config);
-      await listLegacyChildOrigins(api, live);
+      await Promise.all([
+        listLegacyChildOrigins(api, live),
+        verifyOrphanedPreviewHealth(live.orphanedPreviews, fetcher),
+      ]);
     },
     async hold(previous) {
       const prior = await expectCurrent(previous);

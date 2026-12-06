@@ -165,6 +165,43 @@ test("no credential leaves the provider if child ownership, host or protection i
   }
 });
 
+test("a newly activated firewall can settle, with bounded reads that verify ownership on every retry", async () => {
+  for (const outcome of [
+    "settled",
+    "expired",
+    "changed-owner",
+    "unexpected-response",
+  ]) {
+    const f = fixture();
+    const waits = [];
+    let attempts = 0;
+    const run = verifyChildRetirement(
+      f.api,
+      origins,
+      (url, options) => {
+        if (options.method !== "OPTIONS") return f.fetcher(url, options);
+        attempts++;
+        if (outcome === "settled" && attempts === 2)
+          return f.fetcher(url, options);
+        return new Response(null, {
+          status: outcome === "unexpected-response" ? 200 : 405,
+          headers: { "x-vercel-id": "fixture" },
+        });
+      },
+      async (ms) => {
+        waits.push(ms);
+        if (outcome === "changed-owner") f.binding.id = "dpl_moved";
+      },
+    );
+    if (outcome === "settled") await run;
+    else await assert.rejects(run, /retirement rule|origin changed/);
+    if (outcome === "expired") assert.deepEqual(waits, [2000, 4000, 8000]);
+    if (outcome === "settled") assert.equal(attempts, 2);
+    if (outcome === "changed-owner" || outcome === "unexpected-response")
+      assert.equal(attempts, 1);
+  }
+});
+
 test("SSO proof binds the provider, source host, exact path, project protection mode and challenge shape", () => {
   const host = "legacy-fixture.vercel.app";
   const base = `https://vercel.com/sso-api?url=${encodeURIComponent("https://" + host + "/api/health")}&nonce=fixture`;
