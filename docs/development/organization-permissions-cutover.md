@@ -50,6 +50,10 @@ For comparison, export the identity-to-MD5 map from [the repository inventory qu
 
 Before a Production dispatch, rehearse the entire sequence on hosted Development. Hold a first-generation action between its two requests and an invite delivery between send and receipt. Verify both settle once before database fencing. Trace a stale client and an old deployment URL through the admission cutoff. Exercise ordinary sign-in, one file upload, attendance and opted-in calendar/Sheets sync during the hold. Collect a scoped refusal and successful retry through the UI, including a saved staff invitation. A failure in any of these checks keeps the narrow Production release closed. The existing [maintenance cutover](production-cutover-runbook.md) remains the approved alternative when its full writer hold can be established.
 
+### Vercel routing rehearsal
+
+On December 6, 2026 UTC, a disposable Vercel project served three synthetic deployments in sequence on its generated domain. The provider alias and HTTP responses agreed for both promotions. After retirement, anonymous requests to the old deployment received Vercel's SSO challenge and project-authenticated requests received the active firewall's deny response. Both protections still applied after the open deployment took over. The owner deleted the project and confirmed removal by ID and name. This exercise covers provider routing. The application and database transition use the hosted rehearsal below.
+
 ## Hosted Development rehearsal
 
 Use a clean checkout of the merged Development commit with its exact private gitlink. The owner runs on the release workstation. GitHub runs the candidate and predecessor applications against one disposable, schema-only Supabase branch.
