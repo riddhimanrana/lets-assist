@@ -1,0 +1,509 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createOrganizationHosting } from "./organization-cutover-vercel.mjs";
+import { root } from "./organization-cutover-vercel-provider.mjs";
+
+const date = Date.UTC(2026, 11, 5, 18);
+const config = {
+  source: "a".repeat(40),
+  accepted: "b".repeat(40),
+  releaseId: "c".repeat(64),
+  previousDeployment: "dpl_old1",
+  run: "42",
+  mode: "release",
+};
+const env = {
+  VERCEL_TOKEN: "fixture-only-token",
+  VERCEL_AUTOMATION_BYPASS_SECRET: "fixture-only-bypass",
+  VERCEL_ROOT_PROJECT_ID: root.project,
+  VERCEL_TEAM_ID: root.team,
+  EXPECTED_GITHUB_REPOSITORY_ID: root.repo,
+};
+function response(data, status = 200, headers = {}) {
+  return Response.json(data, {
+    status,
+    headers: {
+      date: new Date(date).toUTCString(),
+      "x-vercel-id": "fixture-id",
+      ...headers,
+    },
+  });
+}
+function makeDeployment(id, createdAt, source) {
+  return {
+    id,
+    uid: id,
+    url: `app-${id.slice(4)}.vercel.app`,
+    createdAt,
+    ownerId: root.team,
+    projectId: root.project,
+    target: "production",
+    plan: "pro",
+    readyState: "READY",
+    gitSource: { type: "github", sha: source, repoId: root.repo },
+    meta: {},
+    alias: [],
+  };
+}
+
+function fixture() {
+  const old = Array.from({ length: 25 }, (_, i) =>
+    makeDeployment(
+      `dpl_old${i + 1}`,
+      date - (i + 1) * 86400_000,
+      root.predecessorSha,
+    ),
+  );
+  const dev = {
+    ...makeDeployment("dpl_dev", date - 5000, "e".repeat(40)),
+    target: null,
+  };
+  const makeAlias = (alias, id) => ({
+    alias,
+    projectId: root.project,
+    deploymentId: id,
+    createdAt: date - 86400_000,
+    updatedAt: date,
+  });
+  const legacyAlias = "old-alternate.vercel.app",
+    hidden = "old-generated.vercel.app";
+  old[8].automaticAliases = [hidden];
+  const state = {
+    d: [...old, dev],
+    hosts: { [hidden]: old[8].id },
+    aliases: [
+      makeAlias(root.apex, old[0].id),
+      makeAlias(root.dev, dev.id),
+      makeAlias(legacyAlias, old[11].id),
+    ],
+    wwwRedirect: root.apex,
+    sys: [],
+    teamPlan: "pro",
+    db: "clean-740",
+    dates: [],
+    writes: [],
+    requests: [],
+    http: [],
+    active: {
+      id: "config5",
+      version: 5,
+      projectKey: root.project,
+      ownerId: root.team,
+      updatedAt: new Date(date - 60_000).toISOString(),
+      firewallEnabled: true,
+      ips: [],
+      rules: [
+        {
+          name: "ordinary log",
+          id: "rule-old",
+          active: true,
+          action: { mitigate: { action: "log" } },
+        },
+      ],
+    },
+    draft: null,
+    project: {
+      id: root.project,
+      accountId: root.team,
+      autoExposeSystemEnvs: true,
+      skewProtectionMaxAge: 600,
+      link: { repoId: root.repo, type: "github", productionBranch: "main" },
+      protectionBypass: {
+        [env.VERCEL_AUTOMATION_BYPASS_SECRET]: { scope: "automation-bypass" },
+      },
+    },
+  };
+  function resolve(h) {
+    const id =
+      state.aliases.find((a) => a.alias === h)?.deploymentId ??
+      state.hosts[h] ??
+      h;
+    return state.d.find((d) => d.id === id || d.url === h);
+  }
+  function page(u, key, rows) {
+    const cursor = u.searchParams.get("until");
+    const offset = cursor ? 100000 - Number(cursor) : 0;
+    const chunk = rows.slice(offset, offset + 7);
+    const next =
+      offset + chunk.length < rows.length
+        ? 100000 - offset - chunk.length
+        : null;
+    return response({
+      [key]: chunk,
+      pagination: { count: chunk.length, next, prev: null },
+    });
+  }
+  async function fetcher(input, opt) {
+    const u = new URL(input),
+      method = opt.method ?? "GET";
+    if (u.hostname !== "api.vercel.com") {
+      assert.equal(method, "GET");
+      assert.equal(opt.redirect, "manual");
+      assert.equal(opt.headers?.Authorization, undefined);
+      const bypass = opt.headers?.["x-vercel-protection-bypass"];
+      state.http.push({ host: u.hostname, bypass: !!bypass });
+      if (u.hostname === root.www && state.wwwRedirect) {
+        assert.equal(bypass, undefined);
+        return response(null, 308, {
+          location: `https://${state.wwwRedirect}/api/health`,
+        });
+      }
+      const d = resolve(u.hostname);
+      assert.ok(d && d.target === "production");
+      if (bypass) assert.equal(bypass, env.VERCEL_AUTOMATION_BYPASS_SECRET);
+      const blocked = state.active.rules.some(
+        (rule) =>
+          rule.active &&
+          rule.action?.mitigate?.action === "deny" &&
+          rule.conditionGroup.some((g) =>
+            g.conditions[0].value.includes(u.hostname),
+          ),
+      );
+      if (blocked && !(state.leakBypass && bypass))
+        return response({}, 403, { "x-vercel-mitigated": "deny" });
+      if (
+        state.stalePin &&
+        (u.searchParams.get("dpl") ||
+          opt.headers.cookie ||
+          opt.headers["x-deployment-id"])
+      )
+        return response({ status: "ok", mode: "default" });
+      const mode = d.meta.organizationCutoverMode;
+      return response({
+        status: "ok",
+        mode: "default",
+        ...(mode
+          ? {
+              enrollmentMode: state.badMode ?? mode,
+              deploymentId: d.id,
+              source: d.gitSource.sha,
+            }
+          : {}),
+      });
+    }
+    assert.equal(opt.redirect, "error");
+    assert.equal(opt.headers.Authorization, `Bearer ${env.VERCEL_TOKEN}`);
+    assert.equal(opt.headers["x-vercel-protection-bypass"], undefined);
+    assert.equal(u.searchParams.get("teamId"), root.team);
+    const p = u.pathname;
+    state.requests.push({ p, method });
+    if (method !== "GET") {
+      const body = opt.body && JSON.parse(opt.body);
+      state.writes.push({ p, method, body });
+      state.onWrite?.(p);
+      if (p === "/v13/deployments") {
+        const d = {
+          ...makeDeployment(
+            `dpl_${body.meta.organizationCutoverMode}`,
+            date -
+              (body.meta.organizationCutoverMode === "paused" ? 8000 : 4000),
+            body.gitSource.sha,
+          ),
+          meta: body.meta,
+          autoAssignCustomDomains: body.autoAssignCustomDomains,
+        };
+        state.d.push(d);
+      } else if (p.includes("/promote/")) {
+        const id = p.split("/").at(-1),
+          a = state.aliases.find((a) => a.alias === root.apex);
+        state.project.lastAliasRequest = {
+          type: "promote",
+          jobStatus: "succeeded",
+          fromDeploymentId: a.deploymentId,
+          toDeploymentId: id,
+        };
+        a.deploymentId = state.competitor ?? id;
+        if (!state.wwwRedirect)
+          state.aliases.find((a) => a.alias === root.www).deploymentId =
+            a.deploymentId;
+      } else if (p.endsWith("/config") && method === "PATCH") {
+        assert.equal(body.action, "rules.insert");
+        state.draft = {
+          ...structuredClone(state.active),
+          id: "config6",
+          version: 6,
+          rules: [
+            ...state.active.rules,
+            {
+              ...body.value,
+              id: "release-owned",
+              valid: true,
+              validationErrors: [],
+            },
+          ],
+        };
+        if (state.unrelatedDraftChange)
+          state.draft.ips.push({ action: "deny" });
+      } else if (p.endsWith("/activate")) {
+        state.active = state.draft;
+        state.draft = null;
+      } else assert.fail(`unexpected write ${p}`);
+      if (state.lostResponse) throw Error("synthetic lost response");
+      return response({});
+    }
+    if (p === `/v2/teams/${root.team}`)
+      return response({ id: root.team, billing: { plan: state.teamPlan } });
+    if (p === `/v9/projects/${root.project}`) return response(state.project);
+    if (p.includes("/rolling-release"))
+      return response({ rollingRelease: null });
+    if (p.endsWith("/domains"))
+      return page(
+        u,
+        "domains",
+        [root.apex, root.www, root.dev].map((name) => ({
+          name,
+          projectId: root.project,
+          verified: true,
+          gitBranch: name === root.dev ? "development" : null,
+          redirect: name === root.www ? state.wwwRedirect : null,
+          redirectStatusCode: name === root.www ? 308 : null,
+        })),
+      );
+    if (p === "/v7/deployments")
+      return page(
+        u,
+        "deployments",
+        state.d
+          .filter(
+            (d) =>
+              d.target === "production" &&
+              (!u.searchParams.get("sha") ||
+                d.gitSource.sha === u.searchParams.get("sha")),
+          )
+          .map((d) => ({
+            ...d,
+            meta: state.omitListMeta ? undefined : d.meta,
+          })),
+      );
+    if (p === "/v4/aliases") return page(u, "aliases", state.aliases);
+    if (p.startsWith("/v4/aliases/"))
+      return response(
+        state.aliases.find((a) => a.alias === p.split("/").at(-1)),
+      );
+    if (p.startsWith("/v13/deployments/")) {
+      const d = resolve(p.split("/").at(-1));
+      return d ? response(d) : response({}, 404);
+    }
+    if (p.startsWith("/v2/deployments/"))
+      return response({
+        aliases: state.aliases.filter(
+          (a) => a.deploymentId === p.split("/")[3],
+        ),
+      });
+    if (p.endsWith("/firewall/config"))
+      return response({
+        active: state.active,
+        draft: state.draft,
+        versions: [],
+      });
+    if (p.endsWith("/config/active")) return response(state.active);
+    if (p.endsWith("/firewall/bypass")) return response({ result: state.sys });
+    assert.fail(`unexpected request ${p}`);
+  }
+  function hosting(options = {}) {
+    return createOrganizationHosting(config, env, {
+      fetcher,
+      pause: async () => {},
+      verifyRoutingFreeze: async () => {
+        state.freeze?.();
+      },
+      verifyDbOpen: async () => ({
+        state: state.db,
+        releaseId: config.releaseId,
+      }),
+      ...options,
+    });
+  }
+  const api = hosting();
+  const hold = async () => api.hold(await api.current());
+  return { state, api, hold, hosting, old, legacyAlias, hidden };
+}
+
+test("25 legacy deployments, alternate hosts and skew pins retire under one exact scoped WAF rule across a two-stage release", async () => {
+  const { state, api, hold, hosting, old, legacyAlias, hidden } = fixture();
+  state.lostResponse = true;
+  state.omitListMeta = true;
+  const held = await hold();
+  assert.deepEqual(held, { id: "dpl_paused", kind: "held" });
+  const proof = await api.retire(held);
+  assert.equal(proof.count, 25);
+  assert.equal(proof.hosts, 27);
+  assert.equal(proof.legacyDeploymentIds.length, 25);
+  assert.equal(proof.maxInvocationSeconds, 1800);
+  assert.equal(proof.cutoffAt, new Date(date + 1000).toISOString());
+  assert.ok(state.requests.filter((r) => r.p === "/v7/deployments").length > 4);
+  const deny = state.active.rules.find((r) => r.id === proof.ruleId);
+  const blocked = deny.conditionGroup.flatMap((g) => g.conditions[0].value);
+  assert.deepEqual(
+    new Set(blocked),
+    new Set([...old.map((d) => d.url), legacyAlias, hidden]),
+  );
+  assert.equal(state.active.rules[0].id, "rule-old");
+  for (const h of blocked)
+    assert.ok(state.http.some((r) => r.host === h && r.bypass));
+  assert.equal(
+    state.http.some((r) => r.host === root.dev),
+    false,
+  );
+  await hosting().verifyRetired(held, proof);
+  await assert.rejects(api.open(held), /reopened 741/);
+  assert.equal(
+    state.writes.filter((w) => w.p === "/v13/deployments").length,
+    1,
+  );
+  state.db = "reopened-741";
+  const opened = await api.open(held);
+  assert.equal(opened.kind, "open");
+  await hosting().verifyRetired();
+  assert.equal(state.writes.filter((w) => w.p.endsWith("/config")).length, 1);
+  const stages = state.writes
+    .filter((w) => w.p === "/v13/deployments")
+    .map((w) => w.body);
+  assert.equal(stages.length, 2);
+  for (const [i, b] of stages.entries()) {
+    const mode = ["paused", "open"][i];
+    assert.equal(b.env.ORGANIZATION_ENROLLMENT_MODE, mode);
+    assert.deepEqual(b.env, b.build.env);
+    assert.equal(b.gitSource.sha, config.source);
+    assert.equal(b.autoAssignCustomDomains, false);
+    assert.equal(b.meta.organizationCutoverRelease, config.releaseId);
+  }
+});
+
+test("staging and promotion detect a competing alias without issuing a second POST", async () => {
+  const { state, hold } = fixture();
+  state.competitor = "dpl_old2";
+  await assert.rejects(hold(), /won the alias/);
+  assert.equal(state.writes.filter((w) => w.p.includes("/promote/")).length, 1);
+});
+
+test("www can serve the release directly; provider and HTTP must agree on the open/held mode", async () => {
+  const { state, hold } = fixture();
+  state.wwwRedirect = null;
+  state.aliases.push({
+    alias: root.www,
+    projectId: root.project,
+    deploymentId: config.previousDeployment,
+  });
+  await hold();
+  assert.ok(state.http.some((r) => r.host === root.www));
+  state.badMode = "open";
+  await assert.rejects(hold(), /Health enrollment/);
+});
+
+test("a ready stage is reused after a lost invocation across different runs with the same immutable release", async () => {
+  const f = fixture();
+  f.state.omitListMeta = true;
+  f.state.freeze = () => {
+    if (f.state.d.some((d) => d.id === "dpl_paused"))
+      throw Error("freeze expired");
+  };
+  await assert.rejects(f.hold(), /freeze expired/);
+  delete f.state.freeze;
+  const next = f.hosting();
+  await next.hold(await next.current());
+  assert.equal(
+    f.state.writes.filter((w) => w.p === "/v13/deployments").length,
+    1,
+  );
+});
+
+test("a competing nonterminal Production build, unknown bypass or alien Git origin stops before staging", async () => {
+  for (const mutate of [
+    (f) => {
+      f.old[10].readyState = "QUEUED";
+    },
+    (f) => {
+      f.state.project.protectionBypass.second = { scope: "automation-bypass" };
+    },
+    (f) => {
+      f.old[0].gitSource.repoId = "999";
+    },
+  ]) {
+    const f = fixture();
+    mutate(f);
+    await assert.rejects(f.hold());
+    assert.equal(f.state.writes.length, 0);
+  }
+});
+
+test("unreviewed legacy hosts, skew age, unsafe firewall ordering and unfinished unrelated drafts stop retirement", async () => {
+  for (const mutate of [
+    (f) =>
+      f.state.aliases.push({
+        alias: "unreviewed.example",
+        projectId: root.project,
+        deploymentId: f.old[2].id,
+      }),
+    (f) => {
+      f.old[2].createdAt = date - 6000;
+    },
+    (f) => {
+      f.state.project.skewProtectionMaxAge = 0;
+    },
+    (f) => {
+      f.state.teamPlan = "enterprise";
+    },
+    (f) => {
+      f.old[12].services = [{}];
+    },
+    (f) => {
+      f.state.active.rules.unshift({
+        active: true,
+        name: "bypass",
+        action: { mitigate: { action: "bypass" } },
+      });
+    },
+    (f) => {
+      f.state.draft = { ...f.state.active, version: 6 };
+    },
+    (f) => {
+      f.state.sys = [{ Action: "bypass" }];
+    },
+  ]) {
+    const f = fixture(),
+      held = await f.hold();
+    mutate(f);
+    await assert.rejects(f.api.retire(held));
+    assert.equal(
+      f.state.writes.filter((w) => w.p.includes("/firewall")).length,
+      0,
+    );
+    assert.equal(
+      f.state.http.some((r) => r.host === "unreviewed.example"),
+      false,
+    );
+  }
+});
+
+test("a root bypass that admits old traffic, stale pinned HTTP response or unexpected draft edit prevents proof", async () => {
+  for (const flag of ["leakBypass", "stalePin", "unrelatedDraftChange"]) {
+    const f = fixture(),
+      held = await f.hold();
+    f.state[flag] = true;
+    await assert.rejects(f.api.retire(held));
+    if (flag === "unrelatedDraftChange")
+      assert.equal(
+        f.state.writes.filter((w) => w.p.endsWith("/activate")).length,
+        0,
+      );
+  }
+});
+
+test("strict per-deployment absolute skew threshold works and the receipt detects drift after a drain", async () => {
+  const f = fixture(),
+    held = await f.hold();
+  delete f.state.project.skewProtectionMaxAge;
+  f.state.project.skewProtectionBoundaryAt = date - 8000;
+  const proof = await f.api.retire(held);
+  f.state.active.version++;
+  f.state.active.updatedAt = new Date(date - 20_000).toISOString();
+  await assert.rejects(
+    f.api.verifyRetired(held, proof),
+    /changed during the drain/,
+  );
+  f.state.active.rules[1].conditionGroup[0].conditions[0].value.push(
+    "other.vercel.app",
+  );
+  await assert.rejects(f.hosting().verifyRetired(held, proof), /drifted/);
+});
