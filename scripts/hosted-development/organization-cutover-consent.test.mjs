@@ -13,6 +13,7 @@ import {
   ownedSheets,
   checkedSheet,
   calendarIdentity,
+  verifyGoogleRemoval,
 } from "./organization-cutover-consent-provider.mjs";
 
 const oauth = {
@@ -27,6 +28,35 @@ const lease = "11111111-2222-4333-abcd-999999999999",
     coordinator: { id: lease },
   };
 const account = "fixture@example.test";
+test("cleanup waits for a fresh absence receipt without sending another delete", async () => {
+  const url = "https://www.googleapis.com/calendar/v3/calendars/test";
+  let reads = 0;
+  const pauses = [];
+  await verifyGoogleRemoval(
+    async (...args) => {
+      assert.deepEqual(args, [url, "GET", undefined, true]);
+      return ++reads < 3 ? { id: "test" } : null;
+    },
+    url,
+    async (ms) => pauses.push(ms),
+  );
+  assert.equal(reads, 3);
+  assert.equal(pauses.length, 2);
+  await assert.rejects(
+    verifyGoogleRemoval(
+      async () => ({ id: "test" }),
+      url,
+      async () => {},
+    ),
+    /still returns the run-owned resource/,
+  );
+  await assert.rejects(
+    verifyGoogleRemoval(async () => {
+      throw new Error("access denied");
+    }, url),
+    /access denied/,
+  );
+});
 const file = {
   id: "sample_owned_sheet",
   name: `Lets Assist cutover ${lease}`,
