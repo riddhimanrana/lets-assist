@@ -8,11 +8,21 @@ const workflow = ".github/workflows/rehearse-organization-cutover.yml";
 const deploymentId = /^dpl_[a-zA-Z0-9]+$/u;
 const sha = /^[a-f0-9]{40}$/u;
 // The hosted rehearsal runs the application and database controller. These
-// four Production-only files are verified on the current release candidate.
+// Production-only routing files are verified on the current release candidate.
+const newRoutingFiles = new Set([
+  "scripts/production/organization-cutover-child-origins.mjs",
+  "scripts/production/organization-cutover-child-origins.test.mjs",
+  "scripts/production/organization-cutover-host-health.mjs",
+  "scripts/production/organization-cutover-host-health.test.mjs",
+]);
 const productionControllerFiles = new Set([
+  ...newRoutingFiles,
   "scripts/production/organization-cutover-release.mjs",
   "scripts/production/organization-cutover-release.test.mjs",
   "scripts/production/organization-cutover-vercel-provider.mjs",
+  "scripts/production/organization-cutover-vercel-inventory.mjs",
+  "scripts/production/organization-cutover-vercel-firewall.mjs",
+  "scripts/production/organization-cutover-vercel.mjs",
   "scripts/production/organization-cutover-vercel.test.mjs",
 ]);
 const must = (condition, message) => {
@@ -144,7 +154,9 @@ function verifyRehearsedTree(rehearsed, accepted, cwd) {
       (parentTree &&
         /^:040000 040000 [a-f0-9]{40} [a-f0-9]{40} M$/u.test(change)) ||
         (productionControllerFiles.has(path) &&
-          /^:100644 100644 [a-f0-9]{40} [a-f0-9]{40} M$/u.test(change)),
+          /^:100644 100644 [a-f0-9]{40} [a-f0-9]{40} M$/u.test(change)) ||
+        (newRoutingFiles.has(path) &&
+          /^:000000 100644 0{40} [a-f0-9]{40} A$/u.test(change)),
       "The accepted Development source includes changes outside the rehearsed controller correction.",
     );
   }
