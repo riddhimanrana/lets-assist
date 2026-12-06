@@ -38,6 +38,14 @@ export function vercelProvider(env, fetcher) {
     "Missing or mismatched root Vercel project, repository or credentials.",
   );
   const bypass = env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  const configured = [
+    ...new Set([bypass, env.VERCEL_BYPASS_SECRET].filter(Boolean)),
+  ];
+  check(
+    configured.every((value) => !/[\r\n]/u.test(value)),
+    "Invalid root protection credential.",
+  );
+  let activeSlots = [];
   async function request(path, params = {}, options = {}) {
     const url = new URL(path, "https://api.vercel.com");
     check(url.origin === "https://api.vercel.com", "Invalid provider origin.");
@@ -139,9 +147,15 @@ export function vercelProvider(env, fetcher) {
       "A Vercel alias operation is outstanding.",
     );
     check(
-      Object.keys(p.protectionBypass ?? {}).length === 1 &&
-        p.protectionBypass?.[bypass]?.scope === "automation-bypass",
-      "The provider must report exactly the reviewed root automation bypass.",
+      p.protectionBypass?.[bypass]?.scope === "automation-bypass" &&
+        Object.entries(p.protectionBypass).every(
+          ([key, grant]) =>
+            configured.includes(key) && grant?.scope === "automation-bypass",
+        ),
+      "Every enabled root automation credential must be available for the retirement check.",
+    );
+    activeSlots = configured.flatMap((key, index) =>
+      Object.hasOwn(p.protectionBypass, key) ? [index] : [],
     );
     check(
       !p.microfrontends?.enabled,
@@ -274,11 +288,20 @@ export function vercelProvider(env, fetcher) {
   async function http(
     host,
     id,
-    { path = "/api/health", headers = {}, authenticated = false } = {},
+    {
+      path = "/api/health",
+      headers = {},
+      authenticated = false,
+      slot = 0,
+    } = {},
   ) {
     check(
       host !== root.dev && safeHost(host) && deploymentId(id),
       "Invalid HTTP evidence target.",
+    );
+    check(
+      !authenticated || activeSlots.includes(slot),
+      "Unverified root HTTP protection credential.",
     );
     const origin = `https://${host}`;
     const url = new URL(path, origin);
@@ -303,7 +326,9 @@ export function vercelProvider(env, fetcher) {
         headers: {
           "Cache-Control": "no-cache",
           ...headers,
-          ...(authenticated ? { "x-vercel-protection-bypass": bypass } : {}),
+          ...(authenticated
+            ? { "x-vercel-protection-bypass": configured[slot] }
+            : {}),
         },
       });
     } catch {
@@ -335,6 +360,10 @@ export function vercelProvider(env, fetcher) {
     detail,
     list,
     publicRoutes,
+    proofAccess: () => [
+      {},
+      ...activeSlots.map((slot) => ({ authenticated: true, slot })),
+    ],
     http,
     wwwRedirect,
   };

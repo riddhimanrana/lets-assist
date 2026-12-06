@@ -1,7 +1,7 @@
 # Production cutover runbook
 
-The [proposed narrower cutover for organization permissions](organization-permissions-cutover.md)
-records the rehearsal, legacy-client drain and outstanding review gates for migration 741.
+For migration 741, the [organization permissions controller](organization-permissions-cutover.md)
+keeps sign-in and attendance available while it pauses enrollment, drains legacy writers and verifies the database transition.
 
 ## Current maintenance preflight
 

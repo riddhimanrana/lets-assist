@@ -130,7 +130,7 @@ describe("CSF Production release preflight", () => {
       {
         source: deploymentWorkflow,
         counts: {
-          "actions/checkout": 4,
+          "actions/checkout": 5,
           "oven-sh/setup-bun": 2,
           "supabase/setup-cli": 1,
         },

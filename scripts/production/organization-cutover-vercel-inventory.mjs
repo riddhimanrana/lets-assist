@@ -36,6 +36,37 @@ export function ownedMode(deployment, config) {
   return mode;
 }
 
+// Vercel preserves the PROMOTED substate after another deployment takes over.
+// A terminal build may be replaced only if neither its history nor the current
+// project/deployment alias inventories show a serving or promotion attempt.
+export async function verifyUnservedStages(api, deployments) {
+  const [{ project }, aliases] = await Promise.all([
+    api.binding(),
+    api.pages("/v4/aliases", "aliases", { projectId: root.project }),
+  ]);
+  await mapBatches(deployments, async (d) => {
+    const assignments = await api.get(`/v2/deployments/${d.id}/aliases`);
+    const operation = project.lastAliasRequest;
+    check(
+      d.aliasAssigned === false &&
+        (d.aliasAssignedAt == null || d.aliasAssignedAt === false) &&
+        (d.readySubstate == null || d.readySubstate === "STAGED") &&
+        !d.aliasFinal &&
+        [d.alias, d.automaticAliases, d.userAliases].every(
+          (names) =>
+            names == null || (Array.isArray(names) && names.every(generated)),
+        ) &&
+        operation?.fromDeploymentId !== d.id &&
+        operation?.toDeploymentId !== d.id &&
+        !aliases.some((a) => a.deploymentId === d.id) &&
+        Array.isArray(assignments.aliases) &&
+        assignments.aliases.length === 0 &&
+        !assignments.pagination?.next,
+      "A failed stage has ambiguous serving or promotion history. Reconcile it before creating a replacement.",
+    );
+  });
+}
+
 export function skewCoverage(project, createdAt, date) {
   check(
     Number.isSafeInteger(createdAt) && createdAt > 0 && createdAt <= date,

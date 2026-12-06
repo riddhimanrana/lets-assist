@@ -13,6 +13,7 @@ import {
   inventory,
   ownedMode,
   pending,
+  verifyUnservedStages,
 } from "./organization-cutover-vercel-inventory.mjs";
 import { firewall } from "./organization-cutover-vercel-firewall.mjs";
 
@@ -171,36 +172,58 @@ export function createOrganizationHosting(
       candidates.every((c) => all.some((d) => d.uid === c.uid)),
       "Source and project deployment inventories disagree.",
     );
-    const matches = rows.filter(
-      (row) =>
-        row.meta?.organizationCutoverRelease === config.releaseId &&
-        row.meta.organizationCutoverMode === mode,
-    );
-    check(
-      matches.length <= 1,
-      "Multiple builds claim this release and enrollment mode. Reconcile them.",
-    );
+    const matches = [];
+    const failed = [];
     for (const row of rows) {
-      if (mode === "paused")
+      if (row.meta?.organizationCutoverRelease === config.releaseId) {
+        const d = byId.get(row.uid);
         check(
-          row.meta?.organizationCutoverRelease !== config.releaseId ||
-            row.meta.organizationCutoverMode === "paused",
+          d && d.target === "production" && d.autoAssignCustomDomains === false,
+          "Existing stage differs from the immutable release request.",
+        );
+        const stageMode = ownedMode(d, config);
+        check(
+          stageMode && (mode !== "paused" || stageMode === "paused"),
           "An unexpected open build exists before the controlled database reopen.",
         );
+        if (["CANCELED", "ERROR"].includes(d.readyState)) {
+          check(
+            d.readyState === row.readyState &&
+              /^[1-9][0-9]*$/u.test(d.meta.appOnlyReleaseRun),
+            "Conflicting terminal state or missing release attempt on a failed stage.",
+          );
+          check(
+            stageMode !== mode || d.meta.appOnlyReleaseRun !== config.run,
+            "This dispatch already created a failed stage. Use a fresh dispatch to reconcile.",
+          );
+          failed.push(d);
+          continue;
+        }
+        if (stageMode === mode) {
+          check(
+            d.readyState === "READY" || pending.has(d.readyState),
+            "Stage has an unsupported or uncertain provider state.",
+          );
+          matches.push(d);
+          continue;
+        }
+      }
       check(
-        row === matches[0] ||
-          ["READY", "ERROR", "CANCELED", "DELETED"].includes(row.readyState),
+        ["READY", "ERROR", "CANCELED", "DELETED"].includes(row.readyState),
         "A competing nonterminal Production build is present.",
       );
     }
-    if (!matches.length) return null;
-    const d = await api.detail(matches[0].uid);
     check(
-      ownedMode(d, config) === mode &&
-        d.target === "production" &&
-        d.autoAssignCustomDomains === false,
-      "Existing stage differs from the immutable release request.",
+      matches.length <= 1,
+      "Multiple viable builds claim this release and enrollment mode. Reconcile them.",
     );
+    if (failed.length) {
+      if (failed.some((d) => d.meta.organizationCutoverMode === "open"))
+        await reopened();
+      await verifyUnservedStages(api, failed);
+    }
+    if (!matches.length) return null;
+    const [d] = matches;
     check(
       !all.some(
         (row) =>
@@ -396,8 +419,8 @@ export function createOrganizationHosting(
       authorize,
     );
     await mapBatches(inv.origins, async ([host, id]) => {
-      for (const authenticated of [false, true]) {
-        const res = await api.http(host, id, { authenticated });
+      for (const access of api.proofAccess()) {
+        const res = await api.http(host, id, access);
         await res.body?.cancel();
         check(
           res.status === 403 &&

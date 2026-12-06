@@ -46,7 +46,8 @@ function makeDeployment(id, createdAt, source) {
   };
 }
 
-function fixture() {
+function fixture(extraBypass) {
+  const credentials = { ...env, VERCEL_BYPASS_SECRET: extraBypass };
   const old = Array.from({ length: 25 }, (_, i) =>
     makeDeployment(
       `dpl_old${i + 1}`,
@@ -141,7 +142,11 @@ function fixture() {
       assert.equal(opt.redirect, "manual");
       assert.equal(opt.headers?.Authorization, undefined);
       const bypass = opt.headers?.["x-vercel-protection-bypass"];
-      state.http.push({ host: u.hostname, bypass: !!bypass });
+      state.http.push({
+        host: u.hostname,
+        bypass: !!bypass,
+        second: !!extraBypass && bypass === extraBypass,
+      });
       if (u.hostname === root.www && state.wwwRedirect) {
         assert.equal(bypass, undefined);
         return response(null, 308, {
@@ -150,7 +155,10 @@ function fixture() {
       }
       const d = resolve(u.hostname);
       assert.ok(d && d.target === "production");
-      if (bypass) assert.equal(bypass, env.VERCEL_AUTOMATION_BYPASS_SECRET);
+      if (bypass)
+        assert.ok(
+          [env.VERCEL_AUTOMATION_BYPASS_SECRET, extraBypass].includes(bypass),
+        );
       const blocked = state.active.rules.some(
         (rule) =>
           rule.active &&
@@ -192,9 +200,13 @@ function fixture() {
       state.writes.push({ p, method, body });
       state.onWrite?.(p);
       if (p === "/v13/deployments") {
+        const mode = body.meta.organizationCutoverMode;
+        const attempts = state.d.filter(
+          (d) => d.meta.organizationCutoverMode === mode,
+        ).length;
         const d = {
           ...makeDeployment(
-            `dpl_${body.meta.organizationCutoverMode}`,
+            `dpl_${mode}${attempts || ""}`,
             date -
               (body.meta.organizationCutoverMode === "paused" ? 8000 : 4000),
             body.gitSource.sha,
@@ -202,6 +214,14 @@ function fixture() {
           meta: body.meta,
           autoAssignCustomDomains: body.autoAssignCustomDomains,
         };
+        if (state.failStage === mode) {
+          d.readyState = state.failureState ?? "ERROR";
+          d.aliasAssigned = false;
+          if (d.readyState === "ERROR") {
+            d.aliasAssignedAt = false;
+            d.readySubstate = "STAGED";
+          }
+        }
         state.d.push(d);
       } else if (p.includes("/promote/")) {
         const id = p.split("/").at(-1),
@@ -300,8 +320,8 @@ function fixture() {
     if (p.endsWith("/firewall/bypass")) return response({ result: state.sys });
     assert.fail(`unexpected request ${p}`);
   }
-  function hosting(options = {}) {
-    return createOrganizationHosting(config, env, {
+  function hosting(options = {}, run = config.run) {
+    return createOrganizationHosting({ ...config, run }, credentials, {
       fetcher,
       pause: async () => {},
       verifyRoutingFreeze: async () => {
@@ -506,4 +526,100 @@ test("strict per-deployment absolute skew threshold works and the receipt detect
     "other.vercel.app",
   );
   await assert.rejects(f.hosting().verifyRetired(held, proof), /drifted/);
+});
+
+test("retirement verifies every configured automation credential on each retired host", async () => {
+  const other = "second-fictional-credential";
+  const f = fixture(other);
+  f.state.project.protectionBypass[other] = { scope: "automation-bypass" };
+  const held = await f.hold();
+  await f.api.retire(held);
+  for (const deployment of f.old) {
+    assert.ok(
+      f.state.http.some(
+        (request) => request.host === deployment.url && request.second,
+      ),
+    );
+  }
+});
+
+test("a new release dispatch replaces a failed never-served stage once and can reopen enrollment", async () => {
+  for (const [mode, failureState] of [
+    ["paused", "CANCELED"],
+    ["open", "ERROR"],
+  ]) {
+    const f = fixture();
+    let held;
+    const invoke = async (api) =>
+      mode === "open" ? api.open(held) : api.hold(await api.current());
+    if (mode === "open") {
+      held = await f.hold();
+      await f.api.retire(held);
+      f.state.db = "reopened-741";
+    }
+    f.state.failStage = mode;
+    f.state.failureState = failureState;
+    await assert.rejects(invoke(f.api), /failed stage/);
+    delete f.state.failStage;
+    const creations = () =>
+      f.state.writes.filter(
+        (w) => w.body?.meta?.organizationCutoverMode === mode,
+      );
+    await assert.rejects(invoke(f.hosting()), /fresh dispatch/);
+    assert.equal(creations().length, 1);
+    const retry = f.hosting({}, "43");
+    const result = await invoke(retry);
+    assert.equal(result.id, `dpl_${mode}1`);
+    assert.equal(creations().length, 2);
+    assert.deepEqual(await retry.current(), result);
+    if (mode === "open") await retry.verifyRetired();
+  }
+});
+
+test("failed stages with serving history or incomplete evidence cannot be replaced", async () => {
+  for (const contradict of [
+    (_f, d) => {
+      delete d.aliasAssigned;
+    },
+    (_f, d) => {
+      d.readySubstate = "PROMOTED";
+    },
+    (_f, d) => {
+      d.aliasAssignedAt = date;
+    },
+    (_f, d) => {
+      d.alias = [root.apex];
+    },
+    (f, d) => {
+      f.state.project.lastAliasRequest = {
+        type: "promote",
+        toDeploymentId: d.id,
+        jobStatus: "failed",
+      };
+    },
+    (f, d) => {
+      f.state.aliases.push({
+        alias: "former-stage.vercel.app",
+        projectId: root.project,
+        deploymentId: d.id,
+      });
+    },
+    (_f, d) => {
+      delete d.meta.appOnlyReleaseRun;
+    },
+  ]) {
+    const f = fixture();
+    f.state.failStage = "paused";
+    await assert.rejects(f.hold(), /failed stage/);
+    contradict(
+      f,
+      f.state.d.find((d) => d.id === "dpl_paused"),
+    );
+    const retry = f.hosting({}, "43");
+    await assert.rejects(retry.hold(await retry.current()));
+    assert.deepEqual(
+      f.state.writes.map((w) => w.p),
+      ["/v13/deployments"],
+    );
+  }
 });
