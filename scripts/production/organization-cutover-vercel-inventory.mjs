@@ -1,10 +1,19 @@
 import { createHash } from "node:crypto";
 import {
+  aliasApplications,
   check,
   generated,
   mapBatches,
   root,
+  rootAliasGrantsAllowed,
+  rootFallback,
 } from "./organization-cutover-vercel-provider.mjs";
+
+import {
+  observations,
+  readRoot,
+  selectRoot,
+} from "./organization-cutover-child-origins.mjs";
 
 export const digest = (obj) =>
   createHash("sha256")
@@ -102,14 +111,117 @@ export async function verifyTeamPlan(api) {
   );
 }
 
-export async function inventory(api, config, publicId, allowOpen) {
-  const [{ project, date }, rows, aliases] = await Promise.all([
-    api.binding(),
-    api.list(),
-    api.pages("/v4/aliases", "aliases", { projectId: root.project }),
-    verifyTeamPlan(api),
-  ]);
-  const details = await mapBatches(
+// A root-owned Preview alias can contain a snapshot of a Production fallback.
+// For immutable URLs the READY same-commit deployment wins. Branch URLs look
+// up their branch and fallback hosts dynamically. A deleted primary can leave
+// a live fallback or an alias with no available deployment.
+async function verifyOtherRootAliases(
+  api,
+  aliases,
+  legacyIds,
+  releaseIds,
+  currentPredecessor,
+) {
+  const roots = observations((ref) => readRoot(api, ref));
+  const candidates = [];
+  for (const alias of aliases.values()) {
+    if (legacyIds.has(alias.deploymentId) || alias.microfrontends == null)
+      continue;
+    const apps = aliasApplications(alias);
+    const [app] = apps;
+    const ids = [
+      app.deploymentId,
+      app.branchDeploymentId,
+      app.fallbackDeploymentId,
+    ].filter(Boolean);
+    const snapshot = apps.some((entry) =>
+      [
+        entry.deploymentId,
+        entry.branchDeploymentId,
+        entry.fallbackDeploymentId,
+      ].some(Boolean),
+    );
+    if (snapshot) {
+      check(
+        !app.deploymentId || app.deploymentId === alias.deploymentId,
+        "Root alias and pinned default deployment disagree.",
+      );
+      if (!ids.some((id) => legacyIds.has(id))) continue;
+    } else {
+      check(
+        app.fallbackHost === root.dev || generated(app.fallbackHost),
+        "Unaccounted root microfrontend fallback hostname.",
+      );
+    }
+    candidates.push({ alias, apps, snapshot });
+  }
+  const observed = await mapBatches(
+    candidates,
+    async ({ alias, apps, snapshot }) => {
+      const selected = await selectRoot(apps, false, roots);
+      check(
+        !selected ||
+          !legacyIds.has(selected.id) ||
+          selected.target === "production",
+        "A legacy root changed environment during Preview inventory.",
+      );
+      if (
+        !selected ||
+        selected.target !== "production" ||
+        releaseIds.has(selected.id)
+      )
+        return null;
+      const [app] = apps;
+      if (
+        !snapshot &&
+        selected.id === currentPredecessor &&
+        app.fallbackHost === rootFallback &&
+        (!app.branchAlias || !(await roots.get(app.branchAlias)))
+      )
+        return null;
+      check(
+        snapshot &&
+          legacyIds.has(selected.id) &&
+          generated(alias.alias) &&
+          app.deploymentId === alias.deploymentId &&
+          !legacyIds.has(alias.deploymentId),
+        "An unretired microfrontend alias can select a legacy or unverified root deployment.",
+      );
+      // A deleted Preview can retain its Production fallback. Only quarantine an
+      // orphan after both its direct deployment and hostname have disappeared.
+      const [record, byId, byHost] = await Promise.all([
+        api.get(`/v4/aliases/${alias.alias}`),
+        api.detail(alias.deploymentId, true),
+        api.detail(alias.alias, true),
+      ]);
+      check(
+        !byId &&
+          !byHost &&
+          record.alias === alias.alias &&
+          record.projectId === root.project &&
+          (!record.ownerId || record.ownerId === root.team) &&
+          record.deploymentId === alias.deploymentId &&
+          !record.redirect &&
+          !alias.redirect &&
+          rootAliasGrantsAllowed(record, true) &&
+          rootAliasGrantsAllowed(alias, true) &&
+          digest(aliasApplications(record)) === digest(apps),
+        "An unretired microfrontend alias lacks a verified orphan binding.",
+      );
+      return {
+        host: alias.alias,
+        previewId: alias.deploymentId,
+        fallbackId: selected.id,
+        selectors: digest(apps),
+      };
+    },
+  );
+  await roots.revalidate();
+  return observed.filter(Boolean).sort((a, b) => a.host.localeCompare(b.host));
+}
+
+async function readyDeployments(api, rows) {
+  return mapBatches(
     rows.filter((row) => !terminal.has(row.readyState)),
     async (row) => {
       check(
@@ -127,6 +239,49 @@ export async function inventory(api, config, publicId, allowOpen) {
       return d;
     },
   );
+}
+
+export async function preflightRoutes(api, config) {
+  const { microfrontendGroupId, project, date } = await api.binding();
+  if (!microfrontendGroupId) return { microfrontendGroupId, deployments: [] };
+  const [details, aliases] = await Promise.all([
+    api.list().then((rows) => readyDeployments(api, rows)),
+    api.pages("/v4/aliases", "aliases", { projectId: root.project }),
+  ]);
+  const legacy = details.filter((d) => !ownedMode(d, config));
+  check(
+    legacy.some((d) => d.id === config.previousDeployment),
+    "Missing current predecessor in preflight.",
+  );
+  await mapBatches(legacy, async (d) => {
+    skewCoverage(project, d.createdAt, date);
+    await api.verifyHostAlias(d.url, d);
+  });
+  const byHost = new Map(aliases.map((a) => [a.alias, a]));
+  check(
+    byHost.size === aliases.length &&
+      aliases.every((a) => a.projectId === root.project),
+    "Unexpected duplicate or foreign project alias in preflight.",
+  );
+  await verifyOtherRootAliases(
+    api,
+    byHost,
+    new Set(legacy.map((d) => d.id)),
+    new Set(details.filter((d) => ownedMode(d, config)).map((d) => d.id)),
+    config.previousDeployment,
+  );
+  return { microfrontendGroupId, deployments: legacy };
+}
+
+export async function inventory(api, config, publicId, allowOpen) {
+  const [{ project, date, microfrontendGroupId }, rows, aliases] =
+    await Promise.all([
+      api.binding(),
+      api.list(),
+      api.pages("/v4/aliases", "aliases", { projectId: root.project }),
+      verifyTeamPlan(api),
+    ]);
+  const details = await readyDeployments(api, rows);
   const held = details.filter((d) => ownedMode(d, config) === "paused");
   const opened = details.filter((d) => ownedMode(d, config) === "open");
   check(
@@ -187,13 +342,25 @@ export async function inventory(api, config, publicId, allowOpen) {
     }
     if (a.alias === root.www && a.redirect === root.apex) continue;
     check(
-      !a.redirect &&
-        !a.microfrontends &&
-        !Object.keys(a.protectionBypass ?? {}).length,
-      "Legacy alias has an unaccounted protection bypass, redirect or microfrontend.",
+      !a.redirect && rootAliasGrantsAllowed(a, true),
+      "Legacy alias has an unaccounted protection bypass or redirect.",
     );
+    if (microfrontendGroupId) aliasApplications(a);
+    else
+      check(
+        a.microfrontends == null,
+        "Unexpected legacy alias microfrontend routing.",
+      );
     add(a.alias, a.deploymentId);
   }
+  const orphanedPreviews = microfrontendGroupId
+    ? await verifyOtherRootAliases(
+        api,
+        knownAliases,
+        legacyIds,
+        new Set([...held, ...opened].map((d) => d.id)),
+      )
+    : [];
 
   // Deployment.alias is historical. Reconcile its additional names against
   // current assignments; never send credentials to an old name on that basis.
@@ -224,7 +391,7 @@ export async function inventory(api, config, publicId, allowOpen) {
         )
           continue;
         check(
-          !Object.keys(a.protectionBypass ?? {}).length && !a.redirect,
+          rootAliasGrantsAllowed(a, true) && !a.redirect,
           "Legacy deployment alias has an unaccounted bypass or redirect.",
         );
         add(a.alias, d.id);
@@ -261,17 +428,26 @@ export async function inventory(api, config, publicId, allowOpen) {
       !a ||
         (a.deploymentId === id &&
           !a.redirect &&
-          !Object.keys(a.protectionBypass ?? {}).length),
+          rootAliasGrantsAllowed(a, true)),
       "Generated deployment URL ownership or bypass inventory changed.",
     );
   }
   const origins = [...assigned].sort(([a], [b]) => a.localeCompare(b));
-  await mapBatches(origins, async ([host, id]) => {
+  const routing = await mapBatches(origins, async ([host, id]) => {
     const live = await api.detail(host);
     check(
       live.id === id && live.target === "production",
       "Legacy hostname changed owner or environment before retirement.",
     );
+    const routes = await api.verifyHostAlias(host, live);
+    const listed = knownAliases.get(host);
+    check(
+      !microfrontendGroupId ||
+        !listed ||
+        digest(aliasApplications(listed)) === digest(routes),
+      "Microfrontend routing differs between the project and hostname alias inventories.",
+    );
+    return routes;
   });
   const deployments = legacy.map(({ id, url, createdAt }) => ({
     id,
@@ -283,11 +459,16 @@ export async function inventory(api, config, publicId, allowOpen) {
   return {
     held: held[0],
     origins,
+    orphanedPreviews,
     deployments,
     ssoType,
     access,
+    microfrontendGroupId,
     fingerprint: digest({
       origins,
+      ...(microfrontendGroupId
+        ? { microfrontendGroupId, routing, orphanedPreviews }
+        : {}),
       deployments,
       ssoType,
       access,
