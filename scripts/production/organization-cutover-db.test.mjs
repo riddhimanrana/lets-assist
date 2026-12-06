@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import test from "node:test";
 import { runOrganizationCutoverDb } from "./organization-cutover-db.mjs";
 
-const cwd = fileURLToPath(new URL("../../", import.meta.url));
+const historical = historicalReleaseTestFixture("20261203224247");
+process.once("exit", historical.dispose);
+const cwd = historical.cwd;
 const releaseId = "a".repeat(64);
 const config = { cwd, releaseId, databaseUrl: "test-only" };
 
@@ -112,27 +113,23 @@ test("invalid release identity and unknown operations fail before connecting", a
 });
 
 test("modified historical bytes and target bytes each refuse before database access", async (t) => {
-  const shadow = mkdtempSync(join(tmpdir(), "organization-cutover-source-"));
-  t.after(() => rmSync(shadow, { recursive: true, force: true }));
-  cpSync(
-    join(cwd, "supabase/migrations"),
-    join(shadow, "supabase/migrations"),
-    { recursive: true },
-  );
   for (const name of [
     "20261020031605_project_calendar_deletion_fence.sql",
     "20261203224247_require_active_organization_integration_access.sql",
   ]) {
-    const path = join(shadow, "supabase/migrations", name);
-    writeFileSync(path, "-- unreviewed bytes\n", { flag: "a" });
+    const shadow = historicalReleaseTestFixture("20261203224247");
+    t.after(shadow.dispose);
+    const path = join(shadow.cwd, "supabase/migrations", name);
+    const original = readFileSync(path, "utf8");
+    unlinkSync(path); // Replace only the fixture's symlink.
+    writeFileSync(path, original + "-- unreviewed bytes\n", { flag: "wx" });
     await assert.rejects(
       runOrganizationCutoverDb(
         "inspect",
-        { ...config, cwd: shadow },
+        { ...config, cwd: shadow.cwd },
         transport([]),
       ),
       /migration bytes/u,
     );
-    cpSync(join(cwd, "supabase/migrations", name), path);
   }
 });

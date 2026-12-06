@@ -39,8 +39,20 @@ on:
         description: "Required with local override: JSON receipt and six sanitized reports, maximum 48 KiB. Never include secrets or real user data."
         required: false
         type: string
+      completed_741_run:
+        description: "Classifier 742 only. Successful scoped Production permissions release run ID"
+        required: false
+        type: string
+      managed_backup_inserted_at:
+        description: "Classifier 742 only. Exact UTC timestamp of the accepted completed physical backup"
+        required: false
+        type: string
+      managed_backup_confirmation:
+        description: "Classifier 742 only. managed-backup-accepted:<main SHA>:<backup record SHA-256>"
+        required: false
+        type: string
       production_confirmation:
-        description: "Type apply-forward-migrations:<release SHA>"
+        description: "Type apply-forward-migrations:<release SHA> or apply-hours-classifier-742:<main SHA>"
         required: true
         type: string
 
@@ -77,11 +89,22 @@ jobs:
       - name: Validate exact authorization
         env:
           CONFIRMATION: ${{ inputs.production_confirmation }}
+          COMPLETED_741_RUN: ${{ inputs.completed_741_run }}
+          MANAGED_BACKUP_INSERTED_AT: ${{ inputs.managed_backup_inserted_at }}
+          BACKUP_CONFIRMATION: ${{ inputs.managed_backup_confirmation }}
+          LOCAL_VALIDATION_EVIDENCE: ${{ inputs.local_validation_evidence }}
         run: |
           set -euo pipefail
           [[ "${GITHUB_RUN_ATTEMPT}" == "1" ]]
           [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${CONFIRMATION}" == "apply-forward-migrations:${RELEASE_SHA}" ]]
+          if [[ "${CONFIRMATION}" == "apply-hours-classifier-742:${RELEASE_SHA}" ]]; then
+            [[ "${GITHUB_SHA}" == "${RELEASE_SHA}" && "${COMPLETED_741_RUN}" =~ ^[1-9][0-9]*$ ]]
+            [[ -n "${MANAGED_BACKUP_INSERTED_AT}" && -n "${BACKUP_CONFIRMATION}" ]]
+            [[ -z "${PRODUCTION_APP_SHA}${SCHEMA_ONLY_CONFIRMATION}${PERFORMANCE_WAIVER_CONFIRMATION}${PERFORMANCE_WAIVER_REASON}${LOCAL_VALIDATION_CONFIRMATION}${LOCAL_VALIDATION_REASON}${LOCAL_VALIDATION_EVIDENCE}" ]]
+          else
+            [[ "${CONFIRMATION}" == "apply-forward-migrations:${RELEASE_SHA}" ]]
+            [[ -z "${COMPLETED_741_RUN}${MANAGED_BACKUP_INSERTED_AT}${BACKUP_CONFIRMATION}" ]]
+          fi
           if [[ -z "${PRODUCTION_APP_SHA}" ]]; then
             [[ "${ACCEPTED_SHA}" =~ ^[0-9a-f]{40}$ ]]
             [[ -z "${SCHEMA_ONLY_CONFIRMATION}" ]]
@@ -157,6 +180,7 @@ jobs:
         with:
           name: source-verification-${{ github.run_id }}
           path: release/.artifacts/source-verification.json
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 30
       - name: Recheck local evidence before provider mutation
@@ -185,7 +209,21 @@ jobs:
           VERCEL_ROOT_PROJECT_ID: ${{ vars.VERCEL_ROOT_PROJECT_ID }}
           GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
         run: node ../scripts/production/production-schema-only-source.mjs live
+      - name: Apply the reviewed online hours classifier after completed 741
+        if: inputs.completed_741_run != ''
+        working-directory: release
+        env:
+          CONFIRMATION: ${{ inputs.production_confirmation }}
+          COMPLETED_741_RUN: ${{ inputs.completed_741_run }}
+          MANAGED_BACKUP_INSERTED_AT: ${{ inputs.managed_backup_inserted_at }}
+          RECOVERY_CAPTURE_CONFIRMATION: ${{ inputs.managed_backup_confirmation }}
+          GH_TOKEN: ${{ github.token }}
+          SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: node ../scripts/production/release-hours-classifier.mjs > .artifacts/forward-migrations.json
       - name: Apply the approved migration bytes once
+        if: inputs.completed_741_run == ''
         working-directory: release
         env:
           SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
@@ -210,5 +248,6 @@ jobs:
         with:
           name: forward-migrations-${{ github.run_id }}
           path: release/.artifacts/forward-migrations.json
-          if-no-files-found: ignore
+          include-hidden-files: true
+          if-no-files-found: ${{ inputs.completed_741_run != '' && job.status == 'success' && 'error' || 'ignore' }}
           retention-days: 30

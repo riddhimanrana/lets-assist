@@ -1,3 +1,4 @@
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -196,7 +197,7 @@ else process.stdout.write(${JSON.stringify(receipts)});
     });
     assert.equal(syntax.status, 0, syntax.stderr);
     assert.equal(calls().length, 0, "Syntax validation executed psql");
-    run(invoke, calls, (modeArg) => invoke(modeArg, {}, [], cwd));
+    run(invoke, calls, (modeArg, source) => invoke(modeArg, {}, [], source));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -297,9 +298,11 @@ test("target mode accepts only the entire reviewed ledger and honors the preferr
   });
 });
 
-test("the current target rejects an older reported ledger after read-only transport", () => {
+test("the 741 maintenance target rejects an older reported ledger after read-only transport", (t) => {
+  const historical = historicalReleaseTestFixture("20261203224247");
+  t.after(historical.dispose);
   withTransport("target-success", (_invoke, calls, invokeCurrent) => {
-    const result = invokeCurrent("target");
+    const result = invokeCurrent("target", historical.cwd);
     assert.notEqual(result.status, 0);
     assert.equal(result.stdout.trim(), "");
     assert.equal(calls().length, 1);
