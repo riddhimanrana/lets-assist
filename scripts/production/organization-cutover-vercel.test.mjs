@@ -5,7 +5,8 @@ import targets from "../../lib/plugins/application-deployment-targets.json" with
 import { createOrganizationHosting } from "./organization-cutover-vercel.mjs";
 import {
   root,
-  isAnonymousSsoChallenge,
+  rootAliasGrantsAllowed,
+  vercelProvider,
 } from "./organization-cutover-vercel-provider.mjs";
 
 const date = Date.UTC(2026, 11, 5, 18);
@@ -195,6 +196,8 @@ function fixture(extraBypass) {
     },
     child: {
       id: childId,
+      uid: childId,
+      url: "csf-fixture-immutable.vercel.app",
       projectId: child.projectId,
       ownerId: root.team,
       name: child.projectName,
@@ -214,11 +217,26 @@ function fixture(extraBypass) {
       },
     },
   };
+  function childAlias(host, immutable) {
+    const mfe = aliasMfe();
+    if (immutable) {
+      mfe.applications[0].deploymentId = childId;
+      mfe.applications[1].fallbackDeploymentId =
+        state.childRootSnapshot ?? "dpl_deleted";
+    }
+    return {
+      alias: host,
+      projectId: child.projectId,
+      deploymentId: childId,
+      microfrontends: mfe,
+    };
+  }
   function resolve(h) {
     if (h === "lets-assist-git-development-lets-assist-team.vercel.app")
       return dev;
     if (h === rootFallback) return resolve(root.apex);
-    if (h === childFallback) return state.child;
+    if ([childFallback, state.child.url, childId].includes(h))
+      return state.child;
     const id =
       state.aliases.find((a) => a.alias === h)?.deploymentId ??
       state.hosts[h] ??
@@ -242,6 +260,24 @@ function fixture(extraBypass) {
     const u = new URL(input),
       method = opt.method ?? "GET";
     if (u.hostname !== "api.vercel.com") {
+      if (u.hostname === state.child.url) {
+        assert.equal(opt.headers?.Authorization, undefined);
+        assert.equal(opt.headers?.["x-vercel-protection-bypass"], undefined);
+        const hostCovered = state.active.rules.some((rule) =>
+          rule.conditionGroup?.some((g) =>
+            g.conditions[0].value.includes(u.hostname),
+          ),
+        );
+        if (
+          hostCovered &&
+          (method !== "GET" || u.pathname === "/vc-ap-5431dc/")
+        )
+          return response({}, 403, { "x-vercel-mitigated": "deny" });
+        return response({
+          application: "dvhs-csf",
+          runtimeProfile: "application",
+        });
+      }
       assert.equal(method, "GET");
       assert.equal(opt.redirect, "manual");
       assert.equal(opt.headers?.Authorization, undefined);
@@ -249,6 +285,10 @@ function fixture(extraBypass) {
       state.http.push({
         host: u.hostname,
         bypass: !!bypass,
+        pin:
+          u.searchParams.get("dpl") ||
+          opt.headers?.["x-deployment-id"] ||
+          opt.headers?.cookie?.replace("__vdpl=", ""),
         second: !!extraBypass && bypass === extraBypass,
       });
       if (u.hostname === root.www && state.wwwRedirect) {
@@ -258,6 +298,10 @@ function fixture(extraBypass) {
         });
       }
       const d = resolve(u.hostname);
+      if (!d && state.aliases.some((a) => a.alias === u.hostname)) {
+        assert.equal(bypass, undefined);
+        return response({}, 404, { "x-vercel-error": "DEPLOYMENT_NOT_FOUND" });
+      }
       assert.ok(d && d.target === "production");
       if (bypass)
         assert.ok(
@@ -385,6 +429,8 @@ function fixture(extraBypass) {
             ? (state.project.lastAliasRequest ?? null)
             : null,
       });
+    if (p === `/v9/projects/${child.projectId}`)
+      return response(state.childProject);
     if (p.includes("/rolling-release"))
       return response({ rollingRelease: null });
     if (p === `/v1/microfrontends/groups/${root.group}/projects`)
@@ -413,6 +459,14 @@ function fixture(extraBypass) {
           redirectStatusCode: name === root.www ? 308 : null,
         })),
       );
+    if (u.searchParams.get("projectId") === child.projectId) {
+      if (p === "/v7/deployments") return page(u, "deployments", [state.child]);
+      if (p === "/v4/aliases")
+        return page(u, "aliases", [
+          childAlias(state.child.url, true),
+          childAlias(childFallback, false),
+        ]);
+    }
     if (p === "/v7/deployments")
       return page(
         u,
@@ -432,6 +486,7 @@ function fixture(extraBypass) {
     if (p === "/v4/aliases") return page(u, "aliases", state.aliases);
     if (p.startsWith("/v4/aliases/")) {
       const host = p.split("/").at(-1);
+      if (host === state.child.url) return response(childAlias(host, true));
       if (state.aliasOverride?.alias === host)
         return response(state.aliasOverride);
       const alias = state.aliases.find((a) => a.alias === host);
@@ -487,6 +542,9 @@ function fixture(extraBypass) {
 
 test("25 legacy deployments, alternate hosts and skew pins retire under one exact scoped WAF rule across a two-stage release", async () => {
   const { state, api, hold, hosting, old, legacyAlias, hidden } = fixture();
+  state.aliases.find((a) => a.alias === legacyAlias).protectionBypass = {
+    fictional: { scope: "shareable-link" },
+  };
   state.lostResponse = true;
   state.omitListMeta = true;
   const held = await hold();
@@ -495,6 +553,10 @@ test("25 legacy deployments, alternate hosts and skew pins retire under one exac
   assert.equal(proof.count, 25);
   assert.equal(proof.hosts, 27);
   assert.equal(proof.legacyDeploymentIds.length, 25);
+  const pins = state.http.filter((r) => r.host === root.apex && r.pin);
+  assert.equal(pins.length, old.length * 3);
+  for (const { id } of old)
+    assert.equal(pins.filter((r) => !r.bypass && r.pin === id).length, 3);
   assert.equal(proof.maxInvocationSeconds, 1800);
   assert.equal(proof.cutoffAt, new Date(date + 1000).toISOString());
   assert.ok(state.requests.filter((r) => r.p === "/v7/deployments").length > 4);
@@ -708,24 +770,35 @@ test("retirement reconciles branch, snapshot and project-list routing before wri
   }
 });
 
-test("a Preview snapshot with a captured legacy fallback requires a READY nonlegacy primary", async () => {
-  for (const ready of [true, false]) {
+test("a Preview snapshot stays usable when ready and its deleted primary is covered when a legacy fallback remains", async () => {
+  for (const stateName of ["READY", "CANCELED", "deleted"]) {
     const { state, api, hold } = fixture();
     const held = await hold();
     const preview = {
       ...makeDeployment("dpl_preview", date - 2000, config.source),
       target: null,
-      readyState: ready ? "READY" : "CANCELED",
+      readyState: stateName,
     };
-    state.d.push(preview);
+    if (stateName !== "deleted") state.d.push(preview);
     state.aliases.push({
       alias: "preview-snapshot.vercel.app",
       projectId: root.project,
       deploymentId: preview.id,
       microfrontends: aliasMfe(preview.id),
     });
-    if (ready) await api.retire(held);
-    else {
+    if (stateName !== "CANCELED") {
+      const proof = await api.retire(held);
+      const groups = state.active.rules.find(
+        (r) => r.id === proof.ruleId,
+      ).conditionGroup;
+      assert.equal(
+        groups.some((g) =>
+          g.conditions[0].value.includes("preview-snapshot.vercel.app"),
+        ),
+        stateName === "deleted",
+      );
+      assert.equal(proof.orphanedPreviewHosts, stateName === "deleted" ? 1 : 0);
+    } else {
       await assert.rejects(api.retire(held), /unretired microfrontend alias/);
       assert.equal(
         state.writes.some((w) => w.method === "PATCH"),
@@ -1028,6 +1101,77 @@ test("host prerequisites are read-only and reject a disabled firewall or an unfi
   assert.deepEqual(state.writes, []);
 });
 
+test("only deployment share links on generated legacy hostnames qualify for retirement", () => {
+  const alias = {
+    alias: "old-fixture.vercel.app",
+    protectionBypass: { fixture: { scope: "shareable-link" } },
+  };
+  assert.equal(rootAliasGrantsAllowed(alias, true), true);
+  assert.equal(rootAliasGrantsAllowed(alias, false), false);
+  assert.equal(
+    rootAliasGrantsAllowed({ ...alias, alias: root.apex }, true),
+    false,
+  );
+  alias.protectionBypass.fixture.scope = "unreviewed";
+  assert.equal(rootAliasGrantsAllowed(alias, true), false);
+});
+
+test("a moving Preview with deleted branch and fallback has no routable snapshot", async () => {
+  const { state, hosting } = fixture();
+  const alias = {
+    alias: "stale-fixture.vercel.app",
+    projectId: root.project,
+    deploymentId: "dpl_gone",
+    microfrontends: devAliasMfe(),
+  };
+  const app = alias.microfrontends.applications.find(
+    (entry) => entry.projectId === root.project,
+  );
+  app.branchAlias = "lets-assist-git-gone-lets-assist-team.vercel.app";
+  app.fallbackHost = "lets-assist-env-preview-lets-assist-team.vercel.app";
+  state.aliases.push(alias);
+  await hosting().preflight();
+  assert.deepEqual(state.writes, []);
+});
+
+test("the integrated retirement keeps the child reachable after enforcing its scoped rule", async () => {
+  const f = fixture();
+  f.state.childRootSnapshot = f.old[3].id;
+  const held = await f.hold();
+  const proof = await f.api.retire(held);
+  assert.equal(proof.childHosts, 1);
+  assert.equal(proof.hosts, 27);
+  await f.api.verifyRetired(held, proof);
+});
+
+test("provider throttling observes the reset and retries only reads", async () => {
+  const waits = [];
+  let calls = 0;
+  const api = vercelProvider(
+    env,
+    async () => {
+      calls++;
+      if (calls === 1)
+        return new Response(null, {
+          status: 429,
+          headers: { "retry-after": "2" },
+        });
+      return response({ ok: true });
+    },
+    async (ms) => waits.push(ms),
+  );
+  assert.deepEqual(await api.get("/v2/teams/fixture"), { ok: true });
+  assert.equal(calls, 2);
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] >= 1990 && waits[0] < 2300);
+  calls = 0;
+  await assert.rejects(
+    api.request("/v1/fixture", {}, { method: "PATCH", body: {} }),
+    /HTTP 429/,
+  );
+  assert.equal(calls, 1);
+});
+
 test("verified anonymous SSO can precede WAF but all authorized principals must observe WAF denial", async () => {
   const f = fixture("second-fixture");
   f.state.project.protectionBypass["second-fixture"] = {
@@ -1042,50 +1186,4 @@ test("verified anonymous SSO can precede WAF but all authorized principals must 
   assert.equal(proof.anonymousSsoChallenges, proof.hosts);
   f.state.challengeAuthenticated = true;
   await assert.rejects(f.api.verifyRetired(held, proof), /active WAF deny/);
-});
-
-test("SSO proof binds the provider, source host, exact path, project protection mode and challenge shape", () => {
-  const host = "legacy-fixture.vercel.app";
-  const base = `https://vercel.com/sso-api?url=${encodeURIComponent("https://" + host + "/api/health")}&nonce=fixture`;
-  const verify = (
-    location,
-    mode = "all_except_custom_domains",
-    immutable = true,
-    headers = {},
-    status = 302,
-  ) =>
-    isAnonymousSsoChallenge(
-      response({}, status, { location, ...headers }),
-      host,
-      mode,
-      immutable,
-    );
-  assert.equal(verify(base), true);
-  assert.equal(
-    verify(base, "prod_deployment_urls_and_all_previews", true),
-    true,
-  );
-  for (const url of [
-    base.replace("vercel.com", "observer.example"),
-    base.replace("vercel.com", "user@vercel.com"),
-    base.replace("https:", "http:"),
-    base.replace("vercel.com", "vercel.com:444"),
-    base.replace("/sso-api?", "/login?"),
-    base.replace(host, "another-fixture.vercel.app"),
-    base.replace("health", "other"),
-    base.replace("nonce=fixture", "nonce="),
-    base.replace("url=", "return="),
-    base + "&url=duplicate",
-    base + "#extra",
-    "/relative",
-  ])
-    assert.equal(verify(url), false);
-  assert.equal(verify(base, null), false);
-  assert.equal(verify(base, "preview"), false);
-  assert.equal(
-    verify(base, "prod_deployment_urls_and_all_previews", false),
-    false,
-  );
-  assert.equal(verify(base, "all", true, { "x-vercel-id": "" }), false);
-  assert.equal(verify(base, "all", true, {}, 307), false);
 });

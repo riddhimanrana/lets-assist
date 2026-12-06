@@ -191,6 +191,17 @@ const heldOrigins = [
   { host: "child-git-main.vercel.app", deploymentId: "dpl_child" },
 ];
 
+test("a share link on an immutable child with no legacy root does not stop retirement", async () => {
+  const f = fixture();
+  f.aliases[2].protectionBypass = { fixture: { scope: "shareable-link" } };
+  await f.run();
+  f.aliases[0].protectionBypass = { fixture: { scope: "shareable-link" } };
+  await assert.rejects(
+    f.run(),
+    /legacy root is reachable through a shared child link/,
+  );
+});
+
 test("complete project pages include Preview and return stable direct child IDs through hold and open", async () => {
   const f = fixture();
   assert.deepEqual(await f.run(), [

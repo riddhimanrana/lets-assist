@@ -9,7 +9,6 @@ import {
 } from "./organization-cutover-vercel-provider.mjs";
 
 export const childProjectId = targets["dvhs-csf"].projectId;
-const group = "mfe_W64mCurqcnCgOvWojPr0FoRQUluS";
 const snapshotKeys = [
   "deploymentId",
   "branchDeploymentId",
@@ -20,6 +19,7 @@ const rootHost = (host) =>
   generated(host) || [root.apex, root.www, root.dev].includes(host);
 
 function checkAlias(alias, host, project) {
+  const grants = Object.values(alias?.protectionBypass ?? {});
   check(
     alias?.alias === host &&
       alias.projectId === project &&
@@ -29,7 +29,8 @@ function checkAlias(alias, host, project) {
         alias.deployment.id === alias.deploymentId) &&
       !alias.deletedAt &&
       !alias.redirect &&
-      !Object.keys(alias.protectionBypass ?? {}).length,
+      (project === root.project ||
+        grants.every((grant) => grant?.scope === "shareable-link")),
     "Unverified project, deployment or access binding on a routing alias.",
   );
 }
@@ -107,6 +108,7 @@ async function childInventory(api) {
     aliases.set(alias.alias, {
       id: alias.deploymentId,
       apps: applications(alias),
+      sharedLink: Object.keys(alias.protectionBypass ?? {}).length > 0,
     });
   }
   return { aliases, deployments, immutable };
@@ -142,7 +144,7 @@ async function readDeployment(api, project, ref) {
   };
 }
 
-async function readRoot(api, ref) {
+export async function readRoot(api, ref) {
   const d = await readDeployment(api, root.project, ref);
   if (!deploymentId(ref)) {
     const alias = await optionalRead(api, `/v4/aliases/${ref}`);
@@ -179,7 +181,7 @@ async function readRoot(api, ref) {
 // Promise caching coalesces shared branch hosts, deleted snapshots and orphan
 // deployment IDs. Re-read every consulted key before returning the inventory,
 // including negative lookups that determined a lower-priority selection.
-function observations(read) {
+export function observations(read) {
   const seen = new Map();
   return {
     get(key) {
@@ -197,7 +199,7 @@ function observations(read) {
   };
 }
 
-async function selectRoot(apps, immutable, roots) {
+export async function selectRoot(apps, immutable, roots) {
   const [app] = apps;
   const snapshot = apps.some((entry) =>
     snapshotKeys.some((key) => key in entry),
@@ -227,7 +229,7 @@ async function selectRoot(apps, immutable, roots) {
 export async function listLegacyChildOrigins(api, inv) {
   if (inv.microfrontendGroupId === null) return [];
   check(
-    inv.microfrontendGroupId === group && Array.isArray(inv.deployments),
+    inv.microfrontendGroupId === root.group && Array.isArray(inv.deployments),
     "Missing or unreviewed child microfrontend group or legacy inventory.",
   );
   const legacy = new Set(inv.deployments.map((d) => d?.id));
@@ -259,12 +261,18 @@ export async function listLegacyChildOrigins(api, inv) {
     checkAlias(alias, host, childProjectId);
     check(
       alias.deploymentId === listed.id &&
+        Object.keys(alias.protectionBypass ?? {}).length > 0 ===
+          listed.sharedLink &&
         isDeepStrictEqual(applications(alias), listed.apps),
       "Child alias binding changed during inventory.",
     );
 
     const selected = await selectRoot(listed.apps, immutable.has(host), roots);
     const old = selected !== null && legacy.has(selected.id);
+    check(
+      !old || !listed.sharedLink,
+      "A legacy root is reachable through a shared child link.",
+    );
     check(
       !old || selected.target === "production",
       "Legacy root was reclassified outside Production.",

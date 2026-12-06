@@ -303,6 +303,9 @@ test("reuses the hosted receipt only for an ancestor with identical rehearsal in
   const adapter = "scripts/production/organization-cutover-vercel-provider.mjs";
   const correctionFiles = [
     adapter,
+    "scripts/production/organization-cutover-vercel-inventory.mjs",
+    "scripts/production/organization-cutover-vercel-firewall.mjs",
+    "scripts/production/organization-cutover-vercel.mjs",
     "scripts/production/organization-cutover-vercel.test.mjs",
     "scripts/production/organization-cutover-release.mjs",
     "scripts/production/organization-cutover-release.test.mjs",
@@ -336,8 +339,15 @@ test("reuses the hosted receipt only for an ancestor with identical rehearsal in
   const candidate = () =>
     git("commit-tree", git("write-tree"), "-p", rehearsed, "-m", "Candidate");
 
-  for (const path of correctionFiles) file(path, "corrected controller\n");
-  git("add", ...correctionFiles);
+  const newFiles = [
+    "scripts/production/organization-cutover-child-origins.mjs",
+    "scripts/production/organization-cutover-child-origins.test.mjs",
+    "scripts/production/organization-cutover-host-health.mjs",
+    "scripts/production/organization-cutover-host-health.test.mjs",
+  ];
+  for (const path of [...correctionFiles, ...newFiles])
+    file(path, "corrected controller\n");
+  git("add", ...correctionFiles, ...newFiles);
   const corrected = candidate();
   await verify(corrected);
   await assert.rejects(
@@ -366,6 +376,8 @@ test("reuses the hosted receipt only for an ancestor with identical rehearsal in
   git("update-index", "--cacheinfo", `160000,${rehearsed},${gitlink}`);
   await rejectDrift();
   git("update-index", "--chmod=+x", adapter);
+  await rejectDrift();
+  git("update-index", "--chmod=+x", newFiles[0]);
   await rejectDrift();
   git(
     "update-index",

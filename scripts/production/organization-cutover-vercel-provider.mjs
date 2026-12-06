@@ -21,7 +21,7 @@ const childRoute =
 // 34652150007. Its delegated health handler is GET-only; the other prefix
 // serves namespaced assets. The root owns the enrollment routes and actions.
 const childDeployment = "dpl_FQY8bdXyycMxBoLi5eRY5i8Tj2AC";
-const rootFallback = "lets-assist-prod-lets-assist-team.vercel.app";
+export const rootFallback = "lets-assist-prod-lets-assist-team.vercel.app";
 const childFallback = "lets-assist-csf-prod-lets-assist-team.vercel.app";
 const expectedConfig = {
   ...committedRouting,
@@ -169,40 +169,24 @@ function safeHost(host) {
   return generated(host) || [root.apex, root.www, root.dev].includes(host);
 }
 
-// On protected generated domains the edge can redirect an anonymous request
-// to Vercel SSO before applying WAF. Never follow or retain the nonce.
-export function isAnonymousSsoChallenge(response, host, ssoType, immutable) {
-  if (
-    response.status !== 302 ||
-    !response.headers.get("x-vercel-id") ||
-    !generated(host) ||
-    !(
-      ssoType === "all" ||
-      ssoType === "all_except_custom_domains" ||
-      (ssoType === "prod_deployment_urls_and_all_previews" && immutable)
-    )
-  )
-    return false;
-  let destination;
-  try {
-    destination = new URL(response.headers.get("location"));
-  } catch {
-    return false;
-  }
-  const params = destination.searchParams;
+// Share links admit a viewer through Deployment Protection. The project WAF
+// still evaluates the request. The retirement proof requires its explicit deny.
+export function rootAliasGrantsAllowed(alias, legacy) {
+  const grants = alias.protectionBypass ?? {};
   return (
-    destination.origin === "https://vercel.com" &&
-    !destination.username &&
-    !destination.password &&
-    !destination.hash &&
-    destination.pathname === "/sso-api" &&
-    params.size === 2 &&
-    params.get("url") === `https://${host}/api/health` &&
-    !!params.get("nonce")
+    typeof grants === "object" &&
+    !Array.isArray(grants) &&
+    Object.values(grants).every(
+      (g) => legacy && generated(alias.alias) && g?.scope === "shareable-link",
+    )
   );
 }
 
-export function vercelProvider(env, fetcher) {
+export function vercelProvider(
+  env,
+  fetcher,
+  pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+) {
   check(
     env.VERCEL_TEAM_ID === root.team &&
       env.VERCEL_ROOT_PROJECT_ID === root.project &&
@@ -231,24 +215,44 @@ export function vercelProvider(env, fetcher) {
     url.search = new URLSearchParams({ ...params, teamId: root.team });
     const { method = "GET", body, allowMissing = false } = options;
     let res;
-    try {
-      res = await fetcher(url, {
-        method,
-        redirect: "error",
-        cache: "no-store",
-        signal: AbortSignal.timeout(30_000),
-        headers: {
-          Authorization: `Bearer ${env.VERCEL_TOKEN}`,
-          "Content-Type": "application/json",
-        },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
-    } catch {
-      throw new ReleaseCheckError(
-        `Vercel ${method} transport failed. Reconcile writes by readback.`,
+    for (let attempt = 0; ; attempt++) {
+      try {
+        res = await fetcher(url, {
+          method,
+          redirect: "error",
+          cache: "no-store",
+          signal: AbortSignal.timeout(30_000),
+          headers: {
+            Authorization: `Bearer ${env.VERCEL_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+      } catch {
+        throw new ReleaseCheckError(
+          `Vercel ${method} transport failed. Reconcile writes by readback.`,
+        );
+      }
+      if (method !== "GET" || res.status !== 429 || attempt >= 2) break;
+      const retry = res.headers.get("retry-after");
+      const reset = Number(res.headers.get("x-ratelimit-reset")) * 1000;
+      const retryAt =
+        retry && /^\d+$/u.test(retry)
+          ? Date.now() + Number(retry) * 1000
+          : Date.parse(retry ?? "");
+      const wait = Math.max(
+        1000 * 2 ** attempt,
+        reset - Date.now(),
+        (retryAt || 0) - Date.now(),
       );
+      if (wait > 65_000) break;
+      await res.body?.cancel();
+      await pause(wait + Math.floor(Math.random() * 250));
     }
-    if (allowMissing && res.status === 404) return null;
+    if (allowMissing && res.status === 404) {
+      await res.body?.cancel();
+      return null;
+    }
     check(res.ok, `Vercel ${method} ${path} returned HTTP ${res.status}.`);
     if (method !== "GET") {
       await res.body?.cancel();
@@ -480,7 +484,7 @@ export function vercelProvider(env, fetcher) {
         a.projectId === root.project &&
         a.deploymentId === d.id &&
         !a.redirect &&
-        !Object.keys(a.protectionBypass ?? {}).length,
+        rootAliasGrantsAllowed(a, !d.meta?.organizationCutoverRelease),
       "Root alias ownership, redirect or bypass changed.",
     );
     if (microfrontendGroupId === null) {
@@ -676,6 +680,20 @@ export function vercelProvider(env, fetcher) {
       !authenticated || activeSlots.includes(slot),
       "Unverified root HTTP protection credential.",
     );
+    const target = await detail(host);
+    check(
+      target.id === id && target.target === "production",
+      "HTTP target moved before the probe.",
+    );
+    await verifyHostAlias(host, target);
+    return fetchHealth(host, path, {
+      ...headers,
+      ...(authenticated
+        ? { "x-vercel-protection-bypass": configured[slot] }
+        : {}),
+    });
+  }
+  async function fetchHealth(host, path, headers) {
     const origin = `https://${host}`;
     const url = new URL(path, origin);
     check(
@@ -685,12 +703,6 @@ export function vercelProvider(env, fetcher) {
         url.pathname === "/api/health",
       "Invalid root health probe URL.",
     );
-    const target = await detail(host);
-    check(
-      target.id === id && target.target === "production",
-      "HTTP target moved before the probe.",
-    );
-    await verifyHostAlias(host, target);
     try {
       return await fetcher(url, {
         method: "GET",
@@ -700,14 +712,28 @@ export function vercelProvider(env, fetcher) {
         headers: {
           "Cache-Control": "no-cache",
           ...headers,
-          ...(authenticated
-            ? { "x-vercel-protection-bypass": configured[slot] }
-            : {}),
         },
       });
     } catch {
       throw new ReleaseCheckError("Root HTTP evidence request failed.");
     }
+  }
+  // Public probes carry no credentials. Check the provider binding at both
+  // ends of the batch and verify each individual response in the caller.
+  async function publicPins(expectedId, verifyResponses) {
+    async function verifyApex() {
+      const current = await detail(root.apex);
+      check(
+        current.target === "production" && current.id === expectedId,
+        "Public apex changed during the pin checks.",
+      );
+      await verifyHostAlias(root.apex, current);
+    }
+    await verifyApex();
+    await verifyResponses(({ path = "/api/health", headers }) =>
+      fetchHealth(root.apex, path, headers),
+    );
+    await verifyApex();
   }
   // A project-verified redirect is tested without credentials, even when the
   // redirect domain has no deployment of its own.
@@ -740,6 +766,7 @@ export function vercelProvider(env, fetcher) {
       ...activeSlots.map((slot) => ({ authenticated: true, slot })),
     ],
     http,
+    publicPins,
     wwwRedirect,
   };
 }
