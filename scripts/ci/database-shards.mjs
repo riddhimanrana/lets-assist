@@ -3,14 +3,29 @@ import { resolve, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-// Greedy size balancing is deterministic and keeps each SQL file atomic.
-// Each shard owns a separate replayed database; tests never share a server.
+// In CI run 47609269021 these took 128s and 180s on the same runner.
+// Place them first so each gets a separate database, then balance by file size.
+const scaleTests = new Set(
+  [
+    "csf_automatic_application_scale.test.sql",
+    "csf_contact_collision_lookup_scale.test.sql",
+  ].map((name) =>
+    fileURLToPath(
+      new URL(`../../supabase/tests/database/${name}`, import.meta.url),
+    ),
+  ),
+);
+
 export function partitionDatabaseTests(files, count) {
   if (!Number.isInteger(count) || count < 1 || count > 16)
     throw new Error("Invalid database shard count");
   const groups = Array.from({ length: count }, () => ({ size: 0, files: [] }));
   for (const file of [...files].sort(
-    (a, b) => b.size - a.size || a.path.localeCompare(b.path),
+    (a, b) =>
+      Number(scaleTests.has(resolve(b.path))) -
+        Number(scaleTests.has(resolve(a.path))) ||
+      b.size - a.size ||
+      a.path.localeCompare(b.path),
   )) {
     const group = groups.reduce((best, next) =>
       next.size < best.size ? next : best,

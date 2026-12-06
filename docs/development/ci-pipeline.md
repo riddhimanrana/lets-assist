@@ -279,8 +279,9 @@ build and smoke path.
 ### Database sharding
 
 Each of two runners replays the complete schema and verifies the catalog before
-running its disjoint SQL test set. `scripts/ci/database-shards.mjs` assigns every
-SQL file exactly once using deterministic size balancing. Tests remain sequential
+running its disjoint SQL test set. `scripts/ci/database-shards.mjs` puts the two
+slow scale tests on separate runners and balances the remaining files by size.
+Every SQL file runs exactly once. Tests remain sequential
 inside each owned database, preserving concurrency tests and transaction fixtures.
 Only shard 1 runs the additional hours-concurrency, seeded worker and optional
 club maintenance suites. The aggregate gate requires both shards. Never parallelize
