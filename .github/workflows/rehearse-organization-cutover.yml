@@ -31,6 +31,8 @@ on:
     secrets:
       PRIVATE_SUBMODULE_SSH_KEY:
         required: true
+      CUTOVER_BRANCH_BUNDLE:
+        required: true
 
 permissions:
   contents: read
@@ -66,8 +68,13 @@ jobs:
       - name: Verify current Development release and confirmation
         env:
           CONFIRMATION: ${{ inputs.confirmation }}
+          BRANCH_BUNDLE_PRESENT: ${{ secrets.CUTOVER_BRANCH_BUNDLE != '' }}
         run: |
           set -euo pipefail
+          if ! [[ "${BRANCH_BUNDLE_PRESENT}" == true ]]; then
+            echo "::error::The protected platform-acceptance branch bundle is missing from this rehearsal."
+            exit 1
+          fi
           [[ "${CONFIRMATION}" == "rehearse-organization-cutover:${GITHUB_SHA}" ]]
           [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]]
           [[ "$(git ls-remote origin refs/heads/development | cut -f1)" == "${GITHUB_SHA}" ]]

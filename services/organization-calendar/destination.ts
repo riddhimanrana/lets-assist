@@ -1,5 +1,7 @@
 import "server-only";
 import { z } from "zod";
+import { getGoogleOAuthConnectionForBinding } from "@/lib/auth/google-oauth-connection-store";
+import { organizationCalendarGoogleBinding } from "@/services/calendar";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { googleCalendarEventUrl } from "@/lib/google-calendar-identifiers";
 import { verifyOwnedLegacyCalendar } from "@/services/personal-calendar/destination";
@@ -9,18 +11,76 @@ const destinationSchema = z.object({
     .enum(["provisioning", "ready", "unknown_outcome", "rejected"])
     .nullable(),
   calendar_id: z.string().nullable(),
+  owner_user_id: z.string().nullish(),
+  connection_id: z.string().nullish(),
   operation_id: z.string().uuid().nullable(),
   legacy_id: z.string().nullable(),
   should_create: z.boolean(),
 });
 
+type CalendarRequest = {
+  userId: string;
+  organizationId: string;
+  accessToken: string;
+  calendarName: string;
+};
+
+// A secondary calendar can expose its data owner even when the token cannot
+// read Calendar List. Use this proof only for the canonical destination held
+// by the same actor and the same active organization-purpose connection.
+async function confirmsRecordedOwner(
+  current: z.infer<typeof destinationSchema>,
+  options: CalendarRequest,
+  fetchImpl: typeof fetch,
+) {
+  const id = current.calendar_id;
+  if (
+    current.state !== "ready" ||
+    !id ||
+    !/^[a-z0-9]+@group\.calendar\.google\.com$/iu.test(id) ||
+    current.legacy_id !== id ||
+    current.owner_user_id !== options.userId ||
+    !current.connection_id
+  )
+    return false;
+  const bound = await getGoogleOAuthConnectionForBinding(
+    options.userId,
+    organizationCalendarGoogleBinding(options.organizationId),
+    { useServiceRole: true },
+  );
+  if (bound?.id !== current.connection_id || !bound.calendar_email)
+    return false;
+  const request = {
+    headers: { Authorization: `Bearer ${options.accessToken}` },
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  } as const;
+  const metadata = await fetchImpl(
+    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(id)}?fields=kind,id,dataOwner`,
+    request,
+  );
+  if (!metadata.ok) return false;
+  const calendar = await metadata.json();
+  if (
+    calendar?.kind !== "calendar#calendar" ||
+    calendar.id !== id ||
+    calendar.dataOwner !== bound.calendar_email
+  )
+    return false;
+  const identity = await fetchImpl(
+    "https://www.googleapis.com/oauth2/v2/userinfo",
+    request,
+  );
+  if (!identity.ok) return false;
+  const account = await identity.json();
+  return (
+    account?.verified_email === true && account.email === bound.calendar_email
+  );
+}
+
 export async function ensureDurableOrganizationCalendar(
-  options: {
-    userId: string;
-    organizationId: string;
-    accessToken: string;
-    calendarName: string;
-  },
+  options: CalendarRequest,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ calendarId: string; created: boolean } | null> {
   const admin = getAdminClient();
@@ -50,6 +110,18 @@ export async function ensureDurableOrganizationCalendar(
       return null;
     const existingId = current.calendar_id ?? current.legacy_id;
     if (existingId) {
+      if (await confirmsRecordedOwner(current, options, fetchImpl)) {
+        // Revalidate the held destination after the provider round trip. This
+        // proof permits reuse only: it cannot adopt or rebind a destination.
+        const latest = await claim();
+        return latest?.state === "ready" &&
+          latest.calendar_id === existingId &&
+          latest.legacy_id === existingId &&
+          latest.owner_user_id === options.userId &&
+          latest.connection_id === current.connection_id
+          ? { calendarId: existingId, created: false }
+          : null;
+      }
       const proof = await verifyOwnedLegacyCalendar(
         options.accessToken,
         existingId,

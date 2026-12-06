@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { boundQueries } from "./organization-cutover-branch.mjs";
 import { checked } from "./organization-cutover-fixtures.mjs";
 import {
@@ -78,10 +79,11 @@ async function providerClient(f, kind, binding, email) {
       method,
       headers: {
         Authorization: `Bearer ${access}`,
-        "Content-Type": "application/json",
+        ...(body && { "Content-Type": "application/json" }),
       },
       body: body && JSON.stringify(body),
       redirect: "error",
+      cache: "no-store",
       signal: AbortSignal.timeout(20000),
     });
     if (allowMissing && [404, 410].includes(response.status)) return null;
@@ -92,7 +94,13 @@ async function providerClient(f, kind, binding, email) {
       error.status = response.status;
       throw error;
     }
-    return response.status === 204 ? null : response.json();
+    if (method === "DELETE") return null;
+    const data = await response.json();
+    assert.ok(
+      data,
+      "Google returned an empty resource without an absence receipt.",
+    );
+    return data;
   }
   const identity = await request(
     "https://www.googleapis.com/oauth2/v2/userinfo",
@@ -207,21 +215,30 @@ export async function calendarIdentity(f, request, dest, allowMissing = false) {
   const url = `${calendar}/${encodeURIComponent(dest.id)}`;
   const current = await request(url, "GET", undefined, allowMissing);
   if (current) {
+    // Google sets dataOwner only for secondary calendars. This check uses
+    // the same app-created-calendar permission as the worker itself.
     assert.ok(
-      current.id === dest.id &&
-        current.summary === `Let's Assist — ${f.name} Volunteering`,
-      "Unexpected Calendar creation metadata.",
-    );
-    const ownership = await request(
-      `https://www.googleapis.com/calendar/v3/users/me/calendarList/${encodeURIComponent(dest.id)}`,
-    );
-    assert.ok(
-      ownership.id === dest.id &&
-        ownership.accessRole === "owner" &&
-        !ownership.primary,
+      current.kind === "calendar#calendar" &&
+        current.id === dest.id &&
+        current.summary === `Let's Assist — ${f.name} Volunteering` &&
+        current.dataOwner === testEmail(f.consentAccount),
+      "The Calendar does not match the recorded test destination and owner.",
     );
   }
   return current ? url : null;
+}
+
+export async function verifyGoogleRemoval(request, url, pause = delay) {
+  // A successful delete can precede the resource disappearing from reads.
+  for (const waitMs of [
+    0, 1000, 3000, 8000, 16000, 32000, 60000, 120000, 120000,
+  ]) {
+    if (waitMs) await pause(waitMs);
+    if ((await request(url, "GET", undefined, true)) === null) return;
+  }
+  throw new Error(
+    "Google still returns the run-owned resource after deletion.",
+  );
 }
 
 export async function cleanupGoogleConsent(f, email) {
@@ -255,7 +272,7 @@ export async function cleanupGoogleConsent(f, email) {
           `UPDATE ${table} SET calendar_deleting=true WHERE digest='${f.consent.digest}'`,
         );
         await request(url, "DELETE");
-        assert.equal(await request(url, "GET", undefined, true), null);
+        await verifyGoogleRemoval(request, url);
       }
     })(),
     (async () => {
@@ -272,14 +289,9 @@ export async function cleanupGoogleConsent(f, email) {
           current.sheet_id && current.sheet_deleting,
           "A prior Sheet create or delete requires reconciliation.",
         );
-        assert.equal(
-          await request(
-            `${drive}/${current.sheet_id}?fields=id`,
-            "GET",
-            undefined,
-            true,
-          ),
-          null,
+        await verifyGoogleRemoval(
+          request,
+          `${drive}/${current.sheet_id}?fields=id`,
         );
         return;
       }
@@ -289,10 +301,7 @@ export async function cleanupGoogleConsent(f, email) {
         `UPDATE ${table} SET sheet_id='${id}',sheet_deleting=true WHERE digest='${f.consent.digest}'`,
       );
       await request(`${drive}/${id}`, "DELETE");
-      assert.equal(
-        await request(`${drive}/${id}?fields=id`, "GET", undefined, true),
-        null,
-      );
+      await verifyGoogleRemoval(request, `${drive}/${id}?fields=id`);
     })(),
   ]);
   for (const result of results)

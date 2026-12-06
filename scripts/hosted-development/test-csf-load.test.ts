@@ -675,7 +675,29 @@ test("platform acceptance runs only platform checks on the exact served revision
   );
   expect(rehearsal.secrets).toEqual({
     PRIVATE_SUBMODULE_SSH_KEY: "${{ secrets.PRIVATE_SUBMODULE_SSH_KEY }}",
+    CUTOVER_BRANCH_BUNDLE: "${{ secrets.CUTOVER_BRANCH_BUNDLE }}",
   });
+  const child = parse(
+    readFileSync(
+      new URL(
+        "../../.github/workflows/rehearse-organization-cutover.yml",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  expect(child.on.workflow_call.secrets.CUTOVER_BRANCH_BUNDLE).toEqual({
+    required: true,
+  });
+  const preflight = child.jobs.rehearse.steps.find(
+    (step: { name?: string }) =>
+      step.name === "Verify current Development release and confirmation",
+  );
+  expect(preflight.env.BRANCH_BUNDLE_PRESENT).toBe(
+    "${{ secrets.CUTOVER_BRANCH_BUNDLE != '' }}",
+  );
+  expect(preflight.run).toContain('[[ "${BRANCH_BUNDLE_PRESENT}" == true ]]');
+
   expect(config.permissions).toEqual({ contents: "read" });
   const job = config.jobs["hosted-acceptance"];
   expect(config.concurrency).toBeUndefined();

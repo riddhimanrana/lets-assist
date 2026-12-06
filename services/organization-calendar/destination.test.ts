@@ -5,6 +5,8 @@ let row: {
   calendar_id: string | null;
   operation_id: string | null;
   legacy_id: string | null;
+  owner_user_id?: string;
+  connection_id?: string;
 };
 let proof: "owned" | "missing" | "unconfirmed";
 let failClaim: boolean;
@@ -35,7 +37,22 @@ const rpc = mock(async (name: string, args: Record<string, unknown>) => {
     };
   return { data: { ...row, should_create: create }, error: null };
 });
-const ownership = mock(async (_token: string, _id: string) => proof);
+const account = "owner@example.test";
+const connectionId = "11000000-0000-4000-8000-000000000001";
+const binding = mock(async () => ({
+  id: connectionId,
+  calendar_email: account,
+}));
+const connectionStore = {
+  ...(await import("@/lib/auth/google-oauth-connection-store")),
+};
+mock.module("@/lib/auth/google-oauth-connection-store", () => ({
+  ...connectionStore,
+  getGoogleOAuthConnectionForBinding: binding,
+}));
+const { verifyOwnedLegacyCalendar } =
+  await import("@/services/personal-calendar/destination");
+const ownership = mock<typeof verifyOwnedLegacyCalendar>(async () => proof);
 mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => ({ rpc }),
 }));
@@ -55,7 +72,9 @@ beforeEach(() => {
   failClaim = false;
   failFinish = false;
   rpc.mockClear();
-  ownership.mockClear();
+  ownership.mockReset().mockImplementation(async () => proof);
+  binding.mockClear();
+  binding.mockResolvedValue({ id: connectionId, calendar_email: account });
 });
 afterAll(() => mock.restore());
 test("reserves before provider creation and saves the calendar before success", async () => {
@@ -218,4 +237,150 @@ test("a confirmed rejected creation can retry after credentials are repaired", a
     ),
   ).toEqual({ calendarId: "repaired@example.test", created: true });
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+const recordedId = "0123abc@group.calendar.google.com";
+const calendar = {
+  id: recordedId,
+  kind: "calendar#calendar",
+  dataOwner: account,
+};
+const googleAccount = { email: account, verified_email: true };
+
+function recordedCalendar() {
+  row = {
+    ...row,
+    state: "ready",
+    calendar_id: recordedId,
+    legacy_id: recordedId,
+    owner_user_id: options.userId,
+    connection_id: connectionId,
+  };
+  proof = "unconfirmed";
+}
+
+function providerReads(metadata: unknown, identity: unknown) {
+  return mock(async (url: string | URL | Request, init?: RequestInit) => {
+    expect(init?.headers).toEqual({ Authorization: "Bearer fictional" });
+    expect(init?.cache).toBe("no-store");
+    expect(init?.redirect).toBe("error");
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    if (String(url) === "https://www.googleapis.com/oauth2/v2/userinfo") {
+      return Response.json(identity);
+    }
+    expect(new URL(String(url)).pathname).toBe(
+      "/calendar/v3/calendars/" + encodeURIComponent(recordedId),
+    );
+    return Response.json(metadata);
+  });
+}
+
+test("reuses a recorded secondary calendar when Calendar List cannot confirm ownership", async () => {
+  recordedCalendar();
+  ownership.mockImplementationOnce(verifyOwnedLegacyCalendar);
+  const confirmed = providerReads(calendar, googleAccount);
+  const reads = mock(
+    async (url: string | URL | Request, init?: RequestInit) => {
+      const request = new URL(String(url));
+      if (
+        request.pathname ===
+        "/calendar/v3/users/me/calendarList/" + encodeURIComponent(recordedId)
+      )
+        return new Response(null, { status: 401 });
+      if (
+        request.pathname.startsWith("/calendar/v3/calendars/") &&
+        !request.search
+      )
+        return Response.json(calendar);
+      return confirmed(url, init);
+    },
+  );
+  expect(
+    await ensureDurableOrganizationCalendar(
+      options,
+      reads as unknown as typeof fetch,
+    ),
+  ).toEqual({ calendarId: recordedId, created: false });
+  expect(binding).toHaveBeenCalledWith(
+    options.userId,
+    {
+      purpose: "organization_calendar",
+      organizationId: options.organizationId,
+      pluginKey: null,
+    },
+    { useServiceRole: true },
+  );
+  expect(reads).toHaveBeenCalledTimes(2);
+  expect(ownership).not.toHaveBeenCalled();
+  expect(confirmed).toHaveBeenCalledTimes(2);
+  expect(rpc.mock.calls.at(-1)?.[1]).toEqual({
+    p_actor: options.userId,
+    p_organization: options.organizationId,
+  });
+});
+
+test.each([
+  [{ ...calendar, id: "other@group.calendar.google.com" }, googleAccount],
+  [{ ...calendar, dataOwner: "other@example.test" }, googleAccount],
+  [{ ...calendar, kind: "calendar#calendarListEntry" }, googleAccount],
+  [{ ...calendar, dataOwner: undefined }, googleAccount],
+  [calendar, { ...googleAccount, email: "other@example.test" }],
+  [calendar, { ...googleAccount, verified_email: false }],
+])(
+  "ambiguous Calendar metadata or token identity preserves the existing destination",
+  async (metadata, identity) => {
+    recordedCalendar();
+    const reads = providerReads(metadata, identity);
+    expect(
+      await ensureDurableOrganizationCalendar(
+        options,
+        reads as unknown as typeof fetch,
+      ),
+    ).toBeNull();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  },
+);
+
+test("a changed connection or an unadopted legacy ID cannot use recorded owner proof", async () => {
+  recordedCalendar();
+  const reads = providerReads(calendar, googleAccount);
+  binding.mockResolvedValue({ id: "reconnected", calendar_email: account });
+  expect(
+    await ensureDurableOrganizationCalendar(
+      options,
+      reads as unknown as typeof fetch,
+    ),
+  ).toBeNull();
+  expect(rpc).toHaveBeenCalledTimes(1);
+  row = { ...row, calendar_id: null, state: null, legacy_id: recordedId };
+  binding.mockClear();
+  expect(
+    await ensureDurableOrganizationCalendar(
+      options,
+      reads as unknown as typeof fetch,
+    ),
+  ).toBeNull();
+  expect(binding).not.toHaveBeenCalled();
+  expect(reads).not.toHaveBeenCalled();
+});
+
+test("changing the canonical owner during Google readback prevents reuse", async () => {
+  recordedCalendar();
+  const reads = providerReads(calendar, googleAccount);
+  const changed = async (url: string | URL | Request, init?: RequestInit) => {
+    const response = await reads(url, init);
+    row.owner_user_id = "other";
+    return response;
+  };
+  expect(
+    await ensureDurableOrganizationCalendar(
+      options,
+      changed as unknown as typeof fetch,
+    ),
+  ).toBeNull();
+  expect(rpc.mock.calls).toHaveLength(2);
+  expect(rpc.mock.calls[1][1]).toEqual({
+    p_actor: options.userId,
+    p_organization: options.organizationId,
+  });
 });

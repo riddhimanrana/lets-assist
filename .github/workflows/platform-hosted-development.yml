@@ -34,6 +34,7 @@ jobs:
       branch_ref: ${{ inputs.branch_ref }}
     secrets:
       PRIVATE_SUBMODULE_SSH_KEY: ${{ secrets.PRIVATE_SUBMODULE_SSH_KEY }}
+      CUTOVER_BRANCH_BUNDLE: ${{ secrets.CUTOVER_BRANCH_BUNDLE }}
 
   release-selection:
     if: github.ref == 'refs/heads/development' && (github.event_name != 'workflow_dispatch' || inputs.confirmation != format('rehearse-organization-cutover:{0}', github.sha))
