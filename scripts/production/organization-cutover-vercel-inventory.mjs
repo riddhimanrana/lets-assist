@@ -273,14 +273,24 @@ export async function inventory(api, config, publicId, allowOpen) {
       "Legacy hostname changed owner or environment before retirement.",
     );
   });
-  const deployments = legacy.map((d) => ({ id: d.id, createdAt: d.createdAt }));
+  const deployments = legacy.map(({ id, url, createdAt }) => ({
+    id,
+    url,
+    createdAt,
+  }));
+  const ssoType = project.ssoProtection?.deploymentType ?? null;
+  const access = api.proofAccess();
   return {
     held: held[0],
     origins,
     deployments,
+    ssoType,
+    access,
     fingerprint: digest({
       origins,
       deployments,
+      ssoType,
+      access,
       held: held[0].id,
       boundary: project.skewProtectionBoundaryAt ?? null,
       maxAge: project.skewProtectionMaxAge ?? null,

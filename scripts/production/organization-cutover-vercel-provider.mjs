@@ -27,6 +27,39 @@ function safeHost(host) {
   return generated(host) || [root.apex, root.www, root.dev].includes(host);
 }
 
+// On protected generated domains the edge can redirect an anonymous request
+// to Vercel SSO before applying WAF. Never follow or retain the nonce.
+export function isAnonymousSsoChallenge(response, host, ssoType, immutable) {
+  if (
+    response.status !== 302 ||
+    !response.headers.get("x-vercel-id") ||
+    !generated(host) ||
+    !(
+      ssoType === "all" ||
+      ssoType === "all_except_custom_domains" ||
+      (ssoType === "prod_deployment_urls_and_all_previews" && immutable)
+    )
+  )
+    return false;
+  let destination;
+  try {
+    destination = new URL(response.headers.get("location"));
+  } catch {
+    return false;
+  }
+  const params = destination.searchParams;
+  return (
+    destination.origin === "https://vercel.com" &&
+    !destination.username &&
+    !destination.password &&
+    !destination.hash &&
+    destination.pathname === "/sso-api" &&
+    params.size === 2 &&
+    params.get("url") === `https://${host}/api/health` &&
+    !!params.get("nonce")
+  );
+}
+
 export function vercelProvider(env, fetcher) {
   check(
     env.VERCEL_TEAM_ID === root.team &&

@@ -4,6 +4,7 @@ import {
   check,
   deploymentId,
   generated,
+  isAnonymousSsoChallenge,
   mapBatches,
   root,
   vercelProvider,
@@ -422,18 +423,35 @@ export function createOrganizationHosting(
       beforeWrite,
       authorize,
     );
-    await mapBatches(inv.origins, async ([host, id]) => {
-      for (const access of api.proofAccess()) {
-        const res = await api.http(host, id, access);
-        await res.body?.cancel();
-        check(
-          res.status === 403 &&
+    const immutable = new Set(inv.deployments.map((d) => d.url));
+    const anonymousChallenges = await mapBatches(
+      inv.origins,
+      async ([host, id]) => {
+        let challenged = false;
+        for (const access of inv.access) {
+          const res = await api.http(host, id, access);
+          await res.body?.cancel();
+          if (
+            res.status === 403 &&
             res.headers.get("x-vercel-mitigated") === "deny" &&
-            !!res.headers.get("x-vercel-id"),
-          `The active WAF deny is not observable on ${host} for all required access paths.`,
-        );
-      }
-    });
+            res.headers.get("x-vercel-id")
+          )
+            continue;
+          check(
+            !access.authenticated &&
+              isAnonymousSsoChallenge(
+                res,
+                host,
+                inv.ssoType,
+                immutable.has(host),
+              ),
+            `The active WAF deny is not observable on ${host} for all required access paths.`,
+          );
+          challenged = true;
+        }
+        return challenged;
+      },
+    );
     // Test each retired legacy ID on the public entry point under each of the
     // provider's pin transports. All must resolve to the currently served app.
     await mapBatches(inv.deployments, async ({ id }) => {
@@ -490,6 +508,7 @@ export function createOrganizationHosting(
       servingId: after.d.id,
       aliasUpdatedAt: after.aliasUpdatedAt,
       hosts: inv.origins.length,
+      anonymousSsoChallenges: anonymousChallenges.filter(Boolean).length,
       identity,
       ruleId: policy.id,
       firewallVersion: policy.version,

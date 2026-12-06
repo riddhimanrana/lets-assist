@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createOrganizationHosting } from "./organization-cutover-vercel.mjs";
-import { root } from "./organization-cutover-vercel-provider.mjs";
+import {
+  root,
+  isAnonymousSsoChallenge,
+} from "./organization-cutover-vercel-provider.mjs";
 
 const date = Date.UTC(2026, 11, 5, 18);
 const config = {
@@ -167,6 +170,16 @@ function fixture(extraBypass) {
             g.conditions[0].value.includes(u.hostname),
           ),
       );
+      if (
+        blocked &&
+        state.ssoChallenge &&
+        (!bypass || state.challengeAuthenticated)
+      ) {
+        const location = new URL("https://vercel.com/sso-api");
+        location.searchParams.set("url", u.href);
+        location.searchParams.set("nonce", "fixture");
+        return response({}, 302, { location: location.href });
+      }
       if (blocked && !(state.leakBypass && bypass))
         return response({}, 403, { "x-vercel-mitigated": "deny" });
       if (
@@ -633,4 +646,66 @@ test("host prerequisites are read-only and reject a disabled firewall or an unfi
   state.active.firewallEnabled = false;
   await assert.rejects(hosting().preflight(), /WAF/);
   assert.deepEqual(state.writes, []);
+});
+
+test("verified anonymous SSO can precede WAF but all authorized principals must observe WAF denial", async () => {
+  const f = fixture("second-fixture");
+  f.state.project.protectionBypass["second-fixture"] = {
+    scope: "automation-bypass",
+  };
+  f.state.project.ssoProtection = {
+    deploymentType: "all_except_custom_domains",
+  };
+  f.state.ssoChallenge = true;
+  const held = await f.hold();
+  const proof = await f.api.retire(held);
+  assert.equal(proof.anonymousSsoChallenges, proof.hosts);
+  f.state.challengeAuthenticated = true;
+  await assert.rejects(f.api.verifyRetired(held, proof), /active WAF deny/);
+});
+
+test("SSO proof binds the provider, source host, exact path, project protection mode and challenge shape", () => {
+  const host = "legacy-fixture.vercel.app";
+  const base = `https://vercel.com/sso-api?url=${encodeURIComponent("https://" + host + "/api/health")}&nonce=fixture`;
+  const verify = (
+    location,
+    mode = "all_except_custom_domains",
+    immutable = true,
+    headers = {},
+    status = 302,
+  ) =>
+    isAnonymousSsoChallenge(
+      response({}, status, { location, ...headers }),
+      host,
+      mode,
+      immutable,
+    );
+  assert.equal(verify(base), true);
+  assert.equal(
+    verify(base, "prod_deployment_urls_and_all_previews", true),
+    true,
+  );
+  for (const url of [
+    base.replace("vercel.com", "observer.example"),
+    base.replace("vercel.com", "user@vercel.com"),
+    base.replace("https:", "http:"),
+    base.replace("vercel.com", "vercel.com:444"),
+    base.replace("/sso-api?", "/login?"),
+    base.replace(host, "another-fixture.vercel.app"),
+    base.replace("health", "other"),
+    base.replace("nonce=fixture", "nonce="),
+    base.replace("url=", "return="),
+    base + "&url=duplicate",
+    base + "#extra",
+    "/relative",
+  ])
+    assert.equal(verify(url), false);
+  assert.equal(verify(base, null), false);
+  assert.equal(verify(base, "preview"), false);
+  assert.equal(
+    verify(base, "prod_deployment_urls_and_all_previews", false),
+    false,
+  );
+  assert.equal(verify(base, "all", true, { "x-vercel-id": "" }), false);
+  assert.equal(verify(base, "all", true, {}, 307), false);
 });
