@@ -207,18 +207,14 @@ export async function calendarIdentity(f, request, dest, allowMissing = false) {
   const url = `${calendar}/${encodeURIComponent(dest.id)}`;
   const current = await request(url, "GET", undefined, allowMissing);
   if (current) {
+    // Google sets dataOwner only for secondary calendars. This check uses
+    // the same app-created-calendar permission as the worker itself.
     assert.ok(
-      current.id === dest.id &&
-        current.summary === `Let's Assist — ${f.name} Volunteering`,
-      "Unexpected Calendar creation metadata.",
-    );
-    const ownership = await request(
-      `https://www.googleapis.com/calendar/v3/users/me/calendarList/${encodeURIComponent(dest.id)}`,
-    );
-    assert.ok(
-      ownership.id === dest.id &&
-        ownership.accessRole === "owner" &&
-        !ownership.primary,
+      current.kind === "calendar#calendar" &&
+        current.id === dest.id &&
+        current.summary === `Let's Assist — ${f.name} Volunteering` &&
+        current.dataOwner === testEmail(f.consentAccount),
+      "The Calendar does not match the recorded test destination and owner.",
     );
   }
   return current ? url : null;

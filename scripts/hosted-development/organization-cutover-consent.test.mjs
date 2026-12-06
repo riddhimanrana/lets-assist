@@ -143,34 +143,44 @@ test("calendar deletion requires its exact created destination, unchanged title 
   const id = "123abcd@group.calendar.google.com",
     dest = { state: "ready", owner: lease, id, previous: null };
   const summary = `Let's Assist — ${f.name} Volunteering`;
-  let calls = 0;
-  const read = async (url) => {
-    calls++;
-    return url.includes("calendarList")
-      ? { id, accessRole: "owner" }
-      : { id, summary };
+  const fixture = { ...f, consentAccount: account };
+  const calendar = {
+    kind: "calendar#calendar",
+    id,
+    summary,
+    dataOwner: account,
   };
-  assert.match(await calendarIdentity(f, read, dest), /123abcd/);
+  const calls = [];
+  const read = async (url) => {
+    calls.push(url);
+    return calendar;
+  };
+  const url = await calendarIdentity(fixture, read, dest);
+  assert.equal(
+    url,
+    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(id)}`,
+  );
   for (const changed of [
     { state: "unknown_outcome" },
     { previous: id },
     { owner: "other" },
     { id: "primary" },
   ])
-    await assert.rejects(calendarIdentity(f, read, { ...dest, ...changed }));
-  assert.equal(calls, 2);
-  for (const change of [
-    { accessRole: "reader" },
-    { primary: true },
+    await assert.rejects(
+      calendarIdentity(fixture, read, { ...dest, ...changed }),
+    );
+  assert.deepEqual(calls, [url]);
+  for (const changed of [
+    { dataOwner: "another@example.test" },
+    { dataOwner: undefined },
+    { kind: "calendar#calendarListEntry" },
+    { summary: "Renamed" },
     { id: "other" },
   ])
     await assert.rejects(
       calendarIdentity(
-        f,
-        async (url) =>
-          url.includes("calendarList")
-            ? { id, accessRole: "owner", ...change }
-            : { id, summary },
+        fixture,
+        async () => ({ ...calendar, ...changed }),
         dest,
       ),
     );
