@@ -31,7 +31,7 @@ import {
   verifyLeaseForCleanup,
   verifyRunIdentity,
 } from "./organization-cutover-owner.mjs";
-import { verifyWorker } from "./organization-cutover-google.mjs";
+import { verifyWorker } from "./organization-cutover-consent-provider.mjs";
 
 const sha = "a".repeat(40);
 const name = `org-cutover-${sha.slice(0, 12)}-abcd4321abcd4321`;

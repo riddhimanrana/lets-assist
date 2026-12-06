@@ -50,6 +50,15 @@ For comparison, export the identity-to-MD5 map from [the repository inventory qu
 
 Before a Production dispatch, rehearse the entire sequence on hosted Development. Hold a first-generation action between its two requests and an invite delivery between send and receipt. Verify both settle once before database fencing. Trace a stale client and an old deployment URL through the admission cutoff. Exercise ordinary sign-in, one file upload, attendance and opted-in calendar/Sheets sync during the hold. Collect a scoped refusal and successful retry through the UI, including a saved staff invitation. A failure in any of these checks keeps the narrow Production release closed. The existing [maintenance cutover](production-cutover-runbook.md) remains the approved alternative when its full writer hold can be established.
 
+## Hosted Development rehearsal
+
+Use a clean checkout of the merged Development commit with its exact private gitlink. The owner runs on the release workstation. GitHub runs the candidate and predecessor applications against one disposable, schema-only Supabase branch.
+
+1. Run `node scripts/hosted-development/organization-cutover-owner.mjs provision <new-private-directory> <development-sha>`. The owner records the provider's branch ID and project ref, and checks that the branch contains no users or uploaded files.
+2. Set the protected `platform-acceptance` variable `CUTOVER_GOOGLE_TEST_EMAIL` to the approved test account. Use that same value locally. Run `bun --conditions=react-server scripts/hosted-development/organization-cutover-consent.mjs prepare <private-directory> <oauth-env-file>`. Sign in to the local candidate as the fictional organizer. In the organization's integration settings, connect Calendar and Sheets using the selected Google account. The app stores both grants in the disposable branch.
+3. After both connections are verified, set the protected `CUTOVER_BRANCH_BUNDLE` secret from the owner's `branch.json` using standard input. Dispatch **Platform hosted Development acceptance** on `development` with `confirmation=rehearse-organization-cutover:<development-sha>` and the issued `branch_id` and `branch_ref`. The final **Verify hosted organization cutover** job covers the database transition, attendance, enrollment and live Google sync. The branch fixture holds the only test records used by these workers.
+4. When the run finishes, use the consent command's `cleanup` operation with the same directory and OAuth configuration. Then run `node scripts/hosted-development/organization-cutover-owner.mjs cleanup-after-run <private-directory> <run-id>`. Verify provider removal and remove the transient Actions secret. If dispatch failed before GitHub created a run, use the owner's `cleanup` operation after Google cleanup.
+
 ## Running the scoped controller
 
 1. Run the organization cutover rehearsal from the merged `development` commit. Record its Actions run ID and the accepted commit. That run uses an isolated hosted branch to exercise 740 → 741. The persistent Development database may already be on 741.

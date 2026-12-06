@@ -126,8 +126,7 @@ jobs:
           BRANCH_REF: ${{ inputs.branch_ref }}
           CUTOVER_BRANCH_BUNDLE: ${{ secrets.CUTOVER_BRANCH_BUNDLE }}
           CUTOVER_GOOGLE_TEST_EMAIL: ${{ vars.CUTOVER_GOOGLE_TEST_EMAIL }}
-          CUTOVER_GOOGLE_ACCESS_TOKEN: ${{ secrets.CUTOVER_GOOGLE_ACCESS_TOKEN }}
-        run: bun scripts/hosted-development/organization-cutover-rehearsal.mjs
+        run: bun --conditions=react-server scripts/hosted-development/organization-cutover-rehearsal.mjs
 
       - name: Recheck the Development head
         run: |

@@ -16,13 +16,17 @@ import {
   candidateOrigin,
   legacyOrigin,
   startApp,
+  verifyLegacyClosed,
 } from "./organization-cutover-http.mjs";
 import {
   createFixtures,
   verifyGuard,
   verifyInactive,
 } from "./organization-cutover-fixtures.mjs";
-import { withGoogleFixtures } from "./organization-cutover-google.mjs";
+import {
+  readPreparedConsent,
+  withProductConsent,
+} from "./organization-cutover-consent.mjs";
 import {
   guardedTraffic,
   legacyDrain,
@@ -57,9 +61,9 @@ function report(status, label) {
   if (env.GITHUB_STEP_SUMMARY)
     appendFileSync(env.GITHUB_STEP_SUMMARY, `- ${status} — ${label}\n`);
 }
-async function scenario(resource, branch) {
+async function scenario(resource, branch, prepared) {
   stage("hosted 740 baseline");
-  ensureBaseline(branch.databaseUrl, cwd);
+  if (!prepared) ensureBaseline(branch.databaseUrl, cwd);
   const releaseId = createHash("sha256")
     .update(
       JSON.stringify([
@@ -84,7 +88,7 @@ async function scenario(resource, branch) {
     "Exact 740 baseline on the provider-owned disposable branch",
   );
   stage("fictional organization and attendance fixtures");
-  const f = await createFixtures(branch);
+  const f = prepared?.fixture ?? (await createFixtures(branch));
   process.env.CSF_LOCAL_TEST_PASSWORD = f.coordinator.password;
   const relay = await branchRelay(branch.url);
   const config = {
@@ -92,12 +96,11 @@ async function scenario(resource, branch) {
     relay,
     ref: resource.project_ref,
     cron: randomBytes(32).toString("hex"),
-    encryption: randomBytes(32).toString("hex"),
+    encryption: prepared?.encryption ?? randomBytes(32).toString("hex"),
   };
   process.env.ENCRYPTION_KEY = config.encryption;
   let browser, legacy, candidate;
-  const missingGoogle = [];
-  let googleFailure = false;
+  let googleVerified = false;
   try {
     stage("runner-owned applications");
     browser = await chromium.launch();
@@ -107,15 +110,7 @@ async function scenario(resource, branch) {
     await legacyDrain(browser, f, relay);
     await legacy.close();
     legacy = null;
-    assert.ok(
-      await fetch(legacyOrigin + "/login", {
-        signal: AbortSignal.timeout(3000),
-      }).then(
-        () => false,
-        (error) => (error.cause?.code ?? error.code) === "ECONNREFUSED",
-      ),
-      "Legacy application is still reachable.",
-    );
+    await verifyLegacyClosed();
     report(
       "Passed",
       "Legacy membership and SMTP settlement across the admission cutoff on runner HTTP. The isolated Mailpit inbox accepted one message.",
@@ -136,24 +131,17 @@ async function scenario(resource, branch) {
       "Exact 741 ledger and catalog with the same scoped database hold",
     );
     stage("opted-in Sheets and Calendar");
-    for (const key of [
-      "CUTOVER_GOOGLE_TEST_EMAIL",
-      "CUTOVER_GOOGLE_ACCESS_TOKEN",
-    ])
-      if (!env[key]) missingGoogle.push(key);
-    if (missingGoogle.length) {
+    if (!prepared || !env.CUTOVER_GOOGLE_TEST_EMAIL) {
       report(
         "Unverified",
-        `Missing Google settings: ${missingGoogle.join(", ")}`,
-      );
-      console.error(
-        `Unavailable Google fixture settings: ${missingGoogle.join(", ")}.`,
+        "The fixture needs both Google connections through organization settings.",
       );
     } else {
       try {
-        await withGoogleFixtures(env, f, (verify) =>
+        await withProductConsent(env, f, (verify) =>
           verify(candidateOrigin, config.cron),
         );
+        googleVerified = true;
         report(
           "Passed",
           "Opted-in app workers, hosted DB receipts, live test-account Sheets and Calendar readbacks and cleanup",
@@ -163,7 +151,6 @@ async function scenario(resource, branch) {
           "Failed",
           "Opted-in Google fixtures, worker results, provider readback or cleanup",
         );
-        googleFailure = true;
         console.error(
           "Live Google fixture, worker, readback or cleanup failed.",
         );
@@ -183,7 +170,7 @@ async function scenario(resource, branch) {
       "Passed",
       "Reopened UI invitation, duplicate retry and cancellation race, saved staff link redemption and inactive admin refusal",
     );
-    if (missingGoogle.length || googleFailure) {
+    if (!googleVerified) {
       stage("unverified Google worker evidence");
       throw new Error("Google verification incomplete.");
     }
@@ -212,12 +199,11 @@ try {
     "ff669c9635d51035af35a3627765a90ce704fef3",
     "HEAD",
   );
-  const { branch, resource } = verifyLease(
-    env,
-    JSON.parse(env.CUTOVER_BRANCH_BUNDLE),
-  );
+  const bundle = JSON.parse(env.CUTOVER_BRANCH_BUNDLE);
   delete env.CUTOVER_BRANCH_BUNDLE;
-  await scenario(resource, branch);
+  const { branch, resource } = verifyLease(env, bundle);
+  const prepared = await readPreparedConsent(bundle, branch);
+  await scenario(resource, branch, prepared);
   stage("final source and evidence");
   assertSource(cwd, env.GITHUB_SHA);
   appendFileSync(env.GITHUB_OUTPUT, `verified_sha=${env.GITHUB_SHA}\n`);

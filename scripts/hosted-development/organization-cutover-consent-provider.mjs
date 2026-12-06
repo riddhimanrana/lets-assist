@@ -2,13 +2,26 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { boundQueries } from "./organization-cutover-branch.mjs";
 import { checked } from "./organization-cutover-fixtures.mjs";
-import { verifyWorker } from "./organization-cutover-google.mjs";
 import {
   checkBinding,
   testEmail,
   readProductBindings,
   uuid,
 } from "./organization-cutover-consent-state.mjs";
+
+export function verifyWorker(body, organizationId) {
+  if (
+    body.processed !== 1 ||
+    body.deferredOrganizations !== 0 ||
+    body.discoveryIncomplete ||
+    body.results?.length !== 1 ||
+    body.results[0]?.organizationId !== organizationId ||
+    body.results[0].success !== true
+  )
+    throw new Error(
+      "Worker did not successfully process exactly the opted-in organization.",
+    );
+}
 
 const sheets = "https://sheets.googleapis.com/v4/spreadsheets";
 const drive = "https://www.googleapis.com/drive/v3/files";
