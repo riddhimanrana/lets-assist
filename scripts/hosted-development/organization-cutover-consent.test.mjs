@@ -14,6 +14,8 @@ import {
   checkedSheet,
   calendarIdentity,
   verifyGoogleRemoval,
+  removeGoogleFixtureResource,
+  withGoogleCleanup,
 } from "./organization-cutover-consent-provider.mjs";
 
 const oauth = {
@@ -56,6 +58,91 @@ test("cleanup waits for a fresh absence receipt without sending another delete",
     }, url),
     /access denied/,
   );
+});
+test("a recorded deletion resumes with fresh reads only, including visibility beyond six minutes", async () => {
+  const url = "https://www.googleapis.com/calendar/v3/calendars/test";
+  let waited = 0;
+  const methods = [];
+  await removeGoogleFixtureResource({
+    url,
+    readUrl: url + "?fields=id",
+    claim: () => false,
+    request: async (target, method, _body, allowMissing) => {
+      methods.push(method);
+      assert.equal(target, url + "?fields=id");
+      assert.equal(allowMissing, true);
+      return waited > 8 * 60_000 ? null : { id: "test" };
+    },
+    pause: async (ms) => {
+      waited += ms;
+    },
+  });
+  assert.ok(methods.length > 1 && methods.every((method) => method === "GET"));
+});
+test("an uncertain delete is verified without replay, and a rejected request releases its claim", async () => {
+  const url = "https://www.googleapis.com/drive/v3/files/test";
+  let deletes = 0,
+    claimed = false;
+  const opts = {
+    url,
+    readUrl: url + "?fields=id",
+    claim: () => {
+      const wasClaimed = claimed;
+      claimed = true;
+      return !wasClaimed;
+    },
+    release: () => {
+      claimed = false;
+    },
+    pause: async () => {},
+  };
+  const denied = Object.assign(new Error("private error"), { status: 403 });
+  await assert.rejects(
+    removeGoogleFixtureResource({
+      ...opts,
+      request: async () => {
+        throw denied;
+      },
+    }),
+    { status: 403 },
+  );
+  assert.equal(claimed, false);
+  const request = async (target, method) => {
+    if (method === "DELETE") {
+      deletes++;
+      assert.equal(target, url);
+      throw new Error("lost response");
+    }
+    assert.equal(target, opts.readUrl);
+    return null;
+  };
+  await removeGoogleFixtureResource({ ...opts, request });
+  await removeGoogleFixtureResource({ ...opts, request });
+  assert.equal(claimed, true);
+  assert.equal(deletes, 1);
+});
+test("worker readback and cleanup errors are preserved separately", async () => {
+  const errors = [new Error("readback failed"), new Error("cleanup failed")];
+  const labels = [];
+  await assert.rejects(
+    withGoogleCleanup(
+      async () => {
+        throw errors[0];
+      },
+      async () => {
+        throw errors[1];
+      },
+      (status, label) => labels.push([status, label]),
+    ),
+    (e) =>
+      e instanceof AggregateError &&
+      e.errors[0] === errors[0] &&
+      e.errors[1] === errors[1],
+  );
+  assert.deepEqual(labels, [
+    ["Failed", "Google fixture setup and sync verification"],
+    ["Failed", "Google fixture cleanup"],
+  ]);
 });
 const file = {
   id: "sample_owned_sheet",
@@ -199,7 +286,7 @@ test("calendar deletion requires its exact created destination, unchanged title 
     await assert.rejects(
       calendarIdentity(fixture, read, { ...dest, ...changed }),
     );
-  assert.deepEqual(calls, [url]);
+  assert.deepEqual(calls, [url + "?fields=kind,id,summary,dataOwner"]);
   for (const changed of [
     { dataOwner: "another@example.test" },
     { dataOwner: undefined },
@@ -235,12 +322,34 @@ test("worker receipts and matching contents on both new Google targets are requi
       };
     },
   };
+  const eventId = "la0001234";
+  let eventRecord = { event_id: eventId };
+  const projectId = "22222222-2222-4333-abcd-999999999999";
   const fixture = {
     ...f,
+    projectId,
     organizationId: lease,
     admin: {
-      from() {
-        return builder;
+      from(table) {
+        if (table !== "organization_calendar_events") return builder;
+        return {
+          select(columns) {
+            assert.equal(columns, "event_id");
+            return this;
+          },
+          match(conditions) {
+            assert.deepEqual(conditions, {
+              organization_id: lease,
+              source_kind: "project_schedule",
+              source_id: projectId,
+              occurrence_key: "oneTime",
+            });
+            return this;
+          },
+          async single() {
+            return { data: eventRecord };
+          },
+        };
       },
     },
   };
@@ -253,7 +362,13 @@ test("worker receipts and matching contents on both new Google targets are requi
     cron: "synthetic",
     tab: "Sheet1",
     sheetApi: async () => ({ values: [[title]] }),
-    calApi: async () => ({ items: [{ status: "confirmed", summary: title }] }),
+    calApi: async (target) => {
+      assert.equal(
+        target,
+        url + "/events/" + eventId + "?fields=id,status,summary",
+      );
+      return { id: eventId, status: "confirmed", summary: title };
+    },
   };
   const response = async (url, options) => {
     calls.push(url);
@@ -265,7 +380,17 @@ test("worker receipts and matching contents on both new Google targets are requi
       results: [{ organizationId: lease, success: true }],
     });
   };
-  await verifyProductWorkerWrites(run, response);
+  const receipts = [];
+  await verifyProductWorkerWrites(
+    { ...run, report: (status, label) => receipts.push([status, label]) },
+    response,
+  );
+  assert.deepEqual(receipts.sort(), [
+    ["Passed", "Calendar worker and database receipt"],
+    ["Passed", "Fictional event read back from Google Calendar"],
+    ["Passed", "Fictional project row read back from Google Sheets"],
+    ["Passed", "Sheets worker and database receipt"],
+  ]);
   assert.equal(calls.length, 2);
   await assert.rejects(
     verifyProductWorkerWrites(
@@ -278,12 +403,65 @@ test("worker receipts and matching contents on both new Google targets are requi
       {
         ...run,
         calApi: async () => ({
-          items: [{ summary: title, status: "cancelled" }],
+          id: eventId,
+          summary: title,
+          status: "cancelled",
         }),
       },
       response,
     ),
   );
+  for (const change of [
+    { id: "different-id" },
+    { summary: "different project" },
+  ]) {
+    await assert.rejects(
+      verifyProductWorkerWrites(
+        {
+          ...run,
+          calApi: async () => ({
+            id: eventId,
+            status: "confirmed",
+            summary: title,
+            ...change,
+          }),
+        },
+        response,
+      ),
+    );
+  }
+  const failed = [];
+  const providersDenied = {
+    ...run,
+    report: (status, label) => failed.push([status, label]),
+    sheetApi: async () => {
+      throw Object.assign(new Error("never log private rows"), { status: 401 });
+    },
+    calApi: async () => {
+      throw Object.assign(new Error("never log OAuth secrets"), {
+        status: 403,
+      });
+    },
+  };
+  await assert.rejects(verifyProductWorkerWrites(providersDenied, response));
+  assert.deepEqual(failed.filter(([status]) => status === "Failed").sort(), [
+    ["Failed", "Fictional event read back from Google Calendar (HTTP 403)"],
+    ["Failed", "Fictional project row read back from Google Sheets (HTTP 401)"],
+  ]);
+  eventRecord = null;
+  let unexpectedRead = false;
+  await assert.rejects(
+    verifyProductWorkerWrites(
+      {
+        ...run,
+        calApi: async () => {
+          unexpectedRead = true;
+        },
+      },
+      response,
+    ),
+  );
+  assert.equal(unexpectedRead, false);
   await assert.rejects(
     verifyProductWorkerWrites(run, async () =>
       Response.json({ processed: 0, results: [] }),

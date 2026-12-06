@@ -139,8 +139,14 @@ async function scenario(resource, branch, prepared) {
       );
     } else {
       try {
-        await withProductConsent(env, f, (verify) =>
-          verify(candidateOrigin, config.cron),
+        await withProductConsent(
+          env,
+          f,
+          (verify) => verify(candidateOrigin, config.cron),
+          (status, label) => {
+            report(status, label);
+            console.info(`${status} — ${label}`);
+          },
         );
         googleVerified = true;
         report(
