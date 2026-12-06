@@ -3,6 +3,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { applicationRequestWritesOpenQuery } from "./request-write-fence.mjs";
+import {
+  classifierFile,
+  classifierReceipt,
+} from "./hours-classifier-catalog.mjs";
 import { acceptedCatalogQuery } from "./app-release-catalog.mjs";
 import { verifyLocalValidationEnvelope } from "./local-validation-evidence.mjs";
 
@@ -533,6 +537,13 @@ export async function verifySchema(
     throw new ReleaseCheckError(
       "Production staff preference RPC is incompatible.",
     );
+  if (versions.at(-1) === classifierFile.slice(0, 14)) {
+    const receipt = await query(`SELECT ${classifierReceipt} AS valid;`, true);
+    if (receipt?.length !== 1 || receipt[0].valid !== true)
+      throw new ReleaseCheckError(
+        "The reviewed Production classifier migration receipt is missing.",
+      );
+  }
   const writePosture = await query(applicationRequestWritesOpenQuery);
   if (writePosture?.length !== 1 || writePosture[0].valid !== true)
     throw new ReleaseCheckError(

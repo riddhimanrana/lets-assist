@@ -62,6 +62,13 @@ Other workers count their own decisions:
 | CSF publication notifications                        | Delivered bell notifications and skips; email handoff counts do not prove email delivery. An unavailable handoff adds a fault.                                                       |
 | CSF import and workbook refresh                      | Settled jobs plus component-level preparation, queue, reconnect, and review decisions.                                                                                               |
 
+For automatic hours, `heldSessions` includes every held session. The claim's
+`discovery.excludedBeforeApproval` counts historical and invalid-attendance
+holds whose schedule, attendance, and paper evidence all predate the release
+cutoff. These sessions remain held for organizer review. The receipt counts
+the remaining holds as refused. Claims from before this evidence was available
+count every hold as refused.
+
 The classifiers copy only fixed counters and outcome codes into receipts. They
 do not persist recipients, source identities, returned job rows, or raw errors.
 The default reader rejects invalid or oversized response evidence without

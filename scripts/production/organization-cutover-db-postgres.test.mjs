@@ -6,14 +6,16 @@ import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import test from "node:test";
 import { inspectCsfIsolatedWorkDir } from "../local-dev/dv-local-env.mjs";
 import { runOrganizationCutoverDb } from "./organization-cutover-db.mjs";
 
 const workDir = process.env.ORGANIZATION_CUTOVER_TEST_WORKDIR;
 const releaseId = "a".repeat(64);
-const cwd = fileURLToPath(new URL("../../", import.meta.url));
+const historical = historicalReleaseTestFixture("20261203224247");
+process.once("exit", historical.dispose);
+const cwd = historical.cwd;
 
 test(
   "committed organization guard, atomic migration and release-owned reopening on PostgreSQL",

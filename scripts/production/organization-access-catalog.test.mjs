@@ -1,3 +1,4 @@
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -10,7 +11,9 @@ import {
 } from "./maintenance-preflight.mjs";
 import { pointsFirstRolloutStates } from "./points-first-rollout-catalog.mjs";
 import { migrationDigests } from "./migration-digests.mjs";
-const root = new URL("../../", import.meta.url).pathname;
+const historical = historicalReleaseTestFixture("20261203224247");
+process.once("exit", historical.dispose);
+const root = historical.cwd;
 const versions = expectedVersions(root);
 const manifest = (count) =>
   JSON.parse(

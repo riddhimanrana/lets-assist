@@ -105,8 +105,17 @@ async function migrationDigestReport(root, write) {
   const { migrationDigests } = await import(
     `${join(root, DIGESTS_PATH)}?read=${Date.now()}`
   );
+  // The 741 controller fingerprints its whole maintenance digest map. The
+  // independently authorized online classifier has its own reviewed SQL pin.
+  const { classifierFile, classifierSha256 } = await import(
+    join(root, "scripts/production/hours-classifier-catalog.mjs")
+  );
+  const reviewedDigests = {
+    ...migrationDigests,
+    [classifierFile]: classifierSha256,
+  };
   const comparison = compareMigrationDigests(
-    migrationDigests,
+    reviewedDigests,
     actualMigrationDigests(root),
   );
   const lines = [];
@@ -161,7 +170,7 @@ async function migrationDigestReport(root, write) {
   }
   if (lines.length === 0)
     lines.push(
-      `[pins] current: migration digests (${Object.keys(migrationDigests).length} entries)`,
+      `[pins] current: migration digests (${Object.keys(reviewedDigests).length} entries)`,
     );
   return { lines, stale, reviewRequired };
 }

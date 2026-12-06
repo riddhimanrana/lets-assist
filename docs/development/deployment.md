@@ -263,6 +263,39 @@ for other schema changes. After its catalog checks pass, use the app-only
 workflow with the already accepted application SHA. Controller-only changes
 do not require another Development application deployment.
 
+#### Hours classifier after organization permissions (741 → 742)
+
+Finish the scoped 741 release first and retain its successful Production run ID.
+The existing **Apply accepted forward migrations** workflow has a separate mode
+for the service-only `claim_due_hours_publications` replacement. It compares
+the completed permission release's logged owner to the reopened database marker,
+checks all 741 versions and their catalog, and appends one reviewed SQL file.
+The new function, its grants, the exact ledger record and the target catalog
+check share one PostgreSQL transaction. Membership remains open.
+
+Dispatch the workflow on current `main` with these inputs:
+
+| Input                         | Value                                                                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `release_sha`                 | Exact current `main` SHA containing the 742 migration and matching app                                                          |
+| `hosted_development_sha`      | Accepted Development SHA with the identical tree, full CI and hosted platform acceptance                                        |
+| `production_confirmation`     | `apply-hours-classifier-742:<main SHA>`                                                                                         |
+| `completed_741_run`           | First-attempt successful **Deploy Production Release** run whose scoped job ran the cutover and confirmed completion            |
+| `managed_backup_inserted_at`  | Exact timestamp of the accepted completed Production physical backup                                                            |
+| `managed_backup_confirmation` | `managed-backup-accepted:<main SHA>:<backup record SHA-256>` from the [managed-backup procedure](production-cutover-runbook.md) |
+
+Leave the legacy hotfix and waiver inputs empty. The protected Production job
+revalidates the active main SHA, reviewer and named recovery point. An
+interrupted call reads back the ledger, migration bytes and complete catalog.
+An exact 742 retry records `already-applied`. An unverified outcome requires
+investigation before a fresh dispatch. For a committed change, recover forward.
+
+After the workflow reports `verified-742`, dispatch **Deploy accepted Production
+app** with the same accepted source and its normal `deploy-app-only:<main SHA>`
+confirmation. Its read-only schema gate checks the persisted classifier
+migration and reopened 741 receipt before staging. Verify the first scheduled
+hours response and its counts separately from application deployment.
+
 Build and test feature work locally. Keep related fixes on worktrees or local
 branches until one release candidate is ready. The root repository uses one
 integration pull request into `development`, followed by one Production pull

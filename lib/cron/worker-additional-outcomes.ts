@@ -1,3 +1,4 @@
+import { readHoursHoldInventory } from "./auto-publish-holds";
 import type { ObservedWorker, WorkerOutcome } from "./worker-outcome";
 import {
   workerArray as array,
@@ -66,20 +67,13 @@ function readWorkbookCounts(
   }
 }
 
-const HELD_SESSION_KEYS = [
-  "historical",
-  "oversized",
-  "invalidAttendance",
-  "missingCreator",
-  "invalidSchedule",
-] as const;
 const MAX_RECOVERY_DELIVERIES = 25;
 
 // A successful session means its award transaction committed. It says nothing
 // about email: delivery is counted only from recovery, and only acceptance the
 // ledger recorded counts as completed. A pass is an authoritative empty queue
-// only when publication was approved, discovery counted, nothing is held or
-// pending, and the counted email ledger has nothing pending or held.
+// only when approved discovery found no outstanding authorized work and the
+// counted email ledger has no pending or held deliveries.
 function readAutoPublishCounts(
   value: Record<string, unknown>,
   result: WorkerOutcome,
@@ -141,8 +135,28 @@ function readAutoPublishCounts(
   let pendingSessions = 0;
   let refused = 0;
   if (approved && value.discoveryCounted) {
-    const held = record(value.heldSessions);
-    refused = sum(...HELD_SESSION_KEYS.map((key) => held[key]));
+    const discovery = Object.hasOwn(value, "discovery")
+      ? record(value.discovery)
+      : {};
+    if (
+      discovery.excludedBeforeApproval !== undefined &&
+      (discovery.counted !== true || discovery.contended !== false)
+    )
+      throw new Error("invalid_response");
+    const inventory = readHoursHoldInventory(
+      value.heldSessions,
+      discovery.excludedBeforeApproval,
+    );
+    if (!inventory) throw new Error("invalid_response");
+    const { heldSessions: held, excludedBeforeApproval } = inventory;
+    refused = sum(
+      count(held.historical) - (excludedBeforeApproval?.historical ?? 0),
+      count(held.invalidAttendance) -
+        (excludedBeforeApproval?.invalidAttendance ?? 0),
+      held.oversized,
+      held.missingCreator,
+      held.invalidSchedule,
+    );
     pendingSessions = count(value.pendingSessions);
   } else {
     // Without approval, or when the claim was contended, nothing was

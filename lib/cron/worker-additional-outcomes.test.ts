@@ -402,17 +402,29 @@ test("an undiscovered hours pass cannot report sessions, held work, or a pending
   ).toBe("invalid_response");
 });
 
-test("every held category and any pending session blocks a completed hours pass", () => {
-  for (const category of Object.keys(noHeldSessions)) {
+test("historical holds do not suppress actionable holds or pending sessions", () => {
+  const historical = { ...noHeldSessions, historical: 2 };
+  const discovery = {
+    counted: true,
+    contended: false,
+    excludedBeforeApproval: { historical: 2, invalidAttendance: 0 },
+  };
+  for (const category of [
+    "oversized",
+    "invalidAttendance",
+    "missingCreator",
+    "invalidSchedule",
+  ]) {
     const held = hours(
-      hoursPass({ heldSessions: { ...noHeldSessions, [category]: 4 } }),
+      hoursPass({ discovery, heldSessions: { ...historical, [category]: 4 } }),
     );
     expect(held).toMatchObject({ outcome: "partial", refused: 4 });
     // A session published in the same pass does not hide the held backlog.
     expect(
       hours(
         hoursPass({
-          heldSessions: { ...noHeldSessions, [category]: 1 },
+          discovery,
+          heldSessions: { ...historical, [category]: 1 },
           processedSessions: 1,
           successfulSessions: 1,
           results: [{ success: true, errors: [] }],
@@ -420,16 +432,88 @@ test("every held category and any pending session blocks a completed hours pass"
       ).outcome,
     ).toBe("partial");
   }
-  expect(hours(hoursPass({ pendingSessions: 3 }))).toMatchObject({
+  expect(
+    hours(
+      hoursPass({ discovery, heldSessions: historical, pendingSessions: 3 }),
+    ),
+  ).toMatchObject({
     outcome: "partial",
     pending: 3,
+    refused: 0,
   });
+});
+
+test("old claims keep all holds actionable until the cutoff proof is present", () => {
+  const heldSessions = {
+    ...noHeldSessions,
+    historical: 2,
+    invalidAttendance: 2,
+  };
+  expect(hours(hoursPass({ heldSessions }))).toMatchObject({
+    outcome: "partial",
+    refused: 4,
+  });
+  expect(
+    hours(
+      hoursPass({
+        heldSessions,
+        discovery: {
+          counted: true,
+          contended: false,
+          excludedBeforeApproval: { historical: 1, invalidAttendance: 1 },
+        },
+      }),
+    ),
+  ).toMatchObject({ outcome: "partial", refused: 2 });
+});
+
+test("cutoff proof must be complete and bounded by the matching hold reasons", () => {
+  for (const proof of [
+    null,
+    {},
+    { historical: 0 },
+    { historical: -1, invalidAttendance: 0 },
+    { historical: 0, invalidAttendance: 1 },
+    { historical: 0, invalidAttendance: 0, other: 0 },
+  ]) {
+    expect(
+      hours(
+        hoursPass({
+          discovery: {
+            counted: true,
+            contended: false,
+            excludedBeforeApproval: proof,
+          },
+        }),
+      ).code,
+    ).toBe("invalid_response");
+  }
+});
+
+test("cutoff proof cannot come from a contended or uncounted discovery", () => {
+  for (const claim of [
+    { counted: false, contended: false },
+    { counted: true, contended: true },
+  ]) {
+    expect(
+      hours(
+        hoursPass({
+          heldSessions: { ...noHeldSessions, historical: 1 },
+          discovery: {
+            ...claim,
+            excludedBeforeApproval: { historical: 1, invalidAttendance: 0 },
+          },
+        }),
+      ).code,
+    ).toBe("invalid_response");
+  }
 });
 
 test("a counted hours pass must carry all five held counts and its pending count", () => {
   const withoutPending = without(hoursPass(), "pendingSessions");
   for (const body of [
     hoursPass({ heldSessions: without(noHeldSessions, "invalidSchedule") }),
+    hoursPass({ heldSessions: { ...noHeldSessions, unexpectedHold: 1 } }),
     hoursPass({ heldSessions: null }),
     hoursPass({ heldSessions: { ...noHeldSessions, historical: -1 } }),
     hoursPass({ heldSessions: { ...noHeldSessions, oversized: 1.5 } }),

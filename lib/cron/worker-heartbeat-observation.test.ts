@@ -184,9 +184,9 @@ test("hours approval and discovery blockers are supplied to heartbeat policy", a
       approvalStatus: "approved",
       discoveryCounted: true,
       heldSessions: {
-        historical: 1,
+        historical: 2,
         oversized: 0,
-        invalidAttendance: 0,
+        invalidAttendance: 1,
         missingCreator: 0,
         invalidSchedule: 0,
       },
@@ -197,6 +197,16 @@ test("hours approval and discovery blockers are supplied to heartbeat policy", a
     const body = {
       processedSessions: 0,
       successfulSessions: 0,
+      pendingSessions: 0,
+      recovery: {
+        counted: true,
+        pending: 0,
+        held: 0,
+        deliveries: 0,
+        accepted: 0,
+        partial: 0,
+        settlementUnconfirmed: 0,
+      },
       results: [],
       heldSessions: {
         historical: 0,

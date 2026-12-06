@@ -1,4 +1,10 @@
 import "server-only";
+import {
+  readHoursHoldInventory,
+  type HeldSessionCounts,
+  type ExcludedBeforeApproval,
+} from "@/lib/cron/auto-publish-holds";
+export type { HeldSessionCounts } from "@/lib/cron/auto-publish-holds";
 import { safeConsole } from "@/lib/safe-console";
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
@@ -43,20 +49,13 @@ export type AutoPublishApproval =
   | { status: "approved"; approvedFrom: string }
   | { status: "approval_required"; reason: "missing" | "invalid" | "future" };
 
-export type HeldSessionCounts = {
-  historical: number;
-  oversized: number;
-  invalidAttendance: number;
-  missingCreator: number;
-  invalidSchedule: number;
-};
-
 export type AutoPublishDiscovery = {
   // False when no count was taken. The counts are then null, not zero.
   counted: boolean;
   contended: boolean;
   pendingSessions: number | null;
   heldSessions: HeldSessionCounts | null;
+  excludedBeforeApproval?: ExcludedBeforeApproval;
 };
 
 export type AutoPublishRecovery = {
@@ -196,26 +195,6 @@ function parseClaimedSession(value: unknown): ClaimedSession | null {
   };
 }
 
-function parseHeldSessions(value: unknown): HeldSessionCounts | null {
-  if (
-    !isRecord(value) ||
-    !isCount(value.historical) ||
-    !isCount(value.oversized) ||
-    !isCount(value.invalidAttendance) ||
-    !isCount(value.missingCreator) ||
-    !isCount(value.invalidSchedule)
-  ) {
-    return null;
-  }
-  return {
-    historical: value.historical,
-    oversized: value.oversized,
-    invalidAttendance: value.invalidAttendance,
-    missingCreator: value.missingCreator,
-    invalidSchedule: value.invalidSchedule,
-  };
-}
-
 function parseClaim(
   value: unknown,
 ): { sessions: ClaimedSession[]; discovery: AutoPublishDiscovery } | null {
@@ -232,12 +211,15 @@ function parseClaim(
     };
   }
 
-  const heldSessions = parseHeldSessions(value.heldSessions);
+  const inventory = readHoursHoldInventory(
+    value.heldSessions,
+    value.excludedBeforeApproval,
+  );
   if (
     value.contended !== false ||
     value.counted !== true ||
     !isCount(value.pendingSessions) ||
-    !heldSessions ||
+    !inventory ||
     value.sessions.length > MAX_SESSIONS
   ) {
     return null;
@@ -255,7 +237,7 @@ function parseClaim(
       counted: true,
       contended: false,
       pendingSessions: value.pendingSessions,
-      heldSessions,
+      ...inventory,
     },
   };
 }
