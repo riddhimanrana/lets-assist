@@ -252,9 +252,18 @@ test("SSO proof binds the provider, source host, exact path, project protection 
 });
 
 test("orphaned Preview proof requires a Vercel denial or a verified missing deployment", async () => {
+  const gone = { "x-vercel-error": "GONE", server: "Vercel" };
   for (const [status, headers, allowed] of [
     [404, { "x-vercel-error": "DEPLOYMENT_NOT_FOUND" }, true],
+    [410, gone, true],
     [403, { "x-vercel-mitigated": "deny" }, true],
+    [410, {}, false],
+    [410, { ...gone, "x-vercel-id": "" }, false],
+    [410, { ...gone, location: "/login" }, false],
+    [410, { ...gone, server: "other" }, false],
+    [410, { "x-vercel-error": "GONE" }, false],
+    [410, { "x-vercel-error": "DEPLOYMENT_NOT_FOUND" }, false],
+    [404, { "x-vercel-error": "GONE" }, false],
     [404, {}, false],
     [200, {}, false],
     [302, { location: "https://vercel.com" }, false],
