@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
+import { createFixtureSessions } from "./organization-cutover-fixture-auth.mjs";
 import { verifyLease } from "./organization-cutover-owner.mjs";
 import {
   boundQueries,
@@ -89,7 +90,6 @@ async function scenario(resource, branch, prepared) {
   );
   stage("fictional organization and attendance fixtures");
   const f = prepared?.fixture ?? (await createFixtures(branch));
-  process.env.CSF_LOCAL_TEST_PASSWORD = f.coordinator.password;
   const relay = await branchRelay(branch.url);
   const config = {
     branch,
@@ -99,15 +99,16 @@ async function scenario(resource, branch, prepared) {
     encryption: prepared?.encryption ?? randomBytes(32).toString("hex"),
   };
   process.env.ENCRYPTION_KEY = config.encryption;
-  let browser, legacy, candidate;
+  let browser, legacy, candidate, sessions;
   let googleVerified = false;
   try {
     stage("runner-owned applications");
     browser = await chromium.launch();
+    sessions = createFixtureSessions(branch, f, browser);
     legacy = await startApp(old, legacyOrigin, null, config);
     candidate = await startApp(cwd, candidateOrigin, "paused", config);
     stage("legacy request and Mailpit settlement");
-    await legacyDrain(browser, f, relay);
+    await legacyDrain(sessions, f, relay);
     await legacy.close();
     legacy = null;
     await verifyLegacyClosed();
@@ -118,10 +119,10 @@ async function scenario(resource, branch, prepared) {
     stage("guarded 740");
     await db("install", "guarded-740");
     await verifyGuard(f);
-    await guardedTraffic(browser, branch, f);
+    await guardedTraffic(sessions, f);
     report(
       "Passed",
-      "740 membership hold, ordinary UI sign-in and attendance, hosted Storage upload, deferred invitation and preserved staff link",
+      "740 membership hold, provider-verified fictional sessions on the candidate, UI attendance, hosted Storage upload, deferred invitation and preserved staff link",
     );
     stage("guarded 741");
     await db("apply", "guarded-741");
@@ -159,16 +160,16 @@ async function scenario(resource, branch, prepared) {
     stage("clean 741 with enrollment still paused");
     await db("reopen", "reopened-741");
     await db("inspect", "reopened-741");
-    await pausedInvitation(browser, f);
+    await pausedInvitation(sessions, f);
     await candidate.close();
     candidate = null;
     candidate = await startApp(cwd, candidateOrigin, "open", config);
     stage("reopened application, cancellation race and retry");
-    await reopenedTraffic(browser, f, relay);
-    await verifyInactive(branch, f);
+    await reopenedTraffic(sessions, f, relay);
+    await verifyInactive(sessions, f);
     report(
       "Passed",
-      "Reopened UI invitation, duplicate retry and cancellation race, saved staff link redemption and inactive admin refusal",
+      "Reopened UI invitation, duplicate retry and cancellation race, authenticated continuation of the saved staff invitation and inactive admin refusal",
     );
     if (!googleVerified) {
       stage("unverified Google worker evidence");
@@ -178,6 +179,7 @@ async function scenario(resource, branch, prepared) {
     // Independently close runner resources. Supabase removal belongs to the local owner.
     const cleanup = await Promise.allSettled([
       browser?.close(),
+      sessions?.close(),
       legacy?.close(),
       candidate?.close(),
       relay.close(),

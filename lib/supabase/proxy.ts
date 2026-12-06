@@ -26,6 +26,7 @@ import {
   type ProjectManagementAccessInput,
 } from "@/lib/projects/management-access";
 import { isCsfApplicationPath } from "@/lib/plugins/application-routing";
+import { savedStaffInviteOrganization } from "@/lib/organization/staff-invite-outcome";
 
 type PendingAuthCookie = {
   name: string;
@@ -35,6 +36,7 @@ type PendingAuthCookie = {
 
 type ProxyUser = {
   id: string;
+  hasSavedStaffInvitation: boolean;
   app_metadata?: Record<string, unknown> | null;
   factors?: MfaFactorLike[];
 };
@@ -383,6 +385,9 @@ export async function updateSession(
     } else if (freshUser) {
       user = {
         id: freshUser.id,
+        hasSavedStaffInvitation: Boolean(
+          savedStaffInviteOrganization(freshUser.user_metadata),
+        ),
         factors: freshUser.factors,
         app_metadata:
           freshUser.app_metadata && typeof freshUser.app_metadata === "object"
@@ -430,6 +435,13 @@ export async function updateSession(
     (currentPath === "/login" || currentPath === "/signup") &&
     !!searchParams.get("staff_token") &&
     !!searchParams.get("org");
+  const hasSavedStaffContinuation =
+    currentPath === "/login" &&
+    user?.hasSavedStaffInvitation &&
+    !hasStaffInviteContext &&
+    !["invite_token", "member_token", "token"].some((key) =>
+      searchParams.has(key),
+    );
 
   if (
     shouldRenderPublicLanding(
@@ -528,6 +540,7 @@ export async function updateSession(
           pathname: effectivePathForMfa,
           search: effectiveSearchForMfa,
           requestedRedirect: searchParams.get("redirect"),
+          resumeSavedStaffInvitation: hasSavedStaffContinuation,
         });
 
         return finalizeResponse(
@@ -567,7 +580,11 @@ export async function updateSession(
       ["redirect", "invite_token", "member_token", "token"].some((key) =>
         searchParams.has(key),
       );
-    if (hasStaffInviteContext || hasLoginContinuation) {
+    if (
+      hasStaffInviteContext ||
+      hasSavedStaffContinuation ||
+      hasLoginContinuation
+    ) {
       return finalizeResponse(supabaseResponse);
     }
 

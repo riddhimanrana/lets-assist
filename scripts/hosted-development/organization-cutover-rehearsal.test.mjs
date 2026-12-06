@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { createServerClient } from "@supabase/ssr";
 import { once } from "node:events";
 import {
   existsSync,
@@ -23,6 +24,7 @@ import {
 import {
   branchRelay,
   candidateOrigin,
+  legacyOrigin,
   verifyLegacyClosed,
 } from "./organization-cutover-http.mjs";
 import {
@@ -31,6 +33,12 @@ import {
   verifyLeaseForCleanup,
   verifyRunIdentity,
 } from "./organization-cutover-owner.mjs";
+import { createFixtureSessions } from "./organization-cutover-fixture-auth.mjs";
+import {
+  fixtureRoles,
+  verifyStorage,
+  verifyInactive,
+} from "./organization-cutover-fixtures.mjs";
 import { verifyWorker } from "./organization-cutover-consent-provider.mjs";
 
 const sha = "a".repeat(40);
@@ -512,4 +520,387 @@ test("owner cleanup follows only the exact bound run and trusted direct or reusa
         "19",
       ),
     );
+});
+
+const organizationId = "12345678-0000-4000-8000-000000000000";
+const roster = Object.fromEntries(
+  fixtureRoles.map((role, index) => [
+    role,
+    {
+      id: `00000000-0000-4000-8000-00000000000${index}`,
+      email: `cutover.${role}.12345678@local.test`,
+    },
+  ]),
+);
+const fixture = { ...roster, organizationId };
+function fixtureLease(verify = verifyLease) {
+  const owner = { sha, name, provider, expires: Date.now() + 1800000 };
+  return verify(env, { owner, info, nonce: "b".repeat(64) }, () => "t").branch;
+}
+
+function fixtureTransport(role, overrides = {}) {
+  const user = {
+    ...fixture[role],
+    app_metadata: {
+      cutover_organization_id: organizationId,
+      cutover_fixture_role: role,
+    },
+  };
+  const calls = [];
+  const dependencies = {
+    adminClient(url, key) {
+      assert.equal(url, info.SUPABASE_URL);
+      assert.equal(key, info.SUPABASE_SERVICE_ROLE_KEY);
+      return {
+        auth: {
+          admin: {
+            async getUserById(id) {
+              assert.equal(id, user.id);
+              calls.push("lookup");
+              return { data: { user: { ...user, ...overrides.lookup } } };
+            },
+            async generateLink(input) {
+              calls.push("issue");
+              assert.deepEqual(input, { type: "magiclink", email: user.email });
+              return {
+                data: {
+                  properties: {
+                    verification_type: "magiclink",
+                    hashed_token: "fixture-only",
+                    ...overrides.properties,
+                  },
+                  user: { ...user, ...overrides.issued },
+                },
+              };
+            },
+          },
+        },
+      };
+    },
+    sessionClient(url, key, options) {
+      assert.equal(url, info.SUPABASE_URL);
+      assert.equal(key, info.SUPABASE_ANON_KEY);
+      return {
+        auth: {
+          async verifyOtp(input) {
+            calls.push("verify");
+            assert.deepEqual(input, {
+              type: "email",
+              token_hash: "fixture-only",
+            });
+            if (options.cookieOptions && !overrides.noCookies) {
+              options.cookies.setAll([
+                { name: options.cookieOptions.name, value: "fixture-only" },
+              ]);
+            }
+            return {
+              data: {
+                user: { ...user, ...overrides.verified },
+                session: { user: { ...user, ...overrides.session } },
+              },
+            };
+          },
+          async getUser() {
+            calls.push("readSessionUser");
+            return { data: { user: { ...user, ...overrides.current } } };
+          },
+          async signOut(options) {
+            calls.push("signOut");
+            assert.deepEqual(options, { scope: "local" });
+            return { error: overrides.signOutError };
+          },
+        },
+      };
+    },
+  };
+  return { dependencies, calls };
+}
+
+test("fixture authentication requires the exact live lease and the created fictional roster before reading Auth", () => {
+  const branch = fixtureLease();
+  const unreachable = {
+    adminClient: () => assert.fail("unexpected provider access"),
+  };
+  for (const unverified of [
+    { ...branch },
+    { ...branch, url: `https://${provider.parent_project_ref}.supabase.co` },
+    fixtureLease(verifyLeaseForCleanup),
+  ])
+    assert.throws(
+      () => createFixtureSessions(unverified, fixture, null, unreachable),
+      /verified branch lease/,
+    );
+  for (const bad of [
+    { organizationId: "bad" },
+    { staff: { ...roster.staff, id: roster.legacy.id } },
+    { staff: { ...roster.staff, email: roster.invited.email } },
+    { staff: { ...roster.staff, email: "someone@example.org" } },
+  ])
+    assert.throws(
+      () =>
+        createFixtureSessions(
+          branch,
+          { ...fixture, ...bad },
+          null,
+          unreachable,
+        ),
+      /fixture roster/,
+    );
+});
+
+test("each provider boundary rejects identity substitution before the session can be used", async () => {
+  const expectedCalls = {
+    lookup: ["lookup"],
+    issued: ["lookup", "issue"],
+    verified: ["lookup", "issue", "verify", "signOut"],
+    session: ["lookup", "issue", "verify", "signOut"],
+    current: ["lookup", "issue", "verify", "readSessionUser", "signOut"],
+  };
+  for (const [stage, expected] of Object.entries(expectedCalls)) {
+    for (const mismatch of [
+      { id: roster.invited.id },
+      { email: roster.invited.email },
+      {
+        app_metadata: {
+          cutover_organization_id: organizationId,
+          cutover_fixture_role: "invited",
+        },
+      },
+      {
+        app_metadata: {
+          cutover_organization_id: roster.invited.id,
+          cutover_fixture_role: "staff",
+        },
+      },
+    ]) {
+      const { dependencies, calls } = fixtureTransport("staff", {
+        [stage]: mismatch,
+      });
+      const sessions = createFixtureSessions(
+        fixtureLease(),
+        fixture,
+        null,
+        dependencies,
+      );
+      await assert.rejects(
+        sessions.openPage(candidateOrigin, "staff", "/login"),
+        /Provider identity/,
+      );
+      await sessions.close();
+      assert.deepEqual(calls, expected);
+    }
+  }
+});
+
+test("fixture session exchange and cleanup fail closed on invalid link type, missing cookies and failed revocation", async () => {
+  for (const [overrides, expected] of [
+    [{ properties: { verification_type: "recovery" } }, /sign-in link/],
+    [{ properties: { hashed_token: "" } }, /sign-in link/],
+    [{ noCookies: true }, /session cookies/],
+  ]) {
+    const { dependencies } = fixtureTransport("staff", overrides);
+    const sessions = createFixtureSessions(
+      fixtureLease(),
+      fixture,
+      null,
+      dependencies,
+    );
+    await assert.rejects(
+      sessions.openPage(candidateOrigin, "staff", "/login"),
+      expected,
+    );
+    await sessions.close();
+  }
+  const { dependencies, calls } = fixtureTransport("inactive", {
+    signOutError: true,
+  });
+  const sessions = createFixtureSessions(
+    fixtureLease(),
+    fixture,
+    null,
+    dependencies,
+  );
+  await assert.rejects(sessions.native("unknown"), /fixture role/);
+  assert.deepEqual(calls, []);
+  await sessions.native("inactive");
+  await assert.rejects(sessions.close(), /cleanup was not confirmed/);
+});
+
+test("native actors and both runner apps receive only identity-checked sessions", async () => {
+  for (const role of ["inactive", "coordinator"]) {
+    const { dependencies, calls } = fixtureTransport(role);
+    const sessions = createFixtureSessions(
+      fixtureLease(),
+      fixture,
+      null,
+      dependencies,
+    );
+    assert.ok((await sessions.native(role)).auth);
+    await sessions.close();
+    assert.deepEqual(calls, [
+      "lookup",
+      "issue",
+      "verify",
+      "readSessionUser",
+      "signOut",
+    ]);
+  }
+  // Compare with the actual SSR client's namespace on the loopback relay.
+  const relayAppClient = createServerClient(
+    "http://127.0.0.1:4110",
+    info.SUPABASE_ANON_KEY,
+    {
+      cookies: { getAll: () => [], setAll: () => {} },
+    },
+  );
+  for (const origin of [candidateOrigin, legacyOrigin]) {
+    const { dependencies, calls } = fixtureTransport("staff");
+    const browser = {
+      async newContext(options) {
+        assert.deepEqual(options, { baseURL: origin });
+        return {
+          async addCookies(cookies) {
+            calls.push("cookies");
+            assert.deepEqual(cookies, [
+              {
+                name: relayAppClient.auth.storageKey,
+                value: "fixture-only",
+                url: origin,
+                sameSite: "Lax",
+              },
+            ]);
+          },
+          async newPage() {
+            return {
+              setDefaultTimeout() {},
+              url: () => origin + "/home",
+              async goto(path) {
+                calls.push(path);
+                return { ok: () => true };
+              },
+            };
+          },
+        };
+      },
+    };
+    const sessions = createFixtureSessions(
+      fixtureLease(),
+      fixture,
+      browser,
+      dependencies,
+    );
+    await assert.rejects(
+      sessions.openPage("https://other.example", "staff", "/home"),
+      /destination/,
+    );
+    await assert.rejects(
+      sessions.openPage(origin, "staff", "//other.example"),
+      /destination/,
+    );
+    assert.deepEqual(calls, []);
+    await sessions.openPage(origin, "staff", "/home");
+    await sessions.close();
+    assert.deepEqual(calls, [
+      "lookup",
+      "issue",
+      "verify",
+      "readSessionUser",
+      "cookies",
+      "/home",
+      "signOut",
+    ]);
+  }
+});
+
+test("Storage acts as the coordinator and removes the upload even if readback fails", async () => {
+  for (const failReadback of [false, true]) {
+    const removed = [];
+    let uploaded;
+    const session = {
+      storage: {
+        from(bucket) {
+          assert.equal(bucket, "waiver-uploads");
+          return {
+            async upload(key, bytes, options) {
+              assert.ok(key.startsWith(`project_waivers/${organizationId}/`));
+              assert.equal(options.upsert, false);
+              uploaded = { key, bytes };
+              return {};
+            },
+            async remove(keys) {
+              removed.push(...keys);
+              return {};
+            },
+          };
+        },
+      },
+    };
+    const sessions = {
+      native(role) {
+        assert.equal(role, "coordinator");
+        return session;
+      },
+    };
+    const admin = {
+      storage: {
+        from(bucket) {
+          assert.equal(bucket, "waiver-uploads");
+          return {
+            async download(key) {
+              assert.equal(key, uploaded.key);
+              return failReadback
+                ? { error: true }
+                : { data: new Blob([uploaded.bytes]) };
+            },
+          };
+        },
+      },
+    };
+    const run = verifyStorage(sessions, { projectId: organizationId, admin });
+    if (failReadback) await assert.rejects(run, /fixture request failed/);
+    else await run;
+    assert.deepEqual(removed, [uploaded.key]);
+  }
+});
+
+test("inactive access runs the scoped reads and rejected insert as the authenticated inactive user", async () => {
+  const reads = [];
+  let attempted = false;
+  await verifyInactive(
+    {
+      native(role) {
+        assert.equal(role, "inactive");
+        return {
+          from(table) {
+            return {
+              select(columns) {
+                assert.equal(columns, "id");
+                return {
+                  match(where) {
+                    assert.deepEqual(where, {
+                      organization_id: organizationId,
+                    });
+                    reads.push(table);
+                    return { data: [] };
+                  },
+                };
+              },
+              insert(row) {
+                assert.equal(table, "organization_invitations");
+                assert.equal(row.organization_id, organizationId);
+                attempted = true;
+                return { error: { code: "42501" } };
+              },
+            };
+          },
+        };
+      },
+    },
+    { organizationId },
+  );
+  assert.deepEqual(reads, [
+    "organization_invitations",
+    "organization_calendar_events",
+  ]);
+  assert.equal(attempted, true);
 });

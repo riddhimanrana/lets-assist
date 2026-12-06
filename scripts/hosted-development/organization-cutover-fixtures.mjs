@@ -17,6 +17,14 @@ export function client(url, key) {
   });
 }
 
+export const fixtureRoles = [
+  "coordinator",
+  "legacy",
+  "invited",
+  "inactive",
+  "staff",
+];
+
 export async function createFixtures(branch) {
   const admin = client(branch.url, branch.service);
   const organizationId = randomUUID(),
@@ -24,14 +32,18 @@ export async function createFixtures(branch) {
     signupId = randomUUID();
   const suffix = organizationId.slice(0, 8);
   const username = `cutover-${suffix}`;
-  const password = randomBytes(30).toString("base64url");
   async function createUser(role, metadata = {}) {
+    const password = randomBytes(30).toString("base64url");
     const email = `cutover.${role}.${suffix}@local.test`;
     const user = checked(
       await admin.auth.admin.createUser({
         email,
         password,
         email_confirm: true,
+        app_metadata: {
+          cutover_organization_id: organizationId,
+          cutover_fixture_role: role,
+        },
         user_metadata: {
           username: `cu-${role}-${suffix}`,
           full_name: `Fictional ${role}`,
@@ -39,7 +51,7 @@ export async function createFixtures(branch) {
         },
       }),
     ).user;
-    return { id: user.id, email, password };
+    return { id: user.id, email, ...(role === "coordinator" && { password }) };
   }
   const coordinator = await createUser("coordinator");
   const legacy = await createUser("legacy");
@@ -185,20 +197,8 @@ export async function invitation(f, email) {
   );
 }
 
-export async function signedClient(branch, user) {
-  const session = client(branch.url, branch.publishable);
-  const signed = checked(
-    await session.auth.signInWithPassword({
-      email: user.email,
-      password: user.password,
-    }),
-  );
-  assert.equal(signed.user.id, user.id);
-  return session;
-}
-
-export async function verifyStorage(branch, f) {
-  const session = await signedClient(branch, f.coordinator);
+export async function verifyStorage(sessions, f) {
+  const session = await sessions.native("coordinator");
   const key = `project_waivers/${f.projectId}/${randomUUID()}.pdf`;
   const bytes = Buffer.from("%PDF-1.4\n% Fictional waiver\n%%EOF\n");
   checked(
@@ -206,11 +206,14 @@ export async function verifyStorage(branch, f) {
       .from("waiver-uploads")
       .upload(key, bytes, { contentType: "application/pdf", upsert: false }),
   );
-  const saved = checked(
-    await f.admin.storage.from("waiver-uploads").download(key),
-  );
-  assert.deepEqual(Buffer.from(await saved.arrayBuffer()), bytes);
-  checked(await session.storage.from("waiver-uploads").remove([key]));
+  try {
+    const saved = checked(
+      await f.admin.storage.from("waiver-uploads").download(key),
+    );
+    assert.deepEqual(Buffer.from(await saved.arrayBuffer()), bytes);
+  } finally {
+    checked(await session.storage.from("waiver-uploads").remove([key]));
+  }
 }
 
 export async function verifyGuard(f) {
@@ -227,8 +230,8 @@ export async function verifyGuard(f) {
   assert.equal((await invitation(f, f.invited.email)).status, "pending");
 }
 
-export async function verifyInactive(branch, f) {
-  const actor = await signedClient(branch, f.inactive);
+export async function verifyInactive(sessions, f) {
+  const actor = await sessions.native("inactive");
   const where = { organization_id: f.organizationId };
   assert.deepEqual(
     checked(

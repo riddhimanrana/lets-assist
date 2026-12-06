@@ -141,8 +141,15 @@ export function deriveMfaContinuationPath(options: {
   pathname: string;
   search?: string;
   requestedRedirect?: string | null;
+  resumeSavedStaffInvitation?: boolean;
 }): string {
   if (options.pathname === "/login") {
+    if (options.resumeSavedStaffInvitation) {
+      const next = normalizeRedirectPath(options.requestedRedirect);
+      return next
+        ? `/login?${new URLSearchParams({ redirect: next })}`
+        : "/login";
+    }
     return resolvePostAuthRedirectPath(options.requestedRedirect);
   }
 

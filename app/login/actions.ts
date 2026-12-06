@@ -3,6 +3,16 @@ import { safeConsole } from "@/lib/safe-console";
 
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import type { AuthUser } from "@/lib/supabase/types";
+import {
+  buildMfaRedirectPath,
+  resolvePostAuthRedirectPath,
+} from "@/lib/auth/mfa";
+import {
+  buildStaffInviteRedirectPath,
+  savedStaffInviteOrganization,
+} from "@/lib/organization/staff-invite-outcome";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { applyStaffInviteForUser } from "@/lib/organization/staff-invite";
@@ -95,6 +105,44 @@ export async function applyPostLoginAffiliations(
     };
   }
 
+  return finishAffiliations(user, staffToken, orgUsername);
+}
+
+// An existing session can resume its own saved invitation from the login
+// continuation. Re-read the current actor and saved organization on POST.
+export async function continueSavedStaffInvitation(
+  expectedUserId: string,
+  expectedOrg: string,
+  returnPath: string,
+) {
+  const fallbackPath = resolvePostAuthRedirectPath(returnPath);
+  const loginPath = `/login?redirect=${encodeURIComponent(fallbackPath)}`;
+  const { user, error, requiresMfa } = await getAuthUser({
+    sensitive: true,
+    checkMfa: true,
+  });
+  if (requiresMfa) redirect(buildMfaRedirectPath(loginPath));
+  if (error || !user) redirect(loginPath);
+  if (
+    user.id !== expectedUserId ||
+    !expectedOrg ||
+    savedStaffInviteOrganization(user.user_metadata) !== expectedOrg
+  )
+    redirect(fallbackPath);
+
+  const { inviteOutcome } = await finishAffiliations(user);
+  redirect(
+    inviteOutcome
+      ? buildStaffInviteRedirectPath(inviteOutcome, { fallbackPath })
+      : fallbackPath,
+  );
+}
+
+async function finishAffiliations(
+  user: AuthUser,
+  staffToken?: string | null,
+  orgUsername?: string | null,
+) {
   const domainOutcome = await applyVerifiedDomainAffiliation(user.id);
   const metadata = user.user_metadata ?? {};
   const pendingStaffToken =

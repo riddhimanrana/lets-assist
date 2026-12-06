@@ -48,8 +48,20 @@ function digest(owner, nonce) {
     .digest("hex");
 }
 
+// Only a current, independently verified lease authorizes fixture sign-in.
+const fixtureLeases = new WeakMap();
+
 export function verifyLease(env, bundle, read) {
-  return verifyBranchLease(env, bundle, read, false);
+  const lease = verifyBranchLease(env, bundle, read, false);
+  fixtureLeases.set(Object.freeze(lease.branch), bundle.owner.expires);
+  return lease;
+}
+
+export function requireFixtureLease(branch) {
+  if (!(fixtureLeases.get(branch) > Date.now()))
+    throw new Error(
+      "Fixture sign-in requires a current verified branch lease.",
+    );
 }
 
 // Cleanup can resume after an outage outlives the credential lease. Its caller

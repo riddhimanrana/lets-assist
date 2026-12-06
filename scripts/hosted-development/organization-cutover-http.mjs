@@ -208,8 +208,6 @@ export async function startApp(cwd, origin, mode, config) {
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: config.branch.publishable,
     SUPABASE_SECRET_KEY: config.branch.service,
     EXPECTED_NON_PRODUCTION_SUPABASE_PROJECT_REF: config.ref,
-    TURNSTILE_BYPASS: "true",
-    NEXT_PUBLIC_TURNSTILE_BYPASS: "true",
     EMAIL_TRANSPORT: "mailpit",
     MAILPIT_HOST: "127.0.0.1",
     MAILPIT_SMTP_PORT: "1025",

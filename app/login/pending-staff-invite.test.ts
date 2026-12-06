@@ -1,4 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
+import { Children, isValidElement } from "react";
+import * as navigation from "next/navigation";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { StaffInviteOutcome } from "@/lib/organization/staff-invite-outcome";
 
 const redeem = mock(async (): Promise<StaffInviteOutcome> => ({
@@ -12,9 +15,25 @@ const metadata: Record<string, string> = {
   other_setting: "preserved",
 };
 let domainMatch = false;
+let actorId = "actor";
+let currentMetadata = metadata;
+let mfaPending = false;
+const readAuth = mock(async (options: { checkMfa?: boolean }) => ({
+  user:
+    options.checkMfa && mfaPending
+      ? null
+      : { id: actorId, user_metadata: currentMetadata },
+  requiresMfa: mfaPending,
+}));
+mock.module("next/navigation", () => ({
+  ...navigation,
+  redirect: (path: string): never => {
+    throw new Error(path);
+  },
+}));
 mock.module("server-only", () => ({}));
 mock.module("@/lib/supabase/auth-helpers", () => ({
-  getAuthUser: async () => ({ user: { id: "actor", user_metadata: metadata } }),
+  getAuthUser: readAuth,
 }));
 mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => ({
@@ -48,6 +67,10 @@ const { applyPostLoginAffiliations } = await import("./actions");
 
 beforeEach(() => {
   domainMatch = false;
+  actorId = "actor";
+  currentMetadata = metadata;
+  mfaPending = false;
+  readAuth.mockClear();
   update.mockClear();
   redeem.mockClear();
 });
@@ -114,5 +137,68 @@ test("an unconfirmed RPC outcome retains the matching signup for its next login"
     retryable: true,
   });
   await applyPostLoginAffiliations();
+  expect(update).not.toHaveBeenCalled();
+});
+
+const { default: LoginPage } = await import("./page");
+
+async function savedInviteForm() {
+  const page = await LoginPage({
+    searchParams: Promise.resolve({ redirect: "/home" }),
+  });
+  const form = Children.toArray(page.props.children).find(
+    (child) => isValidElement(child) && child.type === "form",
+  );
+  if (!isValidElement<{ action: () => Promise<never> }>(form))
+    throw new Error("The login continuation did not render a form.");
+  return { page, submit: form.props.action };
+}
+
+test("signed-in navigation offers the saved invitation and submits the normal paused and reopened affiliation flow", async () => {
+  const { page, submit } = await savedInviteForm();
+  const html = renderToStaticMarkup(page);
+  expect(html).toContain("Continue with saved staff invitation");
+  expect(html).toContain('<meta name="referrer" content="same-origin"');
+  expect(html).not.toContain("saved-token");
+  expect(redeem).not.toHaveBeenCalled();
+  expect(readAuth).toHaveBeenLastCalledWith({
+    sensitive: true,
+    allowMfaPending: true,
+  });
+
+  redeem.mockResolvedValueOnce({ status: "paused", orgUsername: "test-org" });
+  await expect(submit()).rejects.toThrow("/home?invite_status=paused");
+  expect(update).not.toHaveBeenCalled();
+  await expect(submit()).rejects.toThrow(
+    "/organization/test-org?invite_status=success",
+  );
+  expect(readAuth).toHaveBeenLastCalledWith({
+    sensitive: true,
+    checkMfa: true,
+  });
+  expect(redeem).toHaveBeenLastCalledWith({
+    userId: "actor",
+    staffToken: "saved-token",
+    orgUsername: "test-org",
+  });
+  expect(update).toHaveBeenCalledTimes(1);
+});
+
+test("a stale saved-invitation form revalidates the actor, organization, pending intent and MFA before effects", async () => {
+  const { submit } = await savedInviteForm();
+  actorId = "another";
+  await expect(submit()).rejects.toThrow("/home");
+  actorId = "actor";
+  currentMetadata = { ...metadata, pending_staff_org_username: "different" };
+  await expect(submit()).rejects.toThrow("/home");
+  currentMetadata = {};
+  await expect(submit()).rejects.toThrow("/home");
+  await expect(
+    LoginPage({ searchParams: Promise.resolve({ redirect: "/home" }) }),
+  ).rejects.toThrow("/home");
+  currentMetadata = metadata;
+  mfaPending = true;
+  await expect(submit()).rejects.toThrow("/auth/mfa?");
+  expect(redeem).not.toHaveBeenCalled();
   expect(update).not.toHaveBeenCalled();
 });
