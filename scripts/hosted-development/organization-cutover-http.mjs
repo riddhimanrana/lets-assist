@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -9,6 +10,36 @@ import { setTimeout as delay } from "node:timers/promises";
 export const legacyOrigin = "http://127.0.0.1:4111";
 export const candidateOrigin = "http://127.0.0.1:4112";
 const appOrigins = new Set([legacyOrigin, candidateOrigin]);
+const apiPath = /^\/(auth|rest|storage)\/v1\//u;
+
+// The branch owner verifies the hosted origin before startup. Only the API
+// path and query can vary per request. Redirects never select a new upstream.
+function branchTransport(upstream) {
+  const origin = new URL(upstream);
+  const local =
+    origin.protocol === "http:" &&
+    origin.hostname === "127.0.0.1" &&
+    !!origin.port;
+  const hosted =
+    origin.protocol === "https:" &&
+    /^[a-z0-9]{20}\.supabase\.co$/u.test(origin.hostname) &&
+    !origin.port;
+  assert.ok(
+    origin.origin === upstream && (local || hosted),
+    "Invalid rehearsal branch origin.",
+  );
+  const request = local ? httpRequest : httpsRequest;
+  return (path, method, headers, body) =>
+    new Promise((resolve, reject) => {
+      const req = request(
+        origin,
+        { path, method, headers, signal: AbortSignal.timeout(60000) },
+        resolve,
+      );
+      req.on("error", reject);
+      req.end(body.length ? body : undefined);
+    });
+}
 
 export async function verifyLegacyClosed(
   port = Number(new URL(legacyOrigin).port),
@@ -35,6 +66,7 @@ export async function verifyLegacyClosed(
 // Delay the second real PostgREST request. Both the first commit and the SMTP
 // acceptance have already happened. No Supabase or provider result is synthesized.
 export async function branchRelay(upstream) {
+  const forward = branchTransport(upstream);
   const gates = new Map();
   function hold(kind) {
     assert.ok(!gates.has(kind));
@@ -63,15 +95,15 @@ export async function branchRelay(upstream) {
         res.writeHead(403).end();
         return;
       }
-      if (
-        !/^\/(auth|rest|storage)\/v1\//u.test(req.url) ||
-        req.url.includes("\\")
-      ) {
+      if (!apiPath.test(req.url) || req.url.includes("\\")) {
         res.writeHead(404).end();
         return;
       }
-      const target = new URL(req.url, upstream);
-      assert.equal(target.origin, upstream);
+      const route = new URL(req.url, candidateOrigin);
+      if (!apiPath.test(route.pathname) || route.hash) {
+        res.writeHead(404).end();
+        return;
+      }
       if (origin) res.setHeader("Access-Control-Allow-Origin", origin);
       if (req.method === "OPTIONS") {
         res.setHeader(
@@ -90,7 +122,7 @@ export async function branchRelay(upstream) {
       const body = Buffer.concat(chunks);
       if (
         req.method === "PATCH" &&
-        target.pathname === "/rest/v1/organization_invitations"
+        route.pathname === "/rest/v1/organization_invitations"
       ) {
         const patch = JSON.parse(body.toString());
         if (patch.status === "accepted") await gates.get("legacy")?.wait();
@@ -98,7 +130,7 @@ export async function branchRelay(upstream) {
           await gates.get("email")?.wait();
         if (patch.status === "cancelled") await gates.get("cancel")?.wait();
       }
-      const headers = new Headers();
+      const headers = Object.create(null);
       for (const [name, value] of Object.entries(req.headers)) {
         if (
           typeof value === "string" &&
@@ -110,31 +142,38 @@ export async function branchRelay(upstream) {
             "accept-encoding",
             "cookie",
             "origin",
+            "proxy-authorization",
+            "upgrade",
           ].includes(name)
         )
-          headers.set(name, value);
+          headers[name] = value;
       }
-      const reply = await fetch(target, {
-        method: req.method,
+      const reply = await forward(
+        route.pathname + route.search,
+        req.method,
         headers,
-        body: body.length ? body : undefined,
-        redirect: "error",
-        signal: AbortSignal.timeout(60000),
-      });
-      for (const [key, value] of reply.headers) {
+        body,
+      );
+      if ([301, 302, 303, 307, 308].includes(reply.statusCode)) {
+        reply.destroy();
+        res.writeHead(502).end();
+        return;
+      }
+      const responseChunks = [];
+      for await (const chunk of reply) responseChunks.push(chunk);
+      for (const [key, value] of Object.entries(reply.headers)) {
         if (
           ![
             "access-control-allow-origin",
             "transfer-encoding",
             "content-length",
-            "content-encoding",
             "connection",
             "set-cookie",
           ].includes(key)
         )
           res.setHeader(key, value);
       }
-      res.writeHead(reply.status).end(Buffer.from(await reply.arrayBuffer()));
+      res.writeHead(reply.statusCode).end(Buffer.concat(responseChunks));
     } catch {
       if (!res.headersSent) res.writeHead(502);
       res.end();

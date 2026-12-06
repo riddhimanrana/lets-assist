@@ -60,6 +60,23 @@ export function selectOAuthEnvironment(input) {
     GOOGLE_REDIRECT_URI: callback,
   };
 }
+const loginConfigurationMessage =
+  "Set NEXT_PUBLIC_TURNSTILE_SITE_KEY in the private consent env file to the approved Development widget that allows localhost and matches the disposable branch's Supabase Auth CAPTCHA configuration.";
+
+export function selectConsentAppEnvironment(input, branch) {
+  const siteKey = input.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+  // Supabase Auth verifies password-login tokens. The loopback Next app
+  // needs only the public widget key, never the verifier's secret or a bypass.
+  if (typeof siteKey !== "string" || !/^0x[A-Za-z0-9_-]{20,30}$/u.test(siteKey))
+    throw new Error(loginConfigurationMessage);
+  return {
+    ...selectOAuthEnvironment(input),
+    NEXT_PUBLIC_SITE_URL: origin,
+    NEXT_PUBLIC_SUPABASE_URL: branch.url,
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY: siteKey,
+  };
+}
+
 function save(path, data, exclusive = false) {
   const temp = path + "." + randomUUID();
   writeFileSync(temp, JSON.stringify(data), { mode: 0o600, flag: "wx" });
@@ -113,7 +130,7 @@ function signalApp(pid, signal) {
     if (error.code !== "ESRCH") throw error;
   }
 }
-async function serve(dir, prepared, oauth, started) {
+async function serve(dir, prepared, appEnvironment, started) {
   assert.ok(
     !existsSync(join(dir, "branch-removal-started.json")) &&
       !existsSync(join(dir, "google-cleanup-started.json")),
@@ -135,8 +152,6 @@ async function serve(dir, prepared, oauth, started) {
     HOME: process.env.HOME,
     CI: "true",
     NEXT_TELEMETRY_DISABLED: "1",
-    NEXT_PUBLIC_SITE_URL: origin,
-    NEXT_PUBLIC_SUPABASE_URL: branch.url,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: branch.publishable,
     SUPABASE_SECRET_KEY: branch.service,
     EXPECTED_NON_PRODUCTION_SUPABASE_PROJECT_REF: started.branchRef,
@@ -145,10 +160,8 @@ async function serve(dir, prepared, oauth, started) {
     MAILPIT_HOST: "127.0.0.1",
     MAILPIT_SMTP_PORT: "1025",
     MAILPIT_FROM_EMAIL: "rehearsal@local.test",
-    TURNSTILE_BYPASS: "true",
-    NEXT_PUBLIC_TURNSTILE_BYPASS: "true",
     ORGANIZATION_ENROLLMENT_MODE: "paused",
-    ...oauth,
+    ...appEnvironment,
   };
   const app = spawn(
     "node",
@@ -277,9 +290,11 @@ async function main([op, arg, oauthPath]) {
     },
     bundle,
   );
-  const oauth = selectOAuthEnvironment(
-    parseEnv(readFileSync(oauthPath, "utf8")),
-  );
+  const input = parseEnv(readFileSync(oauthPath, "utf8"));
+  const appEnvironment =
+    op === "prepare"
+      ? selectConsentAppEnvironment(input, branch)
+      : selectOAuthEnvironment(input);
   const lock = join(dir, "google-consent-active");
   mkdirSync(lock, { mode: 0o700 });
   try {
@@ -342,12 +357,12 @@ async function main([op, arg, oauthPath]) {
         save(join(dir, "google-cleanup.json"), { ...started, cleaned: true });
         throw new Error("Branch removal already started.");
       }
-      await serve(dir, prepared, oauth, started);
+      await serve(dir, prepared, appEnvironment, started);
     } else {
       assert.deepEqual(JSON.parse(readFileSync(marker, "utf8")), started);
       if (!existsSync(join(dir, "google-cleanup-started.json")))
         save(join(dir, "google-cleanup-started.json"), started, true);
-      Object.assign(process.env, oauth);
+      Object.assign(process.env, appEnvironment);
       await cleanupGoogleConsent(f, testEmail(f.consentAccount));
       save(join(dir, "google-cleanup.json"), { ...started, cleaned: true });
       console.info("Google fixture cleanup verified for the run-owned branch.");
@@ -360,7 +375,9 @@ if (
   process.argv[1] &&
   pathToFileURL(resolve(process.argv[1])).href === import.meta.url
 ) {
-  main(process.argv.slice(2)).catch(() => {
+  main(process.argv.slice(2)).catch((error) => {
+    if (error.message === loginConfigurationMessage)
+      console.error(loginConfigurationMessage);
     console.error(
       "Google consent operation did not complete. Check the private owner receipt, both fixture connections, and the localhost:3000 candidate before retrying. Keep the branch until Google cleanup is confirmed.",
     );

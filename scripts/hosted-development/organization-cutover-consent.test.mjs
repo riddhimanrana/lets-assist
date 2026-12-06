@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  selectConsentAppEnvironment,
   selectOAuthEnvironment,
   readPreparedConsent,
 } from "./organization-cutover-consent.mjs";
@@ -52,6 +53,35 @@ test("local app receives only the configured web client and exact product loopba
     assert.throws(() =>
       selectOAuthEnvironment({ ...oauth, GOOGLE_REDIRECT_URI: uri }),
     );
+});
+test("the loopback consent login uses the Development widget with its direct branch backend", () => {
+  const branch = { url: "https://fictional-branch.supabase.co" };
+  const siteKey = "0x4AAAAAAAAAAAAAAAAAAAAA";
+  const input = {
+    ...oauth,
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY: siteKey,
+    NEXT_PUBLIC_SITE_URL: "https://unrelated.example",
+    NEXT_PUBLIC_SUPABASE_URL: "https://unrelated.example",
+    NEXT_PUBLIC_TURNSTILE_BYPASS: "true",
+    TURNSTILE_BYPASS: "true",
+    TURNSTILE_SECRET_KEY: "private-verification-key",
+  };
+  assert.deepEqual(selectConsentAppEnvironment(input, branch), {
+    ...oauth,
+    NEXT_PUBLIC_SITE_URL: "http://localhost:3000",
+    NEXT_PUBLIC_SUPABASE_URL: branch.url,
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY: siteKey,
+  });
+  for (const key of [undefined, "", "1x00000000000000000000AA", "not a key"]) {
+    assert.throws(
+      () =>
+        selectConsentAppEnvironment(
+          { ...input, NEXT_PUBLIC_TURNSTILE_SITE_KEY: key },
+          branch,
+        ),
+      /approved Development widget that allows localhost/,
+    );
+  }
 });
 test("fixture receipt binds the account, identities, checkout and provider branch", async () => {
   const bundle = { owner: { sha: "a".repeat(40), provider: { id: lease } } },

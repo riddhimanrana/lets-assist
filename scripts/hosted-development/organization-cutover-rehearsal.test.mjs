@@ -344,6 +344,10 @@ test("loopback relay suspends the two real settlement PATCHes independently, for
     for await (const chunk of req) chunks.push(chunk);
     const body = Buffer.concat(chunks).toString();
     seen.push([req.method, req.url, body, req.headers.authorization]);
+    if (req.url === "/storage/v1/redirect") {
+      res.writeHead(307, { location: "/storage/v1/elsewhere" }).end();
+      return;
+    }
     res
       .writeHead(req.method === "PATCH" ? 409 : 200, {
         "content-type": "application/json",
@@ -391,6 +395,11 @@ test("loopback relay suspends the two real settlement PATCHes independently, for
   assert.equal(first.status, 409);
   assert.deepEqual(await first.json(), { upstream: true });
   assert.equal(seen.length, 2);
+  assert.deepEqual(seen[1].slice(0, 3), [
+    "PATCH",
+    path,
+    JSON.stringify({ status: "accepted" }),
+  ]);
   assert.equal(seen[1][3], "Bearer fictional");
   b.release();
   assert.equal((await two).status, 409);
@@ -405,6 +414,22 @@ test("loopback relay suspends the two real settlement PATCHes independently, for
     403,
   );
   assert.equal(seen.length, 3);
+  assert.equal((await fetch(relay.url + "/outside")).status, 404);
+  assert.equal(seen.length, 3);
+  assert.equal((await fetch(relay.url + "/storage/v1/redirect")).status, 502);
+  assert.deepEqual(
+    seen.slice(3).map((entry) => entry[1]),
+    ["/storage/v1/redirect"],
+  );
+});
+
+test("the relay requires a branch or fixture origin before listening", async () => {
+  for (const origin of ["https://example.test", "http://127.0.0.1:4111/api"]) {
+    await assert.rejects(
+      branchRelay(origin),
+      /Invalid rehearsal branch origin/u,
+    );
+  }
 });
 
 test("Google worker proof rejects empty, partially successful, deferred and wrong-organization responses", () => {
