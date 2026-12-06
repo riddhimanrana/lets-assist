@@ -186,6 +186,11 @@ jobs:
     name: Require prior Production reconciliations
     runs-on: ubuntu-latest
     timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+      deployments: read
+      statuses: read
     steps:
       - name: Validate selected Production release path
         env:
@@ -204,6 +209,14 @@ jobs:
                 <<<"${SCOPED_OPTIONS}" >/dev/null ;;
             *) exit 1 ;;
           esac
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
       - name: Refuse re-runs and unresolved Production recovery
         timeout-minutes: 5
         env:
@@ -316,6 +329,9 @@ jobs:
                   done < <(jq -r --arg sha "${source_sha}" --argjson prior "${source_run_number}"\
                     '.[] | .workflow_runs[] | select(.head_sha == $sha and .run_number > $prior and .conclusion == "success") | .id' <<<"${source_runs}")
                   if [[ "${scoped_resolved}" == "true" ]]; then continue; fi
+                  if node scripts/production/dec6-rollback-receipt.mjs "${source_run_id}" "${source_run_attempt}" "${source_sha}"; then
+                    continue
+                  fi
                   echo "A previous scoped enrollment release requires reconciliation before another Production release." >&2
                   exit 1
                 fi

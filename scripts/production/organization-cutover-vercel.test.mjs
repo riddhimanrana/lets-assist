@@ -1,107 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import committedRouting from "../../microfrontends.json" with { type: "json" };
-import targets from "../../lib/plugins/application-deployment-targets.json" with { type: "json" };
 import { createOrganizationHosting } from "./organization-cutover-vercel.mjs";
 import {
   root,
   rootAliasGrantsAllowed,
   vercelProvider,
 } from "./organization-cutover-vercel-provider.mjs";
-
-const date = Date.UTC(2026, 11, 5, 18);
-const child = targets["dvhs-csf"];
-const childId = "dpl_FQY8bdXyycMxBoLi5eRY5i8Tj2AC";
-const childRoute =
-  "/organization/:organizationId/plugins/dvhs-csf/access-proof";
-const rootFallback = "lets-assist-prod-lets-assist-team.vercel.app";
-const childFallback = "lets-assist-csf-prod-lets-assist-team.vercel.app";
-function aliasMfe(id) {
-  const host = { projectId: root.project, fallbackHost: rootFallback };
-  const plugin = { projectId: child.projectId, fallbackHost: childFallback };
-  if (id) {
-    Object.assign(host, {
-      branchAlias: "lets-assist-git-main-lets-assist-team.vercel.app",
-      deploymentId: id,
-      branchDeploymentId: id,
-      fallbackDeploymentId: "dpl_old25",
-    });
-    Object.assign(plugin, {
-      branchAlias: "lets-assist-csf-git-main-lets-assist-team.vercel.app",
-      fallbackDeploymentId: childId,
-    });
-  }
-  return {
-    defaultApp: { projectId: root.project },
-    applications: [plugin, host],
-  };
-}
-function devAliasMfe() {
-  const mfe = aliasMfe();
-  Object.assign(mfe.applications[0], {
-    branchAlias: "lets-assist-csf-git-development-lets-assist-team.vercel.app",
-    fallbackHost: "lets-assist-csf-env-preview-lets-assist-team.vercel.app",
-  });
-  Object.assign(mfe.applications[1], {
-    branchAlias: "lets-assist-git-development-lets-assist-team.vercel.app",
-    fallbackHost: root.dev,
-  });
-  return mfe;
-}
-function providerConfig() {
-  const config = structuredClone(committedRouting);
-  config.applications["lets-assist"].projectId = root.project;
-  config.applications[child.projectName].projectId = child.projectId;
-  return config;
-}
-const config = {
-  source: "a".repeat(40),
-  accepted: "b".repeat(40),
-  releaseId: "c".repeat(64),
-  previousDeployment: "dpl_old1",
-  run: "42",
-  mode: "release",
-};
-const env = {
-  VERCEL_TOKEN: "fixture-only-token",
-  VERCEL_AUTOMATION_BYPASS_SECRET: "fixture-only-bypass",
-  VERCEL_ROOT_PROJECT_ID: root.project,
-  VERCEL_TEAM_ID: root.team,
-  EXPECTED_GITHUB_REPOSITORY_ID: root.repo,
-};
-function response(data, status = 200, headers = {}) {
-  return Response.json(data, {
-    status,
-    headers: {
-      date: new Date(date).toUTCString(),
-      "x-vercel-id": "fixture-id",
-      ...headers,
-    },
-  });
-}
-function makeDeployment(id, createdAt, source) {
-  return {
-    id,
-    uid: id,
-    url: `app-${id.slice(4)}.vercel.app`,
-    createdAt,
-    ownerId: root.team,
-    projectId: root.project,
-    target: "production",
-    plan: "pro",
-    readyState: "READY",
-    microfrontends: {
-      isDefaultApp: true,
-      defaultAppProjectName: "lets-assist",
-      defaultRoute: "/",
-      groupIds: [root.group],
-      mfeConfigUploadState: "success",
-    },
-    gitSource: { type: "github", sha: source, repoId: root.repo },
-    meta: {},
-    alias: [],
-  };
-}
+import {
+  date,
+  child,
+  childId,
+  childRoute,
+  rootFallback,
+  childFallback,
+  aliasMfe,
+  devAliasMfe,
+  providerConfig,
+  config,
+  env,
+  response,
+  makeDeployment,
+} from "./organization-cutover-vercel-test-records.mjs";
 
 function fixture(extraBypass) {
   const credentials = { ...env, VERCEL_BYPASS_SECRET: extraBypass };
@@ -300,7 +219,10 @@ function fixture(extraBypass) {
       const d = resolve(u.hostname);
       if (!d && state.aliases.some((a) => a.alias === u.hostname)) {
         assert.equal(bypass, undefined);
-        return response({}, 404, { "x-vercel-error": "DEPLOYMENT_NOT_FOUND" });
+        return (
+          state.orphanResponse ??
+          response({}, 404, { "x-vercel-error": "DEPLOYMENT_NOT_FOUND" })
+        );
       }
       assert.ok(d && d.target === "production");
       if (bypass)
@@ -334,10 +256,24 @@ function fixture(extraBypass) {
           opt.headers["x-deployment-id"])
       )
         return response({ status: "ok", mode: "default" });
+      if (
+        u.hostname === root.apex &&
+        state.project.lastAliasRequest?.toDeploymentId === d.id &&
+        state.priorResponses > 0
+      ) {
+        state.priorResponses--;
+        return response({
+          status: "ok",
+          mode: "default",
+          timestamp: new Date(date).toISOString(),
+          ...state.otherHealth,
+        });
+      }
       const mode = d.meta.organizationCutoverMode;
       return response({
         status: "ok",
         mode: "default",
+        timestamp: new Date(date).toISOString(),
         ...(mode
           ? {
               enrollmentMode: state.badMode ?? mode,
@@ -1186,4 +1122,41 @@ test("verified anonymous SSO can precede WAF but all authorized principals must 
   assert.equal(proof.anonymousSsoChallenges, proof.hosts);
   f.state.challengeAuthenticated = true;
   await assert.rejects(f.api.verifyRetired(held, proof), /active WAF deny/);
+});
+
+test("ambiguous orphaned Preview health stops preflight while enrollment is open", async () => {
+  const { state, api } = fixture();
+  state.aliases.push({
+    alias: "orphaned-preview.vercel.app",
+    projectId: root.project,
+    deploymentId: "dpl_deleted",
+    microfrontends: aliasMfe("dpl_deleted"),
+  });
+  state.orphanResponse = response(null, 302, {
+    location: "https://vercel.com/sso-api",
+  });
+  await assert.rejects(api.preflight(), /Orphaned Preview orphaned-preview/);
+  assert.deepEqual(state.writes, []);
+  state.orphanResponse = undefined;
+  await api.preflight();
+  assert.deepEqual(state.writes, []);
+});
+
+test("promotion waits only for the previous health response and never repeats the promotion", async () => {
+  for (const [count, otherHealth, failure] of [
+    [2, undefined, null],
+    [50, undefined, /Promotion outcome is unknown/],
+    [2, { deploymentId: "dpl_foreign" }, /Health enrollment mode/],
+  ]) {
+    const { state, hold } = fixture();
+    state.priorResponses = count;
+    state.otherHealth = otherHealth;
+    if (failure) await assert.rejects(hold(), failure);
+    else assert.equal((await hold()).kind, "held");
+    assert.equal(
+      state.writes.filter((w) => w.p.includes("/promote/")).length,
+      1,
+    );
+    assert.equal(state.priorResponses, count === 50 ? 10 : otherHealth ? 1 : 0);
+  }
 });

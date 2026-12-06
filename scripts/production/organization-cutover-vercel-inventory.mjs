@@ -243,7 +243,8 @@ async function readyDeployments(api, rows) {
 
 export async function preflightRoutes(api, config) {
   const { microfrontendGroupId, project, date } = await api.binding();
-  if (!microfrontendGroupId) return { microfrontendGroupId, deployments: [] };
+  if (!microfrontendGroupId)
+    return { microfrontendGroupId, deployments: [], orphanedPreviews: [] };
   const [details, aliases] = await Promise.all([
     api.list().then((rows) => readyDeployments(api, rows)),
     api.pages("/v4/aliases", "aliases", { projectId: root.project }),
@@ -263,14 +264,14 @@ export async function preflightRoutes(api, config) {
       aliases.every((a) => a.projectId === root.project),
     "Unexpected duplicate or foreign project alias in preflight.",
   );
-  await verifyOtherRootAliases(
+  const orphanedPreviews = await verifyOtherRootAliases(
     api,
     byHost,
     new Set(legacy.map((d) => d.id)),
     new Set(details.filter((d) => ownedMode(d, config)).map((d) => d.id)),
     config.previousDeployment,
   );
-  return { microfrontendGroupId, deployments: legacy };
+  return { microfrontendGroupId, deployments: legacy, orphanedPreviews };
 }
 
 export async function inventory(api, config, publicId, allowOpen) {

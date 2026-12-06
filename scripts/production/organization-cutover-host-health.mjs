@@ -13,7 +13,12 @@ const assetDirectory = "/vc-ap-5431dc/";
 // Project administration stays on the provider API. Only an existing child
 // automation credential may be used at a verified child URL. The three probes
 // use child-owned paths, including when the firewall hasn't taken effect.
-export async function verifyChildRetirement(api, origins, fetcher = fetch) {
+export async function verifyChildRetirement(
+  api,
+  origins,
+  fetcher = fetch,
+  waitForPropagation,
+) {
   if (!origins.length) return;
   const project = await api.get(`/v9/projects/${childProjectId}`);
   const grants = Object.entries(project.protectionBypass ?? {});
@@ -49,47 +54,59 @@ export async function verifyChildRetirement(api, origins, fetcher = fetch) {
         ["OPTIONS", health, true],
         ["GET", assetDirectory, true],
       ]) {
-        const binding = await api.get(`/v13/deployments/${host}`);
-        check(
-          binding.projectId === childProjectId &&
-            binding.ownerId === root.team &&
-            binding.id === expected &&
-            binding.readyState === "READY",
-          "Child health origin changed before the probe.",
-        );
-        let res;
-        try {
-          res = await fetcher(new URL(path, `https://${host}`), {
-            method,
-            redirect: "manual",
-            cache: "no-store",
-            signal: AbortSignal.timeout(15_000),
-            headers: credential
-              ? { "x-vercel-protection-bypass": credential }
-              : {},
-          });
-        } catch {
-          check(false, "The child retirement health request failed.");
-        }
-        if (denied) {
-          await res.body?.cancel();
+        for (let attempt = 0; ; attempt++) {
+          const binding = await api.get(`/v13/deployments/${host}`);
           check(
-            res.status === 403 &&
-              res.headers.get("x-vercel-mitigated") === "deny" &&
-              res.headers.get("x-vercel-id"),
-            "The child host does not enforce the expected retirement rule.",
+            binding.projectId === childProjectId &&
+              binding.ownerId === root.team &&
+              binding.id === expected &&
+              binding.readyState === "READY",
+            "Child health origin changed before the probe.",
           );
-        } else {
-          check(
-            res.status === 200,
-            "The signed child health route is unavailable.",
-          );
-          const body = await res.json().catch(() => null);
-          check(
-            body?.application === "dvhs-csf" &&
-              body.runtimeProfile === "application",
-            "The health response did not identify the signed child application.",
-          );
+          let res;
+          try {
+            res = await fetcher(new URL(path, `https://${host}`), {
+              method,
+              redirect: "manual",
+              cache: "no-store",
+              signal: AbortSignal.timeout(15_000),
+              headers: credential
+                ? { "x-vercel-protection-bypass": credential }
+                : {},
+            });
+          } catch {
+            check(false, "The child retirement health request failed.");
+          }
+          if (denied) {
+            await res.body?.cancel();
+            if (
+              waitForPropagation &&
+              attempt < 3 &&
+              res.headers.get("x-vercel-id") &&
+              [404, 405].includes(res.status)
+            ) {
+              await waitForPropagation(2000 * 2 ** attempt);
+              continue;
+            }
+            check(
+              res.status === 403 &&
+                res.headers.get("x-vercel-mitigated") === "deny" &&
+                res.headers.get("x-vercel-id"),
+              "The child host does not enforce the expected retirement rule.",
+            );
+          } else {
+            check(
+              res.status === 200,
+              "The signed child health route is unavailable.",
+            );
+            const body = await res.json().catch(() => null);
+            check(
+              body?.application === "dvhs-csf" &&
+                body.runtimeProfile === "application",
+              "The health response did not identify the signed child application.",
+            );
+          }
+          break;
         }
       }
     }
@@ -148,7 +165,7 @@ export async function verifyOrphanedPreviewHealth(origins, fetcher) {
           res.headers.get("x-vercel-mitigated") === "deny") ||
           (res.status === 404 &&
             res.headers.get("x-vercel-error") === "DEPLOYMENT_NOT_FOUND")),
-      "Orphaned Preview health did not prove a provider denial or a missing deployment.",
+      `Orphaned Preview ${host} did not prove a provider denial or a missing deployment.`,
     );
   });
 }

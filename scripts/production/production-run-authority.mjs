@@ -15,6 +15,7 @@ const isProductionEnvironment = (name) =>
 const workflows = new Set([
   ".github/workflows/production-request-fence-bootstrap.yml",
   ".github/workflows/deploy-schema.yml",
+  ".github/workflows/reconcile-dec6-rollback.yml",
 ]);
 
 export function productionRunReader(config, fetcher = fetch) {
@@ -86,6 +87,10 @@ export async function verifyProductionRunAuthority(
       ["write", "maintain", "admin"].includes(actor.permission),
     "Production source, current run or actor authority changed.",
   );
+  return verifyProductionReview(run, environment, approvals);
+}
+
+export function verifyProductionReview(run, environment, approvals) {
   requireCondition(
     isProductionEnvironment(environment.name) &&
       Number.isSafeInteger(environment.id) &&
@@ -118,7 +123,7 @@ export async function verifyProductionRunAuthority(
   requireCondition(
     reviewerRule.prevent_self_review !== true ||
       (reviews[0].user.id !== run.actor.id &&
-        reviews[0].user.login.toLowerCase() !== config.actor.toLowerCase()),
+        reviews[0].user.login.toLowerCase() !== run.actor.login.toLowerCase()),
     "The current Production policy requires an independent reviewer.",
   );
   requireCondition(
