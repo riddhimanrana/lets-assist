@@ -345,3 +345,19 @@ describe("applyStaffInviteForUser active authority", () => {
     ).toMatchObject({ role: "staff", status: "active" });
   });
 });
+
+test("a transport failure or malformed receipt cannot clear a saved staff signup", async () => {
+  for (const rpc of [
+    async () => {
+      throw new Error("Synthetic interruption");
+    },
+    async () => ({ data: null, error: { code: "network_error" } }),
+    async () => ({ data: [], error: null }),
+  ]) {
+    const result = await applyStaffInviteForUser(
+      { userId: "invitee", staffToken: "staff-token", orgUsername: "fixture" },
+      { adminClient: { rpc } as never },
+    );
+    expect(result).toMatchObject({ status: "error", retryable: true });
+  }
+});

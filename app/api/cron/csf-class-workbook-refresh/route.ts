@@ -1,3 +1,7 @@
+import {
+  isOrganizationEnrollmentPaused,
+  ENROLLMENT_PAUSED_MESSAGE,
+} from "@/lib/organization/enrollment-admission";
 import "server-only";
 import { observeWorkerRun } from "@/lib/cron/worker-observation";
 import { safeConsole } from "@/lib/safe-console";
@@ -144,6 +148,27 @@ export async function POST(request: NextRequest) {
       return json({ error: "Workbook worker secret unavailable" }, 503);
     }
 
+    if (isOrganizationEnrollmentPaused()) {
+      // Import preparation and automatic commits can enroll members. The
+      // independent Sheets exporter can still service its opted-in destinations.
+      const sheetSync = await runNextCsfSheetSync().catch(() => ({
+        status: "blocked",
+        exported: 0,
+        changes: 0,
+      }));
+      return json(
+        {
+          enabled: true,
+          claimed: 0,
+          prepared: 0,
+          blocked: 0,
+          enrollmentDeferred: true,
+          sheetSync,
+          message: ENROLLMENT_PAUSED_MESSAGE,
+        },
+        sheetSync.status === "blocked" ? 503 : 200,
+      );
+    }
     const workbookStartedAt = Date.now();
     const [workbook, application, metadata, dispatch, sheetSync] =
       await Promise.allSettled([

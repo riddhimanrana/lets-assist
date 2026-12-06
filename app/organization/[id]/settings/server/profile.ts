@@ -1,4 +1,8 @@
 "use server";
+import {
+  isOrganizationEnrollmentPaused,
+  ENROLLMENT_PAUSED_MESSAGE,
+} from "@/lib/organization/enrollment-admission";
 import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
@@ -124,7 +128,6 @@ export async function updateOrganization(data: OrganizationUpdateData) {
 
   try {
     let cleanupPending = false;
-    const autoJoinDomain: string | null = currentOrg.auto_join_domain;
 
     if (data.autoJoinDomain) {
       const domainResult = validateOrganizationAutojoinDomain(
@@ -141,14 +144,19 @@ export async function updateOrganization(data: OrganizationUpdateData) {
 
       if (domainResult.domain !== currentOrg.auto_join_domain) {
         return {
-          error:
-            "Contact Let's Assist support to verify or change an automatic-membership domain",
+          error: isOrganizationEnrollmentPaused()
+            ? ENROLLMENT_PAUSED_MESSAGE
+            : "Contact Let's Assist support to verify or change an automatic-membership domain",
         };
       }
-    } else if (currentOrg.auto_join_domain) {
+    } else if (
+      data.autoJoinDomain !== undefined &&
+      currentOrg.auto_join_domain
+    ) {
       return {
-        error:
-          "Contact Let's Assist support to disable a verified automatic-membership domain",
+        error: isOrganizationEnrollmentPaused()
+          ? ENROLLMENT_PAUSED_MESSAGE
+          : "Contact Let's Assist support to disable a verified automatic-membership domain",
       };
     }
 
@@ -158,7 +166,6 @@ export async function updateOrganization(data: OrganizationUpdateData) {
       description: data.description || null,
       website: data.website || null,
       type: data.type,
-      auto_join_domain: autoJoinDomain,
       show_members_publicly: data.showMembersPublicly !== false,
     };
     const commit = async (
@@ -240,6 +247,8 @@ export async function updateOrganization(data: OrganizationUpdateData) {
  */
 export async function deleteOrganization(organizationId: string) {
   "use server";
+  if (isOrganizationEnrollmentPaused())
+    return { error: ENROLLMENT_PAUSED_MESSAGE };
   const supabase = await createClient();
 
   // Verify that user is authenticated using getClaims() for better performance
@@ -335,7 +344,8 @@ export async function generateStaffLink(
 ) {
   "use server";
 
-  // Verify that user is authenticated using getClaims() for better performance
+  if (isOrganizationEnrollmentPaused())
+    return { error: ENROLLMENT_PAUSED_MESSAGE };
   const { user } = await getAuthUser();
   if (!user) {
     return { error: "You must be logged in to generate staff links" };
@@ -400,7 +410,8 @@ export async function generateStaffLink(
 export async function revokeStaffLink(organizationId: string) {
   "use server";
 
-  // Verify that user is authenticated using getClaims() for better performance
+  if (isOrganizationEnrollmentPaused())
+    return { error: ENROLLMENT_PAUSED_MESSAGE };
   const { user } = await getAuthUser();
   if (!user) {
     return { error: "You must be logged in to revoke staff links" };

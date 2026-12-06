@@ -106,3 +106,13 @@ test("domain affiliation does not write an old copy of the pending staff link", 
     },
   });
 });
+
+test("an unconfirmed RPC outcome retains the matching signup for its next login", async () => {
+  redeem.mockResolvedValueOnce({
+    status: "error",
+    orgUsername: "test-org",
+    retryable: true,
+  });
+  await applyPostLoginAffiliations();
+  expect(update).not.toHaveBeenCalled();
+});

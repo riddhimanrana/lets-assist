@@ -1,9 +1,11 @@
+import { isOrganizationEnrollmentPaused } from "@/lib/organization/enrollment-admission";
 import "server-only";
 import { safeConsole } from "@/lib/safe-console";
 
 import { getAdminClient } from "@/lib/supabase/admin";
 
 export async function applyVerifiedDomainAffiliation(userId: string) {
+  if (isOrganizationEnrollmentPaused()) return { status: "paused" as const };
   const admin = getAdminClient();
   const { data: userResult, error: userError } =
     await admin.auth.admin.getUserById(userId);

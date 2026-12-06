@@ -674,3 +674,26 @@ test("successful empty-template preparation emits no failure diagnostic", async 
     "csf_finish_class_workbook_refresh_job",
   ]);
 });
+
+test("a held deployment still exports to Sheets while all enrollment-capable workbook lanes stay unclaimed", async () => {
+  const prior = process.env.ORGANIZATION_ENROLLMENT_MODE;
+  process.env.ORGANIZATION_ENROLLMENT_MODE = "paused";
+  process.env.CSF_WORKBOOK_WORKER_ENABLED = "true";
+  try {
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      enrollmentDeferred: true,
+      sheetSync: { status: "idle" },
+    });
+    expect(syncCalls).toBe(1);
+    expect(rpcCalls).toHaveLength(0);
+    expect(actionCalls).toHaveLength(0);
+    expect([applicationCalls, metadataCalls, dispatchCalls]).toEqual([0, 0, 0]);
+    syncResult = { status: "blocked", exported: 0, changes: 0 };
+    expect((await POST(request())).status).toBe(503);
+  } finally {
+    if (prior === undefined) delete process.env.ORGANIZATION_ENROLLMENT_MODE;
+    else process.env.ORGANIZATION_ENROLLMENT_MODE = prior;
+  }
+});

@@ -123,6 +123,7 @@ export async function applyPostLoginAffiliations(
   if (
     inviteOutcome &&
     inviteOutcome.status !== "paused" &&
+    !inviteOutcome.retryable &&
     resolvedStaffToken === pendingStaffToken &&
     resolvedOrgUsername === pendingOrgUsername
   ) {

@@ -12,6 +12,7 @@ export interface StaffInviteOutcome {
   status: StaffInviteStatus;
   orgUsername: string;
   orgName?: string | null;
+  retryable?: true;
 }
 
 export type StaffInviteToastPosition =
