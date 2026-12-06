@@ -103,12 +103,17 @@ function earlierRulesSafe(rules, hosts) {
   });
 }
 
-function retirementRule(name, inv, baseline) {
-  const hosts = inv.origins.map(([host]) => host);
-  check(
-    hosts.length > 0 && hosts.length <= 75 * 25,
-    "Legacy host set exceeds the provider's exact rule capacity.",
-  );
+// On child-owned URLs, keep reads of the signed child page, health endpoint
+// and its asset files. Every other path can be handled by a legacy root app.
+const childReadPaths =
+  "^/(?:api/plugins/dvhs-csf/health/?|organization/[A-Za-z0-9_.-]+/plugins/dvhs-csf/access-proof/?|vc-ap-5431dc/.+)$";
+
+export function retirementRule(name, inv, baseline) {
+  const hosts = [
+    ...inv.origins.map(([host]) => host),
+    ...(inv.orphanedPreviews ?? []).map(({ host }) => host),
+  ];
+  const childHosts = inv.childOrigins.map(({ host }) => host);
   const conditionGroup = [];
   for (let at = 0; at < hosts.length; at += 75)
     conditionGroup.push({
@@ -116,6 +121,31 @@ function retirementRule(name, inv, baseline) {
         { type: "host", op: "inc", value: hosts.slice(at, at + 75) },
       ],
     });
+  for (let at = 0; at < childHosts.length; at += 75) {
+    const childHost = {
+      type: "host",
+      op: "inc",
+      value: childHosts.slice(at, at + 75),
+    };
+    conditionGroup.push(
+      {
+        conditions: [
+          childHost,
+          { type: "method", op: "ninc", value: ["GET", "HEAD"] },
+        ],
+      },
+      {
+        conditions: [
+          childHost,
+          { type: "path", op: "re", neg: true, value: childReadPaths },
+        ],
+      },
+    );
+  }
+  check(
+    hosts.length > 0 && conditionGroup.length <= 25,
+    "Legacy host set exceeds the provider's exact rule capacity.",
+  );
   return {
     name,
     active: true,
@@ -139,7 +169,14 @@ function inspect(config, name, inv) {
     ? config.rules.slice(0, config.rules.indexOf(owned))
     : remaining;
   check(
-    earlierRulesSafe(preceding, new Set(inv.origins.map(([h]) => h))),
+    earlierRulesSafe(
+      preceding,
+      new Set([
+        ...inv.origins.map(([host]) => host),
+        ...(inv.orphanedPreviews ?? []).map(({ host }) => host),
+        ...inv.childOrigins.map(({ host }) => host),
+      ]),
+    ),
     "Earlier WAF rules could allow, divert or challenge a legacy hostname.",
   );
   if (!owned) return { hash, expected };

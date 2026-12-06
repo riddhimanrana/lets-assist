@@ -4,7 +4,6 @@ import {
   check,
   deploymentId,
   generated,
-  isAnonymousSsoChallenge,
   mapBatches,
   root,
   vercelProvider,
@@ -14,6 +13,7 @@ import {
   inventory,
   ownedMode,
   pending,
+  preflightRoutes,
   verifyUnservedStages,
   verifyTeamPlan,
 } from "./organization-cutover-vercel-inventory.mjs";
@@ -21,6 +21,12 @@ import {
   firewall,
   verifyFirewallReady,
 } from "./organization-cutover-vercel-firewall.mjs";
+import { listLegacyChildOrigins } from "./organization-cutover-child-origins.mjs";
+import {
+  isAnonymousSsoChallenge,
+  verifyChildRetirement,
+  verifyOrphanedPreviewHealth,
+} from "./organization-cutover-host-health.mjs";
 
 const sha = /^[a-f0-9]{40}$/u;
 function kind(d, config) {
@@ -39,8 +45,10 @@ function kind(d, config) {
 }
 
 async function health(api, host, d, config, options) {
+  await verifyHealthResponse(await api.http(host, d.id, options), d, config);
+}
+async function verifyHealthResponse(res, d, config) {
   const role = kind(d, config);
-  const res = await api.http(host, d.id, options);
   check(res.status === 200, "Root health check failed.");
   let body;
   try {
@@ -116,7 +124,7 @@ export function createOrganizationHosting(
       ["plan", "release"].includes(config.mode),
     "Invalid organization release identity.",
   );
-  const api = vercelProvider(env, fetcher);
+  const api = vercelProvider(env, fetcher, pause);
   async function authorize() {
     check(
       config.mode === "release" && typeof verifyRoutingFreeze === "function",
@@ -405,7 +413,15 @@ export function createOrganizationHosting(
     // deployment still serves. Admit that stage only under release-owned 741.
     const opened = await findStage("open");
     if (opened || role === "open") await reopened();
-    const readInventory = () => inventory(api, config, served.d.id, !!opened);
+    async function readInventory() {
+      const rootInventory = await inventory(api, config, served.d.id, !!opened);
+      const childOrigins = await listLegacyChildOrigins(api, rootInventory);
+      return {
+        ...rootInventory,
+        childOrigins,
+        fingerprint: digest({ root: rootInventory.fingerprint, childOrigins }),
+      };
+    }
     const inv = await readInventory();
     const beforeWrite = async () => {
       await authorize();
@@ -424,6 +440,8 @@ export function createOrganizationHosting(
       authorize,
     );
     const immutable = new Set(inv.deployments.map((d) => d.url));
+    await verifyChildRetirement(api, inv.childOrigins, fetcher);
+    await verifyOrphanedPreviewHealth(inv.orphanedPreviews, fetcher);
     const anonymousChallenges = await mapBatches(
       inv.origins,
       async ([host, id]) => {
@@ -454,23 +472,27 @@ export function createOrganizationHosting(
     );
     // Test each retired legacy ID on the public entry point under each of the
     // provider's pin transports. All must resolve to the currently served app.
-    await mapBatches(inv.deployments, async ({ id }) => {
-      for (const options of [
-        { path: `/api/health?dpl=${id}` },
-        { headers: { "x-deployment-id": id } },
-        { headers: { cookie: `__vdpl=${id}` } },
-      ])
-        await health(api, root.apex, served.d, config, {
-          ...options,
-          headers: {
-            origin: `https://${root.apex}`,
-            "sec-fetch-site": "same-origin",
-            "sec-fetch-dest": "empty",
-            "sec-fetch-mode": "cors",
-            ...options.headers,
-          },
-        });
-    });
+    await api.publicPins(served.d.id, (probe) =>
+      mapBatches(inv.deployments, async ({ id }) => {
+        for (const options of [
+          { path: `/api/health?dpl=${id}` },
+          { headers: { "x-deployment-id": id } },
+          { headers: { cookie: `__vdpl=${id}` } },
+        ]) {
+          const result = await probe({
+            ...options,
+            headers: {
+              origin: `https://${root.apex}`,
+              "sec-fetch-site": "same-origin",
+              "sec-fetch-dest": "empty",
+              "sec-fetch-mode": "cors",
+              ...options.headers,
+            },
+          });
+          await verifyHealthResponse(result, served.d, config);
+        }
+      }),
+    );
     const after = await serving();
     check(
       after.d.id === served.d.id &&
@@ -508,6 +530,8 @@ export function createOrganizationHosting(
       servingId: after.d.id,
       aliasUpdatedAt: after.aliasUpdatedAt,
       hosts: inv.origins.length,
+      orphanedPreviewHosts: inv.orphanedPreviews.length,
+      childHosts: inv.childOrigins.length,
       anonymousSsoChallenges: anonymousChallenges.filter(Boolean).length,
       identity,
       ruleId: policy.id,
@@ -522,6 +546,8 @@ export function createOrganizationHosting(
     current,
     async preflight() {
       await Promise.all([verifyTeamPlan(api), verifyFirewallReady(api)]);
+      const live = await preflightRoutes(api, config);
+      await listLegacyChildOrigins(api, live);
     },
     async hold(previous) {
       const prior = await expectCurrent(previous);
