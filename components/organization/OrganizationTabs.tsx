@@ -93,7 +93,6 @@ interface OrganizationTabsProps {
   pluginRouteTabs?: OrganizationPluginRouteTabLink[];
   pluginNavigationOverrides?: OrganizationNavigationBehavior;
   sheetsWorkerEnabled?: boolean;
-  calendarWorkerEnabled?: boolean;
   demoReportsContent?: ReactNode;
   demoAdminToolsContent?: ReactNode;
   demoMemberHours?: Record<
@@ -131,7 +130,6 @@ export default function OrganizationTabs({
   pluginRouteTabs = [],
   pluginNavigationOverrides = {},
   sheetsWorkerEnabled = false,
-  calendarWorkerEnabled = false,
   demoReportsContent,
   demoAdminToolsContent,
   demoMemberHours,
@@ -567,7 +565,6 @@ export default function OrganizationTabs({
           {demoReportsContent ?? (
             <ReportsTab
               sheetsWorkerEnabled={sheetsWorkerEnabled}
-              calendarWorkerEnabled={calendarWorkerEnabled}
               organizationId={organization.id}
               organizationName={organization.name}
               userRole={userRole}

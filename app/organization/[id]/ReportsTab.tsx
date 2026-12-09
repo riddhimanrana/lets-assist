@@ -43,14 +43,12 @@ export default function ReportsTab({
   organizationSlug,
   userRole,
   sheetsWorkerEnabled,
-  calendarWorkerEnabled,
 }: {
   organizationId: string;
   organizationName: string;
   organizationSlug?: string;
   userRole: string | null;
   sheetsWorkerEnabled: boolean;
-  calendarWorkerEnabled: boolean;
 }) {
   const params = useSearchParams();
   const isAdmin = userRole === "admin";
@@ -156,10 +154,7 @@ export default function ReportsTab({
                   {...integrationProps}
                   autoSyncWorkerEnabled={sheetsWorkerEnabled}
                 />
-                <OrganizationCalendarSettings
-                  {...integrationProps}
-                  autoSyncWorkerEnabled={calendarWorkerEnabled}
-                />
+                <OrganizationCalendarSettings {...integrationProps} />
               </>
             ) : (
               <StaffSheetStatus

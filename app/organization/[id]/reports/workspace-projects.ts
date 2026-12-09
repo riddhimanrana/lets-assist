@@ -16,6 +16,7 @@ export type WorkspaceProject = {
   id: string;
   title: string;
   waiverRequired: boolean;
+  requiresPaperSignature: boolean;
   canManage: boolean;
 };
 export type WorkspaceProjectResult =
@@ -41,7 +42,9 @@ export async function getWorkspaceProjects(
   const pageSize = 20;
   let query = client
     .from("projects")
-    .select("id,title,waiver_required,creator_id,can_be_managed_by_staff")
+    .select(
+      "id,title,waiver_required,waiver_disable_esignature,creator_id,can_be_managed_by_staff",
+    )
     .eq("organization_id", organizationId)
     .eq("workflow_status", "published");
   if (requiredOnly) query = query.eq("waiver_required", true);
@@ -58,6 +61,8 @@ export async function getWorkspaceProjects(
       id: p.id,
       title: p.title,
       waiverRequired: p.waiver_required === true,
+      requiresPaperSignature:
+        p.waiver_required === true && p.waiver_disable_esignature === true,
       canManage: canManageProjectAccess({
         creatorId: p.creator_id,
         userId: user.id,

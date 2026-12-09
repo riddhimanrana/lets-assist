@@ -28,6 +28,13 @@ export function WaiverProjectRow({ project }: { project: WorkspaceProject }) {
         <Badge variant={project.waiverRequired ? "info" : "neutral"}>
           {project.waiverRequired ? "Waiver required" : "No waiver required"}
         </Badge>
+        {project.waiverRequired && (
+          <span className="text-muted-foreground text-xs">
+            {project.requiresPaperSignature
+              ? "Print, sign, and upload"
+              : "E-sign or upload a signed copy"}
+          </span>
+        )}
       </div>
       {project.canManage && (
         <div className="flex shrink-0 flex-wrap gap-2">

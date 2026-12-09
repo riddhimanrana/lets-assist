@@ -13,6 +13,7 @@ const row = {
   organization_id: orgId,
   workflow_status: "published",
   waiver_required: true,
+  waiver_disable_esignature: false,
   can_be_managed_by_staff: false,
   creator_id: "other",
   visibility: "public",
@@ -139,4 +140,22 @@ test("title wildcard characters are literal and malformed pagination is rejected
     await getWorkspaceProjects({ organizationId: orgId, page: -1 }),
   ).toHaveProperty("error");
   expect(reads).toBe(1);
+});
+
+test("the waiver register distinguishes print-only projects from projects accepting e-signatures", async () => {
+  rows = [
+    row,
+    { ...row, id: "paper", waiver_disable_esignature: true },
+    {
+      ...row,
+      id: "optional",
+      waiver_required: false,
+      waiver_disable_esignature: true,
+    },
+  ];
+  const result = await getWorkspaceProjects({ organizationId: orgId });
+  if ("error" in result) throw Error(result.error);
+  expect(
+    result.projects.map((project) => project.requiresPaperSignature),
+  ).toEqual([false, true, false]);
 });

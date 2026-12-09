@@ -2,6 +2,7 @@
 
 import { estimateSendingCents } from "./sending-estimate";
 import { useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ProjectEmailAudiences } from "@/app/projects/_components/ProjectEmailAudiences";
 import { PROJECT_EMAIL_AUDIENCES } from "@/lib/projects/outreach";
@@ -186,6 +187,20 @@ export function OutreachAnnouncement({
               <h3 className="font-semibold">{draft.subject}</h3>
               <p className="whitespace-pre-line break-words text-sm">
                 {draft.body}
+              </p>
+              {project && (
+                <Link
+                  href={`/projects/${project.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-fit text-sm font-medium underline"
+                >
+                  View event details (opens a new tab)
+                </Link>
+              )}
+              <p className="text-muted-foreground text-xs">
+                Each invitation includes an unsubscribe link for this
+                organization.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
