@@ -25,6 +25,7 @@ import {
 import type { Draft } from "./DraftsSidebar";
 import { applyAIProjectData } from "./apply-ai-data";
 import { getWaiverStepError } from "./create-blockers";
+import { publishedProjectHref } from "@/lib/projects/outreach";
 import { CreateActionBar } from "./CreateActionBar";
 import { CreateHeader } from "./CreateHeader";
 import {
@@ -91,6 +92,9 @@ export default function ProjectCreator({
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
+  const outreachOrganization = initialOrgOptions?.find(
+    (org) => org.id === state.basicInfo.organizationId && org.role === "admin",
+  );
 
   const uploads = useProjectFileUploads();
   const { uploadProjectFiles } = uploads;
@@ -442,13 +446,12 @@ export default function ProjectCreator({
         toast.success(message);
       }
 
-      // Reset form state
       setIsSubmitting(false);
-
-      // Force a full page redirect using window.location.href instead of Next.js router
-      // This ensures the page fully loads on production
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = `/projects/${projectId}`;
+      window.location.href = publishedProjectHref(
+        projectId,
+        outreachOrganization?.id,
+        state.outreachAudiences,
+      );
     } catch (error) {
       safeConsole.error("Error submitting project:", error);
       toast.dismiss();
@@ -546,6 +549,8 @@ export default function ProjectCreator({
         pluginSteps={pluginSteps}
         finalStep={finalStep}
         initialOrgOptions={initialOrgOptions}
+        canPrepareOutreach={Boolean(outreachOrganization)}
+        outreachDisabled={isSubmitting || isSavingDraft}
         canUsePublicVisibility={canUsePublicVisibility}
         showLocationPointer={showLocationPointer}
         onLocationPointerDismiss={() => setShowLocationPointer(false)}

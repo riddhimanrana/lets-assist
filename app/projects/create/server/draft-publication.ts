@@ -3,6 +3,7 @@ import "server-only";
 import { safeConsole } from "@/lib/safe-console";
 import type { createClient } from "@/lib/supabase/server";
 import { getWaiverConfigurationError } from "@/lib/projects/waiver-validation";
+import { publishedProjectHref } from "@/lib/projects/outreach";
 import { revalidatePath } from "next/cache";
 import { parseCreateProjectPayload } from "@/schemas/project-create-schema";
 import { createBasicProject } from "./create";
@@ -27,7 +28,7 @@ export async function publishSavedDraft(
   const findPublishedAttempt = () =>
     supabase
       .from("projects")
-      .select("id, workflow_status")
+      .select("id, workflow_status, organization_id")
       .eq("creator_id", userId)
       .eq("creation_idempotency_key", attemptKey)
       .maybeSingle();
@@ -41,7 +42,11 @@ export async function publishSavedDraft(
 
   // The project is already published by the time the draft is removed, so a
   // failed removal is reported as a retained draft, never as a failed publish.
-  const finishPublication = async (projectId: string) => {
+  const finishPublication = async (
+    projectId: string,
+    organizationId?: string | null,
+    audiences?: unknown,
+  ) => {
     const { error: cleanupError } = await supabase
       .from("project_drafts")
       .delete()
@@ -57,6 +62,15 @@ export async function publishSavedDraft(
     return {
       success: true,
       id: projectId,
+      ...(organizationId
+        ? {
+            publishedHref: publishedProjectHref(
+              projectId,
+              organizationId,
+              audiences,
+            ),
+          }
+        : {}),
       ...(cleanupError
         ? {
             draftRetained: true,
@@ -67,7 +81,10 @@ export async function publishSavedDraft(
     };
   };
   if (publishedAttempt && publishedAttempt.workflow_status !== "draft") {
-    return finishPublication(publishedAttempt.id);
+    return finishPublication(
+      publishedAttempt.id,
+      publishedAttempt.organization_id,
+    );
   }
 
   // Get the draft data
@@ -91,7 +108,10 @@ export async function publishSavedDraft(
       await findPublishedAttempt();
     if (concurrentError) return attemptCheckFailed;
     if (concurrentAttempt && concurrentAttempt.workflow_status !== "draft") {
-      return finishPublication(concurrentAttempt.id);
+      return finishPublication(
+        concurrentAttempt.id,
+        concurrentAttempt.organization_id,
+      );
     }
     return { error: "Draft not found" };
   }
@@ -126,7 +146,7 @@ export async function publishSavedDraft(
   );
 
   if (basicResult.error) {
-    return basicResult;
+    return { error: basicResult.error };
   }
 
   if (!basicResult.id) {
@@ -141,5 +161,9 @@ export async function publishSavedDraft(
         "This project is waiting for its waiver. Finish it from the create flow; the draft has been kept.",
     };
   }
-  return finishPublication(basicResult.id);
+  return finishPublication(
+    basicResult.id,
+    projectData.basicInfo.organizationId,
+    draft.draft_data.outreachAudiences,
+  );
 }

@@ -141,7 +141,7 @@ export default function DraftsClient({
         } else {
           toast.success("Project published successfully!");
         }
-        router.push(`/projects/${result.id}`);
+        router.push(result.publishedHref ?? `/projects/${result.id}`);
       }
     } catch {
       setPublishErrors((current) => ({
