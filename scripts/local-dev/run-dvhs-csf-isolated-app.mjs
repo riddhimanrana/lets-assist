@@ -128,6 +128,9 @@ export const DISABLED_PROVIDER_ENV_KEYS = [
   // Stripe
   "STRIPE_SECRET_KEY",
   "STRIPE_WEBHOOK_SECRET",
+  "ORG_BILLING_TEST_CHECKOUT",
+  "ORG_BILLING_STRIPE_TEST_KEY",
+  "ORG_BILLING_STRIPE_TEST_WEBHOOK_SECRET",
   // PostHog
   "NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN",
   // Turnstile — bypassed locally, so the real keys must not be present at all

@@ -5,6 +5,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -362,6 +363,21 @@ export default function EditOrganizationForm({
           </SettingsSection>
         )}
       </form>
+      {section === "general" && (
+        <SettingsSection
+          title="Billing"
+          description="Review monthly member and plugin estimates."
+          footer={
+            <Link
+              href={`/organization/${organization.username || organization.id}/billing`}
+              prefetch={false}
+              className="text-sm font-medium underline"
+            >
+              View organization billing
+            </Link>
+          }
+        />
+      )}
 
       <Dialog open={showCropper} onOpenChange={setShowCropper}>
         <DialogContent className="sm:max-w-md">
