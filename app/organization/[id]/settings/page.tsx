@@ -154,6 +154,18 @@ export default async function OrganizationSettingsPage({ params }: Props) {
                 userId={user.id}
                 section="general"
               />
+              <SettingsSection
+                title="Billing"
+                description="Review monthly member and plugin estimates."
+                footer={
+                  <Link
+                    href={`/organization/${organizationSlug}/billing`}
+                    className="text-sm font-medium underline"
+                  >
+                    View organization billing
+                  </Link>
+                }
+              />
               <OrganizationVerificationSection
                 verified={organization.verified === true}
               />
