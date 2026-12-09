@@ -1,0 +1,54 @@
+name: Send reviewed late guest receipts
+run-name: Reviewed historical guest receipt batch
+on:
+  workflow_dispatch:
+    inputs:
+      batch_digest:
+        description: Recipient preview SHA-256 after checking prior provider receipts
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: production-late-guest-receipts
+  cancel-in-progress: false
+
+jobs:
+  send:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Refuse another dispatch if this project reached the send step
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runs=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/late-guest-receipts.yml/runs?branch=main&event=workflow_dispatch&per_page=100")
+          prior=$(jq -er --argjson current "$GITHUB_RUN_ID" '[.[].workflow_runs[] | select(.id != $current) | .id] | @tsv' <<< "$runs")
+          for id in $prior; do
+            jobs=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$id/attempts/1/jobs?per_page=100")
+            if jq -e 'any(.[].jobs[].steps[]?; .name == "Dispatch reviewed guest receipts" and .started_at != null and .conclusion != "skipped")' <<< "$jobs" >/dev/null; then
+              echo "::error::A prior attempt reached dispatch. Reconcile its receipts."
+              exit 1
+            fi
+          done
+      - name: Dispatch reviewed guest receipts
+        env:
+          BATCH_DIGEST: ${{ inputs.batch_digest }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET || secrets.VERCEL_BYPASS_SECRET }}
+        run: bun scripts/operations/late-guest-receipts.ts
