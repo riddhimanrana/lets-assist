@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { FolderKanban } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -25,7 +26,7 @@ import {
 } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 
-import type { OrganizationReportData } from "./actions";
+import type { ActivityReport } from "./actions";
 
 function formatProjectStatusLabel(status: string | null | undefined) {
   if (!status) return "Unknown";
@@ -52,13 +53,15 @@ export function ReportsTopProjects({
   projects,
   loading,
 }: {
-  projects: OrganizationReportData["projects"];
+  projects: ActivityReport["projects"];
   loading: boolean;
 }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Top projects by hours</CardTitle>
+        <CardTitle>
+          <h3>Top projects by hours</h3>
+        </CardTitle>
         <CardDescription>Top 3 projects by total hours logged</CardDescription>
       </CardHeader>
       <CardContent>
@@ -84,7 +87,12 @@ export function ReportsTopProjects({
                 <Item size="sm" className="px-0">
                   <ItemContent className="min-w-0">
                     <ItemTitle className="w-full">
-                      <span className="truncate">{project.title}</span>
+                      <Link
+                        className="truncate hover:underline"
+                        href={`/projects/${project.id}`}
+                      >
+                        {project.title}
+                      </Link>
                     </ItemTitle>
                     <Badge
                       variant={getProjectStatusBadgeVariant(project.status)}

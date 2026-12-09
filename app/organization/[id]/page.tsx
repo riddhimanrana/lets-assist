@@ -549,6 +549,12 @@ export default async function OrganizationPage({
           )}
         >
           <OrganizationTabs
+            calendarWorkerEnabled={
+              process.env.ORG_CALENDAR_SYNC_WORKER_ENABLED !== "false"
+            }
+            sheetsWorkerEnabled={
+              process.env.ORG_SHEET_SYNC_WORKER_ENABLED === "true"
+            }
             organization={organizationForDisplay}
             members={formattedMembers}
             projects={projects || []}

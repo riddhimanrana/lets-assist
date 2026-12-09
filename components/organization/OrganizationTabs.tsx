@@ -18,7 +18,7 @@ import {
 import Link from "next/link";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useRouter, useSearchParams } from "next/navigation";
-import ReportsTab from "@/app/organization/[id]/ReportsTab";
+import dynamic from "next/dynamic";
 import {
   buildNavigationDestinationGroups,
   findActiveNavigationDestination,
@@ -57,6 +57,8 @@ type OrganizationMember = {
     | null;
 };
 
+const ReportsTab = dynamic(() => import("@/app/organization/[id]/ReportsTab"));
+
 function navigateWithFullDocument(href: string) {
   // This opt-in releases retained plugin route trees after heavy review pages.
   window.location.assign(href);
@@ -90,6 +92,8 @@ interface OrganizationTabsProps {
   pluginTabs?: OrganizationTabBehavior[];
   pluginRouteTabs?: OrganizationPluginRouteTabLink[];
   pluginNavigationOverrides?: OrganizationNavigationBehavior;
+  sheetsWorkerEnabled?: boolean;
+  calendarWorkerEnabled?: boolean;
   demoReportsContent?: ReactNode;
   demoAdminToolsContent?: ReactNode;
   demoMemberHours?: Record<
@@ -126,6 +130,8 @@ export default function OrganizationTabs({
   pluginTabs = [],
   pluginRouteTabs = [],
   pluginNavigationOverrides = {},
+  sheetsWorkerEnabled = false,
+  calendarWorkerEnabled = false,
   demoReportsContent,
   demoAdminToolsContent,
   demoMemberHours,
@@ -264,7 +270,10 @@ export default function OrganizationTabs({
       ? [
           {
             value: "reports",
-            label: getCoreLabel("reports", "Reports"),
+            label: getCoreLabel(
+              "reports",
+              demoReportsContent ? "Reports" : "Dashboard",
+            ),
             icon: <BarChart3 className="h-4 w-4 shrink-0" />,
             href: routeBackedTabs.get("reports"),
           },
@@ -498,6 +507,11 @@ export default function OrganizationTabs({
       {!pluginNavigationOverrides.hideOverviewTab &&
         !isCoreReplaced("overview") && (
           <OrganizationOverviewTab
+            emailPreferencesHref={
+              demoReportsContent
+                ? undefined
+                : `/organization/${encodeURIComponent(organizationPath)}/email-preferences`
+            }
             organization={organization}
             organizationCreatedLabel={organizationCreatedLabel}
             projects={projects}
@@ -552,6 +566,8 @@ export default function OrganizationTabs({
         <TabsContent value="reports">
           {demoReportsContent ?? (
             <ReportsTab
+              sheetsWorkerEnabled={sheetsWorkerEnabled}
+              calendarWorkerEnabled={calendarWorkerEnabled}
               organizationId={organization.id}
               organizationName={organization.name}
               userRole={userRole}

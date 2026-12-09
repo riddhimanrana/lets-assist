@@ -212,6 +212,9 @@ export default async function OrganizationSettingsPage({ params }: Props) {
           integrations: (
             <>
               <OrganizationCalendarSettings
+                autoSyncWorkerEnabled={
+                  process.env.ORG_CALENDAR_SYNC_WORKER_ENABLED !== "false"
+                }
                 organizationId={organization.id}
                 organizationSlug={organizationSlug}
                 organizationName={organization.name}

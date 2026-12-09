@@ -170,3 +170,11 @@ uses the real DVHS organization or real chapter rows.
 ## Production
 
 `main`, Production Supabase, Production Vercel aliases, live OAuth configuration, and live provider credentials are outside routine cleanup/refactor work.
+
+## Organization outreach estimates
+
+Set `OUTREACH_ESTIMATE_USD_CENTS_PER_1000_EMAILS` to the platform's estimated
+marginal cost for 1,000 outbound messages, in whole US cents. The organizer's
+announcement preview multiplies that rate by its deduplicated eligible audience.
+Leaving the rate unset omits the estimate. Stripe billing uses its own price
+catalog.

@@ -27,6 +27,7 @@ import { SheetSyncAttention } from "./sheets/SheetSyncAttention";
 export function ReportsSheetsStatus({
   organizationId,
   sheetStatus,
+  autoSyncWorkerEnabled,
   isAdmin,
   settingsHref,
   syncing,
@@ -34,6 +35,7 @@ export function ReportsSheetsStatus({
   onChanged,
 }: {
   organizationId: string;
+  autoSyncWorkerEnabled: boolean;
   sheetStatus: SheetSyncStatus | null;
   isAdmin: boolean;
   settingsHref: string;
@@ -56,6 +58,13 @@ export function ReportsSheetsStatus({
     );
   }
 
+  if (sheetStatus.error)
+    return (
+      <p role="alert" className="text-destructive text-sm">
+        Google Sheets status unavailable. {sheetStatus.error}
+      </p>
+    );
+
   const syncConfig = sheetStatus.syncConfig ?? null;
   const ownerNeedsSheets =
     sheetStatus.connected && sheetStatus.scopesOk === false;
@@ -73,7 +82,9 @@ export function ReportsSheetsStatus({
     ? [
         lastSynced ? `Last synced ${lastSynced}` : "Not synced yet",
         syncConfig.autoSync
-          ? `Auto-sync ${getSyncIntervalLabel(syncConfig.syncIntervalMinutes).toLowerCase()}`
+          ? autoSyncWorkerEnabled
+            ? `Auto-sync ${getSyncIntervalLabel(syncConfig.syncIntervalMinutes).toLowerCase()}`
+            : "Scheduled sync is paused"
           : "Auto-sync off",
         isAdmin && sheetStatus.connectedEmail
           ? sheetStatus.connectedEmail

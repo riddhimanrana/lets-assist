@@ -34,3 +34,33 @@ export async function exportOrganizationReport(
     dateRange,
   );
 }
+
+export type ActivityReport = Pick<
+  OrganizationReportData,
+  "metrics" | "monthlyHours" | "projects"
+>;
+
+export async function getOrganizationActivityReport(
+  organizationId: string,
+  dateRange?: ReportDateRange,
+): Promise<{ data?: ActivityReport; error?: string }> {
+  const { data, error } = await getOrganizationReportDataInternal(
+    organizationId,
+    dateRange,
+  );
+  if (!data || error)
+    return { error: error || "Could not load activity report." };
+  return {
+    data: {
+      metrics: data.metrics,
+      monthlyHours: data.monthlyHours,
+      projects: data.projects
+        .filter((project) => project.totalHours > 0)
+        .sort(
+          (a, b) =>
+            b.totalHours - a.totalHours || a.title.localeCompare(b.title),
+        )
+        .slice(0, 3),
+    },
+  };
+}
