@@ -1,5 +1,8 @@
 import type { OutreachAudience } from "@/lib/organization/outreach/types";
-export type { OutreachAudience } from "@/lib/organization/outreach/types";
+export type {
+  OutreachAudience,
+  OutreachProject,
+} from "@/lib/organization/outreach/types";
 
 export function outreachData(
   organizationId: string,
@@ -12,5 +15,3 @@ export function outreachData(
   for (const audience of audiences) form.append("audience", audience);
   return form;
 }
-
-export type OutreachProject = { id: string; title: string; visibility: string };

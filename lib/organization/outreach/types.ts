@@ -1,5 +1,14 @@
-export const outreachAudiences = ["members", "attendees", "contacts"] as const;
-export type OutreachAudience = (typeof outreachAudiences)[number];
+import {
+  PROJECT_EMAIL_AUDIENCES,
+  type ProjectEmailAudience,
+} from "@/lib/projects/outreach";
+
+export const outreachAudiences = PROJECT_EMAIL_AUDIENCES.map(
+  ({ value }) => value,
+);
+export type OutreachAudience = ProjectEmailAudience;
+export type OutreachProject = { id: string; title: string; visibility: string };
+
 export type OutreachResult<T> =
   { ok: true; data: T } | { ok: false; error: string };
 

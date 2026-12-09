@@ -54,7 +54,7 @@ export default async function OrganizationOutreachPage({
       : null;
   const selectedProject = selected?.ok ? selected.data.projects[0] : undefined;
   return (
-    <main className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-6 sm:px-6 sm:py-8">
+    <div className="mx-auto grid w-full max-w-5xl gap-6 px-4 py-6 sm:px-6 sm:py-8">
       <PageHeader
         title="Email outreach"
         description={org.name}
@@ -90,6 +90,6 @@ export default async function OrganizationOutreachPage({
         initialProject={selectedProject}
         initialAudiences={projectEmailAudiences(query.audience)}
       />
-    </main>
+    </div>
   );
 }

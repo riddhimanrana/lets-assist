@@ -8,6 +8,7 @@ import { readOutreachCsv } from "@/lib/organization/outreach/import";
 import {
   outreachAudiences,
   type OutreachCampaign,
+  type OutreachProject,
   type OutreachDraft,
   type OutreachImportPreview,
   type OutreachResult,
@@ -107,7 +108,7 @@ function value<T>(reply: {
 
 export async function listOutreachProjects(form: FormData) {
   return withAdmin<{
-    projects: Array<{ id: string; title: string; visibility: string }>;
+    projects: OutreachProject[];
     more: boolean;
   }>(form, async (client, scope) => {
     const search = z

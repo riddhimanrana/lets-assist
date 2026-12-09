@@ -20,13 +20,16 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { useProjectSearch } from "../reports/useProjectSearch";
-import type { OutreachProject } from "./outreach-form";
 import {
   draftOutreachAnnouncement,
   listOutreachProjects,
   confirmOutreachAnnouncement,
 } from "./actions";
-import { outreachData, type OutreachAudience } from "./outreach-form";
+import {
+  outreachData,
+  type OutreachProject,
+  type OutreachAudience,
+} from "./outreach-form";
 
 import type { OutreachDraft as Draft } from "@/lib/organization/outreach/types";
 const usd = new Intl.NumberFormat("en-US", {
@@ -156,8 +159,16 @@ export function OutreachAnnouncement({
                   .join(" · ")}
               </p>
               <p className="font-semibold">
-                {draft.recipientCount.toLocaleString()} eligible recipients
+                {draft.recipientCount.toLocaleString()} eligible{" "}
+                {draft.recipientCount === 1 ? "recipient" : "recipients"}
               </p>
+              {draft.recipientCount === 0 && (
+                <p className="text-muted-foreground text-sm">
+                  No new recipients qualify. Check the selected groups, their
+                  consent, and whether they already received an invitation to
+                  this event.
+                </p>
+              )}
               {centsPerThousand !== null && (
                 <p className="text-muted-foreground text-sm">
                   Estimated provider cost{" "}

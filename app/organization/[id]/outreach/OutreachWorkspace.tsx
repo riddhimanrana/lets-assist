@@ -5,8 +5,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { OutreachAnnouncement } from "./OutreachAnnouncement";
 import { OutreachImport } from "./OutreachImport";
 import { OutreachHistory } from "./OutreachHistory";
-import type { OutreachProject } from "./outreach-form";
-import type { OutreachAudience } from "./outreach-form";
+import type { OutreachProject, OutreachAudience } from "./outreach-form";
 
 export function OutreachWorkspace({
   organizationId,

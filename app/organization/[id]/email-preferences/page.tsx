@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
@@ -7,7 +8,9 @@ import { getMyOutreachPreference } from "../outreach/actions";
 import { outreachData } from "../outreach/outreach-form";
 import { EventEmailPreference } from "./EventEmailPreference";
 
-export const metadata = {
+export const metadata: Metadata = {
+  // Native form navigation needs a same-origin Origin header before hydration.
+  referrer: "same-origin",
   title: "Event email preferences",
   robots: { index: false },
 };
@@ -44,7 +47,7 @@ export default async function EventEmailPreferencesPage({
           key={org.id}
           organizationId={org.id}
           organizationName={org.name}
-          initial={result.data}
+          initial={{ ...result.data, requestId: crypto.randomUUID() }}
         />
       ) : (
         <p role="alert">{result.error}</p>

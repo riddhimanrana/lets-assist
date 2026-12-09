@@ -56,7 +56,9 @@ export function OutreachImport({ organizationId }: { organizationId: string }) {
         }),
       );
       if (response.ok) {
-        setNotice(`${response.data.importedCount} contacts imported.`);
+        setNotice(
+          `${response.data.importedCount} ${response.data.importedCount === 1 ? "contact" : "contacts"} imported.`,
+        );
         setPreview(null);
         setFile(null);
         setConsent(false);

@@ -85,7 +85,7 @@ export function OutreachHistory({
                     {c.subject}
                   </h3>
                   <Badge variant={c.status === "draft" ? "neutral" : "info"}>
-                    {c.status === "draft" ? "Draft" : "Queued"}
+                    {c.status === "draft" ? "Draft" : "Confirmed"}
                   </Badge>
                 </div>
                 <p className="text-muted-foreground text-xs">
