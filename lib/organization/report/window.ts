@@ -71,15 +71,17 @@ export function buildMonthlyHoursSeed(
   monthStart: Date,
   monthEnd: Date,
 ): MonthlyHours[] {
-  return eachMonthOfInterval({ start: monthStart, end: monthEnd }).map(
-    (monthDate) => ({
-      month: format(monthDate, "MMM yyyy"),
-      sortKey: format(monthDate, "yyyy-MM"),
-      verified: 0,
-      pending: 0,
-      total: 0,
-    }),
-  );
+  // A midnight DST jump can carry a later hour into the next month's first day.
+  return eachMonthOfInterval({
+    start: monthStart,
+    end: endOfMonth(monthEnd),
+  }).map((monthDate) => ({
+    month: format(monthDate, "MMM yyyy"),
+    sortKey: format(monthDate, "yyyy-MM"),
+    verified: 0,
+    pending: 0,
+    total: 0,
+  }));
 }
 
 /**

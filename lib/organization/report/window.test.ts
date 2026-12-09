@@ -63,6 +63,17 @@ describe("report calendar dates", () => {
       "monthly-summary-2026-01-31-to-2026-02-02.csv",
     );
   });
+
+  test("seeds the final empty month after a midnight DST transition on the first", () => {
+    const { monthStart, monthEnd } = resolveReportWindow({
+      from: "2023-09-01T04:00:00.000Z",
+      to: "2023-12-01T02:59:59.999Z",
+      timeZone: "America/Asuncion",
+    });
+    expect(
+      buildMonthlyHoursSeed(monthStart, monthEnd).map((row) => row.sortKey),
+    ).toEqual(["2023-09", "2023-10", "2023-11"]);
+  });
 });
 
 describe("open-start report windows", () => {
