@@ -28,6 +28,7 @@ import {
   summarizePostgrestError,
   validateAnonymousSignupCaptcha,
 } from "./shared";
+import { sendNewGuestSignupEmail } from "./signup-new-guest-email";
 import {
   prepareClonedAnonymousWaiverRecord,
   prepareWaiverSignatureRecord,
@@ -430,6 +431,7 @@ export async function registerAnonymousSignup({
             projectTime: timeRange,
             slotLabel,
             selectedSlotCount,
+            alreadyConfirmed: true,
           }),
           type: "transactional",
           idempotencyKey: `anonymous-signup/${createdSignupId}`,
@@ -561,46 +563,19 @@ export async function registerAnonymousSignup({
       anonymousSignupId: createdAnonymousSignupId,
     });
 
-    if (
-      anonymousData.email &&
-      confirmationToken &&
-      createdAnonymousSignupId &&
-      confirmationRequired
-    ) {
-      const confirmationUrl = `${siteUrl}/anonymous/${createdAnonymousSignupId}/confirm?token=${confirmationToken}`;
-      const anonymousProfileUrl = `${siteUrl}/anonymous/${createdAnonymousSignupId}?token=${confirmationToken}`;
-      const { date, timeRange, slotLabel } = getScheduleDetails(
+    if (anonymousData.email && createdAnonymousSignupId) {
+      confirmationDelivery = await sendNewGuestSignupEmail({
         project,
         scheduleId,
-      );
-      try {
-        const delivery = await sendEmail({
-          to: anonymousData.email,
-          subject: `Confirm your signup for ${project.title}`,
-          react: React.createElement(AnonymousSignupConfirmation, {
-            confirmationUrl,
-            projectName: project.title,
-            userName: anonymousData.name,
-            anonymousProfileUrl,
-            projectDate: date,
-            projectTime: timeRange,
-            slotLabel,
-            selectedSlotCount,
-          }),
-          type: "transactional",
-          idempotencyKey: `anonymous-signup/${createdSignupId}`,
-        });
-        confirmationDelivery = delivery.outcome;
-        logSignupDebug(traceId, "anonymous_email_delivery", {
-          outcome: delivery.outcome,
-          code: delivery.code,
-        });
-      } catch {
-        confirmationDelivery = "unknown_outcome";
-        logSignupDebug(traceId, "anonymous_email_delivery", {
-          outcome: "unknown_outcome",
-        });
-      }
+        signupId: createdSignupId,
+        anonymousId: createdAnonymousSignupId,
+        token: confirmationToken,
+        email: anonymousData.email,
+        userName: anonymousData.name,
+        selectedSlotCount,
+        confirmationRequired,
+        traceId,
+      });
     }
   }
 
