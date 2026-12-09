@@ -28,6 +28,7 @@ let sessionUser: {
 } | null = null;
 let projectRecord: Record<string, unknown> = {};
 let emailOutcome = "accepted";
+const sentEmails: Record<string, unknown>[] = [];
 let waiverDefinitionRecord: Record<string, unknown> | null = null;
 
 const CHAINABLE = [
@@ -115,7 +116,10 @@ mock.module("next/headers", () => ({
   headers: async () => new Map<string, string>(),
 }));
 mock.module("@/services/email", () => ({
-  sendEmail: async () => ({ outcome: emailOutcome }),
+  sendEmail: async (params: Record<string, unknown>) => {
+    sentEmails.push(params);
+    return { outcome: emailOutcome };
+  },
 }));
 mock.module("@/lib/plugins/registry", () => ({
   getPluginRegistry: () => new Map(),
@@ -231,6 +235,7 @@ beforeEach(() => {
   sessionUser = null;
   projectRecord = baseProject();
   emailOutcome = "accepted";
+  sentEmails.length = 0;
   waiverDefinitionRecord = null;
   tableHandlers = {
     projects: () => ({ data: projectRecord, error: null }),
@@ -609,6 +614,25 @@ describe("signUpForProject guest flow", () => {
     );
 
     expect(result.success).toBe(true);
+    expect(result.needsConfirmation).toBe(false);
+    expect(result.confirmationDelivery).toBe("accepted");
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0]).toMatchObject({
+      to: GUEST_PAYLOAD.email,
+      subject: "Your Let's Assist guest signup is confirmed",
+      type: "transactional",
+      idempotencyKey: "anonymous-signup/22222222-2222-4222-8222-222222222222",
+      react: { props: { alreadyConfirmed: true, minimalReceipt: true } },
+    });
+    const receipt = sentEmails[0].react as {
+      props: { anonymousProfileUrl: string };
+    };
+    const url = new URL(receipt.props.anonymousProfileUrl);
+    expect(url.pathname).toBe(
+      "/anonymous/55555555-5555-4555-8555-555555555555",
+    );
+    expect(url.searchParams.get("token")).toBeTruthy();
+    expect(url.searchParams.has("link")).toBe(false);
 
     const params = signupInserts()[0].params;
     expect(params.p_user_id).toBeNull();
@@ -711,6 +735,33 @@ describe("signUpForProject guest flow", () => {
 });
 
 describe("guest confirmation delivery status", () => {
+  test("receipt failure does not revoke a confirmed guest spot", async () => {
+    projectRecord = baseProject({ verification_method: "signup-only" });
+    emailOutcome = "definitive_failure";
+    rpcHandlers.insert_project_signup_with_waiver = () => ({
+      data: [
+        {
+          signup_id: "22222222-2222-4222-8222-222222222222",
+          anonymous_signup_id: "55555555-5555-4555-8555-555555555555",
+          outcome: "inserted",
+        },
+      ],
+      error: null,
+    });
+    const result = await signUpForProject(
+      projectRecord.id as string,
+      "oneTime",
+      GUEST_PAYLOAD,
+    );
+    expect(result).toMatchObject({
+      success: true,
+      needsConfirmation: false,
+      confirmationDelivery: "definitive_failure",
+    });
+    expect(signupInserts()).toHaveLength(1);
+    expect(sentEmails).toHaveLength(1);
+  });
+
   for (const outcome of [
     "accepted",
     "skipped",
@@ -740,6 +791,10 @@ describe("guest confirmation delivery status", () => {
       );
       expect(result.success).toBe(true);
       expect(result.needsConfirmation).toBe(true);
+      expect(sentEmails).toHaveLength(1);
+      expect(sentEmails[0]).toMatchObject({
+        react: { props: { alreadyConfirmed: false, minimalReceipt: false } },
+      });
       expect(result.confirmationDelivery).toBe(outcome);
       expect(signupInserts()).toHaveLength(1);
     });

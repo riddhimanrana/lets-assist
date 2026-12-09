@@ -177,6 +177,10 @@ export function useProjectSignupSubmit({
               ? "Successfully signed up and added to Google Calendar!"
               : "Successfully signed up!",
             {
+              description:
+                anonymousData && result.confirmationDelivery === "accepted"
+                  ? "Check your email for your private guest profile. No confirmation is needed."
+                  : undefined,
               duration: 5000,
             },
           );
@@ -401,6 +405,9 @@ export function useProjectSignupSubmit({
                 ? `Successfully signed up for ${successfulSignups} slots!`
                 : "Successfully signed up!",
               {
+                description: confirmationAccepted
+                  ? "Check your email for your private guest profile. No confirmation is needed."
+                  : undefined,
                 duration: 5000,
               },
             );

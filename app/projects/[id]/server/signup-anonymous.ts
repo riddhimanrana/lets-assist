@@ -430,6 +430,7 @@ export async function registerAnonymousSignup({
             projectTime: timeRange,
             slotLabel,
             selectedSlotCount,
+            alreadyConfirmed: true,
           }),
           type: "transactional",
           idempotencyKey: `anonymous-signup/${createdSignupId}`,
@@ -561,22 +562,23 @@ export async function registerAnonymousSignup({
       anonymousSignupId: createdAnonymousSignupId,
     });
 
-    if (
-      anonymousData.email &&
-      confirmationToken &&
-      createdAnonymousSignupId &&
-      confirmationRequired
-    ) {
-      const confirmationUrl = `${siteUrl}/anonymous/${createdAnonymousSignupId}/confirm?token=${confirmationToken}`;
+    if (anonymousData.email && confirmationToken && createdAnonymousSignupId) {
       const anonymousProfileUrl = `${siteUrl}/anonymous/${createdAnonymousSignupId}?token=${confirmationToken}`;
       const { date, timeRange, slotLabel } = getScheduleDetails(
         project,
         scheduleId,
       );
+      const confirmationUrl = confirmationRequired
+        ? `${siteUrl}/anonymous/${createdAnonymousSignupId}/confirm?token=${confirmationToken}`
+        : anonymousProfileUrl;
       try {
+        // Only a newly inserted guest profile gets this receipt. The same
+        // profile and its private link are reused on subsequent slots.
         const delivery = await sendEmail({
           to: anonymousData.email,
-          subject: `Confirm your signup for ${project.title}`,
+          subject: confirmationRequired
+            ? `Confirm your signup for ${project.title}`
+            : "Your Let's Assist guest signup is confirmed",
           react: React.createElement(AnonymousSignupConfirmation, {
             confirmationUrl,
             projectName: project.title,
@@ -586,6 +588,8 @@ export async function registerAnonymousSignup({
             projectTime: timeRange,
             slotLabel,
             selectedSlotCount,
+            alreadyConfirmed: !confirmationRequired,
+            minimalReceipt: !confirmationRequired,
           }),
           type: "transactional",
           idempotencyKey: `anonymous-signup/${createdSignupId}`,
