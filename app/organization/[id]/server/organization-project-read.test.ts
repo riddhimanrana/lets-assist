@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readOrganizationProjects } from "./organization-project-read";
-const records = [
+const records: Record<string, string>[] = [
   {
     id: "public",
     status: "completed",
