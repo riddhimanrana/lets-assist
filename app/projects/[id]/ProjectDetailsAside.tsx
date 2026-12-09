@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   BadgeCheck,
+  Building2,
   FileText,
   Lock,
   Mail,
@@ -112,83 +113,85 @@ export function ProjectDetailsAside({
 
         <section>
           <AsideHeading>Project coordinator</AsideHeading>
-          <div className="grid gap-3">
-            <ProfileHoverCard
-              username={creator?.username || ""}
-              fullName={creator?.full_name || "Anonymous"}
-              avatarUrl={creator?.avatar_url || undefined}
-              createdAt={creator?.created_at || undefined}
+          <ProfileHoverCard
+            username={creator?.username || ""}
+            fullName={creator?.full_name || "Anonymous"}
+            avatarUrl={creator?.avatar_url || undefined}
+            createdAt={creator?.created_at || undefined}
+          >
+            <Link
+              href={`/profile/${creator?.username || ""}`}
+              className="flex min-h-9 items-center gap-3"
             >
+              <Avatar className="size-9">
+                {creator?.avatar_url ? (
+                  <AvatarImage
+                    src={creator.avatar_url}
+                    alt={creator?.full_name || "Creator"}
+                  />
+                ) : null}
+                <AvatarFallback className="bg-muted">
+                  <NoAvatar
+                    fullName={creator?.full_name}
+                    className="text-sm font-medium"
+                  />
+                </AvatarFallback>
+              </Avatar>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">
+                  {creator?.full_name || "Anonymous"}
+                </p>
+                <p className="text-muted-foreground truncate text-sm">
+                  @{creator?.username || "user"}
+                </p>
+              </div>
+            </Link>
+          </ProfileHoverCard>
+        </section>
+
+        {project.organization && (
+          <section className="grid gap-3">
+            <h3 className="text-muted-foreground before:bg-border after:bg-border flex items-center justify-center gap-2 text-sm font-medium before:h-px before:flex-1 after:h-px after:flex-1">
+              <Building2 className="size-4" aria-hidden="true" />
+              Organization
+            </h3>
+            <OrganizationHoverCard organization={project.organization}>
               <Link
-                href={`/profile/${creator?.username || ""}`}
+                href={`/organization/${project.organization.username}`}
                 className="flex min-h-9 items-center gap-3"
               >
                 <Avatar className="size-9">
-                  {creator?.avatar_url ? (
+                  {project.organization.logo_url ? (
                     <AvatarImage
-                      src={creator.avatar_url}
-                      alt={creator?.full_name || "Creator"}
+                      src={project.organization.logo_url}
+                      alt={project.organization.name}
                     />
-                  ) : null}
-                  <AvatarFallback className="bg-muted">
-                    <NoAvatar
-                      fullName={creator?.full_name}
-                      className="text-sm font-medium"
-                    />
-                  </AvatarFallback>
+                  ) : (
+                    <AvatarFallback className="bg-muted text-xs">
+                      {project.organization.name.substring(0, 2).toUpperCase()}
+                    </AvatarFallback>
+                  )}
                 </Avatar>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">
-                    {creator?.full_name || "Anonymous"}
-                  </p>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-sm font-medium">
+                      {project.organization.name}
+                    </p>
+                    {project.organization.verified && (
+                      <BadgeCheck
+                        className="text-success size-4 shrink-0"
+                        aria-label="Verified organization"
+                      />
+                    )}
+                  </div>
                   <p className="text-muted-foreground truncate text-sm">
-                    @{creator?.username || "user"}
+                    @{project.organization.username}
                   </p>
                 </div>
               </Link>
-            </ProfileHoverCard>
-
-            {project.organization && (
-              <OrganizationHoverCard organization={project.organization}>
-                <Link
-                  href={`/organization/${project.organization.username}`}
-                  className="flex min-h-9 items-center gap-3"
-                >
-                  <Avatar className="size-9">
-                    {project.organization.logo_url ? (
-                      <AvatarImage
-                        src={project.organization.logo_url}
-                        alt={project.organization.name}
-                      />
-                    ) : (
-                      <AvatarFallback className="bg-muted text-xs">
-                        {project.organization.name
-                          .substring(0, 2)
-                          .toUpperCase()}
-                      </AvatarFallback>
-                    )}
-                  </Avatar>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <p className="truncate text-sm font-medium">
-                        {project.organization.name}
-                      </p>
-                      {project.organization.verified && (
-                        <BadgeCheck
-                          className="text-success size-4 shrink-0"
-                          aria-label="Verified organization"
-                        />
-                      )}
-                    </div>
-                    <p className="text-muted-foreground truncate text-sm">
-                      @{project.organization.username}
-                    </p>
-                  </div>
-                </Link>
-              </OrganizationHoverCard>
-            )}
-          </div>
-        </section>
+            </OrganizationHoverCard>
+          </section>
+        )}
 
         {creator?.email && (
           <section>
