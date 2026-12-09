@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { MonthlyHours } from "./types";
 import {
   buildMonthlyHoursSeed,
+  buildReportFilename,
   fillMonthlyHoursGaps,
   REPORT_ALL_TIME_FROM,
   resolveReportWindow,
@@ -14,6 +15,54 @@ const row = (sortKey: string, total: number): MonthlyHours => ({
   verified: total,
   pending: 0,
   total,
+});
+
+describe("report calendar dates", () => {
+  test.each([
+    ["2026-03-08T08:00:00.000Z", "2026-03-09T06:59:59.999Z", "2026-03-08"],
+    ["2026-11-01T07:00:00.000Z", "2026-11-02T07:59:59.999Z", "2026-11-01"],
+  ])(
+    "keeps the exact bounds of a Pacific DST day starting at %s",
+    (from, to, day) => {
+      const range = { from, to, timeZone: "America/Los_Angeles" };
+      expect(resolveReportWindow(range).queryRange).toEqual({ from, to });
+      expect(buildReportFilename("member-hours", range)).toBe(
+        `member-hours-${day}-to-${day}.csv`,
+      );
+    },
+  );
+
+  test("seeds local months when the starting instant falls in the previous UTC year", () => {
+    const range = {
+      from: "2025-12-31T18:15:00.000Z",
+      to: "2026-02-28T18:14:59.999Z",
+      timeZone: "Asia/Kathmandu",
+    };
+    const { monthStart, monthEnd } = resolveReportWindow(range);
+    expect(
+      buildMonthlyHoursSeed(monthStart, monthEnd).map((row) => row.month),
+    ).toEqual(["Jan 2026", "Feb 2026"]);
+    expect(buildReportFilename("monthly-summary", range)).toBe(
+      "monthly-summary-2026-01-01-to-2026-02-28.csv",
+    );
+    const monthly = new Map([["2025-12", row("2025-12", 1)]]);
+    fillMonthlyHoursGaps(monthly, monthEnd);
+    expect([...monthly.keys()]).toEqual(["2025-12", "2026-01", "2026-02"]);
+  });
+
+  test("ranges without a time zone keep whole server-local days", () => {
+    const range = {
+      from: new Date(2026, 0, 31, 14).toISOString(),
+      to: new Date(2026, 1, 2, 9).toISOString(),
+    };
+    expect(resolveReportWindow(range).queryRange).toEqual({
+      from: new Date(2026, 0, 31).toISOString(),
+      to: new Date(2026, 1, 2, 23, 59, 59, 999).toISOString(),
+    });
+    expect(buildReportFilename("monthly-summary", range)).toBe(
+      "monthly-summary-2026-01-31-to-2026-02-02.csv",
+    );
+  });
 });
 
 describe("open-start report windows", () => {
