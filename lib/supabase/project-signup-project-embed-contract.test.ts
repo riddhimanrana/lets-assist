@@ -296,6 +296,11 @@ test("inventories every root project_signups to projects embed and its DTO shape
       inner: false,
     },
     {
+      file: "app/api/operations/late-guest-receipt/route.ts",
+      outputAlias: "project",
+      inner: true,
+    },
+    {
       file: "app/dashboard/_components/dashboard-data.ts",
       outputAlias: "projects",
       inner: false,
