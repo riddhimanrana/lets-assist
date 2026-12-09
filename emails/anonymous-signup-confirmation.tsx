@@ -24,6 +24,8 @@ interface AnonymousSignupConfirmationProps {
   projectTime: string;
   slotLabel: string;
   selectedSlotCount?: number;
+  alreadyConfirmed?: boolean;
+  minimalReceipt?: boolean;
 }
 
 export default function AnonymousSignupConfirmation({
@@ -35,8 +37,11 @@ export default function AnonymousSignupConfirmation({
   projectTime = "9:00 AM - 12:00 PM",
   slotLabel = "Slot 1",
   selectedSlotCount = 1,
+  alreadyConfirmed = false,
+  minimalReceipt = false,
 }: AnonymousSignupConfirmationProps) {
-  const isMultiSlotSignup = selectedSlotCount > 1;
+  const isMultiSlotSignup = selectedSlotCount > 1 && !alreadyConfirmed;
+  const primaryUrl = alreadyConfirmed ? anonymousProfileUrl : confirmationUrl;
 
   return (
     <Html lang="en">
@@ -62,13 +67,28 @@ export default function AnonymousSignupConfirmation({
             <EmailHeader />
 
             <Section style={content}>
-              <Heading style={heading1}>Confirm your signup</Heading>
-              <Text style={paragraph}>{`Hi ${userName},`}</Text>
-              <Text style={paragraph}>
-                Thanks for signing up to volunteer for{" "}
-                <strong>{projectName}</strong>. Please confirm your email to
-                complete your registration.
-              </Text>
+              <Heading style={heading1}>
+                {alreadyConfirmed
+                  ? "Your signup is confirmed"
+                  : "Confirm your signup"}
+              </Heading>
+              {minimalReceipt ? (
+                <Text style={paragraph}>
+                  You’re signed up as a guest. You don’t need to confirm your
+                  email or create an account to keep your spot.
+                </Text>
+              ) : (
+                <>
+                  <Text style={paragraph}>{`Hi ${userName},`}</Text>
+                  <Text style={paragraph}>
+                    Thanks for signing up to volunteer for{" "}
+                    <strong>{projectName}</strong>.{" "}
+                    {alreadyConfirmed
+                      ? "Your spot is confirmed."
+                      : "Please confirm your email to complete your registration."}
+                  </Text>
+                </>
+              )}
 
               {isMultiSlotSignup && (
                 <Text style={paragraph}>
@@ -78,46 +98,50 @@ export default function AnonymousSignupConfirmation({
                 </Text>
               )}
 
-              <Section style={detailsBox}>
-                <Text style={label}>Signup details</Text>
-                <Row style={detailRow}>
-                  <Column style={detailLabelCol}>
-                    <Text style={detailLabelText}>Project</Text>
-                  </Column>
-                  <Column style={detailValueCol}>
-                    <Text style={detailValueText}>{projectName}</Text>
-                  </Column>
-                </Row>
-                <Row style={detailRow}>
-                  <Column style={detailLabelCol}>
-                    <Text style={detailLabelText}>Date</Text>
-                  </Column>
-                  <Column style={detailValueCol}>
-                    <Text style={detailValueText}>{projectDate}</Text>
-                  </Column>
-                </Row>
-                <Row style={detailRow}>
-                  <Column style={detailLabelCol}>
-                    <Text style={detailLabelText}>Time</Text>
-                  </Column>
-                  <Column style={detailValueCol}>
-                    <Text style={detailValueText}>{projectTime}</Text>
-                  </Column>
-                </Row>
-                <Row style={detailRowLast}>
-                  <Column style={detailLabelCol}>
-                    <Text style={detailLabelText}>Slot</Text>
-                  </Column>
-                  <Column style={detailValueCol}>
-                    <Text style={detailValueText}>{slotLabel}</Text>
-                  </Column>
-                </Row>
-              </Section>
+              {!minimalReceipt && (
+                <Section style={detailsBox}>
+                  <Text style={label}>Signup details</Text>
+                  <Row style={detailRow}>
+                    <Column style={detailLabelCol}>
+                      <Text style={detailLabelText}>Project</Text>
+                    </Column>
+                    <Column style={detailValueCol}>
+                      <Text style={detailValueText}>{projectName}</Text>
+                    </Column>
+                  </Row>
+                  <Row style={detailRow}>
+                    <Column style={detailLabelCol}>
+                      <Text style={detailLabelText}>Date</Text>
+                    </Column>
+                    <Column style={detailValueCol}>
+                      <Text style={detailValueText}>{projectDate}</Text>
+                    </Column>
+                  </Row>
+                  <Row style={detailRow}>
+                    <Column style={detailLabelCol}>
+                      <Text style={detailLabelText}>Time</Text>
+                    </Column>
+                    <Column style={detailValueCol}>
+                      <Text style={detailValueText}>{projectTime}</Text>
+                    </Column>
+                  </Row>
+                  <Row style={detailRowLast}>
+                    <Column style={detailLabelCol}>
+                      <Text style={detailLabelText}>Slot</Text>
+                    </Column>
+                    <Column style={detailValueCol}>
+                      <Text style={detailValueText}>{slotLabel}</Text>
+                    </Column>
+                  </Row>
+                </Section>
+              )}
 
               <Row style={buttonContainer}>
                 <Column>
-                  <EmailButton href={confirmationUrl}>
-                    Confirm your signup
+                  <EmailButton href={primaryUrl}>
+                    {alreadyConfirmed
+                      ? "Open your guest profile"
+                      : "Confirm your signup"}
                   </EmailButton>
                 </Column>
               </Row>
@@ -126,21 +150,24 @@ export default function AnonymousSignupConfirmation({
                 <Text style={label}>Having trouble with the button?</Text>
                 <Text style={smallText}>
                   You can also use this direct link:{" "}
-                  <Link style={link} href={confirmationUrl}>
-                    {confirmationUrl}
+                  <Link style={link} href={primaryUrl}>
+                    {primaryUrl}
                   </Link>
                 </Text>
               </Section>
 
               <Section style={infoBox}>
-                <Text style={infoTitle}>Your anonymous profile</Text>
-                <Text style={smallText}>
-                  We've created a profile for you to track volunteer hours and
-                  certificates.
+                <Text style={infoTitle}>
+                  Keep your volunteer hours in one place
                 </Text>
-                <Link style={link} href={anonymousProfileUrl}>
-                  {anonymousProfileUrl}
-                </Link>
+                <Text style={smallText}>
+                  {alreadyConfirmed
+                    ? "From your guest profile, you can"
+                    : "After confirming, open your guest profile to"}{" "}
+                  create or sign in to a Let’s Assist account and choose to link
+                  this signup. Any recorded hours and certificates move with it.
+                  Linking is optional. Keep this private link to yourself.
+                </Text>
               </Section>
             </Section>
 
