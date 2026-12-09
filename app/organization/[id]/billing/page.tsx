@@ -73,7 +73,7 @@ export default async function BillingPage({
     timeZone: "UTC",
   }).format(new Date(quote.period + "T00:00:00Z"));
   return (
-    <main className="mx-auto grid w-full max-w-3xl gap-6 px-4 py-6 sm:px-6 sm:py-8">
+    <div className="mx-auto grid w-full max-w-3xl gap-6 px-4 py-6 sm:px-6 sm:py-8">
       <PageHeader
         title="Organization billing"
         description={estimate.name}
@@ -207,6 +207,6 @@ export default async function BillingPage({
           overage rate, plugin fees, and effective dates.
         </p>
       </SettingsSection>
-    </main>
+    </div>
   );
 }
