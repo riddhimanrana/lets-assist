@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 // organization and hours jobs are scheduled hourly at distinct minutes; each
 // route still checks its own enable flag at run time.
 const PRODUCTION_SCHEDULES = [
+  { path: "/api/cron/organization-outreach", schedule: "* * * * *" },
   { path: "/api/cron/csf-communications-dispatch", schedule: "* * * * *" },
   { path: "/api/cron/csf-class-workbook-refresh", schedule: "* * * * *" },
   { path: "/api/cron/csf-import-commit", schedule: "* * * * *" },
