@@ -161,9 +161,9 @@ export function OrganizationOverviewTab({
                   <EmptyMedia variant="icon">
                     <EmptyStateIcon name="folders" />
                   </EmptyMedia>
-                  <EmptyTitle>No projects yet</EmptyTitle>
+                  <EmptyTitle>No projects to display</EmptyTitle>
                   <EmptyDescription>
-                    Projects this organization runs will show up here.
+                    Projects shared with you appear here.
                   </EmptyDescription>
                 </EmptyHeader>
                 {canCreateProjects ? (

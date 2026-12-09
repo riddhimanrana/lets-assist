@@ -365,11 +365,11 @@ describe("organization overview tab", () => {
 
   test("shows an empty state, with New project only for staff and admins", () => {
     const visitor = overview({ projects: [], userRole: null });
-    expect(visitor).toContain("No projects yet");
+    expect(visitor).toContain("No projects to display");
     expect(visitor).not.toContain("New project");
 
     const staff = overview({ projects: [], userRole: "staff" });
-    expect(staff).toContain("No projects yet");
+    expect(staff).toContain("No projects to display");
     expect(staff).toContain('href="/projects/create?org=org-1"');
   });
 
@@ -460,7 +460,7 @@ describe("organization projects tab", () => {
 
   test("offers New project in the empty state to staff and admins only", () => {
     const visitor = tab({ projects: [], userRole: null });
-    expect(visitor).toContain("No projects yet");
+    expect(visitor).toContain("No projects to display");
     expect(visitor).not.toContain("New project");
     expect(tab({ projects: [], userRole: "staff" })).toContain(
       'href="/projects/create?org=org-1"',
