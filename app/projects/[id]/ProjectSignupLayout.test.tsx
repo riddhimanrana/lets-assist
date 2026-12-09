@@ -174,5 +174,32 @@ describe("previous slot signup layout with current state guards", () => {
     expect(html).toContain("Sign-up requirements");
     expect(html).toContain("Account required");
     expect(html).toContain("Manual check-in");
+    expect(html).not.toContain("Organization</h3>");
+  });
+
+  test("a linked organization has its own labeled section and profile link", () => {
+    const html = renderToStaticMarkup(
+      <ProjectDetailsAside
+        project={{
+          ...project,
+          organization: {
+            id: "00000000-0000-4000-8000-000000000083",
+            name: "Fictional volunteers",
+            username: "fictional-volunteers",
+            type: "community",
+            verified: true,
+          },
+        }}
+        creator={null}
+        eagerImage={false}
+        onPreviewImage={() => {}}
+      />,
+    );
+    const section = html
+      .split("<section")
+      .find((part) => part.includes("Organization</h3>"));
+    expect(section).toContain('href="/organization/fictional-volunteers"');
+    expect(section).toContain("Fictional volunteers");
+    expect(section).not.toContain("Project coordinator");
   });
 });
