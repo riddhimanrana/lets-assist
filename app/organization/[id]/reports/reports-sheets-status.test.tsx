@@ -23,12 +23,17 @@ const configured: SheetSyncStatus = {
   },
 };
 
-function render(sheetStatus: SheetSyncStatus | null, isAdmin: boolean) {
+function render(
+  sheetStatus: SheetSyncStatus | null,
+  isAdmin: boolean,
+  autoSyncWorkerEnabled = true,
+) {
   return renderToStaticMarkup(
     <ReportsSheetsStatus
       organizationId="org-1"
       sheetStatus={sheetStatus}
       isAdmin={isAdmin}
+      autoSyncWorkerEnabled={autoSyncWorkerEnabled}
       settingsHref={settingsHref}
       syncing={false}
       onSyncNow={() => {}}
@@ -131,4 +136,20 @@ test("a missing tab names the tab and offers the tabs that exist", () => {
   expect(html).toContain("The tab &quot;Member Hours&quot; is missing");
   expect(html).toContain("Hours 2026");
   expect(html).toContain("Archive");
+});
+
+test("a failed status read identifies the error and offers no sync action", () => {
+  const html = render(
+    { connected: false, error: "Connection status unavailable" },
+    true,
+  );
+  expect(html).toContain("Connection status unavailable");
+  expect(html).not.toContain("Not set up");
+  expect(html).not.toContain("Sync now");
+});
+
+test("staff see when scheduled sync is paused", () => {
+  const html = render(configured, false, false);
+  expect(html).toContain("Scheduled sync is paused");
+  expect(html).not.toContain("Auto-sync daily");
 });

@@ -22,6 +22,7 @@ type OrgCalendarStatus = {
   } | null;
   calendarId?: string | null;
   autoSync?: boolean;
+  autoSyncWorkerEnabled?: boolean;
   lastSyncedAt?: string | null;
   canManage: boolean;
   viewerIsOwner?: boolean;
@@ -139,6 +140,8 @@ export async function getOrganizationCalendarStatus(
       : null,
     calendarId: syncConfig.calendar_id,
     autoSync: syncConfig.auto_sync,
+    autoSyncWorkerEnabled:
+      process.env.ORG_CALENDAR_SYNC_WORKER_ENABLED !== "false",
     lastSyncedAt: syncConfig.last_synced_at,
     canManage: access.role === "admin",
     viewerIsOwner: syncConfig.created_by === access.userId,

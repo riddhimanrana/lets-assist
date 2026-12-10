@@ -32,7 +32,7 @@ export function EditProjectWaiver({
   const uploading = media.waiverPdfUploading;
 
   return (
-    <StepSection title="Waiver">
+    <StepSection title="Waiver" titleId="project-waiver">
       <FormGroup>
         <Controller
           control={form.control}

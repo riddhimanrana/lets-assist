@@ -7,8 +7,9 @@ const OWNER_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_ID = "22222222-2222-4222-8222-222222222222";
 const DRAFT_ID = "33333333-3333-4333-8333-333333333333";
 const STAGED_PROJECT_ID = "44444444-4444-4444-8444-444444444444";
+const ORG_ID = "66666666-6666-4666-8666-666666666666";
 
-/** The two tables publishing touches, with the creator-scoped unique key. */
+/** Synthetic draft/project rows and the creator-scoped unique key. */
 let drafts: Row[] = [];
 let projects: Row[] = [];
 let currentUserId = OWNER_ID;
@@ -47,6 +48,15 @@ function makeClient() {
     const has = (method: string) => ops.some((op) => op.method === method);
 
     const settle = async () => {
+      if (table === "organization_members") {
+        const member = {
+          organization_id: ORG_ID,
+          user_id: OWNER_ID,
+          role: "admin",
+          status: "active",
+        };
+        return { data: matches(member, ops) ? member : null, error: null };
+      }
       if (table === "project_drafts") {
         if (has("delete")) {
           draftDeletes += 1;
@@ -145,9 +155,17 @@ mock.module("@/lib/supabase/server", () => ({
   createClient: async () => makeClient(),
 }));
 mock.module("@/lib/supabase/admin", () => ({
-  getAdminClient: () => {
-    throw new Error("Unexpected service client");
-  },
+  getAdminClient: () => ({
+    from: (table: string) => {
+      if (table !== "organizations")
+        throw new Error(`Unexpected service read of ${table}`);
+      return {
+        select: () => ({
+          eq: () => ({ single: async () => ({ data: null }) }),
+        }),
+      };
+    },
+  }),
 }));
 mock.module("@/lib/plugins/registry", () => ({
   getRegisteredPlugin: () => null,
@@ -248,6 +266,24 @@ beforeEach(() => {
 });
 
 describe("publishing a saved draft", () => {
+  test("an organization's Publish now opens review for the published id with the draft's chosen audiences", async () => {
+    saveDraft({
+      basicInfo: { ...completeDraft().basicInfo, organizationId: ORG_ID },
+      outreachAudiences: ["contacts", "attendees"],
+    });
+    const result = await publishDraft(DRAFT_ID);
+    expect(result).toMatchObject({
+      id: projects[0].id,
+      publishedHref: `/projects/${projects[0].id}/published?org=${ORG_ID}&audience=attendees&audience=contacts`,
+    });
+    expect(drafts).toHaveLength(0);
+    // A lost success response still reaches the same project's selector.
+    expect(await publishDraft(DRAFT_ID)).toMatchObject({
+      id: projects[0].id,
+      publishedHref: `/projects/${projects[0].id}/published?org=${ORG_ID}`,
+    });
+  });
+
   test("a complete draft is created under its own id as the attempt key and then removed", async () => {
     const result = await publishDraft(DRAFT_ID);
 

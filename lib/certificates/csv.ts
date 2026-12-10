@@ -62,7 +62,10 @@ export function certificateExportType(
  * a literal quote, which reads most of those files back as written. RFC 4180
  * text never contains such a quote, so this does not change how it is read.
  */
-export function parseCsv(text: string): string[][] {
+export function parseCsv(
+  text: string,
+  options?: { strict?: boolean },
+): string[][] {
   const source = text.startsWith("﻿") ? text.slice(1) : text;
   const records: string[][] = [];
   let record: string[] = [];
@@ -101,6 +104,8 @@ export function parseCsv(text: string): string[][] {
       ) {
         quoted = false;
       } else {
+        if (options?.strict)
+          throw new Error("Unexpected characters after a quoted CSV field.");
         field += char;
       }
       continue;
@@ -117,12 +122,16 @@ export function parseCsv(text: string): string[][] {
       if (char === "\r" && next === "\n") index += 1;
       if (recordOpen) endRecord();
     } else {
+      if (options?.strict && char === '"')
+        throw new Error("Unexpected quote in a CSV field.");
       field += char;
       atFieldStart = false;
       recordOpen = true;
     }
   }
 
+  if (options?.strict && quoted)
+    throw new Error("The CSV ends inside a quoted field.");
   if (recordOpen) endRecord();
   return records;
 }

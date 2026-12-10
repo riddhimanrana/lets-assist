@@ -1,8 +1,10 @@
+import { TZDateMini } from "@date-fns/tz";
 import {
   eachMonthOfInterval,
   endOfDay,
   endOfMonth,
   format,
+  parse,
   startOfDay,
   startOfMonth,
   subMonths,
@@ -25,17 +27,28 @@ export type ResolvedReportWindow = {
   monthEnd: Date;
 };
 
+/** date-fns keeps this calendar zone through month arithmetic and formatting. */
+export function reportCalendarDate(value: string | number, timeZone?: string) {
+  const date = new Date(value);
+  return timeZone ? new TZDateMini(date, timeZone) : date;
+}
+
 export function resolveReportWindow(
   range?: ReportDateRange,
 ): ResolvedReportWindow {
-  const now = new Date();
+  const timeZone = range?.timeZone;
+  const now = reportCalendarDate(Date.now(), timeZone);
   const fallbackFrom = startOfMonth(
     subMonths(now, DEFAULT_REPORT_MONTH_WINDOW - 1),
   );
   const fallbackTo = endOfMonth(now);
 
-  const parsedFrom = range?.from ? new Date(range.from) : fallbackFrom;
-  const parsedTo = range?.to ? new Date(range.to) : fallbackTo;
+  const parsedFrom = range?.from
+    ? reportCalendarDate(range.from, timeZone)
+    : fallbackFrom;
+  const parsedTo = range?.to
+    ? reportCalendarDate(range.to, timeZone)
+    : fallbackTo;
   const safeFrom = Number.isNaN(parsedFrom.getTime())
     ? fallbackFrom
     : parsedFrom;
@@ -45,8 +58,8 @@ export function resolveReportWindow(
 
   return {
     queryRange: {
-      from: startOfDay(from).toISOString(),
-      to: endOfDay(to).toISOString(),
+      from: (timeZone ? from : startOfDay(from)).toISOString(),
+      to: (timeZone ? to : endOfDay(to)).toISOString(),
     },
     // An open start lists months from its first hours, not from `from`.
     monthStart: range?.openStart ? startOfMonth(to) : startOfMonth(from),
@@ -58,15 +71,17 @@ export function buildMonthlyHoursSeed(
   monthStart: Date,
   monthEnd: Date,
 ): MonthlyHours[] {
-  return eachMonthOfInterval({ start: monthStart, end: monthEnd }).map(
-    (monthDate) => ({
-      month: format(monthDate, "MMM yyyy"),
-      sortKey: format(monthDate, "yyyy-MM"),
-      verified: 0,
-      pending: 0,
-      total: 0,
-    }),
-  );
+  // A midnight DST jump can carry a later hour into the next month's first day.
+  return eachMonthOfInterval({
+    start: monthStart,
+    end: endOfMonth(monthEnd),
+  }).map((monthDate) => ({
+    month: format(monthDate, "MMM yyyy"),
+    sortKey: format(monthDate, "yyyy-MM"),
+    verified: 0,
+    pending: 0,
+    total: 0,
+  }));
 }
 
 /**
@@ -80,9 +95,8 @@ export function fillMonthlyHoursGaps(
 ) {
   const [first] = [...monthly.keys()].sort();
   if (!first) return;
-  const [year, month] = first.split("-").map(Number);
   for (const row of buildMonthlyHoursSeed(
-    new Date(year, month - 1, 1),
+    parse(first, "yyyy-MM", monthEnd),
     monthEnd,
   )) {
     if (!monthly.has(row.sortKey)) monthly.set(row.sortKey, row);
@@ -93,11 +107,10 @@ export function buildReportFilename(
   reportType: ReportType,
   range?: ReportDateRange,
 ) {
-  const today = format(new Date(), "yyyy-MM-dd");
+  const dateLabel = (value: number | string) =>
+    format(reportCalendarDate(value, range?.timeZone), "yyyy-MM-dd");
   if (!range?.from || !range?.to) {
-    return `${reportType}-lifetime-${today}.csv`;
+    return `${reportType}-lifetime-${dateLabel(Date.now())}.csv`;
   }
-  const from = format(new Date(range.from), "yyyy-MM-dd");
-  const to = format(new Date(range.to), "yyyy-MM-dd");
-  return `${reportType}-${from}-to-${to}.csv`;
+  return `${reportType}-${dateLabel(range.from)}-to-${dateLabel(range.to)}.csv`;
 }
