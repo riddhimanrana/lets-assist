@@ -8,9 +8,9 @@ import { readAxeRows } from "../../../scripts/local-dev/layout-audit/axe-color-d
 // app/(landing)/_components/landing-sections-contract.test.ts keeps this list
 // equal to the rendered sections.
 const sections = [
-  "journey",
   "org-tooling",
   "check-in",
+  "journey",
   "comparison",
   "testimonials",
   "cta",
@@ -64,11 +64,17 @@ for (const width of [320, 390, 414]) {
         }),
       ).toBeVisible();
       await expect(
-        page.getByRole("link", { name: "Get started", exact: true }),
-      ).toHaveAttribute("href", "/signup");
+        page.getByRole("link", {
+          name: "Find a volunteer project",
+          exact: true,
+        }),
+      ).toHaveAttribute("href", "/projects");
       await expect(
-        page.getByRole("link", { name: "Contact us", exact: true }),
-      ).toHaveAttribute("href", "/contact");
+        page.getByRole("link", {
+          name: "Explore the organizer dashboard",
+          exact: true,
+        }),
+      ).toHaveAttribute("href", "#org-tooling");
       expect(
         await page.evaluate(() => {
           const probe = document.createElement("span");
