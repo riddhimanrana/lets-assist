@@ -7,7 +7,18 @@ let role: string | null = "admin";
 let active = true;
 let reads = 0;
 const filters: Array<[string, unknown]> = [];
-const row = {
+const row: {
+  id: string;
+  title: string;
+  organization_id: string;
+  workflow_status: string | null;
+  waiver_required: boolean;
+  waiver_disable_esignature: boolean;
+  can_be_managed_by_staff: boolean;
+  creator_id: string;
+  visibility: string;
+  status: string;
+} = {
   id: "project",
   title: "Campus cleanup",
   organization_id: orgId,
@@ -58,6 +69,16 @@ mock.module("@/lib/supabase/server", () => ({
         },
         ilike: (key: string, value: string) => {
           filters.push([key, value]);
+          return query;
+        },
+        or: (expression: string) => {
+          expect(expression).toBe(
+            "workflow_status.is.null,workflow_status.eq.published",
+          );
+          matches = matches.filter(
+            (r) =>
+              r.workflow_status === null || r.workflow_status === "published",
+          );
           return query;
         },
         order: () => query,
@@ -111,6 +132,19 @@ test("organization, publication and waiver filters are enforced", async () => {
   expect(
     await getWorkspaceProjects({ organizationId: otherId }),
   ).toHaveProperty("error");
+});
+test("published projects with a null workflow status stay in the workspace list", async () => {
+  rows = [
+    row,
+    { ...row, id: "legacy", workflow_status: null },
+    { ...row, id: "draft", workflow_status: "draft" },
+  ];
+  const result = await getWorkspaceProjects({ organizationId: orgId });
+  if ("error" in result) throw Error(result.error);
+  expect(result.projects.map((project) => project.id)).toEqual([
+    "project",
+    "legacy",
+  ]);
 });
 test("staff waiver actions follow project management permissions and the next-page row is withheld", async () => {
   role = "staff";

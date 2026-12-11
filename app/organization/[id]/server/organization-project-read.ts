@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PROJECT_CLIENT_SELECT } from "@/lib/projects/client-projection";
+import { PUBLISHED_WORKFLOW_FILTER } from "@/lib/projects/published-workflow-filter";
 
 // Troop 941 explicitly opted into member discovery of its existing unlisted
 // projects. Use the stable, public organization ID, not a claim from the URL or
@@ -26,7 +27,7 @@ export function readOrganizationProjects(
     .from("projects")
     .select(PROJECT_CLIENT_SELECT)
     .eq("organization_id", organizationId)
-    .eq("workflow_status", "published");
+    .or(PUBLISHED_WORKFLOW_FILTER);
 
   if (isManager) {
     query.in("visibility", ["public", "organization_only", "unlisted"]);
