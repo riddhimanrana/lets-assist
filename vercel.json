@@ -52,6 +52,14 @@
     {
       "path": "/api/cron/auto-publish-hours",
       "schedule": "42 * * * *"
+    },
+    {
+      "path": "/api/cron/paper-signup-notifications",
+      "schedule": "3,13,23,33,43,53 * * * *"
+    },
+    {
+      "path": "/api/cron/ai-moderation",
+      "schedule": "5 4 * * *"
     }
   ]
 }

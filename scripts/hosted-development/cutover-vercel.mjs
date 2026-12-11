@@ -292,6 +292,7 @@ export function applicationPayload(config, sha) {
     PROJECT_CANCELLATION_WORKER_ENABLED: "false",
     PROJECT_FEEDBACK_WORKER_ENABLED: "false",
     PAPER_SIGNUP_NOTIFICATION_WORKER_ENABLED: "false",
+    AI_MODERATION_WORKER_ENABLED: "false",
     AUTO_PUBLISH_ENABLED: "false",
   };
   return {
