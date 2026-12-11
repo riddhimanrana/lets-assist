@@ -268,10 +268,7 @@ export default function OrganizationTabs({
       ? [
           {
             value: "reports",
-            label: getCoreLabel(
-              "reports",
-              demoReportsContent ? "Reports" : "Dashboard",
-            ),
+            label: getCoreLabel("reports", "Dashboard"),
             icon: <BarChart3 className="h-4 w-4 shrink-0" />,
             href: routeBackedTabs.get("reports"),
           },

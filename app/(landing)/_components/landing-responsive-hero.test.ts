@@ -18,19 +18,20 @@ describe("landing hero", () => {
     expect(heroSource).toContain('className="mt-7 sm:mt-10"');
   });
 
-  test("leads organizers to project creation and keeps volunteering discoverable", () => {
-    expect(heroSource).toMatch(
-      /href="\/signup"[\s\S]*?Get started[\s\S]*?<\/MotionLinkButton>/,
-    );
-    expect(heroSource).toMatch(
-      /href="\/contact"[\s\S]*?tone="outline"[\s\S]*?Contact us/,
-    );
-    expect(heroSource).toContain("Browse upcoming projects");
-    expect(heroSource).not.toContain("Find volunteering near me");
+  test("the volunteer and organizer choices stack on phones and sit side by side on wider screens", () => {
+    const actions =
+      /<motion\.div[^>]+className="([^"]+)"[^>]*>\s*<MotionLinkButton href="\/projects">/u.exec(
+        heroSource,
+      );
+    expect(actions?.[1]).toContain("flex-col");
+    expect(actions?.[1]).toContain("sm:flex-row");
   });
 
-  test("uses the shared primary button color for getting started", () => {
-    expect(heroSource).toContain('<MotionLinkButton href="/signup">');
+  test("the volunteer project link uses the primary button and the dashboard link uses its outline style", () => {
+    expect(heroSource).toContain('<MotionLinkButton href="/projects">');
+    expect(heroSource).toContain(
+      '<MotionLinkButton href="#org-tooling" tone="outline">',
+    );
     expect(heroSource).not.toContain("bg-black text-white");
   });
 

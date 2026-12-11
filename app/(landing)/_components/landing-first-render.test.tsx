@@ -133,18 +133,18 @@ describe("landing first-response visibility", () => {
     expect(section).toBeDefined();
     const text = readableText(section ?? "");
     for (const copy of [
-      "One workspace for your team",
-      "Share one signup",
-      "Record attendance",
-      "Verify the hours",
-      "Use your connections",
+      "Your organization dashboard",
+      "Plan your projects",
+      "Reach volunteers",
+      "Report on service",
+      "Manage your organization",
       "Interactive organization demo",
     ]) {
       expect(text).toContain(copy);
     }
     expect(section).toMatch(/<h2[\s>]/u);
-    expect(linkDestination(section ?? "", "Create a project")).toBe(
-      "/signup?redirect=%2Fprojects%2Fcreate",
+    expect(linkDestination(section ?? "", "Set up an organization")).toBe(
+      "/organization/create",
     );
     expect(hiddenFirstRenderStyles(section ?? "")).toEqual([]);
   });
