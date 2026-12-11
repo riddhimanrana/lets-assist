@@ -314,7 +314,11 @@ export function EditProjectDetails({
               <FormField
                 label="Project visibility"
                 htmlFor={field.name}
-                description="Choose who can discover and view your project on the platform."
+                description={
+                  hasOrganization
+                    ? "Choose Public to list this project on your organization’s public profile. Unlisted projects stay link-only for visitors."
+                    : "Choose who can discover and view your project on the platform."
+                }
                 error={fieldState.error?.message}
               >
                 <OptionSelect
