@@ -125,6 +125,52 @@ beforeEach(() => {
     project_attendance_intervals: [],
   };
 });
+test("certificate and attendance queries include only the selected Pacific month", async () => {
+  const march = {
+    from: "2026-03-01T08:00:00.000Z",
+    to: "2026-04-01T06:59:59.999Z",
+    timeZone: "America/Los_Angeles",
+  };
+  const timestamps = [
+    "2026-03-01T07:59:59.999Z",
+    march.from,
+    march.to,
+    "2026-04-01T07:00:00.000Z",
+  ];
+  tables.certificates = timestamps.map((issued_at, index) => ({
+    id: id("a9112300", index),
+    project_id: projectId,
+    issued_at,
+    credited_minutes: 90,
+    is_certified: true,
+  }));
+  tables.project_signups = timestamps.map((check_in_time, index) => ({
+    id: id("a9112400", index),
+    project_id: projectId,
+    check_in_time,
+    check_out_time: new Date(
+      Date.parse(check_in_time) + 3_600_000,
+    ).toISOString(),
+  }));
+
+  const { data, error } = await getOrganizationReportDataForSync(
+    organizationId,
+    march,
+  );
+  expect(error).toBeUndefined();
+  expect(data?.metrics.totalHours).toBe(5);
+  expect(data?.monthlyHours).toEqual([
+    {
+      sortKey: "2026-03",
+      month: "Mar 2026",
+      verified: 3,
+      pending: 2,
+      attendance: 2,
+      total: 5,
+    },
+  ]);
+});
+
 test("report includes the 1001st project beyond the API response cap", async () => {
   tables.projects = Array.from({ length: 1001 }, (_, index) => ({
     id: id("a9112100", index),

@@ -170,3 +170,43 @@ uses the real DVHS organization or real chapter rows.
 ## Production
 
 `main`, Production Supabase, Production Vercel aliases, live OAuth configuration, and live provider credentials are outside routine cleanup/refactor work.
+
+## Organization event outreach
+
+An organization admin can review an event announcement before queuing it. Every
+recipient needs affirmative permission for that organization's event emails.
+Members can enroll their verified primary address on the organization profile.
+An admin can attest to permission when importing a contact CSV. Previous
+attendance, membership, or an unconfirmed import alone grants no permission.
+
+The reviewed list can shrink at confirmation or dispatch. Each delivery checks
+the current admin, event availability, visibility, domain restrictions,
+recipient eligibility, organization opt-outs, and account email preferences.
+An organization queues a mailbox at most once per event. The private import and
+campaign records identify who authorized the work. Delivery receipts record
+each claim, transport outcome, and supported signed webhook event.
+
+Vercel Cron calls `/api/cron/organization-outreach` every minute with the normal
+cron bearer. Enable dispatch with `ORGANIZATION_OUTREACH_WORKER_ENABLED=true`
+after environment-specific acceptance. While paused, confirmations can queue
+announcements and history reports the paused worker. The worker uses the host
+email transport and `ORGANIZATION_EMAIL_FROM` sender. Previews retain the
+Development sender-domain and recipient fences documented above. No Resend
+contact sync, provider management credential, or new provider topic is required.
+
+The email footer and one-click POST share a per-delivery unsubscribe token.
+A GET opens a confirmation form. Voluntary opt-outs survive subsequent imports.
+A verified address owner can explicitly enroll again. Signed complaints,
+suppressions and bounces block further organization announcements to the
+address. Provider acceptance, confirmed delivery, and unknown outcomes have
+separate history counts. An expired sending claim or ambiguous provider
+response is held for reconciliation. Only definite pre-send failures are
+retried, with backoff and a maximum of six attempts.
+
+### Sending cost estimate
+
+Set `OUTREACH_ESTIMATE_USD_CENTS_PER_1000_EMAILS` to the platform's estimated
+marginal cost for 1,000 outbound messages, in whole US cents. The organizer's
+announcement preview multiplies that rate by its deduplicated eligible audience.
+Leaving the rate unset omits the estimate. Stripe billing uses its own price
+catalog.

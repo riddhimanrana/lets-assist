@@ -1,215 +1,175 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { DateRange } from "@daypicker/react";
-import { endOfDay, startOfDay, startOfMonth, subMonths } from "date-fns";
-import { toast } from "sonner";
-import { RefreshCw } from "lucide-react";
-
-import { SectionHeader } from "@/components/layout/PageHeader";
-import { StatStrip } from "@/components/layout/SettingsSection";
-import { Button } from "@/components/ui/button";
-import { DateRangePicker } from "@/components/ui/date-range-picker";
-import { Skeleton } from "@/components/ui/skeleton";
-
+import Link from "next/link";
+import dynamic from "next/dynamic";
+import { useSearchParams } from "next/navigation";
 import {
-  getOrganizationReportData,
-  type OrganizationReportData,
-} from "./reports/actions";
-import { ReportsCharts } from "./reports/ReportsCharts";
-import { ReportsSheetsStatus } from "./reports/ReportsSheetsStatus";
-import { ReportsTopProjects } from "./reports/ReportsTopProjects";
-import { getSheetSyncStatus, syncSheetNow } from "./reports/sheets-actions";
+  Activity,
+  ArrowUpRight,
+  Blocks,
+  Cable,
+  FileSignature,
+  Mail,
+  Settings,
+  Users,
+} from "lucide-react";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { OrganizationActivityReport } from "./reports/OrganizationActivityReport";
+import { OrganizationWaiverRegister } from "./reports/OrganizationWaiverRegister";
+import { StaffSheetStatus } from "./reports/StaffSheetStatus";
 
-type ReportsTabProps = {
-  organizationId: string;
-  organizationSlug?: string;
-  organizationName: string;
-  userRole: string | null;
-};
+const OrganizationPluginSettings = dynamic(
+  () => import("./settings/OrganizationPluginSettings"),
+);
+const OrganizationSheetsSettings = dynamic(
+  () => import("./settings/OrganizationSheetsSettings"),
+);
+const OrganizationCalendarSettings = dynamic(
+  () => import("./settings/OrganizationCalendarSettings"),
+);
+
+const sections = [
+  { key: "activity", label: "Activity report", icon: Activity },
+  { key: "waivers", label: "Project waivers", icon: FileSignature },
+  { key: "sync", label: "Google sync", icon: Cable },
+  { key: "plugins", label: "Plugins", icon: Blocks },
+] as const;
 
 export default function ReportsTab({
   organizationId,
+  organizationName,
   organizationSlug,
   userRole,
-}: ReportsTabProps) {
-  const [dateRange, setDateRange] = useState<DateRange | undefined>(() => ({
-    from: startOfMonth(subMonths(new Date(), 11)),
-    to: new Date(),
-  }));
-  const [reportData, setReportData] = useState<OrganizationReportData | null>(
-    null,
-  );
-  const [loading, setLoading] = useState(true);
-  const [sheetStatus, setSheetStatus] = useState<Awaited<
-    ReturnType<typeof getSheetSyncStatus>
-  > | null>(null);
-  const [syncingSheet, setSyncingSheet] = useState(false);
-
+  sheetsWorkerEnabled,
+}: {
+  organizationId: string;
+  organizationName: string;
+  organizationSlug?: string;
+  userRole: string | null;
+  sheetsWorkerEnabled: boolean;
+}) {
+  const params = useSearchParams();
   const isAdmin = userRole === "admin";
-  const orgSlugOrId = organizationSlug || organizationId;
-  // Sheets configuration lives in settings; this tab only reports its status.
-  const sheetsSettingsHref = `/organization/${orgSlugOrId}/settings?section=sheets`;
-
-  const dateRangeParam = useMemo(() => {
-    if (!dateRange?.from || !dateRange?.to) return undefined;
-    return {
-      from: startOfDay(dateRange.from).toISOString(),
-      to: endOfDay(dateRange.to).toISOString(),
-    };
-  }, [dateRange]);
-
-  const loadReport = useCallback(async () => {
-    setLoading(true);
-    const result = await getOrganizationReportData(
-      organizationId,
-      dateRangeParam,
-    );
-    if (result.error || !result.data) {
-      toast.error(result.error || "Failed to load reports");
-    } else {
-      setReportData(result.data);
-    }
-    setLoading(false);
-  }, [organizationId, dateRangeParam]);
-
-  const handleLoadSheetStatus = useCallback(async () => {
-    const status = await getSheetSyncStatus(organizationId);
-    setSheetStatus(status);
-  }, [organizationId]);
-
-  const handleSyncSheetNow = useCallback(async () => {
-    setSyncingSheet(true);
-    const result = await syncSheetNow(organizationId);
-    if (result.success) {
-      toast.success("Sheet synced successfully");
-      handleLoadSheetStatus();
-    } else {
-      toast.error(result.error || "Failed to sync sheet");
-      // A failed sync can change what the card should offer.
-      handleLoadSheetStatus();
-    }
-    setSyncingSheet(false);
-  }, [organizationId, handleLoadSheetStatus]);
-
-  useEffect(() => {
-    loadReport();
-    handleLoadSheetStatus();
-  }, [loadReport, handleLoadSheetStatus]);
-
-  const topProjects = useMemo(
-    () =>
-      (reportData?.projects || [])
-        .filter((project) => (project.totalHours ?? 0) > 0)
-        .sort((a, b) => (b.totalHours ?? 0) - (a.totalHours ?? 0))
-        .slice(0, 3),
-    [reportData?.projects],
+  if (!isAdmin && userRole !== "staff") return null;
+  const slug = organizationSlug || organizationId;
+  const path = `/organization/${encodeURIComponent(slug)}`;
+  const available = sections.filter(
+    (section) => section.key !== "plugins" || isAdmin,
   );
-  const activeVolunteerCount = reportData?.metrics?.totalVolunteers ?? 0;
-  const verifiedHours = reportData?.metrics?.verifiedHours ?? 0;
-  const pendingHours = reportData?.metrics?.pendingHours ?? 0;
-  const verifiedShare =
-    reportData?.metrics?.totalHours && reportData.metrics.totalHours > 0
-      ? Math.round((verifiedHours / reportData.metrics.totalHours) * 100)
-      : 0;
-
-  if (loading && !reportData) {
-    return (
-      <div
-        className="grid gap-4"
-        role="status"
-        aria-label="Loading organization reports"
-      >
-        <Skeleton className="h-20 w-full" />
-        <Skeleton className="h-64 w-full" />
-        <Skeleton className="h-32 w-full" />
-      </div>
-    );
-  }
-
-  const statValue = (value: string | number) =>
-    loading ? <Skeleton className="h-7 w-14" /> : value;
-
+  const active =
+    available.find((section) => section.key === params.get("view"))?.key ||
+    "activity";
+  const linkClass =
+    "flex min-h-10 items-center gap-2.5 rounded-md px-3 py-2 text-sm focus-visible:outline-ring hover:bg-muted";
+  const integrationProps = {
+    organizationId,
+    organizationSlug: slug,
+    organizationName,
+  };
   return (
     <div className="grid gap-6">
-      <SectionHeader
-        title="Reports"
-        description="Hours, members and projects for the selected dates."
+      <PageHeader
+        headingLevel={2}
+        title="Organization dashboard"
+        description={
+          isAdmin
+            ? "Manage volunteer activity, outreach, and organization settings."
+            : "Review volunteer activity, project waivers, and reporting connections."
+        }
         actions={
-          <>
-            <DateRangePicker
-              value={dateRange}
-              onChange={setDateRange}
-              className="w-auto"
-            />
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Refresh report"
-              onClick={loadReport}
-              disabled={loading}
-            >
-              <RefreshCw className={loading ? "animate-spin" : undefined} />
-            </Button>
-          </>
+          isAdmin && (
+            <Link className={buttonVariants()} href={`${path}/outreach`}>
+              <Mail aria-hidden="true" />
+              Email outreach
+            </Link>
+          )
         }
       />
-
-      <StatStrip
-        items={[
-          {
-            label: "Total hours",
-            value: statValue((reportData?.metrics?.totalHours ?? 0).toFixed(1)),
-            helper: "Hours logged",
-          },
-          {
-            label: "Active members",
-            value: statValue(activeVolunteerCount),
-            helper: "Members with hours",
-          },
-          {
-            label: "Projects",
-            value: statValue(reportData?.metrics?.totalProjects ?? 0),
-            helper: "Organization projects",
-          },
-          {
-            label: "Average per member",
-            value: statValue(
-              reportData?.metrics && reportData.metrics.totalVolunteers > 0
-                ? (
-                    (reportData.metrics.totalHours ?? 0) /
-                    reportData.metrics.totalVolunteers
-                  ).toFixed(1)
-                : "0.0",
-            ),
-            helper: "Hours per active member",
-          },
-          {
-            label: "Verified",
-            value: statValue(`${verifiedShare}%`),
-            helper: `${verifiedHours.toFixed(1)} verified hours`,
-          },
-          {
-            label: "Pending",
-            value: statValue(pendingHours.toFixed(1)),
-            helper: "Hours awaiting review",
-          },
-        ]}
-      />
-
-      <ReportsCharts reportData={reportData} loading={loading} />
-
-      <ReportsTopProjects projects={topProjects} loading={loading} />
-
-      <ReportsSheetsStatus
-        organizationId={organizationId}
-        sheetStatus={sheetStatus}
-        isAdmin={isAdmin}
-        settingsHref={sheetsSettingsHref}
-        syncing={syncingSheet}
-        onSyncNow={handleSyncSheetNow}
-        onChanged={handleLoadSheetStatus}
-      />
+      <div className="grid items-start gap-6 lg:grid-cols-[12rem_minmax(0,1fr)]">
+        <nav
+          aria-label="Dashboard sections"
+          className="grid grid-cols-2 gap-1 border-b pb-3 sm:grid-cols-3 lg:sticky lg:top-20 lg:grid-cols-1 lg:border-b-0 lg:border-r lg:pr-3"
+        >
+          {available.map(({ key, label, icon: Icon }) => (
+            <Link
+              key={key}
+              href={`${path}?tab=reports&view=${key}`}
+              scroll={false}
+              onClick={(event) => {
+                if (
+                  event.button ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey
+                )
+                  return;
+                event.preventDefault();
+                if (active !== key)
+                  window.history.pushState(null, "", event.currentTarget.href);
+              }}
+              aria-current={active === key ? "page" : undefined}
+              className={cn(
+                linkClass,
+                active === key
+                  ? "bg-muted text-foreground font-medium"
+                  : "text-muted-foreground",
+              )}
+            >
+              <Icon className="size-4 shrink-0" aria-hidden="true" />
+              {label}
+            </Link>
+          ))}
+          {isAdmin && (
+            <>
+              <Link
+                href={`${path}/settings?section=members`}
+                className={linkClass}
+              >
+                <Users className="size-4" aria-hidden="true" />
+                Member controls
+                <ArrowUpRight className="ml-auto size-3" aria-hidden="true" />
+              </Link>
+              <Link href={`${path}/settings`} className={linkClass}>
+                <Settings className="size-4" aria-hidden="true" />
+                Settings
+                <ArrowUpRight className="ml-auto size-3" aria-hidden="true" />
+              </Link>
+            </>
+          )}
+        </nav>
+        <div className="grid min-w-0 gap-5" key={organizationId}>
+          {active === "activity" && (
+            <OrganizationActivityReport organizationId={organizationId} />
+          )}
+          {active === "waivers" && (
+            <OrganizationWaiverRegister organizationId={organizationId} />
+          )}
+          {active === "sync" &&
+            (isAdmin ? (
+              <>
+                <OrganizationSheetsSettings
+                  {...integrationProps}
+                  autoSyncWorkerEnabled={sheetsWorkerEnabled}
+                />
+                <OrganizationCalendarSettings {...integrationProps} />
+              </>
+            ) : (
+              <StaffSheetStatus
+                organizationId={organizationId}
+                autoSyncWorkerEnabled={sheetsWorkerEnabled}
+              />
+            ))}
+          {active === "plugins" && isAdmin && (
+            <OrganizationPluginSettings
+              organizationId={organizationId}
+              organizationName={organizationName}
+            />
+          )}
+        </div>
+      </div>
     </div>
   );
 }

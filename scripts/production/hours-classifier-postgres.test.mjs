@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { resolve } from "node:path";
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { getCsfIsolatedSupabaseEnv } from "../local-dev/dv-local-env.mjs";
@@ -44,11 +44,13 @@ test(
         stdio: ["pipe", "pipe", "pipe"],
         timeout: 15_000,
       }).trim();
+    const version = classifierFile.slice(0, 14);
+    const releaseFixture = historicalReleaseTestFixture(version);
+    t.after(releaseFixture.dispose);
     const config = {
-      cwd: resolve(import.meta.dirname, "../.."),
+      cwd: releaseFixture.cwd,
       organizationOwner: "a".repeat(64),
     };
-    const version = classifierFile.slice(0, 14);
     const signature =
       "public.claim_due_hours_publications(timestamptz,integer)";
     const read = (_, sql) => query(sql);

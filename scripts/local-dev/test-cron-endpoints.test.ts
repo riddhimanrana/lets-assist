@@ -395,6 +395,7 @@ describe("the child environment is a positive allowlist", () => {
       "PROJECT_CANCELLATION_WORKER_SECRET_TOKEN",
       "ORG_CALENDAR_SYNC_WORKER_SECRET_TOKEN",
       "ORG_SHEET_SYNC_WORKER_SECRET_TOKEN",
+      "ORGANIZATION_OUTREACH_WORKER_TOKEN",
       "CSF_COMMUNICATIONS_WORKER_SECRET_TOKEN",
       "CSF_SCHEDULED_POST_PUBLISHER_SECRET_TOKEN",
       // false worker flags, including the CSF communications worker
@@ -625,6 +626,7 @@ describe("the child environment is a positive allowlist", () => {
       "PROJECT_CANCELLATION_WORKER_SECRET_TOKEN",
       "ORG_CALENDAR_SYNC_WORKER_SECRET_TOKEN",
       "ORG_SHEET_SYNC_WORKER_SECRET_TOKEN",
+      "ORGANIZATION_OUTREACH_WORKER_TOKEN",
     ].map((key) => childEnv[key]);
     expect(new Set(tokens).size).toBe(1);
     expect(tokens[0]).toBe("run-scoped-synthetic-secret");

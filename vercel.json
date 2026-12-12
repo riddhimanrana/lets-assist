@@ -10,6 +10,10 @@
   "ignoreCommand": "node scripts/vercel-build-policy.mjs",
   "crons": [
     {
+      "path": "/api/cron/organization-outreach",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/csf-communications-dispatch",
       "schedule": "* * * * *"
     },

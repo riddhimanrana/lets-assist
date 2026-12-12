@@ -53,6 +53,7 @@ type Props = {
   userRole: string | null;
   /** Where "View all" goes. Omitted when the organization has no Projects tab. */
   projectsHref?: string;
+  emailPreferencesHref?: string;
   /** Demo-only slot: extra admin controls shown on the landing page mockup. */
   demoAdminToolsContent?: ReactNode;
 };
@@ -68,6 +69,7 @@ export function OrganizationOverviewTab({
   pluginOverviewExtensions,
   userRole,
   projectsHref,
+  emailPreferencesHref,
   demoAdminToolsContent,
 }: Props) {
   const statusCounts = { upcoming: 0, completed: 0, cancelled: 0 };
@@ -219,6 +221,14 @@ export function OrganizationOverviewTab({
               <dt className="text-muted-foreground">Created</dt>
               <dd className="min-w-0 truncate">{organizationCreatedLabel}</dd>
             </dl>
+            {emailPreferencesHref && (
+              <Link
+                className="text-primary text-sm underline-offset-4 hover:underline"
+                href={emailPreferencesHref}
+              >
+                Event email preferences
+              </Link>
+            )}
             {userRole === "admin" && demoAdminToolsContent ? (
               <div className="flex flex-wrap gap-2">
                 {demoAdminToolsContent}

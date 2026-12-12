@@ -27,7 +27,10 @@ import { historicalReleaseTestFixture } from "./historical-release-test-fixture.
 import { prepareMigration } from "./forward-migration-release.mjs";
 import { verifyPointsFirstSource } from "./points-first-rollout-plan.mjs";
 
-const cwd = resolve(import.meta.dirname, "../..");
+const classifierVersion = classifierFile.slice(0, 14);
+const releaseFixture = historicalReleaseTestFixture(classifierVersion);
+process.once("exit", releaseFixture.dispose);
+const cwd = releaseFixture.cwd;
 const source = "a".repeat(40),
   predecessor = "b".repeat(40),
   owner = "c".repeat(64);
@@ -313,6 +316,23 @@ test("a missing migration or modified bytes refuse before any database connectio
     "-- incorrect migration\n",
   );
   await check();
+});
+
+test("a newer migration refuses the 742 controller before any database access", async (t) => {
+  const future = historicalReleaseTestFixture(classifierVersion);
+  t.after(future.dispose);
+  writeFileSync(
+    resolve(future.cwd, "supabase/migrations/20991231235900_fixture.sql"),
+    "-- synthetic follow-up migration\n",
+  );
+  const unexpectedAccess = () => assert.fail("Unexpected database access");
+  await assert.rejects(
+    applyHoursClassifier(
+      { cwd: future.cwd, organizationOwner: owner },
+      { read: unexpectedAccess, write: unexpectedAccess },
+    ),
+    /exactly the canonical 742 source/u,
+  );
 });
 
 test("app release checks the persisted classifier bytes and the reopened 741 receipt", async () => {

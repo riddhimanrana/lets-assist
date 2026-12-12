@@ -13,6 +13,10 @@ import {
 import { DetectedPdfField } from "@/lib/waiver/pdf-field-detect";
 import { WaiverDefinitionInput } from "@/components/waiver/WaiverBuilderDialog";
 import type { FormSchema } from "@/lib/forms/engine";
+import {
+  projectEmailAudiences,
+  type ProjectEmailAudience,
+} from "@/lib/projects/outreach";
 
 // --- Helper Functions ---
 
@@ -113,6 +117,7 @@ export interface EventFormState {
   restrictToOrgDomains: boolean;
   enableVolunteerComments: boolean;
   showAttendeesPublicly: boolean;
+  outreachAudiences?: ProjectEmailAudience[];
   waiverRequired: boolean;
   waiverAllowUpload: boolean;
   waiverDisableEsignature: boolean;
@@ -176,6 +181,7 @@ type EventFormAction =
   | { type: "UPDATE_RESTRICT_TO_ORG_DOMAINS"; payload: boolean }
   | { type: "UPDATE_ENABLE_VOLUNTEER_COMMENTS"; payload: boolean }
   | { type: "UPDATE_SHOW_ATTENDEES_PUBLICLY"; payload: boolean }
+  | { type: "UPDATE_OUTREACH_AUDIENCES"; payload: ProjectEmailAudience[] }
   | { type: "UPDATE_WAIVER_REQUIRED"; payload: boolean }
   | { type: "UPDATE_WAIVER_ALLOW_UPLOAD"; payload: boolean }
   | { type: "UPDATE_WAIVER_DISABLE_ESIGNATURE"; payload: boolean }
@@ -305,11 +311,17 @@ export const eventFormReducer: Reducer<EventFormState, EventFormAction> = (
     case "UPDATE_BASIC_INFO":
       return {
         ...state,
+        ...(action.payload.field === "organizationId" &&
+        action.payload.value !== state.basicInfo.organizationId
+          ? { outreachAudiences: [] }
+          : {}),
         basicInfo: {
           ...state.basicInfo,
           [action.payload.field]: action.payload.value,
         },
       };
+    case "UPDATE_OUTREACH_AUDIENCES":
+      return { ...state, outreachAudiences: action.payload };
     case "UPDATE_SIGNUP_FORM_SCHEMA":
       return {
         ...state,
@@ -650,6 +662,7 @@ export const eventFormReducer: Reducer<EventFormState, EventFormAction> = (
       return {
         ...state,
         ...payload,
+        outreachAudiences: projectEmailAudiences(payload.outreachAudiences),
         basicInfo: {
           ...state.basicInfo,
           ...(payload.basicInfo ?? {}),
@@ -836,6 +849,8 @@ export const useEventForm = (input: EventFormInitialInput = {}) => {
     prevStep,
     setEventType,
     updateBasicInfo,
+    updateOutreachAudiences: (audiences: ProjectEmailAudience[]) =>
+      dispatch({ type: "UPDATE_OUTREACH_AUDIENCES", payload: audiences }),
     updateSignupFormSchema,
     updatePluginData,
     updateOneTimeSchedule,
