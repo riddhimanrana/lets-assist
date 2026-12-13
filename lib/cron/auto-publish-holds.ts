@@ -5,9 +5,13 @@ const holdReasons = [
   "missingCreator",
   "invalidSchedule",
 ] as const;
+// Added by migration 20261213223000. A claim from an older database omits it:
+// those claims selected such sessions instead of holding them.
+const reviewHoldReasons = ["outsideSchedule"] as const;
 
 const exclusionReasons = ["historical", "invalidAttendance"] as const;
-export type HeldSessionCounts = Record<(typeof holdReasons)[number], number>;
+export type HeldSessionCounts = Record<(typeof holdReasons)[number], number> &
+  Partial<Record<(typeof reviewHoldReasons)[number], number>>;
 export type ExcludedBeforeApproval = Record<
   (typeof exclusionReasons)[number],
   number
@@ -30,6 +34,16 @@ function hasExactCounts<Key extends string>(
   );
 }
 
+// Exactly the five original reasons, or those plus every review reason.
+function readHeldSessions(value: unknown): HeldSessionCounts | null {
+  if (
+    hasExactCounts(value, holdReasons) ||
+    hasExactCounts(value, [...holdReasons, ...reviewHoldReasons])
+  )
+    return value;
+  return null;
+}
+
 type HoursHoldInventory = {
   heldSessions: HeldSessionCounts;
   // Older claims did not prove any exclusions. Keep all their holds actionable.
@@ -37,10 +51,11 @@ type HoursHoldInventory = {
 };
 
 export function readHoursHoldInventory(
-  heldSessions: unknown,
+  rawHeldSessions: unknown,
   excludedBeforeApproval: unknown,
 ): HoursHoldInventory | null {
-  if (!hasExactCounts(heldSessions, holdReasons)) return null;
+  const heldSessions = readHeldSessions(rawHeldSessions);
+  if (!heldSessions) return null;
   if (excludedBeforeApproval === undefined) return { heldSessions };
   if (
     !hasExactCounts(excludedBeforeApproval, exclusionReasons) ||

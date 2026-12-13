@@ -1,5 +1,7 @@
 # Repository cleanup register
 
+- HOURS-20261213-OUTSIDE-SCHEDULE (P2), repaired locally. The Production automatic hours pass at 21:42 UTC on December 13 reported partial work: the claim selected a session whose two attendees checked out after the scheduled end with no recorded reason, and publication refused it with `outside_schedule_requires_reason`. The 15-minute claim cooldown makes it repeat every hourly pass. Migration `20261213223000` holds such sessions as `outsideSchedule`, which the receipt does not count as refused. Production acceptance still requires a natural scheduled pass after release. [Worker receipt semantics](worker-health.md)
+
 - HOURS-20261206-PREAPPROVAL (P2), repaired locally. The automatic hours worker returned 503 on an empty authorized queue because it counted pre-release holds as refusals. Migration 742 reports count-only evidence for exclusions alongside the original holds. A read-only check of the candidate predicate found one historical and one invalid-attendance session outside approval, with zero ready sessions. Production acceptance still requires a natural scheduled pass after release. [Worker receipt semantics](worker-health.md)
 
 - ORG-INVITE-CUTOVER-20261205 (P2). A stale cancellation could overwrite a committed acceptance. A paused staff redemption could clear the pending invitation at login. Both fixes have local regression coverage. The proposed enrollment-only release still needs a hosted drain and recovery rehearsal before Production. [Cutover proposal and evidence](organization-permissions-cutover.md)
