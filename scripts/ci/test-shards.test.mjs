@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "bun:test";
 import {
   canonicalFiles,
@@ -158,6 +158,26 @@ describe("test shard partition", () => {
   });
 });
 
+function runnerFixture() {
+  const directory = mkdtempSync(join(tmpdir(), "lets-assist-runner-"));
+  temporaryDirectories.push(directory);
+  mkdirSync(join(directory, "lib/plugins"), { recursive: true });
+  for (const file of [
+    "scripts/run-tests.mjs",
+    "scripts/ci/test-isolation.mjs",
+    "scripts/ci/test-shards.mjs",
+    "scripts/local-dev/server-only-test-preload.ts",
+  ]) {
+    mkdirSync(dirname(join(directory, file)), { recursive: true });
+    cpSync(join(repositoryRoot, file), join(directory, file));
+  }
+  symlinkSync(
+    join(repositoryRoot, "node_modules"),
+    join(directory, "node_modules"),
+  );
+  return directory;
+}
+
 function list(...args) {
   const result = spawnSync(
     "node",
@@ -197,21 +217,7 @@ describe("the test orchestrator's shards", () => {
   }, 120_000);
 
   test("a slow pipe reader receives the complete large inventory", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "lets-assist-list-drain-"));
-    temporaryDirectories.push(directory);
-    mkdirSync(join(directory, "scripts/ci"), { recursive: true });
-    mkdirSync(join(directory, "lib/plugins"), { recursive: true });
-    for (const file of [
-      "scripts/run-tests.mjs",
-      "scripts/ci/test-isolation.mjs",
-      "scripts/ci/test-shards.mjs",
-    ]) {
-      cpSync(join(repositoryRoot, file), join(directory, file));
-    }
-    symlinkSync(
-      join(repositoryRoot, "node_modules"),
-      join(directory, "node_modules"),
-    );
+    const directory = runnerFixture();
     const files = Array.from(
       { length: 5000 },
       (_, index) =>
@@ -291,26 +297,60 @@ describe("the test orchestrator's shards", () => {
     }
   }, 60_000);
 
+  test("sensitive groups and module mocks each run once in their own process", () => {
+    const directory = runnerFixture();
+    const run = (...args) =>
+      spawnSync("node", ["scripts/run-tests.mjs", "--root-only", ...args], {
+        cwd: directory,
+        encoding: "utf8",
+      });
+    // Listing a fixture with one ungrouped test supplies the actual named
+    // groups without importing or running application code in this sandbox.
+    writeFileSync(join(directory, "control.test.ts"), "");
+    const plan = run("--list");
+    expect(plan.status, plan.stderr).toBe(0);
+    const files = plan.stdout.trim().split("\n");
+    const isolated = [
+      "scripts/local-dev/seed-platform.test.ts",
+      "scripts/local-dev/cron-auth-shape-probe.test.ts",
+      "scripts/local-dev/test-cron-endpoints.test.ts",
+      "scripts/local-dev/run-dvhs-csf-isolated-app.test.ts",
+    ];
+    const mocks = [
+      "scripts/local-dev/dv-local-env.test.ts",
+      "scripts/local-dev/dv-local-env-app.test.ts",
+    ];
+    for (const file of [...isolated, ...mocks]) expect(files).toContain(file);
+    for (const file of files) {
+      mkdirSync(dirname(join(directory, file)), { recursive: true });
+      writeFileSync(
+        join(directory, file),
+        [
+          'import { mock, test } from "bun:test";',
+          mocks.includes(file) ? 'mock.module("server-only", () => ({}));' : "",
+          `test("record", () => console.log("ran=${file}:" + process.pid));`,
+        ].join("\n"),
+      );
+    }
+    const result = run();
+    expect(result.status, result.stderr).toBe(0);
+    const rows = [...result.stdout.matchAll(/^ran=(.+):(\d+)$/gmu)];
+    expect(rows.map(([, file]) => file).sort()).toEqual(
+      [...new Set(files)].sort(),
+    );
+    for (const file of [...isolated, ...mocks]) {
+      const pid = rows.find(([, name]) => name === file)?.[2];
+      expect(
+        rows.filter(([, , value]) => value === pid),
+        file,
+      ).toHaveLength(1);
+    }
+  }, 30_000);
+
   test("an empty share passes with a clear line while its sibling runs the file", () => {
     // A tiny repository with one plugin test and two shards: one share is
     // legitimately empty, and the other must still run the only file.
-    const directory = mkdtempSync(join(tmpdir(), "lets-assist-shards-"));
-    temporaryDirectories.push(directory);
-    mkdirSync(join(directory, "scripts/ci"), { recursive: true });
-    mkdirSync(join(directory, "scripts/local-dev"), { recursive: true });
-    mkdirSync(join(directory, "lib/plugins"), { recursive: true });
-    for (const file of [
-      "scripts/run-tests.mjs",
-      "scripts/ci/test-isolation.mjs",
-      "scripts/ci/test-shards.mjs",
-      "scripts/local-dev/server-only-test-preload.ts",
-    ]) {
-      cpSync(join(repositoryRoot, file), join(directory, file));
-    }
-    symlinkSync(
-      join(repositoryRoot, "node_modules"),
-      join(directory, "node_modules"),
-    );
+    const directory = runnerFixture();
     writeFileSync(join(directory, ".env.test"), "RESEND_API_KEY=fixture-key\n");
     writeFileSync(
       join(directory, "lib/plugins/only.test.ts"),

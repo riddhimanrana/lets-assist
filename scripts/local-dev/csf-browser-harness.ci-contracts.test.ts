@@ -256,13 +256,6 @@ function ciJob(name: string) {
 }
 
 describe("CI runs mock-sensitive tests through the shared process orchestrator", () => {
-  const separatelyRunTests = [
-    "scripts/local-dev/seed-platform.test.ts",
-    "scripts/local-dev/cron-auth-shape-probe.test.ts",
-    "scripts/local-dev/test-cron-endpoints.test.ts",
-    "scripts/local-dev/run-dvhs-csf-isolated-app.test.ts",
-  ];
-
   test("the quality jobs separate pull request and release validation", () => {
     const staticChecks = ciJob("static");
     const unit = ciJob("unit");
@@ -290,30 +283,9 @@ describe("CI runs mock-sensitive tests through the shared process orchestrator",
     }
   });
 
-  test("the orchestrator names each sensitive suite once and isolates grouped mocks", () => {
-    const orchestrator = readFileSync(
-      join(repositoryRoot, "scripts/run-tests.mjs"),
-      "utf8",
-    );
-    for (const file of separatelyRunTests) {
-      expect(orchestrator.split(file).length - 1, file).toBe(1);
-    }
-    expect(orchestrator).toContain("spawnSync(command, args");
-    expect(orchestrator).toContain(
-      "for (const group of groups) runGroup(group)",
-    );
-    expect(orchestrator).toContain("filesNamedByGroup(group)");
-    expect(orchestrator).toContain(
-      "if (hasGlobalModuleMock(file)) isolated.push(file)",
-    );
-    expect(orchestrator).toContain("mock-isolated root test");
-  });
-
-  test("plugin tests with global module mocks run in isolated Bun processes", () => {
-    const orchestrator = readFileSync(
-      join(repositoryRoot, "scripts/run-tests.mjs"),
-      "utf8",
-    );
+  // The runner's process boundaries are exercised with real child PIDs in
+  // scripts/ci/test-shards.test.mjs, for both grouped and plugin tests.
+  test("the package runs plugin contracts before the shared plugin suite", () => {
     const packageSource = readFileSync(
       join(repositoryRoot, "package.json"),
       "utf8",
@@ -321,13 +293,6 @@ describe("CI runs mock-sensitive tests through the shared process orchestrator",
     const packageJson = JSON.parse(packageSource) as {
       scripts?: Record<string, string>;
     };
-    expect(orchestrator).toContain("partitionTests(discoveredPluginFiles)");
-    expect(orchestrator).toMatch(
-      /for \(const file of isolatedPluginMockFiles\)[\s\S]*mock-isolated plugin test/u,
-    );
-    expect(orchestrator).not.toContain(
-      'run("plugin unit and security", "bun", ["test", ...preload, "lib/plugins"])',
-    );
     expect(packageJson.scripts?.["test:plugins"]).toContain(
       "node scripts/run-tests.mjs --plugins-only",
     );
