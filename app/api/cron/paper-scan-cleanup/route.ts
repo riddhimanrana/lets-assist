@@ -1,3 +1,4 @@
+import { cronAuthShapeProbe } from "@/lib/cron/auth-shape-probe";
 import { observeWorkerRun } from "@/lib/cron/worker-observation";
 import { safeConsole } from "@/lib/safe-console";
 import { NextRequest, NextResponse } from "next/server";
@@ -40,6 +41,8 @@ function authorizeCronRequest(request: NextRequest) {
 export async function GET(request: NextRequest) {
   const auth = authorizeCronRequest(request);
   if (!auth.ok) return auth.response;
+  const probe = cronAuthShapeProbe("paper-scan-cleanup", request);
+  if (probe) return probe;
 
   return observeWorkerRun("paper-scan-cleanup", async () => {
     try {

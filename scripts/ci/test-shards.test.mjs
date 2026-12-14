@@ -335,6 +335,28 @@ describe("the test orchestrator's shards", () => {
     );
     expect(`${empty.stdout}${empty.stderr}`).not.toContain("1 pass");
 
+    // Prove global mocks are isolated in real processes after selection.
+    // A shared process would record the same PID for more than one file.
+    for (const name of ["first", "second"]) {
+      const body = [
+        'import { mock, test } from "bun:test";',
+        'mock.module("server-only", () => ({}));',
+        'test("isolated", () => console.log("mock-pid=" + process.pid));',
+      ];
+      writeFileSync(
+        join(directory, "lib/plugins/" + name + ".test.ts"),
+        body.join("\n"),
+      );
+    }
+    const isolated = run("1/1");
+    expect(isolated.status, isolated.stderr).toBe(0);
+    const pids =
+      (isolated.stdout + isolated.stderr).match(/mock-pid=\d+/gu) ?? [];
+    expect(pids).toHaveLength(2);
+    expect(new Set(pids).size).toBe(2);
+    for (const name of ["first", "second"])
+      rmSync(join(directory, "lib/plugins/" + name + ".test.ts"));
+
     // An empty inventory is still a failure, sharded or not.
     rmSync(join(directory, "lib/plugins/only.test.ts"));
     const none = run("1/2");

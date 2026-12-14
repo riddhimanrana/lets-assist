@@ -341,15 +341,9 @@ describe("pinned Supabase CLI helper", () => {
     // The cron harness owns its server and refuses to adopt one, so the verifier
     // must not hand it a base URL to point at.
     expect(source).not.toContain("CRON_TEST_BASE_URL");
-    // The label now states the harness's exact scope: the eleven selected worker
-    // routes, not "every operational cron route".
-    expect(source).toContain(
-      '"Cron Auth/Shape Smoke: eleven selected worker routes (no dispatch, no egress)" \\',
-    );
+    expect(source).toContain("Cron Auth/Shape Smoke (no dispatch, no egress)");
     expect(source).toContain("bun run dev:test:cron");
-    expect(source).toContain(
-      "eleven selected worker routes named by the harness.",
-    );
+    expect(source).toContain("lib/cron/probe-routes.ts");
   });
 
   test("the verifier loads the app environment by exact bytes, never by sourcing a pathname", async () => {

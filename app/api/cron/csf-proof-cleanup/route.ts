@@ -1,3 +1,4 @@
+import { cronAuthShapeProbe } from "@/lib/cron/auth-shape-probe";
 import { NextRequest, NextResponse } from "next/server";
 import { cronTokens, isCronBearerAuthorized } from "@/lib/cron/cron-auth";
 import { observeWorkerRun } from "@/lib/cron/worker-observation";
@@ -28,6 +29,8 @@ function authorizeCronRequest(request: NextRequest) {
 export async function GET(request: NextRequest) {
   const denied = authorizeCronRequest(request);
   if (denied) return denied;
+  const probe = cronAuthShapeProbe("csf-proof-cleanup", request);
+  if (probe) return probe;
 
   return observeWorkerRun("csf-proof-cleanup", async () => {
     const report = await runCsfStorageCleanup({

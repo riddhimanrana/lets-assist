@@ -1,4 +1,5 @@
 import "server-only";
+import type { CronProbeRouteId } from "./probe-routes";
 
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -33,29 +34,7 @@ export const CRON_AUTH_SHAPE_PROBE_ENV = "CRON_AUTH_SHAPE_PROBE_ONLY";
 export const CRON_AUTH_SHAPE_PROBE_MODE = "auth-shape-v1";
 export const CRON_AUTH_SHAPE_PROBE_HEADER = "x-lets-assist-cron-probe";
 
-/**
- * Stable route IDs. These are part of the probe's wire contract: the harness
- * asserts that the ID it asked for is the ID that answered, so a copy-pasted
- * handler that probes under a neighbour's name is a visible failure rather than
- * a silent pass.
- */
-export const CRON_PROBE_ROUTE_IDS = [
-  "auto-publish-hours",
-  "project-cancellations",
-  "organization-calendar-sync",
-  "organization-sheet-sync",
-  "data-exports",
-  "csf-communications-dispatch",
-  "csf-class-workbook-refresh",
-  "csf-import-commit",
-  "csf-scheduled-post-publisher",
-  "project-feedback-followups",
-  "paper-signup-notifications",
-  "csf-publication-notifications",
-  "public-image-cleanup",
-] as const;
-
-export type CronProbeRouteId = (typeof CRON_PROBE_ROUTE_IDS)[number];
+export { CRON_PROBE_ROUTE_IDS, type CronProbeRouteId } from "./probe-routes";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 

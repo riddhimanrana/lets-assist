@@ -625,7 +625,7 @@ jobs:
           bun run csf:test:scale
           bun run csf:test:import:scale
 
-      # After seeding, all eleven selected worker routes must authenticate and
+      # After seeding, all registered cron routes must authenticate and
       # return without dispatching on a stack that now has fixture rows in it.
       # Running it before the seed would prove only that empty queues do nothing.
       # The browser shards run on their own stacks, so no browser run can change

@@ -1,3 +1,4 @@
+import { cronAuthShapeProbe } from "@/lib/cron/auth-shape-probe";
 import { observeWorkerRun } from "@/lib/cron/worker-observation";
 import { safeConsole } from "@/lib/safe-console";
 import { NextRequest, NextResponse } from "next/server";
@@ -139,6 +140,8 @@ async function cleanupExpiredWaivers() {
 export async function GET(request: NextRequest) {
   const auth = authorizeCronRequest(request);
   if (!auth.ok) return auth.response;
+  const probe = cronAuthShapeProbe("waiver-cleanup", request);
+  if (probe) return probe;
 
   return observeWorkerRun("waiver-cleanup", async () => {
     try {

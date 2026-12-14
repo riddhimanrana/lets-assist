@@ -1,3 +1,4 @@
+import { cronAuthShapeProbe } from "@/lib/cron/auth-shape-probe";
 import { isCronBearerAuthorized, cronTokens } from "@/lib/cron/cron-auth";
 import { dispatchOutreach } from "@/lib/organization/outreach/dispatch";
 
@@ -13,6 +14,8 @@ export async function GET(request: Request) {
   ) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const probe = cronAuthShapeProbe("organization-outreach", request);
+  if (probe) return probe;
   if (process.env.ORGANIZATION_OUTREACH_WORKER_ENABLED !== "true")
     return Response.json({ enabled: false });
   try {

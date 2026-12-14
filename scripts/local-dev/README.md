@@ -191,23 +191,13 @@ case, so a proven-clean failure never leaves a stale claim behind.
 - `bun run local:doctor` to list only Let's Assist Supabase stacks and flag
   restart loops or excess concurrent stacks. It never stops or deletes anything.
 - `bun run db:test:redesign` to run the full sequential Supabase/plugin redesign merge gate
-- `bun run dev:test:cron` to prove the twelve selected worker routes:
-  auto-publish-hours, project-cancellations, organization-calendar-sync,
-  organization-sheet-sync, data-exports, csf-communications-dispatch,
-  csf-class-workbook-refresh, csf-import-commit,
-  csf-scheduled-post-publisher, project-feedback-followups, paper-signup-notifications, and
-  csf-publication-notifications
-  authenticate and return without
-  dispatching. It requires a validated `CSF_ISOLATED_WORK_DIR`, starts and owns
-  its own loopback server (refusing an occupied port rather than adopting one),
-  forces every worker flag false, and rejects and records every non-loopback
-  HTTP(S) request and every SMTP connection — loopback Mailpit included. It
-  proves auth and shape only; it proves nothing about queue behavior or provider
-  delivery.
-  - Six other current cron routes are **outside** this harness and are neither
-    probed nor changed by it: `ai-moderation`, `anonymous-cleanup`,
-    `csf-proof-cleanup`, `generate-recurring-projects`, `paper-scan-cleanup`,
-    and `waiver-cleanup`.
+- `bun run dev:test:cron` checks every method in
+  [the cron inventory](../../lib/cron/probe-routes.ts). Unit tests compare that
+  inventory with the route directories and exported methods. The harness owns
+  its loopback server, requires a validated `CSF_ISOLATED_WORK_DIR`, disables
+  workers and blocks provider requests and SMTP. It checks authentication and
+  the no-dispatch response. Queue processing and actual delivery require
+  separate evidence.
 - `bun run db:advisors` to verify local Supabase advisor output stays clean after migrations
 - `bun run db:audit:architecture` to verify tenant indexes/FKs, RLS policy hygiene, and read-model view safety
   - Also hard-fails unexpected client-executable public `SECURITY DEFINER` functions while printing the reviewed allowlist.
@@ -241,7 +231,7 @@ never touches the shared local stack, never resets a database, and never issues 
 linked or remote command — and then runs the advisors, the architecture,
 plugin-isolation, and plugin-data-access audits, the plugin registry and runtime
 contract gates, the strict submodule check, typecheck, lint, the plugin
-login/API isolation browser smoke, and the twelve-route cron auth/shape smoke on
+login/API isolation browser smoke, and the cron auth/shape smoke on
 that one stack.
 
 Do not run `bun run supabase` as the schema gate's bootstrap: it is the shared

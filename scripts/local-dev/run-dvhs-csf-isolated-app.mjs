@@ -239,7 +239,7 @@ export function discoverRepositoryEnvFileKeys(
 // ---------------------------------------------------------------------------
 
 /**
- * One builder for both isolated children: the app runner and the eleven-route cron
+ * One builder for both isolated children: the app runner and the isolated cron
  * harness. They differ only in what they are allowed to reach, never in how the
  * environment is constructed.
  *

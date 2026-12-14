@@ -13,12 +13,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { CRON_PROBE_METHODS } from "../../lib/cron/probe-routes";
 mock.module("server-only", () => ({}));
 
 /**
@@ -54,6 +56,35 @@ const importCommitCalls: unknown[] = [];
 const automaticSheetWorkerCalls: unknown[] = [];
 const publicationNotificationCalls: unknown[] = [];
 const workerObservationCalls: unknown[] = [];
+const newWorkerCalls: string[] = [];
+const trap = (name: string) => async () => {
+  newWorkerCalls.push(name);
+  throw new Error("Worker dispatch during cron isolation test");
+};
+mock.module("@/lib/organization/outreach/dispatch", () => ({
+  dispatchOutreach: trap("outreach"),
+}));
+mock.module("@/lib/storage/public-image-cleanup", () => ({
+  runPublicImageCleanup: trap("images"),
+}));
+mock.module("@/services/recurring-project-worker", () => ({
+  processRecurringProjects: trap("recurring projects"),
+}));
+mock.module("@/app/admin/moderation/ai-scan-logic", () => ({
+  performAiModerationScan: trap("moderation"),
+}));
+mock.module(
+  "@/lib/plugins/private/plugins/dvhs-csf/services/csf-cleanup-orchestration",
+  () => ({ runCsfStorageCleanup: trap("proof cleanup") }),
+);
+mock.module(
+  "@/lib/plugins/private/plugins/dvhs-csf/services/proof-storage",
+  () => ({
+    drainCsfProofStorageDeletionQueue: trap("proof deletion"),
+    enqueueStaleCsfProofUploads: trap("proof uploads"),
+    sweepCsfStagingObjects: trap("proof staging"),
+  }),
+);
 
 mock.module("@/lib/cron/worker-observation", () => ({
   observeWorkerRun: async (
@@ -83,6 +114,7 @@ function dangerCallTotals() {
     automaticSheetWorkers: automaticSheetWorkerCalls.length,
     publicationNotifications: publicationNotificationCalls.length,
     workerObservations: workerObservationCalls.length,
+    otherWorkers: newWorkerCalls.length,
   };
 }
 
@@ -103,6 +135,7 @@ const ZERO_DANGER_CALLS = {
   automaticSheetWorkers: 0,
   publicationNotifications: 0,
   workerObservations: 0,
+  otherWorkers: 0,
 };
 
 // `processExpiredSessions()` and `processPendingJobs()` are module-local, so
@@ -392,6 +425,10 @@ const LOAD_TIME_ENV: Record<string, string> = {
   // Deliberately enabled: a route that only looked safe because its worker was
   // switched off would prove nothing about the probe.
   AUTO_PUBLISH_ENABLED: "true",
+  AI_MODERATION_WORKER_ENABLED: "true",
+  ORGANIZATION_OUTREACH_WORKER_ENABLED: "true",
+  RECURRING_PROJECTS_WORKER_ENABLED: "true",
+  PUBLIC_IMAGE_CLEANUP_ENABLED: "true",
   PROJECT_CANCELLATION_WORKER_ENABLED: "true",
   ORG_SHEET_SYNC_WORKER_ENABLED: "true",
   CSF_COMMUNICATIONS_WORKER_ENABLED: "true",
@@ -438,21 +475,17 @@ const routeModules = {
     await import("@/app/api/cron/paper-signup-notifications/route"),
   "csf-publication-notifications":
     await import("@/app/api/cron/csf-publication-notifications/route"),
-} as const;
-
-const ROUTE_PATHS = {
-  "auto-publish-hours": "/api/cron/auto-publish-hours",
-  "project-cancellations": "/api/cron/project-cancellations",
-  "organization-calendar-sync": "/api/cron/organization-calendar-sync",
-  "organization-sheet-sync": "/api/cron/organization-sheet-sync",
-  "data-exports": "/api/cron/data-exports",
-  "csf-communications-dispatch": "/api/cron/csf-communications-dispatch",
-  "csf-class-workbook-refresh": "/api/cron/csf-class-workbook-refresh",
-  "csf-import-commit": "/api/cron/csf-import-commit",
-  "csf-scheduled-post-publisher": "/api/cron/csf-scheduled-post-publisher",
-  "project-feedback-followups": "/api/cron/project-feedback-followups",
-  "paper-signup-notifications": "/api/cron/paper-signup-notifications",
-  "csf-publication-notifications": "/api/cron/csf-publication-notifications",
+  "public-image-cleanup":
+    await import("@/app/api/cron/public-image-cleanup/route"),
+  "organization-outreach":
+    await import("@/app/api/cron/organization-outreach/route"),
+  "generate-recurring-projects":
+    await import("@/app/api/cron/generate-recurring-projects/route"),
+  "ai-moderation": await import("@/app/api/cron/ai-moderation/route"),
+  "anonymous-cleanup": await import("@/app/api/cron/anonymous-cleanup/route"),
+  "csf-proof-cleanup": await import("@/app/api/cron/csf-proof-cleanup/route"),
+  "paper-scan-cleanup": await import("@/app/api/cron/paper-scan-cleanup/route"),
+  "waiver-cleanup": await import("@/app/api/cron/waiver-cleanup/route"),
 } as const;
 
 type RouteId = keyof typeof routeModules;
@@ -462,7 +495,7 @@ function makeRequest(
   method: "GET" | "POST",
   headers: Record<string, string> = {},
 ) {
-  return new NextRequest(`http://127.0.0.1:3009${ROUTE_PATHS[routeId]}`, {
+  return new NextRequest(`http://127.0.0.1:3009/api/cron/${routeId}`, {
     method,
     headers,
   });
@@ -470,6 +503,8 @@ function makeRequest(
 
 function resetCounters() {
   workerObservationCalls.length = 0;
+  publicationNotificationCalls.length = 0;
+  newWorkerCalls.length = 0;
   for (const list of [
     createClientCalls,
     sendEmailCalls,
@@ -540,21 +575,21 @@ const EXACT_PROBE_HEADERS = headersWith({
 
 describe("cron auth/shape probe helper contract", () => {
   test("exposes the reviewed stable route IDs", () => {
-    expect([...CRON_PROBE_ROUTE_IDS]).toEqual([
-      "auto-publish-hours",
-      "project-cancellations",
-      "organization-calendar-sync",
-      "organization-sheet-sync",
-      "data-exports",
-      "csf-communications-dispatch",
-      "csf-class-workbook-refresh",
-      "csf-import-commit",
-      "csf-scheduled-post-publisher",
-      "project-feedback-followups",
-      "paper-signup-notifications",
-      "csf-publication-notifications",
-      "public-image-cleanup",
-    ]);
+    const directories = readdirSync(
+      join(import.meta.dir, "../../app/api/cron"),
+      { withFileTypes: true },
+    )
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    expect(directories).toEqual([...CRON_PROBE_ROUTE_IDS].sort());
+    expect(Object.keys(routeModules).sort()).toEqual(directories);
+    for (const id of CRON_PROBE_ROUTE_IDS) {
+      const methods = Object.keys(routeModules[id])
+        .filter((key) => /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.test(key))
+        .sort();
+      expect(methods, id).toEqual([...CRON_PROBE_METHODS[id]].sort());
+    }
     expect(CRON_AUTH_SHAPE_PROBE_ENV).toBe("CRON_AUTH_SHAPE_PROBE_ONLY");
     expect(CRON_AUTH_SHAPE_PROBE_MODE).toBe("auth-shape-v1");
     expect(CRON_AUTH_SHAPE_PROBE_HEADER).toBe("x-lets-assist-cron-probe");
@@ -892,13 +927,19 @@ describe("cron auth/shape probe helper contract", () => {
 
 describe("cron routes fail closed under the probe without dispatching", () => {
   const routeIds = Object.keys(routeModules) as RouteId[];
+  const handlerFor = (id: RouteId, method: "GET" | "POST") => {
+    const route = routeModules[id];
+    if (method === "GET") return route.GET;
+    if ("POST" in route) return route.POST;
+    throw new Error("Unknown method on " + id);
+  };
 
   test("a missing or wrong bearer still takes the route's real 401 path", async () => {
     process.env.CRON_AUTH_SHAPE_PROBE_ONLY = CRON_AUTH_SHAPE_PROBE_MODE;
 
     for (const routeId of routeIds) {
-      for (const method of ["GET", "POST"] as const) {
-        const handler = routeModules[routeId][method];
+      for (const method of CRON_PROBE_METHODS[routeId]) {
+        const handler = handlerFor(routeId, method);
         const noAuth = await handler(makeRequest(routeId, method));
         expect(noAuth.status, `${method} ${routeId} without auth`).toBe(401);
 
@@ -927,8 +968,11 @@ describe("cron routes fail closed under the probe without dispatching", () => {
     process.env.CRON_AUTH_SHAPE_PROBE_ONLY = CRON_AUTH_SHAPE_PROBE_MODE;
 
     for (const routeId of routeIds) {
-      for (const method of ["GET", "POST"] as const) {
-        const response = await routeModules[routeId][method](
+      for (const method of CRON_PROBE_METHODS[routeId]) {
+        const response = await handlerFor(
+          routeId,
+          method,
+        )(
           makeRequest(routeId, method, {
             authorization: `Bearer ${CRON_SECRET}`,
             [CRON_AUTH_SHAPE_PROBE_HEADER]: CRON_AUTH_SHAPE_PROBE_MODE,
@@ -951,8 +995,11 @@ describe("cron routes fail closed under the probe without dispatching", () => {
     process.env.CRON_AUTH_SHAPE_PROBE_ONLY = CRON_AUTH_SHAPE_PROBE_MODE;
 
     for (const routeId of routeIds) {
-      for (const method of ["GET", "POST"] as const) {
-        const response = await routeModules[routeId][method](
+      for (const method of CRON_PROBE_METHODS[routeId]) {
+        const response = await handlerFor(
+          routeId,
+          method,
+        )(
           makeRequest(routeId, method, {
             authorization: `Bearer ${CRON_SECRET}`,
           }),
@@ -974,8 +1021,11 @@ describe("cron routes fail closed under the probe without dispatching", () => {
     });
 
     for (const routeId of routeIds) {
-      for (const method of ["GET", "POST"] as const) {
-        const response = await routeModules[routeId][method](
+      for (const method of CRON_PROBE_METHODS[routeId]) {
+        const response = await handlerFor(
+          routeId,
+          method,
+        )(
           makeRequest(routeId, method, {
             authorization: `Bearer ${CRON_SECRET}`,
             [CRON_AUTH_SHAPE_PROBE_HEADER]: CRON_AUTH_SHAPE_PROBE_MODE,
@@ -997,9 +1047,10 @@ describe("cron routes fail closed under the probe without dispatching", () => {
     for (const routeId of [
       "auto-publish-hours",
       "project-cancellations",
+      "generate-recurring-projects",
     ] as const) {
       const request = new NextRequest(
-        `http://127.0.0.1:3009${ROUTE_PATHS[routeId]}?status=1`,
+        `http://127.0.0.1:3009/api/cron/${routeId}?status=1`,
         { method: "GET", headers: { authorization: `Bearer ${CRON_SECRET}` } },
       );
       const response = await routeModules[routeId].GET(request);

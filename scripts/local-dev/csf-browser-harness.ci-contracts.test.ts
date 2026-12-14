@@ -302,7 +302,10 @@ describe("CI runs mock-sensitive tests through the shared process orchestrator",
     expect(orchestrator).toContain(
       "for (const group of groups) runGroup(group)",
     );
-    expect(orchestrator).toContain("files.filter(hasGlobalModuleMock)");
+    expect(orchestrator).toContain("filesNamedByGroup(group)");
+    expect(orchestrator).toContain(
+      "if (hasGlobalModuleMock(file)) isolated.push(file)",
+    );
     expect(orchestrator).toContain("mock-isolated root test");
   });
 
@@ -318,9 +321,7 @@ describe("CI runs mock-sensitive tests through the shared process orchestrator",
     const packageJson = JSON.parse(packageSource) as {
       scripts?: Record<string, string>;
     };
-    expect(orchestrator).toMatch(
-      /const isolatedPluginMockFiles =\s*discoveredPluginFiles\.filter\(hasGlobalModuleMock\)/u,
-    );
+    expect(orchestrator).toContain("partitionTests(discoveredPluginFiles)");
     expect(orchestrator).toMatch(
       /for \(const file of isolatedPluginMockFiles\)[\s\S]*mock-isolated plugin test/u,
     );
@@ -405,7 +406,7 @@ describe("CI runs mock-sensitive tests through the shared process orchestrator",
   });
 });
 
-describe("CI replays the twelve-route cron smoke in the right order", () => {
+describe("CI replays the cron smoke in the right order", () => {
   test("dev:test:cron runs after seeding on a stack no browser run touches", () => {
     const job = databaseJob();
     const seed = job.indexOf("- name: Seed fictional platform fixtures");
@@ -666,21 +667,10 @@ describe("runbooks lead with the isolated contract", () => {
     expect(gate).not.toMatch(/^\d+\.\s+`bun run db:audit:remote-readiness`$/mu);
   });
 
-  test("the twelve-route cron claim is exact and names what it excludes", () => {
-    expect(readme).toContain(
-      "the twelve selected worker routes:\n  auto-publish-hours, project-cancellations, organization-calendar-sync,\n  organization-sheet-sync, data-exports, csf-communications-dispatch,\n  csf-class-workbook-refresh, csf-import-commit,\n  csf-scheduled-post-publisher, project-feedback-followups, paper-signup-notifications, and\n  csf-publication-notifications",
-    );
-    for (const outside of [
-      "`ai-moderation`",
-      "`anonymous-cleanup`",
-      "`csf-proof-cleanup`",
-      "`generate-recurring-projects`",
-      "`paper-scan-cleanup`",
-      "`waiver-cleanup`",
-    ]) {
-      expect(readme, outside).toContain(outside);
-    }
-    expect(readme).not.toContain("prove every operational cron route");
+  test("the cron runbook links to the live inventory and scopes its proof", () => {
+    expect(readme).toContain("../../lib/cron/probe-routes.ts");
+    expect(readme).toContain("the no-dispatch response");
+    expect(readme).toContain("Queue processing and actual delivery require");
   });
 
   test("no runbook still calls the shared stack a Vela stack", () => {

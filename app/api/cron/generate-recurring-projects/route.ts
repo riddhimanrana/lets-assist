@@ -1,3 +1,4 @@
+import { cronAuthShapeProbe } from "@/lib/cron/auth-shape-probe";
 import { workerHeartbeatOwner } from "@/lib/cron/worker-heartbeat";
 import { observeWorkerRun } from "@/lib/cron/worker-observation";
 import { NextRequest, NextResponse } from "next/server";
@@ -50,6 +51,8 @@ export async function POST(request: NextRequest) {
   try {
     const auth = authorizeCronRequest(request);
     if (!auth.ok) return auth.response;
+    const probe = cronAuthShapeProbe("generate-recurring-projects", request);
+    if (probe) return probe;
 
     const heartbeatOwner = workerHeartbeatOwner(request);
     if (heartbeatOwner === "vercel_cron" && !scheduledExecutionEnabled()) {
@@ -95,6 +98,8 @@ export async function GET(request: NextRequest) {
   if (request.nextUrl.searchParams.get("status") === "1") {
     const auth = authorizeCronRequest(request);
     if (!auth.ok) return auth.response;
+    const probe = cronAuthShapeProbe("generate-recurring-projects", request);
+    if (probe) return probe;
 
     return NextResponse.json({
       message: "Recurring projects cron service is running",
