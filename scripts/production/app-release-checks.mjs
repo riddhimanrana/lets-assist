@@ -537,7 +537,8 @@ export async function verifySchema(
     throw new ReleaseCheckError(
       "Production staff preference RPC is incompatible.",
     );
-  if (versions.at(-1) === classifierFile.slice(0, 14)) {
+  // Later online releases keep the classifier's reviewed ledger receipt.
+  if (versions.includes(classifierFile.slice(0, 14))) {
     const receipt = await query(`SELECT ${classifierReceipt} AS valid;`, true);
     if (receipt?.length !== 1 || receipt[0].valid !== true)
       throw new ReleaseCheckError(

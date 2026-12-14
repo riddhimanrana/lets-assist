@@ -123,6 +123,25 @@ selects this candidate manifest. The clean PostgreSQL 17 full replay, pgTAP,
 complete catalog comparison, hosted Development and visual acceptance remain
 release gates; the temporary catalog check is not a substitute for them.
 
+Release 744 follows the reviewed 742 hours classifier with two migrations that
+apply together. `20261209195215_organization_event_outreach` is additive: it
+adds eight `app_private` outreach tables, the `outreach_receipts_id_seq`
+sequence, the `app_private.outreach_projects` view, two `app_private` helper
+functions and seven service-role-only `public` outreach RPCs. Every new relation
+has row level security enabled and no browser-role grants.
+`20261213223000_hold_outside_schedule_hours_sessions` replaces only
+`public.claim_due_hours_publications(timestamptz,integer)`, with the same
+signature and service-role-only grant. The inventory was captured from a clean
+owned isolated replay of all 744 migrations in CI (the same unseeded stack the
+database-validation job uses). Against 741 plus the 742 classifier digest it
+adds those 19 objects, changes only the claim function, and removes nothing.
+The manifest binds ledger digest
+`b9d828781ff9b32ad19f9f1c139a0bfae4756e911af92dbf1d14c7e47235f2fa`; 743 alone
+has no accepted catalog. `Apply accepted forward migrations` applies the two
+files as one reviewed online tail after the 742 ledger, and the classifier's
+Production ledger receipt is still required. Hosted Development comparison,
+full CI and visual acceptance remain separate gates.
+
 Release 626 keeps the same reviewed object inventory and binds it to the next
 ledger digest. Its forward migration removes a Production-only invitation DELETE
 policy that never existed in the clean replay. Browser roles already lacked the
