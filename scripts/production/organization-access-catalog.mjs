@@ -28,7 +28,7 @@ const outreachHoursHoldManifestSha256 =
 export const adminQueuesLedger =
   "e837e595fcdda16b0961c3fa7cc1796c442ce2725bf272c91cc1f735e29a685e";
 const adminQueuesManifestSha256 =
-  "3694695690c7562416a1335fee4ce6b59b60ad1d626d44e38f122b410b16125b";
+  "365b5b0c4abf4c10df1c0f469222080a5282c23d627cce86ed660986a4ac1217";
 
 function reviewedCatalog(manifest, versions) {
   let catalog = finalSchemaCatalog(manifest, versions);

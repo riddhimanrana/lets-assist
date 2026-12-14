@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { contentEffect } from "../content-effects";
 import { checkSuperAdmin } from "../../actions";
 import { notifyContentOwnerOfModeration } from "./notifications";
 
@@ -12,6 +13,7 @@ const receipt = z.strictObject({
   content_id: z.guid(),
   changed: z.boolean(),
   contentChanged: z.boolean(),
+  notificationCreated: z.boolean(),
 });
 
 export async function enforceContent(
@@ -67,7 +69,8 @@ export async function enforceContent(
       !data ||
       data.id !== id ||
       data.status !== status ||
-      (!data.changed && data.contentChanged)
+      (!data.changed && data.contentChanged) ||
+      (!data.contentChanged && data.notificationCreated)
     )
       return failure;
 
@@ -81,14 +84,16 @@ export async function enforceContent(
           contentType: data.content_type,
           contentId: data.content_id,
           action,
-          reason,
+          reason: contentEffect(data.content_type)?.reason,
+          decisionEmailKey: `moderation/${queue}/${id}`,
         });
-        if (!delivered)
+        if (!delivered && !data.notificationCreated)
           notificationWarning =
             "The decision was saved. The owner notification is unconfirmed.";
       } catch {
-        notificationWarning =
-          "The decision was saved. The owner notification is unconfirmed.";
+        if (!data.notificationCreated)
+          notificationWarning =
+            "The decision was saved. The owner notification is unconfirmed.";
       }
     }
     return {

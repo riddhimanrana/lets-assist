@@ -142,6 +142,34 @@ still required. This registers the catalog only; it does not approve either
 migration for the online forward-migration lane. Hosted Development comparison,
 full CI and visual acceptance remain separate gates.
 
+### Reviewed 748 catalog
+
+The clean unseeded 748 replay contains 1,527 objects. The historical 744
+catalog has 1,514. The delta in `final-schema-748-changes.json` adds thirteen
+objects and replaces one. No object disappears.
+
+- 745 adds three private sandbox billing relations and two service-only billing functions.
+- 746 adds the actor check and report status helper in `app_private`, plus the
+  queue snapshot, moderation page and trusted application decision functions.
+- 747 adds `claim_due_hours_publications_v2` and `grant_trusted_membership`.
+  The only replaced identity is the original claim function. The compatibility
+  wrapper preserves the previous response while the newer classifier holds
+  outside-schedule sessions.
+- 748 adds `enforce_admin_content_action`, a service-only, row-locked transaction
+  for the moderation decision, its content effect, the audit flag and any
+  permitted owner notice. Project moderation limits discovery and signups.
+  Cancellation and its frozen volunteer audience remain organizer actions.
+
+The full manifest, including its final newline, hashes to
+`365b5b0c4abf4c10df1c0f469222080a5282c23d627cce86ed660986a4ac1217`.
+The ledger digest is
+`e837e595fcdda16b0961c3fa7cc1796c442ce2725bf272c91cc1f735e29a685e`.
+The isolated capture excludes the synthetic seed helpers only within a
+rolled-back transaction. The 741 inventory and controller remain frozen.
+A separate rehearsal upgraded a disposable 742 database, rejected a grant
+change, reconciled an interrupted response and verified all six stored SQL
+receipts against the same final catalog. See the [release procedure](../../docs/development/deployment.md#admin-and-hours-release-742--748).
+
 Release 626 keeps the same reviewed object inventory and binds it to the next
 ledger digest. Its forward migration removes a Production-only invitation DELETE
 policy that never existed in the clean replay. Browser roles already lacked the

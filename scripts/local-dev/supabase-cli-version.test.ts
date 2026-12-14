@@ -40,6 +40,41 @@ async function runHelperWithVersion(version: string) {
   });
 }
 
+describe("integration gate arguments", () => {
+  const gate = path.join(
+    repositoryRoot,
+    "scripts/local-dev/verify-supabase-redesign.sh",
+  );
+  function invoke(args: string[], extra: Record<string, string> = {}) {
+    return Bun.spawnSync(["/bin/bash", gate, ...args], {
+      env: { PATH: "/usr/bin:/bin", ...extra },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+  }
+  test("invalid arguments fail before any stack is started", () => {
+    for (const args of [["--platfrom"], ["--platform", "extra"]]) {
+      const result = invoke(args);
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr.toString()).toContain("Usage:");
+      expect(result.stdout.toString()).toBe("");
+    }
+  });
+  test("a prepared stack never receives an unrelated generated password", () => {
+    const result = invoke(["--platform"], {
+      CSF_ISOLATED_WORK_DIR: "/not-a-live-stack",
+    });
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr.toString()).toContain("Set CSF_LOCAL_TEST_PASSWORD");
+    expect(result.stdout.toString()).toBe("");
+  });
+  test("the original gate still requires an explicit fixture password", () => {
+    const result = invoke([]);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr.toString()).toContain("Set CSF_LOCAL_TEST_PASSWORD");
+  });
+});
+
 describe("pinned Supabase CLI helper", () => {
   test("accepts exactly 2.120.0", async () => {
     const result = await runHelperWithVersion("2.120.0");

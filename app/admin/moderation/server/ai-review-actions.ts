@@ -230,7 +230,7 @@ export async function applyAiRecommendationForReport(reportId: string) {
 
   const { data: report, error } = await supabase
     .from("content_reports")
-    .select("id, reason, ai_metadata")
+    .select("id, ai_metadata")
     .eq("id", reportId)
     .maybeSingle();
 
@@ -258,11 +258,9 @@ export async function applyAiRecommendationForReport(reportId: string) {
     return { error: "No actionable AI recommendation available" };
   }
 
+  // Never send a model paraphrase or report text to the person under review.
   const reason =
-    report.ai_metadata?.actionJustification ||
-    report.ai_metadata?.shortSummary ||
-    report.reason ||
-    "Applied AI recommendation";
+    "A moderator reviewed this content against our community guidelines.";
 
   return takeModeratorAction(reportId, recommendedAction, reason);
 }

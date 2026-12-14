@@ -8,6 +8,8 @@ CREATE FUNCTION public.enforce_admin_content_action(
 DECLARE
   kind text;
   target_id uuid;
+  owner_id uuid;
+  notification_created boolean := false;
   prior_status text;
   changed boolean;
   applied boolean;
@@ -44,7 +46,7 @@ BEGIN
       AND ((p_queue='flags' AND f.id=p_item_id) OR (p_queue='reports' AND f.flag_source='moderator'))
   ) THEN
     RETURN jsonb_build_object('id',p_item_id,'status',outcome,'content_type',kind,'content_id',target_id,
-      'changed',false,'contentChanged',false);
+      'changed',false,'contentChanged',false,'notificationCreated',false);
   END IF;
   IF (p_queue = 'reports' AND prior_status NOT IN ('pending','under_review','escalated'))
       OR (p_queue = 'flags' AND prior_status <> 'pending') THEN
@@ -54,22 +56,26 @@ BEGIN
   -- A second open report on the same subject may be resolved, but the owner
   -- should only be notified by the transaction that actually changed it.
   IF kind = 'project' THEN
-    SELECT status IS DISTINCT FROM 'cancelled' INTO changed FROM public.projects WHERE id=target_id FOR UPDATE;
-    effect := 'Project cancelled';
+    -- Moderation can restrict discovery and new signups. Only the organizer
+    -- cancellation transaction can cancel an event and freeze its audience.
+    -- Preserve organization-only visibility and every existing signup.
+    SELECT creator_id,NOT pause_signups OR coalesce(visibility,'public')='public'
+      INTO owner_id,changed FROM public.projects WHERE id=target_id FOR UPDATE;
+    effect := 'Project listing restricted and signups paused';
     IF changed THEN
-      UPDATE public.projects SET status='cancelled',cancelled_at=decided_at,
-        cancellation_reason=concat('Moderation ',replace(p_action,'_',' '),': ',coalesce(notes,'Policy violation'))
-        WHERE id=target_id AND status IS DISTINCT FROM 'cancelled' RETURNING status='cancelled' INTO applied;
+      UPDATE public.projects SET pause_signups=true,
+        visibility=CASE WHEN visibility='organization_only' THEN visibility ELSE 'unlisted' END
+        WHERE id=target_id RETURNING pause_signups AND visibility IN ('unlisted','organization_only') INTO applied;
     END IF;
   ELSIF kind = 'profile' THEN
-    SELECT profile_visibility IS DISTINCT FROM 'private' INTO changed FROM public.profiles WHERE id=target_id FOR UPDATE;
+    SELECT id,profile_visibility IS DISTINCT FROM 'private' INTO owner_id,changed FROM public.profiles WHERE id=target_id FOR UPDATE;
     effect := 'Profile set to private';
     IF changed THEN
       UPDATE public.profiles SET profile_visibility='private',updated_at=decided_at
         WHERE id=target_id RETURNING profile_visibility='private' INTO applied;
     END IF;
   ELSIF kind = 'organization' THEN
-    SELECT verified IS TRUE INTO changed FROM public.organizations WHERE id=target_id FOR UPDATE;
+    SELECT created_by,verified IS TRUE INTO owner_id,changed FROM public.organizations WHERE id=target_id FOR UPDATE;
     effect := 'Organization verification removed';
     IF changed THEN
       UPDATE public.organizations SET verified=false WHERE id=target_id RETURNING NOT verified INTO applied;
@@ -106,8 +112,21 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Flag decision not saved.' USING ERRCODE = 'P0001';
   END IF;
+  -- Persist the in-app notice before acknowledging the change. Private case
+  -- notes, reporter text and model output must never enter user-facing copy.
+  IF changed AND owner_id IS NOT NULL AND app_private.account_deletion_actor_is_active(owner_id)
+    AND NOT EXISTS (SELECT 1 FROM public.notification_settings
+                    WHERE user_id=owner_id AND general IS FALSE) THEN
+    INSERT INTO public.notifications(user_id,title,body,type,severity,displayed,read,data,dedupe_key)
+    VALUES(owner_id,'Moderation update',effect || ' after a review of our community guidelines.',
+      'general','warning',false,false,
+      jsonb_build_object('kind','moderation_action','contentType',kind,'contentId',target_id),
+      'moderation:' || p_queue || ':' || p_item_id::text)
+    ON CONFLICT (user_id,dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING;
+    notification_created := FOUND;
+  END IF;
   RETURN jsonb_build_object('id',p_item_id,'status',outcome,'content_type',kind,'content_id',target_id,
-    'changed',true,'contentChanged',changed);
+    'changed',true,'contentChanged',changed,'notificationCreated',notification_created);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.enforce_admin_content_action(uuid,text,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;

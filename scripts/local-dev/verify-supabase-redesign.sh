@@ -17,6 +17,18 @@ run_step() {
   "$@"
 }
 
+PLATFORM_SUITE=false
+if [[ "$#" == 1 && "$1" == "--platform" ]]; then
+  PLATFORM_SUITE=true
+  # Only a fresh, owned stack may choose a new fixture identity. A prepared
+  # stack must keep the password that belongs to its existing users.
+  if [[ -z "${CSF_ISOLATED_WORK_DIR:-}" && -z "${CSF_LOCAL_TEST_PASSWORD:-}" ]]; then
+    CSF_LOCAL_TEST_PASSWORD="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("hex"))')"
+  fi
+elif (( $# > 0 )); then
+  echo "Usage: bash scripts/local-dev/verify-supabase-redesign.sh [--platform]" >&2
+  exit 2
+fi
 : "${CSF_LOCAL_TEST_PASSWORD:?Set CSF_LOCAL_TEST_PASSWORD to a run-scoped fixture password}"
 export CSF_LOCAL_TEST_PASSWORD
 
@@ -224,7 +236,12 @@ run_step "Plugin Runtime Contracts" bun run plugin:test:contracts
 run_step "Private Plugin Submodule Strict Check" bun run plugin:submodules:check:strict
 run_step "Typecheck" bun run typecheck
 run_step "Lint" bun run lint
-run_step "Plugin Login/API Isolation Browser Smoke" bun run plugin:test:isolation
+if [[ "${PLATFORM_SUITE}" == true ]]; then
+  # The full platform suite already includes the plugin isolation smoke.
+  run_step "Platform Browser Suite" bun run test:e2e:platform
+else
+  run_step "Plugin Login/API Isolation Browser Smoke" bun run plugin:test:isolation
+fi
 # The harness owns its own server on its own claimed port and refuses to adopt
 # one, so no base URL is supplied and none may be. Its scope is exactly the
 # route and method inventory in lib/cron/probe-routes.ts.

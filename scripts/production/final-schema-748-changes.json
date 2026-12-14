@@ -21,7 +21,7 @@
   },
   {
     "identity": "function:public.enforce_admin_content_action(p_actor_id uuid, p_queue text, p_item_id uuid, p_action text, p_reason text)",
-    "digest": "7dcee020889236c41c291a6105e97e95"
+    "digest": "b697b8c78e950b52080f1d3033a175f7"
   },
   {
     "identity": "function:public.get_admin_moderation_page(p_actor_id uuid, p_queue text, p_status text, p_page integer)",

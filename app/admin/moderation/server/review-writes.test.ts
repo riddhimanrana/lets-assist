@@ -122,6 +122,7 @@ const confirmed = {
   content_type: "project",
   changed: true,
   contentChanged: true,
+  notificationCreated: false,
 };
 beforeEach(() => {
   admin = true;
@@ -328,7 +329,9 @@ test("one RPC owns enforcement and sends only to the subject in the receipt", as
       },
     },
   ]);
+  expect(notifications[0]).not.toHaveProperty("reason", "Reason");
   expect(notifications[0]).toMatchObject({
+    decisionEmailKey: "moderation/reports/" + id,
     contentId: target,
     contentType: "project",
   });
@@ -369,6 +372,37 @@ test("rejected and inconsistent receipts never send owner notifications", async 
   });
   expect(notifications).toHaveLength(0);
 });
+test("the durable in-app receipt survives an email failure and a lost response never re-sends", async () => {
+  accepted = false;
+  receipt.data = { ...confirmed, notificationCreated: true };
+  expect(await act(id, "block_content")).toMatchObject({
+    success: true,
+    notificationWarning: undefined,
+  });
+  receipt.data = { ...confirmed, changed: false, contentChanged: false };
+  expect(await act(id, "block_content")).toMatchObject({ unchanged: true });
+  expect(notifications).toHaveLength(1);
+});
+test("a stale report screen cannot change a closed decision", async () => {
+  records.content_reports.status = "closed";
+  expect(await act(id, "dismiss")).toMatchObject({
+    error: expect.stringContaining("closed"),
+  });
+  expect(await decide(id, "dismissed")).toMatchObject({
+    error: expect.stringContaining("closed"),
+  });
+  expect(writes).toHaveLength(0);
+  expect(notifications).toHaveLength(0);
+});
+test("manual dismissal cannot overwrite an enforced or confirmed flag", async () => {
+  for (const current of ["blocked", "confirmed"]) {
+    records.content_flags.status = current;
+    expect(await decideFlag(id, "dismissed")).toMatchObject({
+      error: expect.stringContaining("already"),
+    });
+  }
+  expect(writes).toHaveLength(0);
+});
 test("notification failure is distinct from transaction failure", async () => {
   accepted = false;
   expect(await act(id, "block_content")).toMatchObject({
@@ -379,7 +413,7 @@ test("notification failure is distinct from transaction failure", async () => {
 test("admin and owner copy describe the actual operation for each subject", () => {
   expect(contentEffect("organization")?.label).toBe("Remove verification");
   expect(contentEffect("profile")?.past).toBe("made private");
-  expect(contentEffect("project")?.label).toBe("Cancel project");
+  expect(contentEffect("project")?.label).toBe("Unlist and pause signups");
   expect(contentEffect("other")).toBeNull();
 });
 test("AI triage never closes a report or overwrites a decision made while the model ran", async () => {

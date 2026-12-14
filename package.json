@@ -93,6 +93,7 @@
     "test:affected": "node scripts/ci/run-affected-unit-tests.mjs",
     "ci:preflight": "bun scripts/ci/preflight.mjs",
     "check": "bun scripts/ci/preflight.mjs",
+    "check:integration": "bash scripts/local-dev/verify-supabase-redesign.sh --platform",
     "ci:pins": "node scripts/ci/update-generated-pins.mjs",
     "local:env:health": "node scripts/local-dev/dv-local-env.mjs --health"
   },

@@ -4,6 +4,23 @@ Speech and Debate is archived reference code. Its explicit legacy commands remai
 
 Use the narrowest focused regression first, then expand to the appropriate gate. Mock-sensitive Bun suites run in separate processes because `mock.module` state is global to a process.
 
+## Two commands for normal delivery
+
+Use `bun run check` for the pull request checks. Use `bun run check:integration`
+for the clean database replay and all platform browser tests. The second
+command creates one isolated Docker stack and a one-run fictional password,
+runs the database tests, CSF workflows, access audits, static checks, platform
+journeys and no-dispatch cron smoke, then verifies teardown. Its browser suite
+includes the two plugin isolation journeys. Install the pinned Supabase CLI,
+Docker and Playwright Chromium first. Set `CSF_ISOLATED_APP_PORT` to an
+unused app port if the usual one is busy.
+
+For a prepared stack, supply its validated `CSF_ISOLATED_WORK_DIR` and original
+`CSF_LOCAL_TEST_PASSWORD`. This mode leaves the stack online and verifies the
+existing database. A release still needs a clean replay, build, full unit suite
+and hosted acceptance. The shorter `bun run db:test:redesign` continues to run
+the two plugin browser checks with a caller-supplied fixture password.
+
 ## Delivery stages
 
 1. While coding, run the focused regression for the behavior you changed. Add the relevant static check when the change affects types, lint rules, formatting, dependencies, migrations, or agent configuration.

@@ -223,12 +223,14 @@ export async function notifyContentOwnerOfModeration({
   contentId,
   action,
   reason,
+  decisionEmailKey,
 }: {
   supabase: ReturnType<typeof getAdminClient>;
   contentType: string;
   contentId: string;
   action: ModerationAction;
   reason?: string;
+  decisionEmailKey?: string;
 }) {
   const owner = await resolveContentOwnerInfo(supabase, contentType, contentId);
   if (!owner) return false;
@@ -241,10 +243,11 @@ export async function notifyContentOwnerOfModeration({
     reason,
   );
 
-  const shouldNotify = await shouldSendGeneralNotification(
-    supabase,
-    owner.userId,
-  );
+  // An enforcement decision saves any permitted in-app notice in PostgreSQL.
+  // A standalone warning still owns both channels here.
+  const shouldNotify =
+    !decisionEmailKey &&
+    (await shouldSendGeneralNotification(supabase, owner.userId));
 
   if (shouldNotify) {
     const { error: notificationError } = await supabase
@@ -276,6 +279,7 @@ export async function notifyContentOwnerOfModeration({
       process.env.NEXT_PUBLIC_SITE_URL || "https://lets-assist.com";
     const outcome = await sendModerationEmail({
       to: owner.userEmail,
+      idempotencyKey: decisionEmailKey,
       subject: emailSubject,
       react: ContentModerationActionEmail({
         userName: owner.userName,

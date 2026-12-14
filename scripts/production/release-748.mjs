@@ -16,7 +16,7 @@ import { applicationRequestWritesOpenQuery } from "./request-write-fence.mjs";
 // An approval is an exact source tree and two exact catalog states. A new
 // checksum appended by ci:pins cannot authorize a new target or partial apply.
 const sourceSha256 =
-  "c891b32fa8ce0447b9ee7260895e2429e4ea94121ab75b3d7def0e993b6c3d1c";
+  "9bfdd800f591c6411361e13f2a4fbba721108b6c651928d3e8107a6e381adf4a";
 const files = [
   "20261209195215_organization_event_outreach.sql",
   "20261213223000_hold_outside_schedule_hours_sessions.sql",

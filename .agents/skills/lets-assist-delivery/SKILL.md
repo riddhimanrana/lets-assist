@@ -16,7 +16,7 @@ Keep one coherent deliverable on one branch and pull request. Reuse that branch 
 ## Test and integrate
 
 1. Identify a focused regression and run it with the affected static checks. For an isolated database replay use the run-scoped credentials and instructions in `docs/development/testing.md`.
-2. Run `bun run check` before integration. Use `--list` to see the plan or `--serial` to limit concurrency. Find step logs in `.artifacts/ci-preflight/`. Keep raw evidence local.
+2. Run `bun run check` before integration. Use `--list` to see the plan or `--serial` to limit concurrency. Find step logs in `.artifacts/ci-preflight/`. For the full local database and platform browser gate use `bun run check:integration` on a fresh isolated stack. It generates a run-scoped fixture password and verifies teardown. Keep raw evidence local.
 3. Merge the reviewed pull request after its hosted checks pass. Finish private changes first and update the exact platform gitlink once.
 4. Confirm the hosted merge and run `bun run branches:prune` from the integrated checkout. It refreshes origin and prunes only local merged branches without a published counterpart or active worktree. Use `--private` for the plugin repository. Preserve unique commits, dirty trees, active proposals and release branches. Retire clean temporary worktrees after verifying their tips. Report unresolved exceptions.
 

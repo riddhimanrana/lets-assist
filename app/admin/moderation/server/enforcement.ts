@@ -5,6 +5,7 @@ import "server-only";
 import { z } from "zod";
 import { saveFlagDecision } from "./flag-decision";
 import { getAdminClient } from "@/lib/supabase/admin";
+import { normalizeReportStatus } from "../report-status";
 import { enforceContent } from "./content-decision";
 import { checkSuperAdmin } from "../../actions";
 import { notifyContentOwnerOfModeration } from "./notifications";
@@ -121,6 +122,11 @@ export async function takeModeratorAction(
         success: true,
         unchanged: true,
         message: "Action already recorded.",
+      };
+    const prior = normalizeReportStatus(report.status);
+    if (prior === "resolved" || prior === "dismissed")
+      return {
+        error: "This case was already closed. Its decision was preserved.",
       };
     const now = new Date().toISOString();
     const resolutionNotes = `${report.resolution_notes || ""}\n[Action taken] ${now}: ${actionText}`;

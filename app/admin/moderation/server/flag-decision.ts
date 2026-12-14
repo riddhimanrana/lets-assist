@@ -36,6 +36,12 @@ export async function saveFlagDecision(
   )
     return { data: flag, changed: false, supabase, userId };
 
+  if (flag.status && flag.status !== "pending")
+    return {
+      error:
+        "This flag has already been reviewed. Its previous decision was preserved.",
+    };
+
   // Concurrent submissions may see the same row. Only one review owns the
   // subsequent content change and its notifications.
   let write = supabase

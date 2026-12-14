@@ -50,10 +50,8 @@ export function FlagDetailDialog({
   const contentUrl = selectedFlag ? getFlagContentUrl(selectedFlag) : null;
   const reasoningSteps = selectedFlag?.flag_details?.reasoningSteps ?? [];
 
-  const effect =
-    !selectedFlag?.status || selectedFlag.status === "pending"
-      ? contentEffect(selectedFlag?.content_type)
-      : null;
+  const pending = !selectedFlag?.status || selectedFlag.status === "pending";
+  const effect = pending ? contentEffect(selectedFlag?.content_type) : null;
   return (
     <Dialog
       open={Boolean(selectedFlag)}
@@ -166,7 +164,8 @@ export function FlagDetailDialog({
                 </Link>
               )}
 
-              {selectedFlag.content_type === "project" &&
+              {pending &&
+                selectedFlag.content_type === "project" &&
                 selectedFlag.content_id && (
                   <Button
                     variant="outline"
@@ -178,19 +177,21 @@ export function FlagDetailDialog({
                   </Button>
                 )}
 
-              <Button
-                variant="ghost"
-                onClick={() =>
-                  handleFlagStatusUpdate(
-                    selectedFlag.id,
-                    "dismissed",
-                    "Dismissed as false positive",
-                  )
-                }
-                disabled={isActionLoading}
-              >
-                Dismiss
-              </Button>
+              {pending && (
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    handleFlagStatusUpdate(
+                      selectedFlag.id,
+                      "dismissed",
+                      "Dismissed as false positive",
+                    )
+                  }
+                  disabled={isActionLoading}
+                >
+                  Dismiss
+                </Button>
+              )}
 
               {effect && (
                 <Button

@@ -67,6 +67,14 @@ async function saveReview(
     (notes === undefined || current.resolution_notes === notes)
   )
     return { data: current, supabase, changed: false };
+  const prior = normalizeReportStatus(current.status);
+  if (
+    (prior === "resolved" || prior === "dismissed") &&
+    (feedbackRecipient === undefined || prior !== status)
+  )
+    return {
+      error: "This case was already closed. Refresh before continuing.",
+    };
   const now = new Date().toISOString();
   let write = supabase
     .from("content_reports")

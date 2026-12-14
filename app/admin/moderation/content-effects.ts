@@ -4,9 +4,10 @@ export function contentEffect(kind?: string | null) {
   switch (kind) {
     case "project":
       return {
-        label: "Cancel project",
-        past: "cancelled",
-        reason: "Project cancelled after moderation review",
+        label: "Unlist and pause signups",
+        past: "restricted from public listings and new signups",
+        reason:
+          "The public listing and new signups are paused after moderation review. Existing signups remain valid.",
       };
     case "profile":
       return {

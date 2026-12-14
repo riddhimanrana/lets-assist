@@ -1,5 +1,19 @@
 # Repository cleanup register
 
+## December 14 integrated release
+
+This table records repository evidence. The release PR and deployment workflow
+receipts carry the exact hosted Development and Production results.
+
+| Finding                    | Correction                                                                                                                                                     | Evidence before deployment                                                                                                                                                              |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ADMIN-20261214-QUEUE (P2)  | Read a bounded preview and consistent aggregate counts, then fetch 50 rows per moderation page. Preserve keyboard focus and show retryable read errors.        | Synthetic large queues, filtered reads, stale-response tests and keyboard navigation at 320 and 1440 pixels.                                                                            |
+| ADMIN-20261214-WRITES (P1) | Lock trust grants and moderation enforcement in the database. Derive recipients from saved records. Reject stale decisions and late model results.             | Concurrent application commit and rollback, final-write failure injection, duplicate decisions, detached recipients and mismatched AI identifiers.                                      |
+| RELEASE-20261214-748 (P1)  | Replace the blocked integrated migration path with a pinned transaction from 742 and a rollback-compatible claim function.                                     | Clean 748 inventory, real PostgreSQL upgrade, injected catalog drift and lost-response recovery. See [the rollout and rollback checks](deployment.md#admin-and-hours-release-742--748). |
+| CI-20261214-ISOLATION (P2) | Retire the archived plugin browser prerequisite, test every cron method without dispatch, partition tests only and avoid duplicate advisor and inventory work. | The active plugin tests cover both roles. The local cron smoke covers 20 routes and 35 methods. Both database jobs replay the complete migration ledger.                                |
+
+### Earlier release findings
+
 - HOURS-20261213-OUTSIDE-SCHEDULE (P2), repaired locally. The Production automatic hours pass at 21:42 UTC on December 13 reported partial work: the claim selected a session whose two attendees checked out after the scheduled end with no recorded reason, and publication refused it with `outside_schedule_requires_reason`. The 15-minute claim cooldown makes it repeat every hourly pass. Migration `20261213223000` holds such sessions as `outsideSchedule`, which the receipt does not count as refused. Production acceptance still requires a natural scheduled pass after release. [Worker receipt semantics](worker-health.md)
 
 - HOURS-20261206-PREAPPROVAL (P2), repaired locally. The automatic hours worker returned 503 on an empty authorized queue because it counted pre-release holds as refusals. Migration 742 reports count-only evidence for exclusions alongside the original holds. A read-only check of the candidate predicate found one historical and one invalid-attendance session outside approval, with zero ready sessions. Production acceptance still requires a natural scheduled pass after release. [Worker receipt semantics](worker-health.md)

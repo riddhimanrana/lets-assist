@@ -12,5 +12,5 @@ export const postCutoverDigests = {
   "20261214102151_protect_hours_and_trusted_member_transitions.sql":
     "eacf5658088627a9a4175dd438ef0be6425f37795a565f9a3382b8a6bebe7547",
   "20261214103631_atomic_moderation_enforcement.sql":
-    "4237cd98d6a6c4242ffc51a4d4334008a9cdcf75522cc344cf598b60f67b18c8",
+    "33e59fae89cc584fc8c058e12c0d4cae4c8e0349ca7bd564b5f16eadb2f2b2f9",
 };
