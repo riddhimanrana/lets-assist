@@ -1,14 +1,11 @@
 "use server";
-import { safeConsole } from "@/lib/safe-console";
+import { saveFlagDecision } from "./flag-decision";
 
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
-import { getAdminClient } from "@/lib/supabase/admin";
 import { notifyAdminsBatched } from "@/services/admin-notifications";
 import { checkSuperAdmin } from "../../actions";
-import { softRemoveContent } from "./enforcement";
-import { notifyContentOwnerOfModeration } from "./notifications";
+import { enforceContent } from "./content-decision";
 import type { ModerationStats } from "../dashboard-types";
 import { readAdminQueueSnapshot } from "../../server/queue-snapshot";
 import { readModerationPage, type QueuePage } from "./queue-page";
@@ -44,79 +41,13 @@ export async function updateFlaggedContentStatus(
   reviewNotes?: string,
 ) {
   "use server";
-  const viewerSupabase = await createClient();
-  const supabase = getAdminClient();
-
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
-    return { error: "Unauthorized - Admin access required" };
-  }
-
-  const {
-    data: { user },
-  } = await viewerSupabase.auth.getUser();
-
-  const { data: existingFlags, error: checkError } = await supabase
-    .from("content_flags")
-    .select("id")
-    .eq("id", id);
-
-  if (checkError) {
-    safeConsole.error("Error checking flagged content:", id, checkError);
-    return { error: `Failed to check flagged content: ${checkError.message}` };
-  }
-
-  if (!existingFlags || existingFlags.length === 0) {
-    safeConsole.error("Flagged content not found:", id);
-    return { error: "Flagged content not found" };
-  }
-
-  const { data, error } = await supabase
-    .from("content_flags")
-    .update({
-      status,
-      reviewed_by: user?.id,
-      reviewed_at: new Date().toISOString(),
-      review_notes: reviewNotes,
-    })
-    .eq("id", id)
-    .select();
-
-  if (error) {
-    safeConsole.error("Error updating flagged content:", error);
-    return { error: error.message };
-  }
-
-  if (!data || data.length === 0) {
-    safeConsole.error("No data returned after update for flagged content:", id);
-    return { error: "Failed to update flagged content" };
-  }
-
-  const updatedFlag = data[0];
-
-  if (
-    status === "blocked" &&
-    updatedFlag?.content_id &&
-    updatedFlag?.content_type
-  ) {
-    await softRemoveContent(
-      supabase,
-      updatedFlag.content_type,
-      updatedFlag.content_id,
-      "block_content",
-      user?.id || "system",
-      reviewNotes ||
-        `Flagged for ${updatedFlag.flag_type || "policy violation"}`,
-    );
-
-    await notifyContentOwnerOfModeration({
-      supabase,
-      contentType: updatedFlag.content_type,
-      contentId: updatedFlag.content_id,
-      action: "block_content",
-      reason: reviewNotes || updatedFlag.flag_type || "Policy violation",
-    });
-  }
+  if (status === "blocked")
+    return enforceContent("flags", id, "block_content", reviewNotes);
+  const result = await saveFlagDecision(id, status, reviewNotes);
+  if (!result.data || !result.supabase || !result.userId)
+    return { error: result.error ?? "Could not save the flag decision." };
+  const { data: updatedFlag } = result;
+  if (!result.changed) return { data: updatedFlag, unchanged: true };
 
   if (
     updatedFlag?.content_id &&

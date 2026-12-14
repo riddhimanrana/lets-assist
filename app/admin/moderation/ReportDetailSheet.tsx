@@ -17,6 +17,8 @@ import {
 } from "@/components/ui/sheet";
 import { parseReportDescription } from "@/lib/moderation/report-description";
 
+import { normalizeReportStatus } from "./report-status";
+import { contentEffect } from "./content-effects";
 import { humanize, levelTone, statusTone } from "../components/admin-status";
 import {
   formatAiRecommendation,
@@ -101,6 +103,11 @@ export function ReportDetailSheet({
       )
     : null;
 
+  const state = normalizeReportStatus(selectedReport?.status);
+  const effect =
+    state === "dismissed" || state === "resolved"
+      ? null
+      : contentEffect(selectedReport?.content_type);
   return (
     <Sheet
       open={Boolean(selectedReport)}
@@ -283,6 +290,7 @@ export function ReportDetailSheet({
                         {formatAiRecommendation(
                           selectedReport.ai_metadata.recommendedAction,
                           selectedReport.ai_metadata.suggestedStatus,
+                          selectedReport.content_type,
                         )}
                       </span>
                     </Detail>
@@ -309,7 +317,11 @@ export function ReportDetailSheet({
                   disabled={isActionLoading}
                 >
                   <Sparkles data-icon="inline-start" />
-                  Approve AI suggestion
+                  Set status to{" "}
+                  {humanize(
+                    selectedReport.ai_metadata.suggestedStatus,
+                    "Under review",
+                  )}
                 </Button>
               )}
 
@@ -327,19 +339,21 @@ export function ReportDetailSheet({
                 Dismiss
               </Button>
 
-              <Button
-                variant="destructive"
-                onClick={() =>
-                  handleManualReportAction(
-                    selectedReport.id,
-                    "block_content",
-                    "Blocked via moderation review",
-                  )
-                }
-                disabled={isActionLoading}
-              >
-                Block content
-              </Button>
+              {effect && (
+                <Button
+                  variant="destructive"
+                  onClick={() =>
+                    handleManualReportAction(
+                      selectedReport.id,
+                      "block_content",
+                      effect.reason,
+                    )
+                  }
+                  disabled={isActionLoading}
+                >
+                  {effect.label}
+                </Button>
+              )}
 
               <Button
                 onClick={() =>

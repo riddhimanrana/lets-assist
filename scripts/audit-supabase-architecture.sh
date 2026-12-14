@@ -1010,6 +1010,7 @@ reviewed_service_rpc_drift="$(
         ('public.get_admin_moderation_page(uuid,text,text,integer)', true, 's'),
         ('public.decide_trusted_application(uuid,uuid,boolean,boolean)', true, 'v'),
         ('public.grant_trusted_membership(uuid,uuid)', true, 'v'),
+        ('public.enforce_admin_content_action(uuid,text,uuid,text,text)', true, 'v'),
         ('public.get_project_schedule_health(uuid,integer)', true, 's'),
         ('public.archive_anonymous_signups_for_cleanup(uuid[])', true, 'v'),
         ('public.delete_old_anonymous_signups()', false, 'v')

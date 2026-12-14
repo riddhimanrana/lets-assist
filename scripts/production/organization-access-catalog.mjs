@@ -26,9 +26,9 @@ const outreachHoursHoldManifestSha256 =
   "abc632a011c524eeebb7640bf87f6dc82062af53286dfed25dca64c74aea11b6";
 
 export const adminQueuesLedger =
-  "96a0c896edb61be2b6cb76765c50853ee444d74c3179ece1c37f3cc35058de41";
+  "e837e595fcdda16b0961c3fa7cc1796c442ce2725bf272c91cc1f735e29a685e";
 const adminQueuesManifestSha256 =
-  "3a4dccd58a8944c39107656f4d403633de647a7aa0b64244be143485e7fd3126";
+  "3694695690c7562416a1335fee4ce6b59b60ad1d626d44e38f122b410b16125b";
 
 function reviewedCatalog(manifest, versions) {
   let catalog = finalSchemaCatalog(manifest, versions);
@@ -46,7 +46,7 @@ export function organizationAccessCatalog(versions) {
   const ledger = ledgerDigest(versions);
   if (ledger === outreachHoursHoldLedger || ledger === adminQueuesLedger) {
     const predecessor =
-      ledger === adminQueuesLedger ? versions.slice(0, -3) : versions;
+      ledger === adminQueuesLedger ? versions.slice(0, -4) : versions;
     if (ledgerDigest(predecessor) !== outreachHoursHoldLedger)
       throw new Error(
         "The admin queue predecessor differs from the reviewed 744 ledger.",
@@ -73,7 +73,7 @@ export function organizationAccessCatalog(versions) {
       manifest.ledger = ledger;
       const changes = JSON.parse(
         readFileSync(
-          new URL("./final-schema-747-changes.json", import.meta.url),
+          new URL("./final-schema-748-changes.json", import.meta.url),
           "utf8",
         ),
       );
@@ -85,7 +85,7 @@ export function organizationAccessCatalog(versions) {
           byIdentity.has(object.identity) !==
           (object.identity === classifierIdentity)
         )
-          throw new Error("Unexpected replacement in the 747 catalog.");
+          throw new Error("Unexpected replacement in the 748 catalog.");
         byIdentity.set(object.identity, object);
       }
       manifest.objects = [...byIdentity.values()].sort((a, b) =>
@@ -96,7 +96,7 @@ export function organizationAccessCatalog(versions) {
         .digest("hex");
       if (digest !== adminQueuesManifestSha256)
         throw new Error(
-          "The complete 747 catalog differs from the reviewed manifest.",
+          "The complete 748 catalog differs from the reviewed manifest.",
         );
     }
     return reviewedCatalog(manifest, versions);

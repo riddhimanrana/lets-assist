@@ -115,3 +115,94 @@ test("admin overview links to the intended queues on small and large screens", a
     expect(cleanup.error).toBeNull();
   }
 });
+
+test("a moderator can remove verification and close exactly the selected case", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const failures = watchBrowserFailures(page);
+  const { url, serviceRoleKey } = getCsfIsolatedSupabaseEnv();
+  const client = createClient(url, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const org = randomUUID();
+  const id = randomUUID();
+  const reason = "Synthetic organization " + id.slice(0, 8);
+  // No creator or reporter, so this exercises the no-recipient result without
+  // creating a real notification or calling an email provider.
+  const { error: insertError } = await client.from("organizations").insert({
+    id: org,
+    name: "Fictional organization",
+    username: "enforce-" + org.slice(0, 8),
+    type: "school",
+    join_code: String(100000 + (Number.parseInt(org.slice(0, 6), 16) % 900000)),
+    verified: true,
+    created_by: null,
+  });
+  expect(insertError).toBeNull();
+  try {
+    const seed = await client.from("content_reports").insert({
+      id,
+      reason,
+      content_id: org,
+      content_type: "organization",
+      priority: "critical",
+      description: "Synthetic case",
+      status: "pending",
+      reporter_id: null,
+    });
+    expect(seed.error).toBeNull();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await loginWithEmail(
+      page,
+      "platform.admin@local.test",
+      "/admin/moderation",
+    );
+    await page
+      .getByRole("row")
+      .filter({ hasText: reason })
+      .getByRole("button", { name: "Open case" })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Report details" });
+    await expect(
+      dialog.getByRole("button", { name: "Block content" }),
+    ).toHaveCount(0);
+    const remove = dialog.getByRole("button", {
+      name: "Remove verification",
+      exact: true,
+    });
+    await remove.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden({ timeout: 20000 });
+    await expect(page.getByText(reason, { exact: true })).toHaveCount(0);
+    const [organization, report, flags] = await Promise.all([
+      client.from("organizations").select("verified").eq("id", org).single(),
+      client
+        .from("content_reports")
+        .select("status,reviewed_by,resolved_at")
+        .eq("id", id)
+        .single(),
+      client
+        .from("content_flags")
+        .select("flag_source,status")
+        .eq("content_id", org),
+    ]);
+    expect(organization.data).toEqual({ verified: false });
+    expect(report.data).toMatchObject({
+      status: "resolved",
+      reviewed_by: expect.any(String),
+      resolved_at: expect.any(String),
+    });
+    expect(flags.data).toEqual([
+      { flag_source: "moderator", status: "confirmed" },
+    ]);
+    expectNoBrowserFailures(failures);
+  } finally {
+    const cleanup = await Promise.all([
+      client.from("content_flags").delete().eq("content_id", org),
+      client.from("content_reports").delete().eq("id", id),
+    ]);
+    cleanup.push(await client.from("organizations").delete().eq("id", org));
+    for (const result of cleanup) expect(result.error).toBeNull();
+  }
+});

@@ -20,6 +20,10 @@
     "digest": "648636a7b36ba3ecb4a3384454be6b97"
   },
   {
+    "identity": "function:public.enforce_admin_content_action(p_actor_id uuid, p_queue text, p_item_id uuid, p_action text, p_reason text)",
+    "digest": "7dcee020889236c41c291a6105e97e95"
+  },
+  {
     "identity": "function:public.get_admin_moderation_page(p_actor_id uuid, p_queue text, p_status text, p_page integer)",
     "digest": "2843c012bbea76fa62deacc59af74670"
   },

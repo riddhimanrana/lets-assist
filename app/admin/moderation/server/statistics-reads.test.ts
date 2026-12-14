@@ -51,8 +51,8 @@ mock.module("@/app/admin/moderation/server/notifications", () => ({
     throw new Error("Read must not notify");
   },
 }));
-mock.module("@/app/admin/moderation/server/enforcement", () => ({
-  softRemoveContent: async () => {
+mock.module("@/app/admin/moderation/server/content-decision", () => ({
+  enforceContent: async () => {
     throw new Error("Read must not mutate");
   },
 }));

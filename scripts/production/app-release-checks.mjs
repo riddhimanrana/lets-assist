@@ -1,4 +1,4 @@
-import { release747Head, release747Receipt } from "./release-747.mjs";
+import { release748Head, release748Receipt } from "./release-748.mjs";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -546,11 +546,11 @@ export async function verifySchema(
         "The reviewed Production classifier migration receipt is missing.",
       );
   }
-  if (versions.includes(release747Head)) {
-    const receipt = await query(`SELECT ${release747Receipt} AS valid;`, true);
+  if (versions.includes(release748Head)) {
+    const receipt = await query(`SELECT ${release748Receipt} AS valid;`, true);
     if (receipt?.length !== 1 || receipt[0].valid !== true)
       throw new ReleaseCheckError(
-        "A reviewed Production release 747 migration receipt is missing.",
+        "A reviewed Production release 748 migration receipt is missing.",
       );
   }
   const writePosture = await query(applicationRequestWritesOpenQuery);

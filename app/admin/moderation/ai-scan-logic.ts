@@ -6,6 +6,7 @@ import { safeConsole } from "@/lib/safe-console";
 
 import { getAdminClient } from "@/lib/supabase/admin";
 import { z } from "zod";
+import { saveReportTriage } from "./server/report-triage";
 import { isPendingReportStatus } from "./report-status";
 import {
   chunkModerationItems,
@@ -140,7 +141,9 @@ type RawContentReport = {
   reason: string;
   description: string;
   priority?: string | null;
-  status: string;
+  status: string | null;
+  reviewed_by: string | null;
+  updated_at: string | null;
   content_type: string;
   content_id: string;
   resolution_notes?: string | null;
@@ -252,28 +255,39 @@ export async function performAiModerationScan() {
 
     const { data: reportsData, error: reportsError } = await supabase
       .from("content_reports")
-      .select("*")
+      .select(
+        "id,reason,description,status,updated_at,reviewed_by,content_type,content_id,resolution_notes,ai_metadata",
+      )
+      .is("reviewed_by", null)
+      .is("ai_metadata->>triagedAt", null)
+      .or('resolution_notes.is.null,resolution_notes.not.like."*[AI triage]*"')
+      .or(
+        "status.is.null,status.not.in.(resolved,closed,completed,done,dismissed,rejected,escalated,under_review)",
+      )
       .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
       .limit(200);
 
     if (reportsError) throw reportsError;
 
-    const pendingReports = ((reportsData ?? []) as RawContentReport[])
-      .filter((report) => isPendingReportStatus(report.status))
+    const pendingReports = ((reportsData ?? []) as RawContentReport[]).filter(
+      (report) => !report.reviewed_by && isPendingReportStatus(report.status),
+    );
+
+    const reportCandidates = pendingReports
+      .filter((report) => {
+        if (!report.description?.trim()) {
+          return false;
+        }
+
+        const alreadyTriaged =
+          Boolean(report.ai_metadata?.triagedAt) ||
+          (typeof report.resolution_notes === "string" &&
+            report.resolution_notes.includes(AI_TRIAGE_NOTE_PREFIX));
+
+        return !alreadyTriaged;
+      })
       .slice(0, 25);
-
-    const reportCandidates = pendingReports.filter((report) => {
-      if (!report.description?.trim()) {
-        return false;
-      }
-
-      const alreadyTriaged =
-        Boolean(report.ai_metadata?.triagedAt) ||
-        (typeof report.resolution_notes === "string" &&
-          report.resolution_notes.includes(AI_TRIAGE_NOTE_PREFIX));
-
-      return !alreadyTriaged;
-    });
 
     if (projectCandidates.length === 0 && reportCandidates.length === 0) {
       return {
@@ -331,10 +345,13 @@ export async function performAiModerationScan() {
           prompt: buildBatchPrompt(batchPayload),
         });
 
-        allBatchResults.projects.push(...batchResult.projects);
-        allBatchResults.reports.push(...batchResult.reports);
-
+        // A model response is untrusted. It can only address a member of
+        // this batch once, even when other batches contain valid IDs.
+        const projects = new Set(batchPayload.projects.map(({ id }) => id));
+        const reports = new Set(batchPayload.reports.map(({ id }) => id));
         for (const decision of batchResult.projects) {
+          if (!projects.delete(decision.id)) continue;
+          allBatchResults.projects.push(decision);
           if (!decision.isFlagged) {
             continue;
           }
@@ -355,11 +372,7 @@ export async function performAiModerationScan() {
             });
 
           if (flagError) {
-            safeConsole.error(
-              "Application diagnostic from app/admin/moderation/ai-scan-logic",
-              `Failed to flag project ${decision.id}:`,
-              flagError,
-            );
+            scanWarnings.push("A project flag could not be saved.");
             continue;
           }
 
@@ -370,6 +383,8 @@ export async function performAiModerationScan() {
         }
 
         for (const decision of batchResult.reports) {
+          if (!reports.delete(decision.id)) continue;
+          allBatchResults.reports.push(decision);
           const report = reportMap.get(decision.id);
           if (!report) {
             continue;
@@ -390,34 +405,21 @@ export async function performAiModerationScan() {
             recommendedAction: decision.recommendedAction ?? "none",
           };
 
-          const baseUpdate = {
+          const outcome = await saveReportTriage(supabase, report, {
             priority: metadata.priority,
             status: suggestedStatus,
             updated_at: triagedAt,
-          };
-
-          const { error: updateError } = await supabase
-            .from("content_reports")
-            .update({
-              ...baseUpdate,
-              resolution_notes: buildAiNote(report.resolution_notes, metadata),
-            })
-            .eq("id", report.id);
-
-          if (updateError) {
-            safeConsole.error(
-              "Application diagnostic from app/admin/moderation/ai-scan-logic",
-              `Failed to update report ${report.id}:`,
-              updateError,
-            );
-            continue;
-          }
+            ai_metadata: metadata,
+            resolution_notes: buildAiNote(report.resolution_notes, metadata),
+          });
+          if (outcome === "failed")
+            scanWarnings.push("A report review could not be saved.");
+          if (outcome !== "saved") continue;
 
           appliedReportTriages.push({ reportId: report.id, result: metadata });
         }
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        scanWarnings.push(`Batch ${index + 1} failed: ${message}`);
+        scanWarnings.push(`Batch ${index + 1} could not be completed.`);
         safeConsole.error(
           "Application diagnostic from app/admin/moderation/ai-scan-logic",
           `AI moderation batch ${index + 1} failed:`,

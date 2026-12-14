@@ -1,9 +1,8 @@
 "use server";
-import { safeConsole } from "@/lib/safe-console";
+import { z } from "zod";
 
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { createNotificationForUser } from "@/services/notifications-server";
 import { checkSuperAdmin } from "../../actions";
@@ -12,7 +11,10 @@ import type { ReportsStats } from "../dashboard-types";
 import { readAdminQueueSnapshot } from "../../server/queue-snapshot";
 import { readModerationPage, type QueuePage } from "./queue-page";
 import type { StatisticsReadResult } from "./statistics-read-result";
-import type { CanonicalReportStatus } from "../report-status";
+import {
+  normalizeReportStatus,
+  type CanonicalReportStatus,
+} from "../report-status";
 import type { ContentReport } from "../dashboard-types";
 
 export async function getContentReports(
@@ -26,69 +28,98 @@ export async function getContentReports(
   return readModerationPage(userId, "reports", status, page);
 }
 
-/**
- * Update content report status
- */
+const reportFields =
+  "id,reporter_id,reason,description,content_type,content_id,priority,status,reviewed_by,reviewed_at,resolution_notes,created_at,updated_at,resolved_at,ai_metadata,reporter_reference";
+const decision = z.object({
+  id: z.guid(),
+  status: z.enum(["pending", "under_review", "resolved", "dismissed"]),
+  notes: z.string().max(10000).optional(),
+});
+
+async function saveReview(
+  id: string,
+  status: string,
+  notes?: string,
+  feedbackRecipient?: string | null,
+) {
+  const { isAdmin, userId: actorId } = await checkSuperAdmin();
+  if (!isAdmin || !actorId)
+    return { error: "Unauthorized - Admin access required" };
+  if (!decision.safeParse({ id, status, notes }).success)
+    return { error: "Invalid report decision." };
+  const supabase = getAdminClient();
+  const { data: rows, error: readError } = await supabase
+    .from("content_reports")
+    .select(reportFields)
+    .eq("id", id);
+  if (readError) return { error: "Could not load the report." };
+  const current = rows?.[0];
+  if (!current) return { error: "Report not found" };
+  if (feedbackRecipient != null && current.reporter_id !== feedbackRecipient)
+    return {
+      error: "The reporter has changed or is unavailable. Refresh the report.",
+    };
+
+  // A repeated request retains the saved revision and never sends another
+  // notification. The revision and raw status both have to survive the write.
+  if (
+    normalizeReportStatus(current.status) === status &&
+    (notes === undefined || current.resolution_notes === notes)
+  )
+    return { data: current, supabase, changed: false };
+  const now = new Date().toISOString();
+  let write = supabase
+    .from("content_reports")
+    .update({
+      status,
+      reviewed_by: actorId,
+      reviewed_at:
+        feedbackRecipient !== undefined ||
+        status === "resolved" ||
+        status === "dismissed"
+          ? now
+          : null,
+      resolution_notes: notes,
+      updated_at: now,
+    })
+    .eq("id", id);
+  write =
+    current.updated_at == null
+      ? write.is("updated_at", null)
+      : write.eq("updated_at", current.updated_at);
+  write =
+    current.status == null
+      ? write.is("status", null)
+      : write.eq("status", current.status);
+  if (feedbackRecipient != null)
+    write = write.eq("reporter_id", feedbackRecipient);
+  const { data, error } = await write.select(reportFields);
+  if (error) return { error: "Could not save the report decision." };
+  if (
+    data?.length !== 1 ||
+    data[0].id !== id ||
+    data[0].status !== status ||
+    data[0].reviewed_by !== actorId ||
+    !data[0].updated_at
+  )
+    return {
+      error: "The report changed. Refresh before making a new decision.",
+    };
+  return { data: data[0], supabase, changed: true };
+}
+
 export async function updateContentReportStatus(
   id: string,
   status: "pending" | "under_review" | "resolved" | "dismissed",
   resolutionNotes?: string,
 ) {
   "use server";
-  const viewerSupabase = await createClient();
-  const supabase = getAdminClient(); // Use service role to bypass RLS
-
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
-    return { error: "Unauthorized - Admin access required" };
-  }
-
-  const {
-    data: { user },
-  } = await viewerSupabase.auth.getUser();
-
-  // First check if the report exists (using service role)
-  const { data: existingReports, error: checkError } = await supabase
-    .from("content_reports")
-    .select("id, reporter_id, reason, content_type, content_id")
-    .eq("id", id);
-
-  if (checkError) {
-    safeConsole.error("Error checking report:", id, checkError);
-    return { error: `Failed to check report: ${checkError.message}` };
-  }
-
-  if (!existingReports || existingReports.length === 0) {
-    safeConsole.error("Report not found:", id);
-    return { error: "Report not found" };
-  }
-
-  const { data, error } = await supabase
-    .from("content_reports")
-    .update({
-      status,
-      reviewed_by: user?.id,
-      reviewed_at:
-        status === "resolved" || status === "dismissed"
-          ? new Date().toISOString()
-          : null,
-      resolution_notes: resolutionNotes,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id)
-    .select();
-
-  if (error) {
-    safeConsole.error("Error updating content report:", error);
-    return { error: error.message };
-  }
-
-  if (!data || data.length === 0) {
-    safeConsole.error("No data returned after update for report:", id);
-    return { error: "Failed to update report" };
-  }
-
-  const updatedReport = data[0];
+  const result = await saveReview(id, status, resolutionNotes);
+  if (!result.data || !result.supabase)
+    return { error: result.error ?? "Unable to save the report." };
+  const { data: updatedReport, supabase } = result;
+  if (!result.changed)
+    return { data: updatedReport, message: "Report already up to date." };
   let notificationWarning: string | undefined;
 
   if (
@@ -142,65 +173,59 @@ export async function sendReportFeedback(
   userId: string | null | undefined,
   message: string,
   status: "resolved" | "investigating" | "dismissed",
-  reportSummary?: ReportSummary,
+  _reportSummary?: ReportSummary,
 ) {
   "use server";
-  const viewerSupabase = await createClient();
-  const supabase = getAdminClient();
-
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
-    return { error: "Unauthorized - Admin access required" };
-  }
-
-  const {
-    data: { user },
-  } = await viewerSupabase.auth.getUser();
-
-  const resolvedAt = new Date().toISOString();
+  if (
+    !["resolved", "investigating", "dismissed"].includes(status) ||
+    typeof message !== "string" ||
+    !message.trim()
+  )
+    return { error: "Invalid report feedback." };
   const normalizedStatus = status === "investigating" ? "under_review" : status;
-
-  const { data: updateData, error: updateError } = await supabase
-    .from("content_reports")
-    .update({
-      status: normalizedStatus,
-      resolution_notes: message,
-      reviewed_by: user?.id ?? null,
-      reviewed_at: resolvedAt,
-      updated_at: resolvedAt,
-    })
-    .eq("id", reportId)
-    .select("id");
-
-  if (updateError) {
-    return { error: updateError.message };
-  }
-
-  if (!updateData || updateData.length === 0) {
-    return { error: "Report not found" };
-  }
-
-  if (userId) {
-    await createNotificationForUser(
-      {
-        title: "Update on your report",
-        body: message,
-        type: "general",
-        severity: "info",
-        data: {
-          modalType: "report-feedback",
-          reportId,
-          message,
-          status: normalizedStatus,
-          resolvedAt,
-          reportDescription: reportSummary?.description,
-          reportReason: reportSummary?.reason,
-        },
+  const result = await saveReview(
+    reportId,
+    normalizedStatus,
+    message,
+    userId ?? null,
+  );
+  if (!result.data)
+    return { error: result.error ?? "Unable to save feedback." };
+  const report = result.data;
+  if (!userId || !report.reporter_id || !result.changed)
+    return { success: true };
+  // The saved report is the only source for both recipient and summary.
+  const receipt = await createNotificationForUser(
+    {
+      title: "Update on your report",
+      body: message,
+      type: "general",
+      severity: "info",
+      dedupeKey: `report-feedback:${report.id}:${report.updated_at}`,
+      data: {
+        modalType: "report-feedback",
+        reportId: report.id,
+        message,
+        status: normalizedStatus,
+        resolvedAt: report.reviewed_at,
+        reportDescription: report.description,
+        reportReason: report.reason,
       },
-      userId,
-    );
-  }
-
+    },
+    report.reporter_id,
+  ).catch(() => ({ error: "Notification unavailable" }));
+  if ("error" in receipt)
+    return {
+      success: true,
+      notificationWarning:
+        "Feedback was saved. Notification delivery is unconfirmed.",
+    };
+  if (!receipt.success)
+    return {
+      success: true,
+      notificationWarning:
+        "Feedback was saved. Reporter notifications are disabled.",
+    };
   return { success: true };
 }
 
@@ -223,70 +248,39 @@ export async function getContentReportsStats(): Promise<
 
 export async function getDetailedReportWithContext(reportId: string) {
   "use server";
-  const supabase = getAdminClient();
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
+  const { isAdmin, userId } = await checkSuperAdmin();
+  if (!isAdmin || !userId)
     return { error: "Unauthorized - Admin access required", data: undefined };
-  }
-
+  if (!z.guid().safeParse(reportId).success)
+    return { error: "Invalid report.", data: undefined };
   try {
-    safeConsole.log(
-      "Application diagnostic from app/admin/moderation/server/reports",
-      `[getDetailedReportWithContext] Fetching report: ${reportId}`,
-    );
-
-    // Get the report
-    const { data: reportList, error: reportError } = await supabase
+    const supabase = getAdminClient();
+    const { data: report, error } = await supabase
       .from("content_reports")
-      .select("*")
-      .eq("id", reportId);
+      .select(reportFields)
+      .eq("id", reportId)
+      .maybeSingle();
+    if (error) return { error: "Could not load the report.", data: undefined };
+    if (!report) return { error: "Report not found", data: undefined };
 
-    safeConsole.log(`[getDetailedReportWithContext] Query result:`, {
-      reportList,
-      reportError,
-      count: reportList?.length,
-    });
-
-    if (reportError) {
-      safeConsole.error(`[getDetailedReportWithContext] Error:`, reportError);
-      return {
-        error: `Failed to fetch report: ${reportError.message}`,
-        data: undefined,
-      };
-    }
-
-    if (!reportList || reportList.length === 0) {
-      safeConsole.error(
-        "Application diagnostic from app/admin/moderation/server/reports",
-        `[getDetailedReportWithContext] Report not found with ID: ${reportId}`,
-      );
-      return { error: "Report not found", data: undefined };
-    }
-
-    const report = reportList[0];
-    safeConsole.log(`[getDetailedReportWithContext] Found report:`, {
-      id: report.id,
-      status: report.status,
-    });
-
-    // Get reporter profile
-    const { data: reporterList } = await supabase
-      .from("profiles")
-      .select("id, full_name, username, avatar_url")
-      .eq("id", report.reporter_id);
-
-    const reporterProfile = reporterList?.[0] || null;
-
-    // Get reviewer profile if reviewed
-    const { data: reviewerList } = report.reviewed_by
-      ? await supabase
-          .from("profiles")
-          .select("id, full_name, username")
-          .eq("id", report.reviewed_by)
-      : { data: null };
-
-    const reviewerProfile = reviewerList?.[0] || null;
-
+    const [reporter, reviewer] = await Promise.all([
+      report.reporter_id
+        ? supabase
+            .from("profiles")
+            .select("id, full_name, username, avatar_url")
+            .eq("id", report.reporter_id)
+            .maybeSingle()
+        : null,
+      report.reviewed_by
+        ? supabase
+            .from("profiles")
+            .select("id, full_name, username")
+            .eq("id", report.reviewed_by)
+            .maybeSingle()
+        : null,
+    ]);
+    const reporterProfile = reporter?.data ?? null;
+    const reviewerProfile = reviewer?.data ?? null;
     // Get content details based on content_type
     let contentDetails: unknown = null;
     let creatorProfile = null;
@@ -347,11 +341,7 @@ export async function getDetailedReportWithContext(reportId: string) {
         creator: creatorProfile,
       },
     };
-  } catch (e) {
-    safeConsole.error("Error fetching detailed report:", e);
-    return {
-      error: `Failed to fetch report: ${e instanceof Error ? e.message : "Unknown error"}`,
-      data: undefined,
-    };
+  } catch {
+    return { error: "Could not load the report.", data: undefined };
   }
 }

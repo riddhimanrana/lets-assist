@@ -10,6 +10,7 @@ import { useQueuePage } from "./use-queue-page";
 import {
   getFlaggedContent,
   updateFlaggedContentStatus,
+  takeFlaggedContentAction,
   getContentReports,
   updateContentReportStatus,
   runAiReviewForProject,
@@ -87,15 +88,26 @@ export function useModerationDashboard({
   ) => {
     setIsActionLoading(true);
     try {
-      const result = await updateFlaggedContentStatus(id, status, notes);
-      if (result.error) {
-        toast.error("Failed to update status");
+      const result =
+        status === "blocked"
+          ? await takeFlaggedContentAction(id, "block_content", notes)
+          : await updateFlaggedContentStatus(id, status, notes);
+      if ("error" in result && result.error) {
+        toast.error(result.error);
         return;
       }
-      toast.success("Status updated successfully");
+      if ("unchanged" in result && result.unchanged)
+        toast.info("This decision is already recorded.");
+      else if ("notificationWarning" in result && result.notificationWarning)
+        toast.warning(result.notificationWarning);
+      else toast.success("Decision saved");
       await reloadFlags();
       router.refresh();
       setSelectedFlag(null);
+    } catch {
+      toast.error(
+        "Could not confirm the flag update. Refresh before trying again.",
+      );
     } finally {
       setIsActionLoading(false);
     }
@@ -109,14 +121,19 @@ export function useModerationDashboard({
     setIsActionLoading(true);
     try {
       const result = await updateContentReportStatus(id, status, notes);
-      if (result.error) {
+      if ("error" in result && result.error) {
         toast.error(`Failed to update report: ${result.error}`);
         return;
       }
-      toast.success(result.message || "Report updated");
+      if (result.notificationWarning) toast.warning(result.message);
+      else toast.success(result.message || "Report updated");
       await reloadReports();
       router.refresh();
       setSelectedReport(null);
+    } catch {
+      toast.error(
+        "Could not confirm the report update. Refresh before trying again.",
+      );
     } finally {
       setIsActionLoading(false);
     }
@@ -131,7 +148,7 @@ export function useModerationDashboard({
     setIsActionLoading(true);
     try {
       const result = await runAiReviewForProject(flag.content_id);
-      if (result.error) {
+      if ("error" in result && result.error) {
         toast.error(`AI review failed: ${result.error}`);
         return;
       }
@@ -143,6 +160,10 @@ export function useModerationDashboard({
       await reloadFlags();
       router.refresh();
       setSelectedFlag(null);
+    } catch {
+      toast.error(
+        "Could not confirm the flag update. Refresh before trying again.",
+      );
     } finally {
       setIsActionLoading(false);
     }
@@ -156,14 +177,22 @@ export function useModerationDashboard({
     setIsActionLoading(true);
     try {
       const result = await takeModeratorAction(reportId, action, reason);
-      if (result.error) {
+      if ("error" in result && result.error) {
         toast.error(`Failed to apply action: ${result.error}`);
         return;
       }
-      toast.success("Moderation action applied");
+      if ("unchanged" in result && result.unchanged)
+        toast.info("This action is already recorded.");
+      else if ("notificationWarning" in result && result.notificationWarning)
+        toast.warning(result.notificationWarning);
+      else toast.success("Moderation action applied");
       await reloadReports();
       router.refresh();
       setSelectedReport(null);
+    } catch {
+      toast.error(
+        "Could not confirm the report update. Refresh before trying again.",
+      );
     } finally {
       setIsActionLoading(false);
     }
