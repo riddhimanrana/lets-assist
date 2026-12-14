@@ -141,6 +141,26 @@ export async function loginWithEmail(
   );
 }
 
+export async function openClassMembers(page: Page, label = "Class of 2028") {
+  await expect(
+    page.locator('[data-organization-tabs-hydrated="true"]'),
+  ).toBeVisible();
+  const tour = page.getByRole("dialog", { name: "Officer workspace tour" });
+  if (await tour.isVisible()) {
+    await tour.getByRole("button", { name: "Skip tour", exact: true }).click();
+    await expect(tour).toBeHidden();
+  }
+  await page.getByRole("tab", { name: "Classes", exact: true }).click();
+  await expect(page).toHaveURL(/[?&]tab=csf-cohorts(?:&|$)/);
+  await page.getByRole("link", { name: label, exact: true }).click();
+  await expect(page).toHaveURL(/[?&]csf_cohort=[^&]+(?:&|$)/);
+  await page
+    .getByRole("navigation", { name: "Class workspace tabs" })
+    .getByRole("button", { name: "Members", exact: true })
+    .click();
+  await expect(page).toHaveURL(/[?&]csf_cohort_tab=members(?:&|$)/);
+}
+
 export function watchBrowserFailures(page: Page) {
   const failures: string[] = [];
   let projectFeedState = "not-requested";

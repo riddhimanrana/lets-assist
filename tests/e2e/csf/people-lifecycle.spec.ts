@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { getCsfIsolatedSupabaseEnv } from "../../../scripts/local-dev/dv-local-env.mjs";
@@ -9,6 +9,7 @@ import {
   expectNoBrowserFailures,
   localActors,
   loginAs,
+  openClassMembers,
   watchBrowserFailures,
 } from "./helpers";
 
@@ -289,26 +290,6 @@ async function cleanFixture(fixture: PeopleLifecycleFixture) {
   }
 }
 
-async function openMembers(page: Page) {
-  await expect(
-    page.locator('[data-organization-tabs-hydrated="true"]'),
-  ).toBeVisible();
-  const tour = page.getByRole("dialog", { name: "Officer workspace tour" });
-  if (await tour.isVisible()) {
-    await tour.getByRole("button", { name: "Skip tour", exact: true }).click();
-    await expect(tour).toBeHidden();
-  }
-  await page.getByRole("tab", { name: "Classes", exact: true }).click();
-  await expect(page).toHaveURL(/[?&]tab=csf-cohorts(?:&|$)/);
-  await page.getByRole("link", { name: "Class of 2028", exact: true }).click();
-  await expect(page).toHaveURL(/[?&]csf_cohort=[^&]+(?:&|$)/);
-  await page
-    .getByRole("navigation", { name: "Class workspace tabs" })
-    .getByRole("button", { name: "Members", exact: true })
-    .click();
-  await expect(page).toHaveURL(/[?&]csf_cohort_tab=members(?:&|$)/);
-}
-
 test.describe("CSF visible people lifecycle", () => {
   test.describe.configure({ mode: "serial" });
 
@@ -350,7 +331,7 @@ test.describe("CSF visible people lifecycle", () => {
   }) => {
     const failures = watchBrowserFailures(page);
     await loginAs(page, "admin", CSF_ORGANIZATION_PATH);
-    await openMembers(page);
+    await openClassMembers(page);
 
     await page.getByRole("button", { name: "Add member", exact: true }).click();
     const createDialog = page.getByRole("dialog", {
