@@ -597,6 +597,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance && matrix.shard == 1
         run: bun run csf:test:retired-code-backfill
 
+      - name: Validate atomic project association and award preservation
+        if: matrix.shard == 1
+        run: bun run db:test:association
+
       - name: Validate volunteer-hours lock concurrency
         if: matrix.shard == 1
         run: bun run db:test:hours-concurrency

@@ -67,6 +67,7 @@
     "db:audit:architecture": "bash scripts/audit-supabase-architecture.sh",
     "db:audit:remote-readiness": "bash scripts/audit-supabase-remote-readiness.sh",
     "db:test:redesign": "bash scripts/local-dev/verify-supabase-redesign.sh",
+    "db:test:association": "TEST_PROJECT_ASSOCIATION_DB=1 bun --no-env-file test ./scripts/operations/project-organization-association.test.mjs",
     "db:test:hours-concurrency": "bash scripts/local-dev/test-hours-publication-concurrency.sh",
     "plugin:audit:data-access": "bash scripts/audit-plugin-data-access.sh",
     "audit:inventory": "node scripts/generate-audit-surface-inventory.mjs",

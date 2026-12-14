@@ -260,6 +260,12 @@ describe("db-replay-validation CI job contract", () => {
       "Validate CSF workflows and public privacy boundary",
     );
     expect(job).not.toContain("- name: Validate DB reset replay");
+    expect(job).toContain(
+      "- name: Validate atomic project association and award preservation\n        if: matrix.shard == 1\n        run: bun run db:test:association",
+    );
+    expect(job.indexOf("run: bun run db:test:association")).toBeLessThan(
+      job.indexOf("- name: Seed fictional platform fixtures"),
+    );
     expect(job).toContain("- name: Validate volunteer-hours lock concurrency");
     expect(job).toContain("run: bun run db:test:hours-concurrency");
     for (const [name, each] of stackJobs()) {

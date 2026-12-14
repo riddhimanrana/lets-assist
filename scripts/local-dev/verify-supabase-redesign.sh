@@ -218,6 +218,9 @@ export SUPABASE_PROJECT_ID
 export SUPABASE_NETWORK_ID=""
 run_step "${TARGET_STEP_LABEL}" node scripts/local-dev/dv-local-env.mjs --csf-health
 run_step "${PGTAP_STEP_LABEL}" supabase test db --workdir "${CSF_ISOLATED_WORK_DIR}"
+if [[ "${PLATFORM_SUITE}" == true ]]; then
+  run_step "Check Project Association And Award Preservation" bun run db:test:association
+fi
 # The isolated seed script only. It carries PLATFORM_SEED_MODE=csf-isolated-v1,
 # which refuses to run at all without a validated CSF_ISOLATED_WORK_DIR, and it
 # is the only mode that seeds DVHS CSF data. The shared-local mode is shared

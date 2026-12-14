@@ -7,8 +7,13 @@ Use the narrowest focused regression first, then expand to the appropriate gate.
 ## Two commands for normal delivery
 
 Use `bun run check` for the pull request checks. Use `bun run check:integration`
-for the clean database replay and all platform browser tests. The second
-command creates one isolated Docker stack and a one-run fictional password,
+for the clean database replay, project association and all platform browser tests.
+The rollback-only project association check runs before seeding and verifies that
+moving projects preserves attendance, certificates and queued notices. To repeat
+it on a prepared isolated stack, run `bun run db:test:association` with its
+validated `CSF_ISOLATED_WORK_DIR`.
+
+`bun run check:integration` creates one isolated Docker stack and a one-run fictional password,
 runs the database tests, CSF workflows, access audits, static checks, platform
 journeys and no-dispatch cron smoke, then verifies teardown. Its browser suite
 includes the two plugin isolation journeys. Install the pinned Supabase CLI,
