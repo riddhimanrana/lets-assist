@@ -49,7 +49,7 @@ mock.module("@supabase/supabase-js", () => ({
     },
     rpc: async (operation: string, parameters: Record<string, unknown>) => {
       workerCalls.push({ operation, parameters });
-      if (operation === "claim_due_hours_publications") {
+      if (operation === "claim_due_hours_publications_v2") {
         return claimFailure
           ? { data: null, error: upstreamFailure }
           : {
@@ -201,7 +201,7 @@ test("a failed publication claim returns failure and records failure instead of 
     "private upstream detail",
   );
   expect(workerCalls.map((call) => call.operation)).toEqual([
-    "claim_due_hours_publications",
+    "claim_due_hours_publications_v2",
   ]);
   expect(receipts.map((r) => r.operation)).toEqual([
     "start_worker_run_receipt",
@@ -263,7 +263,7 @@ test("a confirmed empty claim records one enabled empty pass with separate recov
   expect(heartbeatStatus(response)).toBe("not_sent");
   expect(workerCalls).toEqual([
     {
-      operation: "claim_due_hours_publications",
+      operation: "claim_due_hours_publications_v2",
       parameters: { p_approved_from: "2026-01-01T00:00:00.000Z", p_limit: 10 },
     },
     {

@@ -24,6 +24,7 @@ SELECT extensions.ok(
   signature || ' is limited to the service')
 FROM (VALUES ('public.get_admin_queue_snapshot(uuid)'),
   ('public.get_admin_moderation_page(uuid,text,text,integer)'),
+  ('public.grant_trusted_membership(uuid,uuid)'),
   ('public.decide_trusted_application(uuid,uuid,boolean,boolean)')) AS functions(signature);
 
 SET LOCAL ROLE service_role;
@@ -90,6 +91,16 @@ SELECT extensions.is(reviewing#>>'{items,0,content_details,id}','fe990000-0000-4
   'content is available even when no reporter remains') FROM queue_pages;
 SELECT extensions.ok(jsonb_array_length(flags->'items')=9 AND flags#>>'{items,0,flag_type}'='Fixture 9',
   'the null-status flag is reachable, in preview order') FROM queue_pages;
+SELECT extensions.ok((SELECT last_page->'items' @> '[{"reason":"Unclassified","status":"pending"}]'::jsonb FROM queue_pages),
+  'reports with a null status are reachable through pending');
+SELECT extensions.is(public.get_admin_moderation_page('fe990000-0000-4000-8000-000000000002','flags','blocked',0)#>>'{items,0,flag_type}',
+  'Fixture 10','blocked flags are reachable');
+SELECT extensions.is(jsonb_array_length(public.get_admin_moderation_page('fe990000-0000-4000-8000-000000000002','reports',NULL,0)->'items'),
+  50,'the unfiltered report queue stays bounded');
+SELECT extensions.throws_ok($$SELECT public.grant_trusted_membership('fe990000-0000-4000-8000-000000000001','fe990000-0000-4000-8000-000000000001')$$,
+  '42501','Super admin access required.','a manual grant cannot bypass actor checks');
+SELECT extensions.is(public.grant_trusted_membership('fe990000-0000-4000-8000-000000000002','fe990000-0000-4000-8000-000000000003'),
+  'exists','manual grants preserve a pending application');
 SELECT extensions.ok(first_page::text !~* 'email|request_fingerprint|@local','detail pages omit emails and request identifiers') FROM queue_pages;
 
 SELECT extensions.throws_ok($$SELECT public.decide_trusted_application('fe990000-0000-4000-8000-000000000002','fe990000-0000-4000-8000-000000000001',NULL,true)$$,
@@ -106,7 +117,33 @@ SELECT extensions.ok((SELECT trusted_member FROM public.profiles WHERE id='fe990
 SELECT extensions.is(public.decide_trusted_application('fe990000-0000-4000-8000-000000000002','fe990000-0000-4000-8000-000000000003',true,false),
   'updated','an explicit revocation may proceed');
 SELECT extensions.ok(NOT (SELECT trusted_member FROM public.profiles WHERE id='fe990000-0000-4000-8000-000000000003'),'revocation clears the profile');
+SELECT extensions.is(public.grant_trusted_membership('fe990000-0000-4000-8000-000000000002','fe990000-0000-4000-8000-000000000003'),
+  'exists','a concurrent manual grant cannot overwrite a denial');
+SELECT extensions.is(public.grant_trusted_membership('fe990000-0000-4000-8000-000000000002','fe990000-0000-4000-8000-000000000004'),
+  'added','a new manual grant succeeds');
+SELECT extensions.is(public.grant_trusted_membership('fe990000-0000-4000-8000-000000000002','fe990000-0000-4000-8000-000000000004'),
+  'exists','a retry cannot grant twice');
+SELECT extensions.is((SELECT count(*) FROM public.notifications WHERE user_id='fe990000-0000-4000-8000-000000000004' AND action_url='/trusted-member'),1::bigint,
+  'a repeated manual grant has one notification');
+SELECT extensions.ok((SELECT t.status AND p.trusted_member AND t.email='queues-role@local.test' FROM public.trusted_member t JOIN public.profiles p ON p.id=t.user_id
+  WHERE t.user_id='fe990000-0000-4000-8000-000000000004'),'the canonical identity and profile reflect the grant');
 RESET ROLE;
+UPDATE public.content_flags SET status='confirmed' WHERE flag_type='Fixture 9';
+SELECT extensions.is(public.get_admin_moderation_page('fe990000-0000-4000-8000-000000000002','flags','confirmed',0)#>>'{items,0,flag_type}',
+  'Fixture 9','confirmed flags are served separately');
+DELETE FROM public.content_reports;
+INSERT INTO public.content_reports(content_type,content_id,reason,description,priority,status,created_at)
+VALUES ('profile','fe990000-0000-4000-8000-000000000003','Undated','Synthetic report',NULL,NULL,NULL);
+SELECT extensions.ok(public.get_admin_queue_snapshot('fe990000-0000-4000-8000-000000000002')->'reportPreview'
+  @> '[{"reason":"Undated","status":"pending","priority":null,"created_at":null}]'::jsonb,
+  'legacy missing fields do not lose the whole preview');
+CREATE TEMP TABLE before_grant AS SELECT id,trusted_member FROM public.profiles WHERE id='fe990000-0000-4000-8000-000000000001';
+ALTER TABLE public.notifications ADD CONSTRAINT synthetic_grant_failure CHECK (user_id <> 'fe990000-0000-4000-8000-000000000001') NOT VALID;
+SELECT extensions.throws_ok($$SELECT public.grant_trusted_membership('fe990000-0000-4000-8000-000000000002','fe990000-0000-4000-8000-000000000001')$$,
+  '23514',NULL,'a notification failure aborts a manual grant');
+SELECT extensions.ok(NOT EXISTS (SELECT 1 FROM public.trusted_member WHERE user_id='fe990000-0000-4000-8000-000000000001')
+  AND (SELECT p.trusted_member IS NOT DISTINCT FROM b.trusted_member FROM public.profiles p JOIN before_grant b USING(id)),
+  'failed grant leaves the exact previous profile and no membership');
 
 ALTER TABLE public.notifications ADD CONSTRAINT synthetic_notice_failure CHECK (user_id <> 'fe990000-0000-4000-8000-000000000003') NOT VALID;
 SELECT extensions.throws_ok($$SELECT public.decide_trusted_application('fe990000-0000-4000-8000-000000000002','fe990000-0000-4000-8000-000000000003',false,true)$$,
@@ -117,5 +154,11 @@ INSERT INTO app_private.account_deletion_operations(target_user_id,requested_by,
 VALUES ('fe990000-0000-4000-8000-000000000002','fe990000-0000-4000-8000-000000000002','self_delete',true,'external_pending');
 SELECT extensions.throws_ok($$SELECT public.get_admin_queue_snapshot('fe990000-0000-4000-8000-000000000002')$$,
   '42501','Super admin access required.','pending deletion blocks the administrator');
+INSERT INTO app_private.account_deletion_operations(target_user_id,requested_by,mode,delete_projects,phase)
+VALUES ('fe990000-0000-4000-8000-000000000003','fe990000-0000-4000-8000-000000000003','self_delete',true,'external_pending');
+SELECT extensions.throws_ok($$SELECT public.decide_trusted_application('fe990000-0000-4000-8000-000000000004','fe990000-0000-4000-8000-000000000003',false,true)$$,
+  'P0002','Application unavailable.','an inactive account cannot be approved');
+SELECT extensions.throws_ok($$SELECT public.grant_trusted_membership('fe990000-0000-4000-8000-000000000004','fe990000-0000-4000-8000-000000000003')$$,
+  'P0002','Member unavailable.','an inactive account cannot receive a manual grant');
 SELECT * FROM extensions.finish();
 ROLLBACK;

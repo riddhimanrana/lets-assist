@@ -8,11 +8,7 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { readAccountAccessFromMetadata } from "@/lib/auth/account-access";
 import { checkSuperAdmin } from "./auth";
-import {
-  createServerNotification,
-  readBannedUntil,
-  type UserAccessControlResult,
-} from "./shared";
+import { readBannedUntil, type UserAccessControlResult } from "./shared";
 
 export async function getTrustedMemberApplications() {
   "use server";
@@ -98,6 +94,11 @@ export async function updateTrustedMemberStatus(
         p_status: status,
       },
     );
+    if (error?.code === "P0002")
+      return {
+        error:
+          "This application or account is unavailable. Refresh the list before reviewing it again.",
+      };
     if (error?.code === "P0001")
       return {
         error:
@@ -146,61 +147,39 @@ export async function searchUsers(query: string) {
 
 export async function addTrustedMember(
   userId: string,
-  email: string,
-  name: string,
+  _email: string,
+  _name: string,
 ) {
   "use server";
-  const supabase = getAdminClient();
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) return { error: "Unauthorized" };
-
-  // Check if already exists
-  const { data: existing } = await supabase
-    .from("trusted_member")
-    .select("id")
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  if (existing) {
-    return { error: "User is already in the trusted member list." };
+  const { isAdmin, userId: actorId } = await checkSuperAdmin();
+  if (!isAdmin || !actorId) return { error: "Unauthorized" };
+  if (!z.guid().safeParse(userId).success) return { error: "Invalid member." };
+  // Keep the public action signature. Identity, profile synchronization and
+  // the in-app notification all belong to the server-side transaction.
+  const failure = {
+    error:
+      "Could not confirm membership. Refresh the list before trying again.",
+  };
+  try {
+    const { data, error } = await getAdminClient().rpc(
+      "grant_trusted_membership",
+      {
+        p_actor_id: actorId,
+        p_user_id: userId,
+      },
+    );
+    if (error?.code === "P0002")
+      return { error: "This account is unavailable." };
+    if (error) return failure;
+    if (data === "exists")
+      return {
+        error:
+          "This person already has a trusted member record. Review it in the list.",
+      };
+    return data === "added" ? { success: true } : failure;
+  } catch {
+    return failure;
   }
-
-  const now = new Date().toISOString();
-  // removed updated_at as it doesn't exist in the table
-  const { error } = await supabase.from("trusted_member").upsert(
-    {
-      id: userId,
-      user_id: userId,
-      email,
-      name,
-      reason: "Added manually by Admin",
-      status: true,
-      created_at: now,
-    },
-    {
-      onConflict: "user_id",
-    },
-  );
-
-  if (error) {
-    safeConsole.error("Error adding trusted member:", error);
-    return { error: error.message };
-  }
-
-  await supabase
-    .from("profiles")
-    .update({ trusted_member: true })
-    .eq("id", userId);
-
-  await createServerNotification(
-    userId,
-    "You are now a Trusted Member! 🎉",
-    "An admin has granted you trusted member status. You can now create projects and organizations.",
-    "success",
-    "/trusted-member",
-  );
-
-  return { success: true };
 }
 
 export async function getUserAccessControl(

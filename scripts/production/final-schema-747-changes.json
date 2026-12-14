@@ -8,6 +8,14 @@
     "digest": "34e96c82fef6351df3c6bf9b8a184e12"
   },
   {
+    "identity": "function:public.claim_due_hours_publications(p_approved_from timestamp with time zone, p_limit integer)",
+    "digest": "0a7f4af36c615c559c5814fcbf6239a9"
+  },
+  {
+    "identity": "function:public.claim_due_hours_publications_v2(p_approved_from timestamp with time zone, p_limit integer)",
+    "digest": "ee7619917ffe0c87e984ca49530fe5bf"
+  },
+  {
     "identity": "function:public.decide_trusted_application(p_actor_id uuid, p_user_id uuid, p_expected boolean, p_status boolean)",
     "digest": "648636a7b36ba3ecb4a3384454be6b97"
   },
@@ -18,6 +26,10 @@
   {
     "identity": "function:public.get_admin_queue_snapshot(p_actor_id uuid)",
     "digest": "5836d028fee1b3314fc42035816b0e40"
+  },
+  {
+    "identity": "function:public.grant_trusted_membership(p_actor_id uuid, p_user_id uuid)",
+    "digest": "7a05961ad3cc47d67f2863e3c1823251"
   },
   {
     "identity": "function:public.organization_billing_estimate(p_actor uuid, p_identifier text, p_reviewed_quote text, p_return_origin text)",

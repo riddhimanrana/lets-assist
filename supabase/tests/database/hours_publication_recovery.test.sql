@@ -16,7 +16,7 @@ SELECT extensions.no_plan();
 
 SELECT extensions.ok(
   (
-    SELECT count(*) = 5 AND bool_and(
+    SELECT count(*) = 6 AND bool_and(
       has_function_privilege('service_role', proc.oid, 'EXECUTE')
       AND NOT has_function_privilege('authenticated', proc.oid, 'EXECUTE')
       AND NOT has_function_privilege('anon', proc.oid, 'EXECUTE')
@@ -26,6 +26,7 @@ SELECT extensions.ok(
     FROM pg_catalog.pg_proc AS proc
     WHERE proc.oid IN (
       'public.claim_due_hours_publications(timestamptz,integer)'::regprocedure,
+      'public.claim_due_hours_publications_v2(timestamptz,integer)'::regprocedure,
       'public.publish_claimed_volunteer_hours_automatic(uuid,uuid,text,jsonb,text)'::regprocedure,
       'public.recover_supplemental_verified_certificates(uuid,text,uuid[],uuid)'::regprocedure,
       'public.claim_hours_publication_email_recovery(integer)'::regprocedure,
@@ -70,7 +71,7 @@ SELECT extensions.ok(
 SET LOCAL ROLE authenticated;
 
 SELECT extensions.throws_ok(
-  $$SELECT public.claim_due_hours_publications(now() - interval '1 day')$$,
+  $$SELECT public.claim_due_hours_publications_v2(now() - interval '1 day')$$,
   '42501', NULL,
   'a browser role cannot claim publication work'
 );
@@ -99,22 +100,22 @@ SELECT extensions.throws_ok(
 RESET ROLE;
 
 SELECT extensions.throws_ok(
-  $$SELECT public.claim_due_hours_publications(NULL)$$,
+  $$SELECT public.claim_due_hours_publications_v2(NULL)$$,
   '22023', 'an explicit past approval boundary is required',
   'an absent approval boundary is refused, never defaulted'
 );
 SELECT extensions.throws_ok(
-  $$SELECT public.claim_due_hours_publications('infinity'::timestamptz)$$,
+  $$SELECT public.claim_due_hours_publications_v2('infinity'::timestamptz)$$,
   '22023', 'an explicit past approval boundary is required',
   'a non-finite approval boundary is refused'
 );
 SELECT extensions.throws_ok(
-  $$SELECT public.claim_due_hours_publications('-infinity'::timestamptz)$$,
+  $$SELECT public.claim_due_hours_publications_v2('-infinity'::timestamptz)$$,
   '22023', 'an explicit past approval boundary is required',
   'an unbounded historical approval is refused'
 );
 SELECT extensions.throws_ok(
-  $$SELECT public.claim_due_hours_publications(clock_timestamp() + interval '1 minute')$$,
+  $$SELECT public.claim_due_hours_publications_v2(clock_timestamp() + interval '1 minute')$$,
   '22023', 'an explicit past approval boundary is required',
   'a future approval boundary is refused'
 );
@@ -133,7 +134,7 @@ BEGIN
   LOOP
     v_round := v_round + 1;
     EXIT WHEN v_round > 500 OR jsonb_array_length(
-      public.claim_due_hours_publications('2020-09-18T10:30:00Z', 10) -> 'sessions'
+      public.claim_due_hours_publications_v2('2020-09-18T10:30:00Z', 10) -> 'sessions'
     ) = 0;
   END LOOP;
   UPDATE app_private.hours_publication_discovery_attempts
@@ -153,8 +154,8 @@ $neutralize$;
 
 CREATE TEMP TABLE baseline AS
 SELECT
-  public.claim_due_hours_publications(now() - interval '1 day') AS recent,
-  public.claim_due_hours_publications('2020-09-18T10:30:00Z') AS mixed;
+  public.claim_due_hours_publications_v2(now() - interval '1 day') AS recent,
+  public.claim_due_hours_publications_v2('2020-09-18T10:30:00Z') AS mixed;
 
 SELECT extensions.is(
   (SELECT mixed -> 'sessions' FROM baseline),
@@ -251,7 +252,7 @@ SELECT pg_temp.attend(7, 18, 18, 'attended', '2020-09-18T10:00:00Z', '2020-09-18
 -- ---------------------------------------------------------------------------
 
 CREATE TEMP TABLE recent_claim AS
-SELECT public.claim_due_hours_publications(now() - interval '1 day') AS result;
+SELECT public.claim_due_hours_publications_v2(now() - interval '1 day') AS result;
 
 SELECT extensions.is(
   (SELECT pg_temp.held_delta(recent_claim.result, baseline.recent) FROM recent_claim, baseline),
@@ -275,7 +276,7 @@ SELECT extensions.is(
 );
 
 CREATE TEMP TABLE first_claim AS
-SELECT public.claim_due_hours_publications('2020-09-18T10:30:00Z') AS result;
+SELECT public.claim_due_hours_publications_v2('2020-09-18T10:30:00Z') AS result;
 
 SELECT extensions.is(
   (SELECT pg_temp.claimed_projects(result) FROM first_claim),
@@ -338,7 +339,7 @@ SELECT extensions.is(
 );
 
 CREATE TEMP TABLE cooling_claim AS
-SELECT public.claim_due_hours_publications('2020-09-18T10:30:00Z') AS result;
+SELECT public.claim_due_hours_publications_v2('2020-09-18T10:30:00Z') AS result;
 
 SELECT extensions.ok(
   (SELECT result -> 'sessions' = '[]'::jsonb
@@ -357,22 +358,22 @@ END
 WHERE project_id::text LIKE 'c7200000-0000-4000-8000-%';
 
 SELECT extensions.is(
-  pg_temp.claimed_projects(public.claim_due_hours_publications('2020-09-18T10:30:00Z', 1)),
+  pg_temp.claimed_projects(public.claim_due_hours_publications_v2('2020-09-18T10:30:00Z', 1)),
   '["c7200000-0000-4000-8000-000000000005"]'::jsonb,
   'after the cooldown the least recently attempted session is claimed first'
 );
 SELECT extensions.is(
-  pg_temp.claimed_projects(public.claim_due_hours_publications('2020-09-18T10:30:00Z', 1)),
+  pg_temp.claimed_projects(public.claim_due_hours_publications_v2('2020-09-18T10:30:00Z', 1)),
   '["c7200000-0000-4000-8000-000000000002"]'::jsonb,
   'a session that just failed rotates behind the next oldest attempt'
 );
 SELECT extensions.is(
-  pg_temp.claimed_projects(public.claim_due_hours_publications('2020-09-18T10:30:00Z', 1)),
+  pg_temp.claimed_projects(public.claim_due_hours_publications_v2('2020-09-18T10:30:00Z', 1)),
   '["c7200000-0000-4000-8000-000000000001"]'::jsonb,
   'every waiting session is reached before any is attempted twice'
 );
 SELECT extensions.is(
-  pg_temp.claimed_projects(public.claim_due_hours_publications('2020-09-18T10:30:00Z', 1)),
+  pg_temp.claimed_projects(public.claim_due_hours_publications_v2('2020-09-18T10:30:00Z', 1)),
   '[]'::jsonb,
   'nothing is reclaimed while every ready session is cooling down'
 );
@@ -384,7 +385,7 @@ WHERE project_id = 'c7200000-0000-4000-8000-000000000005';
 -- A statement cannot see rows its own function call wrote, so each claim and
 -- the read that checks its effect are separate statements.
 SELECT extensions.is(
-  pg_temp.claimed_projects(public.claim_due_hours_publications('2020-09-18T10:30:00Z')),
+  pg_temp.claimed_projects(public.claim_due_hours_publications_v2('2020-09-18T10:30:00Z')),
   '["c7200000-0000-4000-8000-000000000005"]'::jsonb,
   'a session that keeps failing stays retryable after each cooldown'
 );
@@ -406,7 +407,7 @@ WHERE project_id = 'c7200000-0000-4000-8000-000000000001';
 CREATE TEMP TABLE project_one_claim AS
 SELECT claimed.value AS claimed_session
 FROM jsonb_array_elements(
-  public.claim_due_hours_publications('2020-09-18T10:30:00Z', 1) -> 'sessions'
+  public.claim_due_hours_publications_v2('2020-09-18T10:30:00Z', 1) -> 'sessions'
 ) AS claimed(value);
 
 SELECT extensions.is(
@@ -505,7 +506,7 @@ SELECT extensions.ok(
 );
 
 SELECT extensions.is(
-  pg_temp.claimed_projects(public.claim_due_hours_publications('2020-09-18T10:30:00Z')),
+  pg_temp.claimed_projects(public.claim_due_hours_publications_v2('2020-09-18T10:30:00Z')),
   '[]'::jsonb,
   'a published session leaves discovery'
 );
@@ -596,7 +597,7 @@ SELECT extensions.is(
 -- an isolated database because one pgTAP transaction cannot hold two
 -- snapshots. With one ready session S of two attendees committed, every
 -- checkout at or after the boundary and at least 48 hours old:
---   A: BEGIN; SELECT public.claim_due_hours_publications(<boundary>, 10);
+--   A: BEGIN; SELECT public.claim_due_hours_publications_v2(<boundary>, 10);
 --      keep the returned entries E for S. COMMIT.
 --   B: commit one of: a new attended signup in S with valid times; an edit
 --      moving one claimed checkout before <boundary>; an edit moving one

@@ -6,7 +6,7 @@ CREATE FUNCTION pg_temp.hours_id(n integer) RETURNS uuid LANGUAGE sql IMMUTABLE 
   SELECT ('a7440000-0000-4000-8000-' || lpad(n::text,12,'0'))::uuid;
 $$;
 CREATE FUNCTION pg_temp.claim_hours() RETURNS jsonb LANGUAGE sql AS $$
-  SELECT public.claim_due_hours_publications('2020-01-02T00:00:00Z',10);
+  SELECT public.claim_due_hours_publications_v2('2020-01-02T00:00:00Z',10);
 $$;
 -- Drain other fixtures first, then compare against a baseline.
 DO $$
@@ -75,6 +75,22 @@ SELECT pg_temp.hours_id(n+100),pg_temp.hours_id(n),1,'{}','Synthetic attendee','
   reviewed::timestamptz,'2020-01-03T11:00Z',true,true,'Recorded setup time'
 FROM (VALUES (15,'2020-01-03T08:50Z'),(16,'2020-01-03T08:40Z')) paper(n,reviewed);
 
+-- The rollback app must still receive exactly its five known counters.
+-- Run both entry points from the same pre-claim state to prove that stripping
+-- a display counter changes neither the classification nor the attempts.
+SAVEPOINT legacy_worker;
+CREATE TEMP TABLE legacy_pass AS SELECT public.claim_due_hours_publications('2020-01-02T00:00:00Z',10) AS body;
+SELECT extensions.is((SELECT array_agg(key ORDER BY key) FROM legacy_pass, jsonb_object_keys(body->'heldSessions') key),
+  ARRAY['historical','invalidAttendance','invalidSchedule','missingCreator','oversized'],
+  'legacy workers keep their exact five hold keys');
+SELECT extensions.is((SELECT jsonb_array_length(body->'sessions') FROM legacy_pass),3,
+  'the legacy claim holds exactly the same three sessions');
+SELECT extensions.ok((SELECT body->'sessions' @> jsonb_build_array(jsonb_build_object('projectId',pg_temp.hours_id(12)),
+  jsonb_build_object('projectId',pg_temp.hours_id(13)),jsonb_build_object('projectId',pg_temp.hours_id(15))) FROM legacy_pass),
+  'the rollback worker can publish all eligible sessions');
+SELECT extensions.is((SELECT jsonb_array_length(pg_temp.claim_hours()->'sessions')),0,
+  'the new worker cannot immediately re-claim a legacy attempt');
+ROLLBACK TO legacy_worker;
 CREATE TEMP TABLE first_pass AS SELECT pg_temp.claim_hours() AS body;
 CREATE FUNCTION pg_temp.selected(n integer) RETURNS boolean LANGUAGE sql AS $$
   SELECT body->'sessions' @> jsonb_build_array(jsonb_build_object('projectId',pg_temp.hours_id(n))) FROM first_pass;

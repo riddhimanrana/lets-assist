@@ -26,9 +26,9 @@ const outreachHoursHoldManifestSha256 =
   "abc632a011c524eeebb7640bf87f6dc82062af53286dfed25dca64c74aea11b6";
 
 export const adminQueuesLedger =
-  "976f825ebbfd595b97600c3701762c08e1232e03833eae2f7ef56121992d3e08";
+  "96a0c896edb61be2b6cb76765c50853ee444d74c3179ece1c37f3cc35058de41";
 const adminQueuesManifestSha256 =
-  "1a59e7a608f9911e44dcdda853f9fd2bc94d66a4f1da23e2396bd6a08a4e21c5";
+  "3a4dccd58a8944c39107656f4d403633de647a7aa0b64244be143485e7fd3126";
 
 function reviewedCatalog(manifest, versions) {
   let catalog = finalSchemaCatalog(manifest, versions);
@@ -46,7 +46,7 @@ export function organizationAccessCatalog(versions) {
   const ledger = ledgerDigest(versions);
   if (ledger === outreachHoursHoldLedger || ledger === adminQueuesLedger) {
     const predecessor =
-      ledger === adminQueuesLedger ? versions.slice(0, -2) : versions;
+      ledger === adminQueuesLedger ? versions.slice(0, -3) : versions;
     if (ledgerDigest(predecessor) !== outreachHoursHoldLedger)
       throw new Error(
         "The admin queue predecessor differs from the reviewed 744 ledger.",
@@ -67,17 +67,28 @@ export function organizationAccessCatalog(versions) {
       );
     const manifest = JSON.parse(bytes);
     if (ledger === adminQueuesLedger) {
-      // 745 and 746 only add objects. Pin the complete captured manifest
-      // without copying the 1,514 unchanged entries into another file.
+      // Billing and admin add service-only objects. Migration 747 also
+      // replaces the legacy claim entry point with a compatibility wrapper.
+      // Verify the full result against a separately captured clean replay.
       manifest.ledger = ledger;
-      const additions = JSON.parse(
+      const changes = JSON.parse(
         readFileSync(
-          new URL("./final-schema-746-additions.json", import.meta.url),
+          new URL("./final-schema-747-changes.json", import.meta.url),
           "utf8",
         ),
       );
-      manifest.objects.push(...additions);
-      manifest.objects.sort((a, b) =>
+      const byIdentity = new Map(
+        manifest.objects.map((object) => [object.identity, object]),
+      );
+      for (const object of changes) {
+        if (
+          byIdentity.has(object.identity) !==
+          (object.identity === classifierIdentity)
+        )
+          throw new Error("Unexpected replacement in the 747 catalog.");
+        byIdentity.set(object.identity, object);
+      }
+      manifest.objects = [...byIdentity.values()].sort((a, b) =>
         a.identity < b.identity ? -1 : a.identity > b.identity ? 1 : 0,
       );
       const digest = createHash("sha256")
@@ -85,7 +96,7 @@ export function organizationAccessCatalog(versions) {
         .digest("hex");
       if (digest !== adminQueuesManifestSha256)
         throw new Error(
-          "The complete 746 catalog differs from the reviewed manifest.",
+          "The complete 747 catalog differs from the reviewed manifest.",
         );
     }
     return reviewedCatalog(manifest, versions);

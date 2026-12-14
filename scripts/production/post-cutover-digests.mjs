@@ -9,4 +9,6 @@ export const postCutoverDigests = {
     "e185886b00332b34e0273cd5c3ad93fa82ebf153f99dbfbd7c451d3083a5c148",
   "20261214100035_admin_queue_snapshot.sql":
     "44bcf6efc58f536a2a377855c81d42585b4dbc9fa9544b9293b95d89217c4289",
+  "20261214102151_protect_hours_and_trusted_member_transitions.sql":
+    "eacf5658088627a9a4175dd438ef0be6425f37795a565f9a3382b8a6bebe7547",
 };

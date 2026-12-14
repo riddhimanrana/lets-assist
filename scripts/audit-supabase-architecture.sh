@@ -988,6 +988,7 @@ reviewed_service_rpc_drift="$(
         ('public.confirm_anonymous_signup_with_capacity_checked(uuid,uuid[],uuid[],uuid[])', true, 'v'),
         ('public.find_personal_calendar_receipt_event(uuid,text,uuid)', false, 's'),
         ('public.claim_due_hours_publications(timestamp with time zone,integer)', true, 'v'),
+        ('public.claim_due_hours_publications_v2(timestamp with time zone,integer)', true, 'v'),
         ('public.publish_claimed_volunteer_hours_automatic(uuid,uuid,text,jsonb,text)', true, 'v'),
         ('public.publish_volunteer_hours_transactional_automatic(uuid,uuid,text,jsonb,text)', true, 'v'),
         ('public.recover_supplemental_verified_certificates(uuid,text,uuid[],uuid)', true, 'v'),
@@ -1008,6 +1009,7 @@ reviewed_service_rpc_drift="$(
         ('public.get_admin_queue_snapshot(uuid)', true, 's'),
         ('public.get_admin_moderation_page(uuid,text,text,integer)', true, 's'),
         ('public.decide_trusted_application(uuid,uuid,boolean,boolean)', true, 'v'),
+        ('public.grant_trusted_membership(uuid,uuid)', true, 'v'),
         ('public.get_project_schedule_health(uuid,integer)', true, 's'),
         ('public.archive_anonymous_signups_for_cleanup(uuid[])', true, 'v'),
         ('public.delete_old_anonymous_signups()', false, 'v')

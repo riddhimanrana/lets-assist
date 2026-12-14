@@ -71,16 +71,16 @@ export function ModerationQueue<Filter extends string>({
 
       {isLoading ? (
         <div className="grid gap-3" aria-busy="true" aria-label="Loading queue">
-          <Skeleton className="h-9 w-full max-w-sm" />
+          <Skeleton className="motion-reduce:animate-none h-9 w-full max-w-sm" />
           <div className="divide-y rounded-lg border">
             {[0, 1, 2, 3].map((row) => (
               <div key={row} className="flex items-center gap-4 p-4">
                 <div className="grid flex-1 gap-2">
-                  <Skeleton className="h-4 w-1/2" />
-                  <Skeleton className="h-3 w-1/3" />
+                  <Skeleton className="motion-reduce:animate-none h-4 w-1/2" />
+                  <Skeleton className="motion-reduce:animate-none h-3 w-1/3" />
                 </div>
-                <Skeleton className="h-5 w-16" />
-                <Skeleton className="h-9 w-24" />
+                <Skeleton className="motion-reduce:animate-none h-5 w-16" />
+                <Skeleton className="motion-reduce:animate-none h-9 w-24" />
               </div>
             ))}
           </div>
@@ -111,25 +111,39 @@ export function ModerationQueue<Filter extends string>({
       ) : (
         children
       )}
-      {!isLoading && (hasMore || page > 0) && (
+      {(isLoading || hasMore || page > 0) && (
         <nav
           aria-label={title + " pages"}
           className="flex flex-wrap items-center justify-between gap-2"
         >
           <Button
             variant="outline"
-            disabled={page === 0}
-            onClick={() => onPageChange(page - 1)}
+            aria-disabled={isLoading || page === 0}
+            className="aria-disabled:opacity-50"
+            onClick={() => {
+              if (!isLoading && page > 0) onPageChange(page - 1);
+            }}
           >
             Previous
           </Button>
-          <span aria-live="polite" className="text-sm tabular-nums">
-            Page {page + 1}
+          <span
+            aria-live="polite"
+            aria-atomic="true"
+            className="text-sm tabular-nums"
+          >
+            {isLoading
+              ? "Loading…"
+              : error
+                ? "Unavailable"
+                : "Page " + (page + 1)}
           </span>
           <Button
             variant="outline"
-            disabled={!hasMore}
-            onClick={() => onPageChange(page + 1)}
+            aria-disabled={isLoading || !hasMore}
+            className="aria-disabled:opacity-50"
+            onClick={() => {
+              if (!isLoading && hasMore) onPageChange(page + 1);
+            }}
           >
             Next
           </Button>

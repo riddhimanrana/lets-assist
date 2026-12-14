@@ -32,16 +32,19 @@ test("admin overview links to the intended queues on small and large screens", a
   });
   const id = randomUUID();
   const fixture = "Synthetic review " + id.slice(0, 8);
-  const { error } = await client.from("content_reports").insert({
-    id,
+  // A full page plus one record proves both keyboard transitions. The
+  // critical report remains the first visible item on the overview.
+  const fixtures = Array.from({ length: 51 }, (_, index) => ({
+    id: index === 0 ? id : randomUUID(),
     content_type: "project",
     content_id: IDS.publicProject,
-    reason: fixture,
-    priority: "critical",
+    reason: index === 0 ? fixture : "Synthetic pagination " + index,
+    priority: index === 0 ? "critical" : "low",
     description: "Fictional queue description",
     status: "under_review",
-    created_at: "2020-01-01T00:00:00Z",
-  });
+    created_at: new Date(Date.UTC(2020, 0, 1, 0, 0, index)).toISOString(),
+  }));
+  const { error } = await client.from("content_reports").insert(fixtures);
   expect(error).toBeNull();
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -61,6 +64,26 @@ test("admin overview links to the intended queues on small and large screens", a
     ).toHaveAttribute("aria-selected", "true");
     await expect(page.getByText(fixture, { exact: true })).toBeVisible();
     await expectBounded(page);
+    const pager = page.getByRole("navigation", { name: "User reports pages" });
+    const next = pager.getByRole("button", { name: "Next", exact: true });
+    const previous = pager.getByRole("button", {
+      name: "Previous",
+      exact: true,
+    });
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await expect(pager.getByText("Page 2", { exact: true })).toBeVisible();
+    await expect(next).toBeFocused();
+    await expect(next).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByText(fixture, { exact: true })).toHaveCount(0);
+    await expectBounded(page);
+    await page.keyboard.press("Shift+Tab");
+    await expect(previous).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(pager.getByText("Page 1", { exact: true })).toBeVisible();
+    await expect(previous).toBeFocused();
+    await expect(previous).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByText(fixture, { exact: true })).toBeVisible();
     await page.getByRole("tab", { name: "Escalated", exact: true }).click();
     await expect(
       page.getByRole("tab", { name: "Escalated", exact: true }),
@@ -82,7 +105,13 @@ test("admin overview links to the intended queues on small and large screens", a
     await expectBounded(page);
     expectNoBrowserFailures(failures);
   } finally {
-    const cleanup = await client.from("content_reports").delete().eq("id", id);
+    const cleanup = await client
+      .from("content_reports")
+      .delete()
+      .in(
+        "id",
+        fixtures.map((row) => row.id),
+      );
     expect(cleanup.error).toBeNull();
   }
 });

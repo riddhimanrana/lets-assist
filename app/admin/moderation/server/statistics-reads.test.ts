@@ -71,7 +71,7 @@ mock.module("@/lib/supabase/admin", () => ({
 
 const { getContentReportsStats, getContentReports } = await import("./reports");
 const { getModerationStats, getFlaggedContent } = await import("./queues");
-const { updateTrustedMemberStatus } =
+const { updateTrustedMemberStatus, addTrustedMember } =
   await import("../../server/trusted-members");
 const methods = [getContentReportsStats, getModerationStats];
 
@@ -280,6 +280,7 @@ describe("bounded moderation queue actions", () => {
       expectReadError(await getContentReports("pending"));
       expectReadError(await getFlaggedContent("pending"));
       expectReadError(await updateTrustedMemberStatus(member, true));
+      expectReadError(await addTrustedMember(member, "", ""));
     }
     expect(reads).toEqual([]);
   });
@@ -345,6 +346,24 @@ describe("bounded moderation queue actions", () => {
 });
 
 describe("trusted application decisions", () => {
+  test("a manual grant ignores supplied identity and accepts only a confirmed insert", async () => {
+    response.data = "added";
+    expect(await addTrustedMember(member, "spoof@local.test", "Spoof")).toEqual(
+      { success: true },
+    );
+    expect(reads).toEqual([
+      {
+        name: "grant_trusted_membership",
+        args: { p_actor_id: "fictional-actor", p_user_id: member },
+      },
+    ]);
+    response.data = "exists";
+    expectReadError(await addTrustedMember(member, "", ""));
+    rejects = true;
+    expectReadError(await addTrustedMember(member, "", ""));
+    expectReadError(await addTrustedMember("invalid", "", ""));
+    expect(reads).toHaveLength(3);
+  });
   test("only a confirmed decision succeeds and the current expectation travels with it", async () => {
     response.data = "updated";
     expect(await updateTrustedMemberStatus(member, false, true)).toEqual({
@@ -375,6 +394,7 @@ describe("trusted application decisions", () => {
     ]) {
       response = reply;
       expectReadError(await updateTrustedMemberStatus(member, true));
+      expectReadError(await addTrustedMember(member, "", ""));
     }
     rejects = true;
     expectReadError(await updateTrustedMemberStatus(member, true));

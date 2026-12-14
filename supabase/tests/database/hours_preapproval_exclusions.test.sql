@@ -6,7 +6,7 @@ CREATE FUNCTION pg_temp.hours_id(n integer) RETURNS uuid LANGUAGE sql IMMUTABLE 
   SELECT ('a7420000-0000-4000-8000-' || lpad(n::text,12,'0'))::uuid;
 $$;
 CREATE FUNCTION pg_temp.claim_hours() RETURNS jsonb LANGUAGE sql AS $$
-  SELECT public.claim_due_hours_publications('2020-01-02T00:00:00Z',10);
+  SELECT public.claim_due_hours_publications_v2('2020-01-02T00:00:00Z',10);
 $$;
 -- Compare to a baseline so other synthetic fixtures cannot supply the proof.
 DO $$

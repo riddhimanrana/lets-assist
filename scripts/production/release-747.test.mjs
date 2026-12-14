@@ -11,25 +11,26 @@ import {
 import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import { classifierReceipt } from "./hours-classifier-catalog.mjs";
 import { migrationDigests } from "./migration-digests.mjs";
-import { release746Head, release746Receipt } from "./release-746.mjs";
+import { release747Head, release747Receipt } from "./release-747.mjs";
 
-const fixture = historicalReleaseTestFixture(release746Head);
+const fixture = historicalReleaseTestFixture(release747Head);
 after(fixture.dispose);
 const config = {
   cwd: fixture.cwd,
   projectRef: productionRef,
-  token: "synthetic-746",
+  token: "synthetic-747",
 };
 const { versions, prefix, query } = prepareMigration(config.cwd);
 
-test("the 742 predecessor and 746 catalog wrap exactly one reviewed transaction", () => {
-  assert.equal(versions.length, 746);
+test("the 742 predecessor and 747 catalog wrap exactly one reviewed transaction", () => {
+  assert.equal(versions.length, 747);
   assert.equal(prefix.length, 742);
-  assert.deepEqual(versions.slice(-4), [
+  assert.deepEqual(versions.slice(-5), [
     "20261209195215",
     "20261213223000",
     "20261214095124",
     "20261214100035",
+    "20261214102151",
   ]);
   assert.match(query, /^BEGIN;/u);
   assert.match(query, /COMMIT;$/u);
@@ -37,7 +38,7 @@ test("the 742 predecessor and 746 catalog wrap exactly one reviewed transaction"
     query.match(
       /INSERT INTO supabase_migrations.schema_migrations\(version,name,statements\)/gu,
     )?.length,
-    4,
+    5,
   );
   assert.ok(query.includes("pg_advisory_xact_lock_shared(592043, 1)"));
   const before = query.indexOf(
@@ -48,13 +49,13 @@ test("the 742 predecessor and 746 catalog wrap exactly one reviewed transaction"
   );
   assert.ok(before > 0 && after > before);
   const writes = versions
-    .slice(-4)
+    .slice(-5)
     .map((version) => query.indexOf(`VALUES ('${version}','`));
   assert.ok(
     writes.every((pos, i) => pos > (writes[i - 1] ?? before) && pos < after),
   );
   assert.ok(query.indexOf(classifierReceipt) < writes[0]);
-  assert.ok(query.includes(release746Receipt));
+  assert.ok(query.includes(release747Receipt));
   assert.equal(
     prepareMigration(config.cwd, readFileSync, versions).query.includes(
       "INSERT INTO supabase_migrations.schema_migrations",
@@ -64,7 +65,7 @@ test("the 742 predecessor and 746 catalog wrap exactly one reviewed transaction"
 });
 
 test("an unapproved prefix, noncanonical source, or changed byte is rejected", () => {
-  for (const length of [741, 743, 744, 745])
+  for (const length of [741, 743, 744, 745, 746])
     assert.throws(() =>
       prepareMigration(config.cwd, readFileSync, versions.slice(0, length)),
     );
@@ -74,7 +75,7 @@ test("an unapproved prefix, noncanonical source, or changed byte is rejected", (
   assert.throws(() =>
     prepareMigration(config.cwd, readFileSync, [...versions, "20991231235959"]),
   );
-  for (const version of [versions[0], versions[741], ...versions.slice(-4)]) {
+  for (const version of [versions[0], versions[741], ...versions.slice(-5)]) {
     assert.throws(
       () =>
         prepareMigration(config.cwd, (name, ...args) =>
@@ -116,14 +117,20 @@ function provider({
       reads.push(sql);
       if (sql.startsWith("SELECT version::text"))
         result = ledger.map((version) => ({ version }));
-      else if (sql.includes("csf_target_schema_verified"))
+      else if (sql.includes("DO $release_747_check$")) {
+        assert.ok(sql.startsWith("BEGIN READ ONLY;"));
+        assert.ok(sql.includes("SET LOCAL search_path = public, extensions;"));
+        assert.ok(sql.includes(classifierReceipt));
+        assert.ok(!sql.includes("INSERT INTO supabase_migrations"));
+        result = [{ valid: bad !== "742" }];
+      } else if (sql.includes("csf_target_schema_verified"))
         result = [{ csf_target_schema_verified: bad === "catalog" ? 0 : 1 }];
       else
         result = [
           {
             valid:
               !(worker && sql.includes("csf_release_worker_controls")) &&
-              !(bad === "746" && sql.includes(release746Receipt)) &&
+              !(bad === "747" && sql.includes(release747Receipt)) &&
               !(bad === "742" && sql.includes(classifierReceipt)),
           },
         ];
@@ -145,8 +152,12 @@ for (const lost of [false, true]) {
     async () => {
       const db = provider({ lost });
       const receipt = await applyForwardMigrations(config, db.fetcher);
-      assert.deepEqual(receipt.applied, versions.slice(-4));
+      assert.deepEqual(receipt.applied, versions.slice(-5));
       assert.equal(receipt.responseLost, lost);
+      assert.equal(
+        db.reads.filter((sql) => sql.includes("DO $release_747_check$")).length,
+        1,
+      );
       assert.equal(db.writes(), 1);
       assert.ok(
         db.reads.some(
@@ -155,7 +166,7 @@ for (const lost of [false, true]) {
             sql.includes("organization_billing_estimate"),
         ),
       );
-      assert.ok(db.reads.some((sql) => sql.includes(release746Receipt)));
+      assert.ok(db.reads.some((sql) => sql.includes(release747Receipt)));
       assert.deepEqual(
         (await applyForwardMigrations(config, db.fetcher)).applied,
         [],
@@ -170,6 +181,8 @@ test("enabled workers and unsupported starting ledgers never write", async () =>
     { initial: versions.slice(0, 741) },
     { initial: versions.slice(0, 743) },
     { initial: versions.slice(0, 745) },
+    { initial: versions.slice(0, 746) },
+    { bad: "742" },
   ]) {
     const db = provider(options);
     await assert.rejects(applyForwardMigrations(config, db.fetcher));
@@ -184,7 +197,7 @@ test("a lost write with no commit requires reconciliation and is never resent", 
   );
   assert.equal(db.writes(), 1);
 });
-for (const bad of ["catalog", "742", "746"]) {
+for (const bad of ["catalog", "742", "747"]) {
   test(
     "the app gate rejects a mismatched " + bad + " verification after rollout",
     async () => {
