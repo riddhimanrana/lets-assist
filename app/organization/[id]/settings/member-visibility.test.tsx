@@ -40,4 +40,20 @@ test("the actual member-visibility switch has a name and associated explanation"
     "Allow visitors to see the list of organization members",
   );
   expect(html).toContain('aria-checked="false"');
+  expect(html).not.toContain("View organization billing");
+});
+
+test("General settings link to the organization's billing page outside the profile form", () => {
+  const html = renderToStaticMarkup(
+    <EditOrganizationForm
+      organization={organization}
+      userId="fictional-owner"
+      section="general"
+    />,
+  );
+  const billingLink = html.indexOf(
+    'href="/organization/fictional-organization/billing"',
+  );
+  expect(html).toContain("View organization billing");
+  expect(billingLink).toBeGreaterThan(html.indexOf("</form>"));
 });
