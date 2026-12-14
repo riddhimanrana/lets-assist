@@ -69,6 +69,8 @@ async function runAuthenticatedRequest(options: {
     expires_at: options.expired ? now - 60 : now + 3600,
     user,
   };
+  const realNow = Date.now;
+  let refreshCalls = 0;
   let userCalls = 0;
   let logoutCalls = 0;
   let authorized = false;
@@ -88,6 +90,10 @@ async function runAuthenticatedRequest(options: {
         });
       }
       if (url.includes("/token?") && options.refreshStatus) {
+        refreshCalls++;
+        // Let the SDK retry the first 503, then simulate a slow provider
+        // consuming the rest of its refresh window without waiting 25 seconds.
+        if (refreshCalls === 2) Date.now = () => realNow() + 30_000;
         return Response.json(
           {
             code: "unexpected_failure",
@@ -140,8 +146,9 @@ async function runAuthenticatedRequest(options: {
         return null;
       },
     });
-    return { response, userCalls, logoutCalls, authorized };
+    return { response, refreshCalls, userCalls, logoutCalls, authorized };
   } finally {
+    Date.now = realNow;
     globalThis.fetch = previousFetch;
     if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     else process.env.NEXT_PUBLIC_SUPABASE_URL = previousUrl;
@@ -302,12 +309,13 @@ test("banned, deleted, and mismatched fresh users cannot use the old claims", as
 
 test(
   "an expired access token and retryable refresh outage do not become a login redirect",
-  { timeout: 40_000 },
+  { timeout: 5_000 },
   async () => {
     const result = await runAuthenticatedRequest({
       expired: true,
       refreshStatus: 503,
     });
+    assert.equal(result.refreshCalls, 2);
     assert.equal(result.response.status, 503);
     assert.equal(result.response.headers.get("location"), null);
     assert.equal(result.response.headers.get("Retry-After"), "5");
