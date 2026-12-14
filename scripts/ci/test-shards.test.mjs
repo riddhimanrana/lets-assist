@@ -311,15 +311,32 @@ describe("the test orchestrator's shards", () => {
       join(repositoryRoot, "node_modules"),
       join(directory, "node_modules"),
     );
+    writeFileSync(join(directory, ".env.test"), "RESEND_API_KEY=fixture-key\n");
     writeFileSync(
       join(directory, "lib/plugins/only.test.ts"),
-      'import { expect, test } from "bun:test";\ntest("runs", () => expect(1).toBe(1));\n',
+      [
+        'import { expect, test } from "bun:test";',
+        'test("runs with a clean environment", () => {',
+        "  expect(process.env.GOOGLE_CLIENT_ID).toBeUndefined();",
+        "  expect(process.env.VERCEL_ENV).toBeUndefined();",
+        "  expect(process.env.RESEND_API_KEY).toBeUndefined();",
+        "  expect(process.env.PATH).toBeTruthy();",
+        "});",
+      ].join("\n"),
     );
     const run = (shard) =>
       spawnSync(
         "node",
         ["scripts/run-tests.mjs", "--plugins-only", `--shard=${shard}`],
-        { cwd: directory, encoding: "utf8" },
+        {
+          cwd: directory,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            GOOGLE_CLIENT_ID: "fixture-id",
+            VERCEL_ENV: "development",
+          },
+        },
       );
 
     const ran = run("1/2");

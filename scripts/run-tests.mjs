@@ -183,11 +183,41 @@ function partitionTests(files) {
   return { ordinary, isolated };
 }
 
-function run(name, command, args) {
+// Bun can load .env.local before the package script even starts. Forward
+// only the tools and OS settings needed by tests, including their subprocesses.
+// Application configuration belongs to fixtures, including on a CI runner.
+const unitEnvironment = Object.fromEntries(
+  [
+    "PATH",
+    "HOME",
+    "USER",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "LANG",
+    "LC_ALL",
+    "TZ",
+    "SYSTEMROOT",
+    "USERPROFILE",
+    "COMSPEC",
+    "PATHEXT",
+    "CI",
+    "GITHUB_ACTIONS",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "TERM",
+    "BUN_INSTALL",
+    "BUN_INSTALL_CACHE_DIR",
+  ].flatMap((key) =>
+    process.env[key] === undefined ? [] : [[key, process.env[key]]],
+  ),
+);
+
+function runBunTests(name, args) {
   console.log(`\n[test] ${name}`);
-  const result = spawnSync(command, args, {
+  const result = spawnSync("bun", ["--no-env-file", ...args], {
     cwd: process.cwd(),
-    env: process.env,
+    env: unitEnvironment,
     stdio: "inherit",
   });
   if (result.error) throw result.error;
@@ -203,10 +233,10 @@ function runGroup(group) {
   );
 
   if (ordinaryFiles.length > 0) {
-    run(group.name, "bun", [...commonArgs, ...ordinaryFiles]);
+    runBunTests(group.name, [...commonArgs, ...ordinaryFiles]);
   }
   for (const file of isolatedFiles) {
-    run(`${group.name} mock-isolated root test: ${file}`, "bun", [
+    runBunTests(`${group.name} mock-isolated root test: ${file}`, [
       ...commonArgs,
       file,
     ]);
@@ -273,7 +303,7 @@ if (runsRoot) {
   const { ordinary: shardOrdinaryRootFiles, isolated: isolatedMockFiles } =
     partitionTests(remainingRootFiles);
   if (shardOrdinaryRootFiles.length > 0) {
-    run("remaining root unit tests", "bun", [
+    runBunTests("remaining root unit tests", [
       "test",
       ...preload,
       ...shardOrdinaryRootFiles,
@@ -281,7 +311,7 @@ if (runsRoot) {
   }
 
   for (const file of isolatedMockFiles) {
-    run(`mock-isolated root test: ${file}`, "bun", ["test", ...preload, file]);
+    runBunTests(`mock-isolated root test: ${file}`, ["test", ...preload, file]);
   }
 }
 
@@ -291,7 +321,7 @@ if (runsPlugins) {
     isolated: isolatedPluginMockFiles,
   } = partitionTests(discoveredPluginFiles);
   if (shardOrdinaryPluginFiles.length > 0) {
-    run("ordinary plugin unit and security", "bun", [
+    runBunTests("ordinary plugin unit and security", [
       "test",
       ...preload,
       ...shardOrdinaryPluginFiles,
@@ -299,7 +329,7 @@ if (runsPlugins) {
   }
 
   for (const file of isolatedPluginMockFiles) {
-    run(`mock-isolated plugin test: ${file}`, "bun", [
+    runBunTests(`mock-isolated plugin test: ${file}`, [
       "test",
       ...preload,
       file,
