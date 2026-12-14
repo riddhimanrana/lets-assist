@@ -434,6 +434,13 @@ describe("db-replay-validation CI job contract", () => {
     expect(upload).toBeGreaterThan(capture);
     expect(acceptance).toBeGreaterThan(upload);
     const metadata = database.slice(capture, acceptance);
+    expect(metadata.match(/if: matrix\.shard == 1/g)).toHaveLength(2);
+    expect(database.slice(acceptance)).toContain(
+      "Run security advisors on the same isolated stack\n        if: matrix.shard == 1",
+    );
+    expect(database.slice(acceptance)).toStartWith(
+      "- name: Verify the release catalog before loading fixtures\n        run:",
+    );
     expect(metadata).toContain("umask 077");
     expect(metadata).toContain(
       "node scripts/production/capture-isolated-release-inventory.mjs > .artifacts/release-schema/unreviewed-schema.json",

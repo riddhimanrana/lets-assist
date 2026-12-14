@@ -233,7 +233,7 @@ case, so a proven-clean failure never leaves a stale claim behind.
 
 Before merging Supabase schema changes:
 
-1. Export fresh `CSF_LOCAL_TEST_PASSWORD` and `DV_LOCAL_TEST_PASSWORD` values
+1. Export a fresh run-scoped `CSF_LOCAL_TEST_PASSWORD`.
 2. Run `bun run db:test:redesign`
 
 That single command is the gate. It starts one generated isolated stack — it
@@ -241,7 +241,7 @@ never touches the shared local stack, never resets a database, and never issues 
 linked or remote command — and then runs the advisors, the architecture,
 plugin-isolation, and plugin-data-access audits, the plugin registry and runtime
 contract gates, the strict submodule check, typecheck, lint, the plugin
-login/API isolation browser smoke, and the eleven-route cron auth/shape smoke on
+login/API isolation browser smoke, and the twelve-route cron auth/shape smoke on
 that one stack.
 
 Do not run `bun run supabase` as the schema gate's bootstrap: it is the shared

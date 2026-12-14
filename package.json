@@ -71,6 +71,8 @@
     "plugin:audit:data-access": "bash scripts/audit-plugin-data-access.sh",
     "audit:inventory": "node scripts/generate-audit-surface-inventory.mjs",
     "agent:check": "node scripts/audit-agent-tooling.mjs",
+    "branches:check": "node scripts/ci/branch-hygiene.mjs",
+    "branches:prune": "node scripts/ci/branch-hygiene.mjs --apply",
     "source:check:organization": "node scripts/check-source-organization.mjs && cd lib/plugins/private && node ../../../scripts/check-source-organization.mjs",
     "quality:static": "bun run format:check && bun run lint && bun run typecheck && bun run security:audit",
     "format": "prettier --write . --cache --cache-location .artifacts/prettier/.cache",
@@ -90,6 +92,7 @@
     "email:dev": "email dev",
     "test:affected": "node scripts/ci/run-affected-unit-tests.mjs",
     "ci:preflight": "bun scripts/ci/preflight.mjs",
+    "check": "bun scripts/ci/preflight.mjs",
     "ci:pins": "node scripts/ci/update-generated-pins.mjs",
     "local:env:health": "node scripts/local-dev/dv-local-env.mjs --health"
   },

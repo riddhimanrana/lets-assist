@@ -55,6 +55,39 @@ describe("pull request unit coverage", () => {
     });
     expect(spawned).toBe(true);
   });
+  test("local preflight covers staged, edited and new paths even with a docs-only HEAD", () => {
+    const base = "a".repeat(40);
+    const queries = [];
+    const logs = [];
+    runAffectedUnitTests(base, {
+      includeWorkingTree: true,
+      exec(command, args) {
+        expect(command).toBe("git");
+        queries.push(args);
+        return [
+          "docs/release.md\0",
+          "services/example.ts\0",
+          "services/example.ts\0app/page.tsx\0",
+          "scripts/csf/new\nfixture.test.ts\0",
+        ][queries.length - 1];
+      },
+      spawn(command, args) {
+        expect(args).toEqual(["scripts/run-tests.mjs"]);
+        return { status: 0 };
+      },
+      log(line) {
+        logs.push(line);
+      },
+    });
+    const diff = ["diff", "--name-only", "--no-renames", "-z"];
+    expect(queries).toEqual([
+      [...diff, base, "HEAD", "--"],
+      [...diff, "--cached", "HEAD", "--"],
+      [...diff, "--"],
+      ["ls-files", "--others", "--exclude-standard", "-z", "--"],
+    ]);
+    expect(logs[0]).toContain("4 changed paths");
+  });
   test("tooling and lockfiles retain root and host coverage, and private changes also exercise the club", () => {
     for (const file of [
       "scripts/example.mjs",
