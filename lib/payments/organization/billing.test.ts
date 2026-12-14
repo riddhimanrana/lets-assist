@@ -139,6 +139,27 @@ test("retry after a lost receipt write sends identical checkout parameters and i
   expect(retrieve).toHaveBeenCalledWith(session.id);
   expect(create).toHaveBeenCalledTimes(2);
 });
+test("a retry can only return the exact unexpired session bound to its reservation", async () => {
+  const create = mock(async () => session);
+  const retrieve = mock(async () => session);
+  const record = mock(async () => {});
+  for (const changed of [
+    { ...checkout, sessionId: "cs_test_different" },
+    { ...checkout, sessionId: session.id, expiresAt: now / 1000 },
+  ]) {
+    await expect(
+      openTestCheckout(
+        { ...estimate, checkout: changed },
+        { create, retrieve },
+        record,
+        now,
+      ),
+    ).rejects.toThrow();
+  }
+  expect(retrieve).toHaveBeenCalledTimes(1);
+  expect(create).not.toHaveBeenCalled();
+  expect(record).not.toHaveBeenCalled();
+});
 test("stale or finished attempts and live or mismatched provider objects cannot hand out a URL", async () => {
   const record = mock(async () => {});
   const create = mock(async () => session);

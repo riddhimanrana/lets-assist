@@ -36,7 +36,10 @@ export async function openTestCheckout(
   const returnUrl = checkout.origin + "/organization/" + orgId + "/billing";
   // Stripe requires a new session's expiry to be at least 30 minutes away.
   // Never recreate an ambiguous operation after its idempotency window.
-  if (!checkout.sessionId && checkout.expiresAt < now / 1000 + 31 * 60)
+  if (
+    checkout.expiresAt <= now / 1000 ||
+    (!checkout.sessionId && checkout.expiresAt < now / 1000 + 31 * 60)
+  )
     throw new Error("Checkout awaiting reconciliation");
   const session = checkout.sessionId
     ? await sessions.retrieve(checkout.sessionId)
@@ -70,6 +73,7 @@ export async function openTestCheckout(
   if (
     session.livemode !== false ||
     !session.id.startsWith("cs_test_") ||
+    (checkout.sessionId !== null && session.id !== checkout.sessionId) ||
     session.mode !== "payment" ||
     session.status !== "open" ||
     session.currency !== "usd" ||
