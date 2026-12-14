@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { readOrganizationProjects } from "./organization-project-read";
-const records = [
+const records: Row[] = [
   {
     id: "public",
+    status: "completed",
     organization_id: "one",
     visibility: "public",
     workflow_status: "published",
@@ -133,7 +134,7 @@ function client(input: Row[] = records) {
     typeof readOrganizationProjects
   >[0];
 }
-test("public organization discovery excludes unlisted, drafts and other organizations", async () => {
+test("public organization discovery includes completed public projects and excludes unlisted, drafts and other organizations", async () => {
   expect(
     (await readOrganizationProjects(client(), "one", null)).data?.map(
       (p) => p.id,
