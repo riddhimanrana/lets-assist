@@ -350,6 +350,9 @@ A scheduled invocation still needs authorization and the relevant worker
 settings in [environments](environments.md). In particular, keep
 `ORGANIZATION_OUTREACH_WORKER_ENABLED`, `PAPER_SIGNUP_NOTIFICATION_WORKER_ENABLED`
 and `AI_MODERATION_WORKER_ENABLED` disabled until their separate rollout.
+Read `organizationOutreach`, `paperSignupNotifications` and `aiModeration`
+in the `workers` details of `/api/status?deep=0` without invoking a cron route.
+These booleans describe configuration only. Check run receipts independently.
 Check queue and delivery states as described in [account exports](account-exports.md)
 before promotion. Do not replay legacy or uncertain sends. Waiver cleanup,
 anonymous cleanup and paper-scan cleanup remain outside the automatic schedule.
