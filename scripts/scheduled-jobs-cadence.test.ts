@@ -22,6 +22,11 @@ const PRODUCTION_SCHEDULES = [
   { path: "/api/cron/organization-calendar-sync", schedule: "12 * * * *" },
   { path: "/api/cron/organization-sheet-sync", schedule: "27 * * * *" },
   { path: "/api/cron/auto-publish-hours", schedule: "42 * * * *" },
+  {
+    path: "/api/cron/paper-signup-notifications",
+    schedule: "3,13,23,33,43,53 * * * *",
+  },
+  { path: "/api/cron/ai-moderation", schedule: "5 4 * * *" },
 ] as const;
 // Scheduled by Vercel Cron, with an approval-gated manual workflow kept as the
 // fallback.
@@ -29,13 +34,10 @@ const SCHEDULED_WITH_MANUAL_FALLBACK = [
   "organization-calendar-sync",
   "organization-sheet-sync",
   "auto-publish-hours",
-] as const;
-const MANUAL_ONLY = [
   "paper-signup-notifications",
-  "project-cancellations",
-  "waiver-cleanup",
   "ai-moderation",
 ] as const;
+const MANUAL_ONLY = ["project-cancellations", "waiver-cleanup"] as const;
 
 // Hard-deleting jobs held until the retention guard lands (SCHED-CLEANUP-HOLD).
 const HELD = ["anonymous-cleanup", "paper-scan-cleanup"] as const;

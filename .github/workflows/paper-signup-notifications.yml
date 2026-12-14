@@ -1,8 +1,9 @@
 name: Paper Signup Notifications
 
 on:
-  # Vercel Cron owns the schedule (vercel.json). This approval-gated
-  # dispatch is the manual fallback.
+  # Vercel Cron owns the schedule (vercel.json), so scheduled runs never wait
+  # on the production environment review. This approval-gated dispatch is
+  # the manual fallback.
   workflow_dispatch:
 
 permissions:

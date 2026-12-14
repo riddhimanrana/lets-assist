@@ -129,7 +129,7 @@ describe("production review consistency boundaries", () => {
     );
   });
 
-  test("paper signup outbox retains its manual fallback", async () => {
+  test("paper signup outbox runs on Vercel Cron with a manual fallback", async () => {
     const workflow = await read(
       "../../../../.github/workflows/paper-signup-notifications.yml",
     );
@@ -145,7 +145,12 @@ describe("production review consistency boundaries", () => {
       vercel.crons.filter(
         (cron) => cron.path === "/api/cron/paper-signup-notifications",
       ),
-    ).toEqual([]);
+    ).toEqual([
+      {
+        path: "/api/cron/paper-signup-notifications",
+        schedule: "3,13,23,33,43,53 * * * *",
+      },
+    ]);
     expect(workflow).toContain("workflow_dispatch:");
     expect(workflow).not.toMatch(/^\s+schedule:/m);
     expect(workflow).toContain(
