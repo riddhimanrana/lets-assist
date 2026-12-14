@@ -1,0 +1,42 @@
+[
+  {
+    "identity": "function:app_private.admin_report_status(p_status text)",
+    "digest": "806e079b2f8235a89870abdf3f6c2312"
+  },
+  {
+    "identity": "function:app_private.require_queue_admin(p_actor_id uuid)",
+    "digest": "34e96c82fef6351df3c6bf9b8a184e12"
+  },
+  {
+    "identity": "function:public.decide_trusted_application(p_actor_id uuid, p_user_id uuid, p_expected boolean, p_status boolean)",
+    "digest": "648636a7b36ba3ecb4a3384454be6b97"
+  },
+  {
+    "identity": "function:public.get_admin_moderation_page(p_actor_id uuid, p_queue text, p_status text, p_page integer)",
+    "digest": "2843c012bbea76fa62deacc59af74670"
+  },
+  {
+    "identity": "function:public.get_admin_queue_snapshot(p_actor_id uuid)",
+    "digest": "5836d028fee1b3314fc42035816b0e40"
+  },
+  {
+    "identity": "function:public.organization_billing_estimate(p_actor uuid, p_identifier text, p_reviewed_quote text, p_return_origin text)",
+    "digest": "ce42f5638c0e2a36f0baad0d50035138"
+  },
+  {
+    "identity": "function:public.record_organization_test_session(p_checkout uuid, p_org uuid, p_session text, p_cents bigint, p_event text, p_outcome text)",
+    "digest": "23c2359b2d57a3c2a04425cbcab2994a"
+  },
+  {
+    "identity": "relation:private.organization_plugin_monthly_prices",
+    "digest": "90373cfba96154db11aca79098f53894"
+  },
+  {
+    "identity": "relation:private.organization_test_checkout_events",
+    "digest": "e53049c1c3f44c2503d823b23b1e440c"
+  },
+  {
+    "identity": "relation:private.organization_test_checkouts",
+    "digest": "e5d05255e486699e28611f16b0b96020"
+  }
+]

@@ -25,6 +25,11 @@ export const outreachHoursHoldLedger =
 const outreachHoursHoldManifestSha256 =
   "abc632a011c524eeebb7640bf87f6dc82062af53286dfed25dca64c74aea11b6";
 
+export const adminQueuesLedger =
+  "976f825ebbfd595b97600c3701762c08e1232e03833eae2f7ef56121992d3e08";
+const adminQueuesManifestSha256 =
+  "1a59e7a608f9911e44dcdda853f9fd2bc94d66a4f1da23e2396bd6a08a4e21c5";
+
 function reviewedCatalog(manifest, versions) {
   let catalog = finalSchemaCatalog(manifest, versions);
   catalog = csfSubmissionDeletionCatalog(catalog);
@@ -39,8 +44,14 @@ function reviewedCatalog(manifest, versions) {
 
 export function organizationAccessCatalog(versions) {
   const ledger = ledgerDigest(versions);
-  if (ledger === outreachHoursHoldLedger) {
-    if (ledgerDigest(versions.slice(0, -2)) !== classifierLedger)
+  if (ledger === outreachHoursHoldLedger || ledger === adminQueuesLedger) {
+    const predecessor =
+      ledger === adminQueuesLedger ? versions.slice(0, -2) : versions;
+    if (ledgerDigest(predecessor) !== outreachHoursHoldLedger)
+      throw new Error(
+        "The admin queue predecessor differs from the reviewed 744 ledger.",
+      );
+    if (ledgerDigest(predecessor.slice(0, -2)) !== classifierLedger)
       throw new Error(
         "The outreach and hours hold predecessor differs from the reviewed classifier ledger.",
       );
@@ -54,7 +65,30 @@ export function organizationAccessCatalog(versions) {
       throw new Error(
         "Outreach and hours hold catalog bytes are not reviewed.",
       );
-    return reviewedCatalog(JSON.parse(bytes), versions);
+    const manifest = JSON.parse(bytes);
+    if (ledger === adminQueuesLedger) {
+      // 745 and 746 only add objects. Pin the complete captured manifest
+      // without copying the 1,514 unchanged entries into another file.
+      manifest.ledger = ledger;
+      const additions = JSON.parse(
+        readFileSync(
+          new URL("./final-schema-746-additions.json", import.meta.url),
+          "utf8",
+        ),
+      );
+      manifest.objects.push(...additions);
+      manifest.objects.sort((a, b) =>
+        a.identity < b.identity ? -1 : a.identity > b.identity ? 1 : 0,
+      );
+      const digest = createHash("sha256")
+        .update(JSON.stringify(manifest, null, 2) + "\n")
+        .digest("hex");
+      if (digest !== adminQueuesManifestSha256)
+        throw new Error(
+          "The complete 746 catalog differs from the reviewed manifest.",
+        );
+    }
+    return reviewedCatalog(manifest, versions);
   }
   if (ledger !== organizationAccessLedger && ledger !== classifierLedger)
     return null;

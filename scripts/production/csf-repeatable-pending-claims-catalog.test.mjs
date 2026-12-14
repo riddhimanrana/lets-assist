@@ -1,3 +1,4 @@
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import {
   mkdirSync,
@@ -20,7 +21,9 @@ import { pointsFirstRolloutStates } from "./points-first-rollout-catalog.mjs";
 const read = (name) =>
   JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8"));
 const repository = new URL("../../", import.meta.url).pathname;
-const currentVersions = expectedVersions(repository);
+const historical = historicalReleaseTestFixture("20261206200000");
+afterAll(historical.dispose);
+const classifierVersions = expectedVersions(historical.cwd);
 const versions = pointsFirstRolloutStates[0].versions;
 const before = read("./final-schema-687.json");
 const after = read("./final-schema-points-first-688.json");
@@ -66,7 +69,7 @@ test("repeatable pending claims change only the reviewed functions and claim ind
   assert.notEqual(read("./final-schema-688.json").ledger, after.ledger);
 });
 
-test("the historical hotfix stays bounded and the combined target refuses online release", () => {
+test("the historical hotfix stays bounded and the 742 classifier stays separate", () => {
   const prepared = prepareMigration(
     fixture,
     readFileSync,
@@ -82,7 +85,7 @@ test("the historical hotfix stays bounded and the combined target refuses online
     /'20261013071100','csf_repeatable_pending_activity_claims'/u,
   );
   assert.throws(
-    () => prepareMigration(repository, readFileSync, currentVersions),
+    () => prepareMigration(historical.cwd, readFileSync, classifierVersions),
     /not approved|maintenance cutover/u,
   );
 });

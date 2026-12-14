@@ -1,0 +1,12 @@
+// Append-only file checksums. The exact release ledgers are reviewed separately.
+// Adding a checksum here never opens an online deployment path by itself.
+export const postCutoverDigests = {
+  "20261209195215_organization_event_outreach.sql":
+    "bae599551c455497003fd7e269fae361d93fce21ac7b0e19ce816c948a43c232",
+  "20261213223000_hold_outside_schedule_hours_sessions.sql":
+    "97e51301cb9c694bb6676003a6588ab4a9b08e38071369c261a413f3b5aa5a7b",
+  "20261214095124_organization_billing_sandbox.sql":
+    "e185886b00332b34e0273cd5c3ad93fa82ebf153f99dbfbd7c451d3083a5c148",
+  "20261214100035_admin_queue_snapshot.sql":
+    "44bcf6efc58f536a2a377855c81d42585b4dbc9fa9544b9293b95d89217c4289",
+};
