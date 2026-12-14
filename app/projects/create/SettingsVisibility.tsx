@@ -61,7 +61,11 @@ export function VisibilitySettings({
               <Badge variant="secondary">Recommended</Badge>
             )
           }
-          description="Your project appears on the home feed and in search results. Anyone on the platform can find and sign up for it."
+          description={
+            isOrganization
+              ? "Anyone can find this project on your organization’s public profile, in the home feed, or in search."
+              : "Anyone can find this project in the home feed or in search."
+          }
         />
 
         {/* Unlisted */}
@@ -78,7 +82,11 @@ export function VisibilitySettings({
           }
           title="Unlisted (by link only)"
           badge={<Badge variant="outline">Private link</Badge>}
-          description="Only people with the direct link can find your project. Share the link with volunteers via email or social media. Won't appear in search or feeds."
+          description={
+            isOrganization
+              ? "Share the direct link with volunteers. This project stays off your organization’s public profile, search, and feeds."
+              : "Share the direct link with volunteers. This project stays out of search and feeds."
+          }
         />
 
         {/* Organization Only - only show for organization projects */}
@@ -96,7 +104,7 @@ export function VisibilitySettings({
             }
             title="Organization members only"
             badge={<Badge variant="outline">Private</Badge>}
-            description="Only your organization members can see and sign up for this project. Great for internal volunteer opportunities or member-exclusive events."
+            description="Active members can find this project on your organization’s profile."
           />
         )}
       </RadioGroup>
