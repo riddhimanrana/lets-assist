@@ -37,7 +37,7 @@
     "plugin:apps:contract": "node scripts/plugins/check-private-application-packages.mjs --contract-only",
     "plugin:sdk:build": "bun scripts/plugins/build-plugin-sdk-package.mjs",
     "plugin:sdk:test": "bun test scripts/plugins/plugin-sdk-package.test.mjs scripts/plugins/plugin-sdk-release-contract.test.mjs",
-    "plugin:test:isolation": "bun scripts/local-dev/test-plugin-isolation-browser.ts",
+    "plugin:test:isolation": "bun run test:e2e:platform --project=platform tests/e2e/csf/platform-plugin-isolation.spec.ts tests/e2e/csf/platform-admin-plugins-mobile.spec.ts",
     "plugin:test:registry": "bun scripts/local-dev/test-plugin-registry-gates.ts",
     "plugin:test:release-integration": "node --test scripts/plugins/integrate-private-release.test.mjs scripts/plugins/integrate-private-release-batch.test.mjs",
     "plugin:test:contracts": "bun scripts/local-dev/test-plugin-runtime-contracts.mjs",
