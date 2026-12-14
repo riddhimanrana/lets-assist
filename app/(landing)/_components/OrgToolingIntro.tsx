@@ -7,45 +7,45 @@ import { buttonVariants } from "@/components/ui/button-variants";
 
 const orgFeatures = [
   {
-    title: "Share one signup",
-    desc: "Set session times and capacity, then send volunteers one project page.",
+    title: "Plan your projects",
+    desc: "Set shifts, choose a signing method, and review waiver requirements across projects.",
   },
   {
-    title: "Record attendance",
-    desc: "Use QR check-in and check-out, or scan a handwritten roster for staff review afterward.",
+    title: "Reach volunteers",
+    desc: "Prepare an event email for subscribed members, past attendees, or imported contacts. Review the recipients before queuing it.",
   },
   {
-    title: "Verify the hours",
-    desc: "Attribute attendance to volunteers, review the hours, and publish verified service records.",
+    title: "Report on service",
+    desc: "See hours by project and date, export a report, or sync it to a connected Google Sheet.",
   },
   {
-    title: "Use your connections",
-    desc: "Volunteers can connect Google Calendar; the CSF chapter plugin supports reviewed Google Sheets imports.",
+    title: "Manage your organization",
+    desc: "Manage member access and plugins, and sync organization projects to a shared Google Calendar.",
   },
 ];
 
-const createHref = "/signup?redirect=%2Fprojects%2Fcreate";
+const createHref = "/organization/create";
 
 // The heading, features and links have no browser dependencies, so they are
 // in the first response. `children` is the slot for the client-only demo.
 export function OrgToolingIntro({ children }: { children: ReactNode }) {
   return (
-    <section id="org-tooling" className="py-16 sm:py-20">
+    <section id="org-tooling" className="scroll-mt-20 py-16 sm:py-20">
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
         <div className="mx-auto max-w-3xl text-center">
           <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-            One workspace for your team
+            Your organization dashboard
           </h2>
           <p className="mx-auto mt-3 max-w-2xl text-sm text-muted-foreground sm:text-base">
-            Signups, QR or reviewed paper attendance, attributed hours, and
-            certificates stay together. Organization plugins can add workflows
-            specific to your group.
+            Explore a fictional organization as its admin. Choose a dashboard
+            section to see how the team plans events, reviews waivers, and
+            reaches volunteers.
           </p>
         </div>
 
         {children}
 
-        <div className="mt-12 grid gap-x-8 border-y sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-8 grid gap-x-8 border-y sm:grid-cols-2 lg:grid-cols-4">
           {orgFeatures.map((feature) => (
             <div
               key={feature.title}
@@ -60,7 +60,7 @@ export function OrgToolingIntro({ children }: { children: ReactNode }) {
         </div>
         <div className="mt-8 flex flex-wrap items-center justify-between gap-6">
           <div className="flex items-center gap-3 text-sm text-muted-foreground">
-            <span>Where connected</span>
+            <span>Integrations</span>
             <Image
               src="/resources/google-sheets-logo-2026.png"
               alt="Google Sheets"
@@ -75,18 +75,23 @@ export function OrgToolingIntro({ children }: { children: ReactNode }) {
               height={24}
               className="size-6 object-contain"
             />
-            <span>Sheets imports · Calendar sync</span>
+            <span>Sheets and Calendar</span>
           </div>
-          <Link
-            href={createHref}
-            className={buttonVariants({
-              size: "lg",
-              className: "w-full gap-2 sm:w-auto",
-            })}
-          >
-            Create a project{" "}
-            <ArrowRight aria-hidden="true" className="size-4" />
-          </Link>
+          <div className="flex flex-col items-start gap-1.5 sm:items-end">
+            <Link
+              href={createHref}
+              className={buttonVariants({
+                size: "lg",
+                className: "w-full gap-2 sm:w-auto",
+              })}
+            >
+              Set up an organization{" "}
+              <ArrowRight aria-hidden="true" className="size-4" />
+            </Link>
+            <p className="text-xs text-muted-foreground">
+              Requires a Trusted Member account.
+            </p>
+          </div>
         </div>
       </div>
     </section>

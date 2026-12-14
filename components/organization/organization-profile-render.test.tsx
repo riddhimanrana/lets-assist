@@ -196,7 +196,7 @@ describe("landing organization mock", () => {
   test("uses a reserved example domain and claims no verified status", () => {
     const section = readFileSync(
       new URL(
-        "../../app/(landing)/_components/OrgToolingSection.tsx",
+        "../../app/(landing)/_components/organization-demo-data.ts",
         import.meta.url,
       ),
       "utf8",
@@ -226,7 +226,7 @@ describe("landing organization mock", () => {
     );
     expect(intro).not.toContain("Fictional organization demo");
     expect(intro).toContain("Interactive organization demo");
-    expect(intro).toContain("One workspace for your team");
+    expect(intro).toContain("Your organization dashboard");
     expect(intro).not.toContain("SignUpGenius");
   });
 });

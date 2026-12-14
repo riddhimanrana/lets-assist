@@ -94,10 +94,6 @@ export const CallToAction = () => {
               </Dialog>
             </div>
           </div>
-          <p className="text-sm sm:text-base text-muted-foreground">
-            Every small act of kindness creates ripples of change in our
-            community. Start your volunteering journey today.
-          </p>
         </motion.div>
       </div>
     </section>

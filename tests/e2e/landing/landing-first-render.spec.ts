@@ -69,13 +69,25 @@ for (const width of [390, 1440]) {
           for (const [id, name] of [
             ["comparison", "Let's Assist is built for today."],
             ["journey", "From sign-up to certificate"],
-            ["org-tooling", "One workspace for your team"],
+            ["org-tooling", "Your organization dashboard"],
           ]) {
             await expectPainted(
               page
                 .locator("#" + id)
                 .getByRole("heading", { name, exact: true }),
             );
+          }
+
+          for (const [label, href] of [
+            ["Find a volunteer project", "/projects"],
+            ["Explore the organizer dashboard", "#org-tooling"],
+            ["See how volunteering works", "#journey"],
+          ]) {
+            const link = page
+              .getByRole("main")
+              .getByRole("link", { name: label, exact: true });
+            await expectPainted(link);
+            await expect(link).toHaveAttribute("href", href);
           }
 
           const comparison = page.locator("#comparison");
@@ -104,22 +116,22 @@ for (const width of [390, 1440]) {
 
           const organization = page.locator("#org-tooling");
           for (const copy of [
-            "Share one signup",
-            "Record attendance",
-            "Verify the hours",
-            "Use your connections",
+            "Plan your projects",
+            "Reach volunteers",
+            "Report on service",
+            "Manage your organization",
             "Interactive organization demo",
           ]) {
             await expectPainted(organization.getByText(copy, { exact: true }));
           }
           const createProject = organization.getByRole("link", {
-            name: "Create a project",
+            name: "Set up an organization",
             exact: true,
           });
           await expectPainted(createProject);
           await expect(createProject).toHaveAttribute(
             "href",
-            "/signup?redirect=%2Fprojects%2Fcreate",
+            "/organization/create",
           );
 
           expect(
@@ -200,22 +212,22 @@ for (const width of [390, 1440]) {
 
         if (width < 640) {
           const switcher = organization.getByRole("button", {
-            name: "Overview, change section",
+            name: "Dashboard, change section",
           });
           await switcher.focus();
           await page.keyboard.press("Enter");
           await page
-            .getByRole("menuitem", { name: "Reports", exact: true })
+            .getByRole("menuitem", { name: "Dashboard", exact: true })
             .focus();
           await page.keyboard.press("Enter");
           await expect(
             organization.getByRole("button", {
-              name: "Reports, change section",
+              name: "Dashboard, change section",
             }),
           ).toBeVisible();
         } else {
           const reports = organization.getByRole("tab", {
-            name: "Reports",
+            name: "Dashboard",
             exact: true,
           });
           await reports.focus();
@@ -225,6 +237,27 @@ for (const width of [390, 1440]) {
         await expect(
           page.locator("#org-tooling").getByRole("tabpanel"),
         ).toBeVisible();
+        for (const [label, example] of [
+          ["Project waivers", "Digital signature required"],
+          ["Google sync", "Shared project calendar"],
+          ["Plugins", "Example installation"],
+          ["Email outreach", "24 recipients"],
+          ["Activity report", "Completed projects"],
+        ]) {
+          const sectionButton = organization.getByRole("button", {
+            name: label,
+            exact: true,
+          });
+          await sectionButton.focus();
+          await page.keyboard.press("Enter");
+          await expect(sectionButton).toHaveAttribute("aria-pressed", "true");
+          await expect(
+            organization
+              .getByRole("definition")
+              .or(organization.getByRole("term"))
+              .filter({ hasText: example }),
+          ).toBeVisible();
+        }
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),
         ).toBeLessThanOrEqual(width);
@@ -371,8 +404,8 @@ for (const width of [390, 1440]) {
 
       const main = page.getByRole("main");
       for (const [name, href] of [
-        ["Get started", "/signup"],
-        ["Contact us", "/contact"],
+        ["Find a volunteer project", "/projects"],
+        ["Explore the organizer dashboard", "#org-tooling"],
       ]) {
         const link = main.getByRole("link", { name, exact: true });
         await expect(link).toBeVisible();
@@ -381,6 +414,15 @@ for (const width of [390, 1440]) {
         await expect(link).toBeFocused();
         await expect(link.locator("..")).toHaveAttribute("tabindex", "-1");
       }
+      const explore = main.getByRole("link", {
+        name: "Explore the organizer dashboard",
+        exact: true,
+      });
+      await explore.press("Enter");
+      await expect(page).toHaveURL(/#org-tooling$/);
+      await expect(
+        main.getByRole("heading", { name: "Your organization dashboard" }),
+      ).toBeInViewport();
       const signup = main
         .locator("#cta")
         .getByRole("link", { name: "Make a difference" });
