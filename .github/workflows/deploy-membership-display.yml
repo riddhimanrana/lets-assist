@@ -52,13 +52,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "${GITHUB_ACTIONS}" == true && "${GITHUB_EVENT_NAME}" == workflow_dispatch ]]
-          [[ "${GITHUB_REF}" == refs/heads/main && "${GITHUB_RUN_ATTEMPT}" == 1 ]]
-          [[ "${GITHUB_REPOSITORY}" == riddhimanrana/lets-assist && "${GITHUB_REPOSITORY_ID}" == 713042374 ]]
-          [[ "${GITHUB_WORKFLOW_REF}" == riddhimanrana/lets-assist/.github/workflows/deploy-membership-display.yml@refs/heads/main ]]
-          [[ "${RELEASE_SHA}" =~ ^[a-f0-9]{40}$ && "${RELEASE_SHA}" == "${GITHUB_SHA}" ]]
-          [[ "${CONFIRMATION}" == "deploy-membership-display:${GITHUB_SHA}" ]]
-          [[ "${FIXTURE_CONFIRMATION}" == "test-existing-development-fixture:${GITHUB_SHA}" ]]
+          [[ "${GITHUB_ACTIONS}" == true && "${GITHUB_EVENT_NAME}" == workflow_dispatch ]] || exit 1
+          [[ "${GITHUB_REF}" == refs/heads/main && "${GITHUB_RUN_ATTEMPT}" == 1 ]] || exit 1
+          [[ "${GITHUB_REPOSITORY}" == riddhimanrana/lets-assist && "${GITHUB_REPOSITORY_ID}" == 713042374 ]] || exit 1
+          [[ "${GITHUB_WORKFLOW_REF}" == riddhimanrana/lets-assist/.github/workflows/deploy-membership-display.yml@refs/heads/main ]] || exit 1
+          [[ "${RELEASE_SHA}" =~ ^[a-f0-9]{40}$ && "${RELEASE_SHA}" == "${GITHUB_SHA}" ]] || exit 1
+          [[ "${CONFIRMATION}" == "deploy-membership-display:${GITHUB_SHA}" ]] || exit 1
+          [[ "${FIXTURE_CONFIRMATION}" == "test-existing-development-fixture:${GITHUB_SHA}" ]] || exit 1
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
         with:
           ref: ${{ github.sha }}
@@ -67,8 +67,8 @@ jobs:
       - name: Resolve fixed private gitlink
         id: private
         run: |
-          [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]]
-          [[ "$(git rev-parse HEAD:lib/plugins/private)" == 7ded413a51b1ef6cd66f6a754c7233394d094ebd ]]
+          [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]] || exit 1
+          [[ "$(git rev-parse HEAD:lib/plugins/private)" == 7ded413a51b1ef6cd66f6a754c7233394d094ebd ]] || exit 1
           git submodule init
           echo "sha=$(git rev-parse HEAD:lib/plugins/private)" >> "${GITHUB_OUTPUT}"
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
@@ -179,13 +179,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "${GITHUB_ACTIONS}" == true && "${GITHUB_EVENT_NAME}" == workflow_dispatch ]]
-          [[ "${GITHUB_REF}" == refs/heads/main && "${GITHUB_RUN_ATTEMPT}" == 1 ]]
-          [[ "${GITHUB_REPOSITORY}" == riddhimanrana/lets-assist && "${GITHUB_REPOSITORY_ID}" == 713042374 ]]
-          [[ "${GITHUB_WORKFLOW_REF}" == riddhimanrana/lets-assist/.github/workflows/deploy-membership-display.yml@refs/heads/main ]]
-          [[ "${RELEASE_SHA}" =~ ^[a-f0-9]{40}$ && "${RELEASE_SHA}" == "${GITHUB_SHA}" ]]
-          [[ "${CONFIRMATION}" == "deploy-membership-display:${GITHUB_SHA}" ]]
-          [[ "${FIXTURE_CONFIRMATION}" == "test-existing-development-fixture:${GITHUB_SHA}" ]]
+          [[ "${GITHUB_ACTIONS}" == true && "${GITHUB_EVENT_NAME}" == workflow_dispatch ]] || exit 1
+          [[ "${GITHUB_REF}" == refs/heads/main && "${GITHUB_RUN_ATTEMPT}" == 1 ]] || exit 1
+          [[ "${GITHUB_REPOSITORY}" == riddhimanrana/lets-assist && "${GITHUB_REPOSITORY_ID}" == 713042374 ]] || exit 1
+          [[ "${GITHUB_WORKFLOW_REF}" == riddhimanrana/lets-assist/.github/workflows/deploy-membership-display.yml@refs/heads/main ]] || exit 1
+          [[ "${RELEASE_SHA}" =~ ^[a-f0-9]{40}$ && "${RELEASE_SHA}" == "${GITHUB_SHA}" ]] || exit 1
+          [[ "${CONFIRMATION}" == "deploy-membership-display:${GITHUB_SHA}" ]] || exit 1
+          [[ "${FIXTURE_CONFIRMATION}" == "test-existing-development-fixture:${GITHUB_SHA}" ]] || exit 1
       - name: Checkout reviewed release controller
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
         with:
@@ -203,8 +203,8 @@ jobs:
       - name: Resolve accepted private gitlink
         id: private
         run: |
-          [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]]
-          [[ "$(git rev-parse HEAD:lib/plugins/private)" == 7ded413a51b1ef6cd66f6a754c7233394d094ebd ]]
+          [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]] || exit 1
+          [[ "$(git rev-parse HEAD:lib/plugins/private)" == 7ded413a51b1ef6cd66f6a754c7233394d094ebd ]] || exit 1
           git submodule init
           echo "sha=$(git rev-parse HEAD:lib/plugins/private)" >> "${GITHUB_OUTPUT}"
 

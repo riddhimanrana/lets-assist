@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   mkdtempSync,
   rmSync,
   statSync,
@@ -209,7 +210,9 @@ describe("reviewed project organization association", () => {
       ".artifacts",
     );
     const publicPath = join(dir, ".artifacts", "public.json");
-    writeFileSync(publicPath, JSON.stringify(input()), { mode: 0o644 });
+    writeFileSync(publicPath, JSON.stringify(input()));
+    // Establish the unsafe fixture even with a restrictive process umask.
+    chmodSync(publicPath, 0o644);
     expect(() => main(["--input", publicPath], dir)).toThrow("owner-only");
   });
 });
