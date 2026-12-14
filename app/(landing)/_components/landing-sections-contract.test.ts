@@ -48,9 +48,9 @@ function browserCheckedSectionIds() {
 describe("landing browser stability covers the rendered sections", () => {
   test("the rendered sections are the current reviewed landing", () => {
     expect(renderedSectionIds()).toEqual([
-      "journey",
       "org-tooling",
       "check-in",
+      "journey",
       "comparison",
       "testimonials",
       "cta",

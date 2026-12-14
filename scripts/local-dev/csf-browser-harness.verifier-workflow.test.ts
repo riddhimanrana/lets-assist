@@ -260,6 +260,12 @@ describe("db-replay-validation CI job contract", () => {
       "Validate CSF workflows and public privacy boundary",
     );
     expect(job).not.toContain("- name: Validate DB reset replay");
+    expect(job).toContain(
+      "- name: Validate atomic project association and award preservation\n        if: matrix.shard == 1\n        run: bun run db:test:association",
+    );
+    expect(job.indexOf("run: bun run db:test:association")).toBeLessThan(
+      job.indexOf("- name: Seed fictional platform fixtures"),
+    );
     expect(job).toContain("- name: Validate volunteer-hours lock concurrency");
     expect(job).toContain("run: bun run db:test:hours-concurrency");
     for (const [name, each] of stackJobs()) {
@@ -434,6 +440,13 @@ describe("db-replay-validation CI job contract", () => {
     expect(upload).toBeGreaterThan(capture);
     expect(acceptance).toBeGreaterThan(upload);
     const metadata = database.slice(capture, acceptance);
+    expect(metadata.match(/if: matrix\.shard == 1/g)).toHaveLength(2);
+    expect(database.slice(acceptance)).toContain(
+      "Run security advisors on the same isolated stack\n        if: matrix.shard == 1",
+    );
+    expect(database.slice(acceptance)).toStartWith(
+      "- name: Verify the release catalog before loading fixtures\n        run:",
+    );
     expect(metadata).toContain("umask 077");
     expect(metadata).toContain(
       "node scripts/production/capture-isolated-release-inventory.mjs > .artifacts/release-schema/unreviewed-schema.json",

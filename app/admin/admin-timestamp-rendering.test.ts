@@ -59,6 +59,7 @@ for (const { timezone, timestamp, time, seconds } of cases) {
       const cell = (definitions, key) => text(definitions.find((d) => d.accessorKey === key || d.id === key).cell({ row: { original: row } }));
       const { WaiverDefinitionTable } = await import("./app/admin/waivers/WaiverDefinitionTable");
       const { OverviewTab } = await import("./app/admin/components/OverviewTab");
+      const { emptyQueueSnapshot } = await import("./app/admin/queue-snapshot.test-fixture");
       const { FeedbackDetail } = await import("./app/admin/components/FeedbackDetail");
       const { default: PluginAccessControls } = await import("./app/admin/plugins/PluginAccessControls");
       const { SystemBannerAdminClient } = await import("./app/admin/system-banner/SystemBannerAdminClient");
@@ -69,10 +70,11 @@ for (const { timezone, timestamp, time, seconds } of cases) {
         flags: long(cell(getFlaggedColumns(unexpected), "content_details")),
         waivers: short(text(createElement(WaiverDefinitionTable, { definitions: [{ id: "fictional-waiver", title: "Fictional waiver", version: 1, active: true, updated_at: createdAt }] }))),
         overview: day(text(createElement(OverviewTab, {
-          stats: { feedbackCount: 0, trustedPendingCount: 0, flaggedPendingCount: 1, reportsPendingCount: 1 },
-          flaggedContent: [{ id: "fictional-flag", created_at: createdAt }],
-          reportPreview: [{ id: "fictional-report", reason: "Fictional report", created_at: createdAt }],
-          reportsStats: { total: 1, pending: 1, resolved: 0, highPriority: 0, recentWeek: 1 },
+          snapshot:{
+            ...emptyQueueSnapshot(),
+            flaggedContent: [{ id: "fictional-flag", created_at: createdAt,confidence_score:null }],
+            reportPreview: [{ id: "fictional-report", reason: "Fictional report", created_at: createdAt,status:"pending" }],
+          },
         }))),
         feedback: long(text(createElement(FeedbackDetail, {
           filteredFeedback: [feedback], selectedFeedback: feedback, selectedIndex: 0,

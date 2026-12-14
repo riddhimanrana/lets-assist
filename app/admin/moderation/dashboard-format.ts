@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import { contentEffect } from "./content-effects";
 
 import { resolveSafeReportPath } from "@/lib/moderation/report-description";
 
@@ -20,13 +21,13 @@ export function formatConfidencePercent(value?: number) {
 export function formatAiRecommendation(
   recommendedAction?: string | null,
   suggestedStatus?: string | null,
+  contentType?: string | null,
 ) {
   if (recommendedAction) {
     switch (recommendedAction) {
       case "remove_content":
-        return "Remove content + notify owner";
       case "block_content":
-        return "Block content + notify owner";
+        return contentEffect(contentType)?.label ?? "Manual review";
       case "warn_user":
         return "Warn owner";
       case "escalate_to_legal":

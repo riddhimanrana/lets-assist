@@ -9,7 +9,6 @@ import {
   flexRender,
   getCoreRowModel,
   getFilteredRowModel,
-  getPaginationRowModel,
   getSortedRowModel,
   type RowData,
   useReactTable,
@@ -66,7 +65,7 @@ export function DataTable<TData extends RowData>({
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,
     getCoreRowModel: getCoreRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
+    manualPagination: true,
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     onColumnVisibilityChange: setColumnVisibility,
@@ -83,7 +82,7 @@ export function DataTable<TData extends RowData>({
   const selectedCount = table.getFilteredSelectedRowModel().rows.length;
 
   return (
-    <div className="grid w-full gap-3">
+    <div className="grid w-full min-w-0 gap-3">
       <div className="flex items-center justify-between gap-2">
         {searchKey && (
           <InputGroup className="max-w-sm">
@@ -91,8 +90,8 @@ export function DataTable<TData extends RowData>({
               <Search aria-hidden="true" />
             </InputGroupAddon>
             <InputGroupInput
-              aria-label="Filter"
-              placeholder="Filter..."
+              aria-label={"Filter " + rowNoun + "s on this page"}
+              placeholder="Filter this page…"
               value={
                 (table.getColumn(searchKey)?.getFilterValue() as string) ?? ""
               }
@@ -189,22 +188,6 @@ export function DataTable<TData extends RowData>({
             ? `${selectedCount} of ${rowCount} selected`
             : `${rowCount} ${rowNoun}${rowCount === 1 ? "" : "s"}`}
         </p>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            onClick={() => table.previousPage()}
-            disabled={!table.getCanPreviousPage()}
-          >
-            Previous
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => table.nextPage()}
-            disabled={!table.getCanNextPage()}
-          >
-            Next
-          </Button>
-        </div>
       </div>
     </div>
   );

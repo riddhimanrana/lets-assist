@@ -34,11 +34,11 @@ const OrgToolingDemo = dynamic(
 export function LandingLazySections() {
   return (
     <>
-      <VolunteerJourneySection />
       <OrgToolingIntro>
         <OrgToolingDemo />
       </OrgToolingIntro>
       <RealCheckIn />
+      <VolunteerJourneySection />
       <ComparisonSection />
       <TestimonialsSection />
       <CallToAction />

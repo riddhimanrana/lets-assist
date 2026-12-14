@@ -22,7 +22,7 @@ mock.module("@supabase/supabase-js", () => ({
     },
     async rpc(name: string, args: Record<string, unknown>) {
       rpcCalls.push({ name, args });
-      if (name === "claim_due_hours_publications") return claimResult;
+      if (name === "claim_due_hours_publications_v2") return claimResult;
       if (name === "claim_hours_publication_email_recovery") {
         // Fixtures name the selected groups. The database wraps them in its
         // counted inventory envelope.
@@ -196,7 +196,7 @@ function recoveryGroup(deliveryIds: string[], receiptId = "committed-receipt") {
   };
 }
 const claimCalls = () =>
-  rpcCalls.filter((call) => call.name === "claim_due_hours_publications");
+  rpcCalls.filter((call) => call.name === "claim_due_hours_publications_v2");
 const recoveryCalls = () =>
   rpcCalls.filter(
     (call) => call.name === "claim_hours_publication_email_recovery",
@@ -311,7 +311,7 @@ test("an approved claim carries only the boundary and limit, with no upper age w
 
   expect(claimCalls()).toEqual([
     {
-      name: "claim_due_hours_publications",
+      name: "claim_due_hours_publications_v2",
       args: { p_approved_from: "2026-01-01T00:00:00.000Z", p_limit: 10 },
     },
   ]);
@@ -438,6 +438,18 @@ test("held backlog is reported beside the ready session it does not starve", asy
     completed: 1,
     refused: 10,
   });
+});
+
+test("sessions held for a missing out-of-schedule reason are reported, not published or refused", async () => {
+  claimResult = claim({ heldSessions: { ...noHeld, outsideSchedule: 1 } });
+
+  const result = await processExpiredSessions();
+
+  expect(publicationInputs).toHaveLength(0);
+  expect(result.heldSessions).toEqual({ ...noHeld, outsideSchedule: 1 });
+  expect(
+    classifyWorkerResponse("auto-publish-hours", 200, result),
+  ).toMatchObject({ outcome: "no_run", code: "empty_queue", refused: 0 });
 });
 
 test("the worker result feeds the shared outcome arithmetic through its top-level aliases", async () => {

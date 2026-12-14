@@ -1,50 +1,15 @@
 #!/usr/bin/env bun
 /**
- * DVHS CSF cron auth/shape smoke.
- *
- * Scope: the twelve selected worker routes: auto-publish-hours,
- * project-cancellations, organization-calendar-sync, organization-sheet-sync,
- * data-exports, csf-communications-dispatch,
- * csf-class-workbook-refresh, csf-import-commit,
- * csf-scheduled-post-publisher, and
- * project-feedback-followups, paper-signup-notifications, and csf-publication-notifications.
- *
- * Six other cron routes exist in this repository and are deliberately outside
- * this harness: ai-moderation, anonymous-cleanup, csf-proof-cleanup,
- * generate-recurring-projects, paper-scan-cleanup, and waiver-cleanup. They are neither probed nor
- * modified here, so nothing below should be read as evidence about them.
- *
- * What this proves: each of the twelve selected routes authenticates, reaches its
- * dispatch boundary, and returns *without dispatching* — and that nothing in the
- * process attempted provider egress while it did so.
- *
- * What the previous harness proved: nothing. It adopted any reachable localhost
- * server, enabled all four workers, sent authenticated operational POSTs, and
- * treated a 200 from an empty queue as a pass. Empty queues, absent credentials,
- * Mailpit, and worker flags are all properties of the environment rather than of
- * the code, so none of them are used as safety evidence here.
- *
- * Everything below is bounded to one validated CSF isolated stack:
- *
- *   - a validated CSF_ISOLATED_WORK_DIR is required before anything starts;
- *   - the harness always starts and owns its server, and refuses an occupied
- *     port rather than adopting whatever answers on it;
- *   - the child environment is built from a positive allowlist, never by
- *     spreading process.env and deleting the secrets we happened to think of;
- *   - every worker flag is false and the cron secret is run-scoped and
- *     synthetic;
- *   - a run-scoped egress ledger records every refused non-loopback HTTP(S)
- *     request and every SMTP connection, loopback Mailpit included, and the
- *     ledger is asserted empty after startup and around every single request;
- *   - the server runs in its own process group, which is terminated as a group
- *     and proven gone.
- *
- * Two sequential phases, one owned server at a time:
- *
- *   phase 1  valid isolated identity   -> 401 / 401 / 428 / 428 / 200
- *   phase 2  invalid isolated identity -> 401 / 503 / 503
+ * Run each registered method against an owned, provider-disabled server.
+ * Check authorization, the authenticated no-dispatch response and the
+ * egress ledger for both valid and mismatched isolated stack identities.
+ * Never adopt an existing server or infer safety from an empty queue.
  */
 
+import {
+  CRON_PROBE_METHODS,
+  CRON_PROBE_ROUTE_IDS,
+} from "../../lib/cron/probe-routes";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { randomBytes } from "node:crypto";
@@ -77,47 +42,11 @@ const EGRESS_GUARD = join(SCRIPT_DIR, "cron-egress-guard.cjs");
 const PROBE_MODE = "auth-shape-v1";
 const PROBE_HEADER = "x-lets-assist-cron-probe";
 
-/**
- * The twelve selected worker routes, by stable ID, asserted on the wire so a
- * handler cannot answer under a neighbour's name.
- */
-const ROUTES = [
-  { id: "auto-publish-hours", path: "/api/cron/auto-publish-hours" },
-  { id: "project-cancellations", path: "/api/cron/project-cancellations" },
-  {
-    id: "organization-calendar-sync",
-    path: "/api/cron/organization-calendar-sync",
-  },
-  { id: "organization-sheet-sync", path: "/api/cron/organization-sheet-sync" },
-  { id: "data-exports", path: "/api/cron/data-exports" },
-  {
-    id: "csf-communications-dispatch",
-    path: "/api/cron/csf-communications-dispatch",
-  },
-  {
-    id: "csf-class-workbook-refresh",
-    path: "/api/cron/csf-class-workbook-refresh",
-  },
-  { id: "csf-import-commit", path: "/api/cron/csf-import-commit" },
-  {
-    id: "csf-scheduled-post-publisher",
-    path: "/api/cron/csf-scheduled-post-publisher",
-  },
-  {
-    id: "project-feedback-followups",
-    path: "/api/cron/project-feedback-followups",
-  },
-  {
-    id: "paper-signup-notifications",
-    path: "/api/cron/paper-signup-notifications",
-  },
-  {
-    id: "csf-publication-notifications",
-    path: "/api/cron/csf-publication-notifications",
-  },
-] as const;
-
-const METHODS = ["GET", "POST"] as const;
+const ROUTES = CRON_PROBE_ROUTE_IDS.map((id) => ({
+  id,
+  path: "/api/cron/" + id,
+  methods: CRON_PROBE_METHODS[id],
+}));
 
 let assertions = 0;
 
@@ -335,7 +264,11 @@ async function startOwnedServer(
  * server holding the port and, worse, leaves a process the harness no longer
  * accounts for.
  */
-export async function terminateOwnedServer(label: string, server: OwnedServer) {
+export async function terminateOwnedServer(
+  label: string,
+  server: OwnedServer,
+  graceMs = 15_000,
+) {
   const pid = server.child.pid;
   if (!pid) return;
 
@@ -356,7 +289,7 @@ export async function terminateOwnedServer(label: string, server: OwnedServer) {
   };
 
   signalGroup("SIGTERM");
-  await Promise.race([exited, wait(15_000)]);
+  await Promise.race([exited, wait(graceMs)]);
 
   if (groupAlive(pid)) {
     signalGroup("SIGKILL");
@@ -641,13 +574,10 @@ async function main() {
 
   console.log("DVHS CSF cron auth/shape smoke (auth-shape-v1)");
   console.log(
-    "  scope            : the seven selected worker routes: auto-publish-hours, " +
-      "project-cancellations, organization-calendar-sync, organization-sheet-sync, " +
-      "data-exports, csf-communications-dispatch, and csf-scheduled-post-publisher",
-  );
-  console.log(
-    "  outside scope    : ai-moderation, anonymous-cleanup, csf-proof-cleanup, " +
-      "generate-recurring-projects, paper-scan-cleanup, and waiver-cleanup",
+    "  scope            : " +
+      ROUTES.map(
+        (route) => route.id + " (" + route.methods.join("/") + ")",
+      ).join(", "),
   );
   console.log(`  isolated project : ${isolated.projectId}`);
   console.log(
@@ -696,7 +626,7 @@ async function main() {
         "Server startup must produce zero refused egress attempts.",
       );
       for (const route of ROUTES) {
-        for (const method of METHODS) {
+        for (const method of route.methods) {
           await verifyValidIdentityRoute(
             ledgerPath,
             phaseOne.baseUrl,
@@ -731,7 +661,7 @@ async function main() {
     );
     try {
       for (const route of ROUTES) {
-        for (const method of METHODS) {
+        for (const method of route.methods) {
           await verifyInvalidIdentityRoute(
             ledgerPath,
             phaseTwo.baseUrl,
@@ -766,16 +696,12 @@ async function main() {
   }
 
   console.log(
-    `\n✅ Cron auth/shape smoke passed: ${ROUTES.length} selected routes x ${METHODS.length} methods, ` +
+    `\n✅ Cron auth/shape smoke passed: ${ROUTES.length} routes, ${ROUTES.reduce((sum, route) => sum + route.methods.length, 0)} route methods, ` +
       `${assertions} assertions, zero dispatch, zero egress.`,
   );
   console.log(
     "   Not proven here: queue behavior, provider delivery, or any operational outcome. " +
       "This gate proves only authentication and the no-dispatch shape.",
-  );
-  console.log(
-    "   Also not covered: ai-moderation, anonymous-cleanup, csf-proof-cleanup, " +
-      "generate-recurring-projects, paper-scan-cleanup, and waiver-cleanup.",
   );
 }
 

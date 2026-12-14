@@ -1,3 +1,4 @@
+import { release748Head, release748Receipt } from "./release-748.mjs";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -537,11 +538,19 @@ export async function verifySchema(
     throw new ReleaseCheckError(
       "Production staff preference RPC is incompatible.",
     );
-  if (versions.at(-1) === classifierFile.slice(0, 14)) {
+  // Later online releases keep the classifier's reviewed ledger receipt.
+  if (versions.includes(classifierFile.slice(0, 14))) {
     const receipt = await query(`SELECT ${classifierReceipt} AS valid;`, true);
     if (receipt?.length !== 1 || receipt[0].valid !== true)
       throw new ReleaseCheckError(
         "The reviewed Production classifier migration receipt is missing.",
+      );
+  }
+  if (versions.includes(release748Head)) {
+    const receipt = await query(`SELECT ${release748Receipt} AS valid;`, true);
+    if (receipt?.length !== 1 || receipt[0].valid !== true)
+      throw new ReleaseCheckError(
+        "A reviewed Production release 748 migration receipt is missing.",
       );
   }
   const writePosture = await query(applicationRequestWritesOpenQuery);

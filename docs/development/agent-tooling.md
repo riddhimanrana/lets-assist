@@ -39,13 +39,23 @@ The tracked configuration and this guide define the reviewable contract. Local c
 
 ## CI cost boundary
 
-Every non-draft pull request runs one short `ci-gate`. It covers repository policy, dependency audit, formatting, seed safety, lint, plugin contracts, type checking, focused CI tooling tests, and the affected unit tests. The static checks run in one job and the unit tests in two shards beside it, so the gate costs more runner minutes than a single job and finishes sooner. It skips full root/plugin tests, the production build, isolated database replay, scale checks, and browser suites. A queued merge runs the same short gate. [CI pipeline](ci-pipeline.md) has the job graph.
+Development pull requests and the merge queue use the short `ci-gate`. Run
+`bun run check` for the local equivalent. A release pull request from
+`development` to `main` runs full checks including the build, two database
+shards and four browser shards. Avoid a duplicate dispatch on that SHA.
+[CI pipeline](ci-pipeline.md) documents the job graph and evidence requirements.
 
-Manual dispatch and reusable Production preflight calls run the full quality and database/browser jobs. The browser suite runs on four runners, each with its own isolated stack, so a full run finishes in well under half the time and uses an estimated 1.6 to 1.8 times the runner minutes it used as two jobs. Release verification still requires those successful check runs for the accepted SHA. GitHub Actions uses read-only default permissions and cannot approve pull requests. Every workflow declares its own narrower permissions. Active rulesets protect `main` and `development` from deletion and force pushes, require pull requests with resolved review threads, and require `ci-gate`.
+Claude, Codex, Cursor and Copilot use the [same delivery skill](../../.agents/skills/lets-assist-delivery/SKILL.md).
+Keep `main` and `development` long lived. Reuse an open pull request for repairs.
+Run `bun run branches:check` to inventory exceptions, then `bun run branches:prune`
+after merge from the updated checkout. The latter refreshes origin, skips published
+and active work, checks ancestry against `origin/development` and uses Git's
+non-forced local deletion. Use `--private` for the initialized plugin checkout.
+Inspect separate worktrees for uncommitted files before retiring them.
 
-The Codex worktree cache currently contains 60 unregistered directories using about 332 MB. Twenty-six contain `.git` files that point into retired nested worktrees. They are excluded from active Git worktrees, but have not been deleted because unique-file recovery has not been proven. Inventory and preserve any unique content before removing them.
-
-The `Production` environment still requires a human review. Scheduled workflows that target it therefore wait for approval. A separate scheduled environment needs its own scoped secrets before those workflows can move; GitHub does not expose existing secret values for copying. Do not remove the Production review or redirect jobs before that environment is provisioned.
+Check current GitHub environment and branch rules before release. Keep the
+required checks, protected branches, scoped credentials and explicit Production
+authorization intact. A workflow waiting for review needs its own approval.
 
 ## Codex pull request review
 

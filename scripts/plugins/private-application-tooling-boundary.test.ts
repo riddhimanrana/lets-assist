@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
 const repositoryRoot = join(import.meta.dir, "../..");
 const childAppsPath = "lib/plugins/private/apps";
@@ -86,9 +93,45 @@ describe("private application tooling ownership", () => {
       "node scripts/run-tests.mjs --private-only",
     );
 
-    const runner = read("scripts/run-tests.mjs");
-    expect(runner).toContain('"--private-only"');
-    expect(runner).toContain('file.startsWith("lib/plugins/private/")');
+    const cwd = mkdtempSync(join(tmpdir(), "private-test-plan-"));
+    try {
+      const expected = [
+        "lib/plugins/private/core.test.ts",
+        "lib/plugins/private/plugins/dvhs-csf/unit.spec.tsx",
+      ];
+      for (const path of [
+        ...expected,
+        "app/example.test.ts",
+        "lib/plugins/host.test.ts",
+        "lib/plugins/private/apps/csf/child.test.ts",
+        "lib/plugins/private/plugins/dv-speech-debate/archive.test.ts",
+        "lib/plugins/private/.artifacts/copy.test.ts",
+      ]) {
+        const target = join(cwd, path);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(
+          target,
+          'throw new Error("listing must never execute tests");',
+        );
+      }
+      const result = Bun.spawnSync(
+        [
+          "node",
+          join(repositoryRoot, "scripts/run-tests.mjs"),
+          "--private-only",
+          "--list",
+        ],
+        {
+          cwd,
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString().trim().split(/\r?\n/u)).toEqual(expected);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   test("host data and route audits exclude only the independently gated child", () => {

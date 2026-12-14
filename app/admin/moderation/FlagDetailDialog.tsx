@@ -20,8 +20,8 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
+import { contentEffect } from "./content-effects";
 import { humanize, levelTone, statusTone } from "../components/admin-status";
-import { takeFlaggedContentAction } from "./actions";
 import {
   formatConfidencePercent,
   formatFlagStatus,
@@ -50,6 +50,8 @@ export function FlagDetailDialog({
   const contentUrl = selectedFlag ? getFlagContentUrl(selectedFlag) : null;
   const reasoningSteps = selectedFlag?.flag_details?.reasoningSteps ?? [];
 
+  const pending = !selectedFlag?.status || selectedFlag.status === "pending";
+  const effect = pending ? contentEffect(selectedFlag?.content_type) : null;
   return (
     <Dialog
       open={Boolean(selectedFlag)}
@@ -162,7 +164,8 @@ export function FlagDetailDialog({
                 </Link>
               )}
 
-              {selectedFlag.content_type === "project" &&
+              {pending &&
+                selectedFlag.content_type === "project" &&
                 selectedFlag.content_id && (
                   <Button
                     variant="outline"
@@ -174,33 +177,37 @@ export function FlagDetailDialog({
                   </Button>
                 )}
 
-              <Button
-                variant="ghost"
-                onClick={() =>
-                  handleFlagStatusUpdate(
-                    selectedFlag.id,
-                    "dismissed",
-                    "Dismissed as false positive",
-                  )
-                }
-                disabled={isActionLoading}
-              >
-                Dismiss
-              </Button>
+              {pending && (
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    handleFlagStatusUpdate(
+                      selectedFlag.id,
+                      "dismissed",
+                      "Dismissed as false positive",
+                    )
+                  }
+                  disabled={isActionLoading}
+                >
+                  Dismiss
+                </Button>
+              )}
 
-              <Button
-                variant="destructive"
-                onClick={() =>
-                  takeFlaggedContentAction(
-                    selectedFlag.id,
-                    "block_content",
-                    "Blocked via moderation review",
-                  )
-                }
-                disabled={isActionLoading}
-              >
-                Block content
-              </Button>
+              {effect && (
+                <Button
+                  variant="destructive"
+                  onClick={() =>
+                    handleFlagStatusUpdate(
+                      selectedFlag.id,
+                      "blocked",
+                      effect.reason,
+                    )
+                  }
+                  disabled={isActionLoading}
+                >
+                  {effect.label}
+                </Button>
+              )}
             </DialogFooter>
           </>
         )}

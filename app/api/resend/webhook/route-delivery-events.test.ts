@@ -71,6 +71,14 @@ mock.module("@/lib/plugins/supabase", () => ({
   }),
 }));
 
+mock.module("@/lib/supabase/admin", () => ({
+  getAdminClient: () => ({
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      rpcCalls.push({ fn, args });
+      return rpcResult;
+    },
+  }),
+}));
 const route = await import("./implementation");
 const ORG = "bd100000-0000-4000-8000-000000000001";
 const CAMPAIGN = "bd400000-0000-4000-8000-000000000001";
@@ -637,4 +645,56 @@ describe("email.suppressed carries only a bounded subtype token", () => {
     expect(verifyCalls[0].payload).toBe(raw);
     expect(rpcCalls.length).toBeGreaterThan(0);
   });
+});
+
+test("only this backend's signature-verified outreach coordinates reach the public delivery ledger", async () => {
+  const environment = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "http://localhost:54321";
+  try {
+    const event = {
+      type: "email.delivered",
+      data: {
+        email_id: "fixture-message",
+        tags: {
+          source: "organization_outreach",
+          outreach_environment: "local",
+          outreach_org: ORG,
+          outreach_campaign: CAMPAIGN,
+          outreach_delivery: ATTEMPT,
+        },
+      },
+    };
+    verifyImpl = () => {
+      throw new Error("invalid signature");
+    };
+    expect((await route.POST(makeRequest(JSON.stringify(event)))).status).toBe(
+      400,
+    );
+    expect(rpcCalls).toHaveLength(0);
+    verifyImpl = () => event;
+    expect((await route.POST(makeRequest(JSON.stringify(event)))).status).toBe(
+      200,
+    );
+    expect(rpcCalls).toEqual([
+      {
+        fn: "record_organization_outreach_event",
+        args: {
+          p_org: ORG,
+          p_campaign: CAMPAIGN,
+          p_delivery: ATTEMPT,
+          p_event_id: SVIX_ID,
+          p_provider: "fixture-message",
+          p_event: "email.delivered",
+        },
+      },
+    ]);
+    event.data.tags.outreach_environment = "foreign";
+    expect((await route.POST(makeRequest(JSON.stringify(event)))).status).toBe(
+      200,
+    );
+    expect(rpcCalls).toHaveLength(1);
+  } finally {
+    if (environment === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = environment;
+  }
 });

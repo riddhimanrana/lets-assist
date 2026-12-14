@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "bun:test";
 import {
   canonicalFiles,
@@ -158,6 +158,26 @@ describe("test shard partition", () => {
   });
 });
 
+function runnerFixture() {
+  const directory = mkdtempSync(join(tmpdir(), "lets-assist-runner-"));
+  temporaryDirectories.push(directory);
+  mkdirSync(join(directory, "lib/plugins"), { recursive: true });
+  for (const file of [
+    "scripts/run-tests.mjs",
+    "scripts/ci/test-isolation.mjs",
+    "scripts/ci/test-shards.mjs",
+    "scripts/local-dev/server-only-test-preload.ts",
+  ]) {
+    mkdirSync(dirname(join(directory, file)), { recursive: true });
+    cpSync(join(repositoryRoot, file), join(directory, file));
+  }
+  symlinkSync(
+    join(repositoryRoot, "node_modules"),
+    join(directory, "node_modules"),
+  );
+  return directory;
+}
+
 function list(...args) {
   const result = spawnSync(
     "node",
@@ -197,21 +217,7 @@ describe("the test orchestrator's shards", () => {
   }, 120_000);
 
   test("a slow pipe reader receives the complete large inventory", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "lets-assist-list-drain-"));
-    temporaryDirectories.push(directory);
-    mkdirSync(join(directory, "scripts/ci"), { recursive: true });
-    mkdirSync(join(directory, "lib/plugins"), { recursive: true });
-    for (const file of [
-      "scripts/run-tests.mjs",
-      "scripts/ci/test-isolation.mjs",
-      "scripts/ci/test-shards.mjs",
-    ]) {
-      cpSync(join(repositoryRoot, file), join(directory, file));
-    }
-    symlinkSync(
-      join(repositoryRoot, "node_modules"),
-      join(directory, "node_modules"),
-    );
+    const directory = runnerFixture();
     const files = Array.from(
       { length: 5000 },
       (_, index) =>
@@ -291,35 +297,86 @@ describe("the test orchestrator's shards", () => {
     }
   }, 60_000);
 
+  test("sensitive groups and module mocks each run once in their own process", () => {
+    const directory = runnerFixture();
+    const run = (...args) =>
+      spawnSync("node", ["scripts/run-tests.mjs", "--root-only", ...args], {
+        cwd: directory,
+        encoding: "utf8",
+      });
+    // Listing a fixture with one ungrouped test supplies the actual named
+    // groups without importing or running application code in this sandbox.
+    writeFileSync(join(directory, "control.test.ts"), "");
+    const plan = run("--list");
+    expect(plan.status, plan.stderr).toBe(0);
+    const files = plan.stdout.trim().split("\n");
+    const isolated = [
+      "scripts/local-dev/seed-platform.test.ts",
+      "scripts/local-dev/cron-auth-shape-probe.test.ts",
+      "scripts/local-dev/test-cron-endpoints.test.ts",
+      "scripts/local-dev/run-dvhs-csf-isolated-app.test.ts",
+    ];
+    const mocks = [
+      "scripts/local-dev/dv-local-env.test.ts",
+      "scripts/local-dev/dv-local-env-app.test.ts",
+    ];
+    for (const file of [...isolated, ...mocks]) expect(files).toContain(file);
+    for (const file of files) {
+      mkdirSync(dirname(join(directory, file)), { recursive: true });
+      writeFileSync(
+        join(directory, file),
+        [
+          'import { mock, test } from "bun:test";',
+          mocks.includes(file) ? 'mock.module("server-only", () => ({}));' : "",
+          `test("record", () => console.log("ran=${file}:" + process.pid));`,
+        ].join("\n"),
+      );
+    }
+    const result = run();
+    expect(result.status, result.stderr).toBe(0);
+    const rows = [...result.stdout.matchAll(/^ran=(.+):(\d+)$/gmu)];
+    expect(rows.map(([, file]) => file).sort()).toEqual(
+      [...new Set(files)].sort(),
+    );
+    for (const file of [...isolated, ...mocks]) {
+      const pid = rows.find(([, name]) => name === file)?.[2];
+      expect(
+        rows.filter(([, , value]) => value === pid),
+        file,
+      ).toHaveLength(1);
+    }
+  }, 30_000);
+
   test("an empty share passes with a clear line while its sibling runs the file", () => {
     // A tiny repository with one plugin test and two shards: one share is
     // legitimately empty, and the other must still run the only file.
-    const directory = mkdtempSync(join(tmpdir(), "lets-assist-shards-"));
-    temporaryDirectories.push(directory);
-    mkdirSync(join(directory, "scripts/ci"), { recursive: true });
-    mkdirSync(join(directory, "scripts/local-dev"), { recursive: true });
-    mkdirSync(join(directory, "lib/plugins"), { recursive: true });
-    for (const file of [
-      "scripts/run-tests.mjs",
-      "scripts/ci/test-isolation.mjs",
-      "scripts/ci/test-shards.mjs",
-      "scripts/local-dev/server-only-test-preload.ts",
-    ]) {
-      cpSync(join(repositoryRoot, file), join(directory, file));
-    }
-    symlinkSync(
-      join(repositoryRoot, "node_modules"),
-      join(directory, "node_modules"),
-    );
+    const directory = runnerFixture();
+    writeFileSync(join(directory, ".env.test"), "RESEND_API_KEY=fixture-key\n");
     writeFileSync(
       join(directory, "lib/plugins/only.test.ts"),
-      'import { expect, test } from "bun:test";\ntest("runs", () => expect(1).toBe(1));\n',
+      [
+        'import { expect, test } from "bun:test";',
+        'test("runs with a clean environment", () => {',
+        "  expect(process.env.GOOGLE_CLIENT_ID).toBeUndefined();",
+        "  expect(process.env.VERCEL_ENV).toBeUndefined();",
+        "  expect(process.env.RESEND_API_KEY).toBeUndefined();",
+        "  expect(process.env.PATH).toBeTruthy();",
+        "});",
+      ].join("\n"),
     );
     const run = (shard) =>
       spawnSync(
         "node",
         ["scripts/run-tests.mjs", "--plugins-only", `--shard=${shard}`],
-        { cwd: directory, encoding: "utf8" },
+        {
+          cwd: directory,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            GOOGLE_CLIENT_ID: "fixture-id",
+            VERCEL_ENV: "development",
+          },
+        },
       );
 
     const ran = run("1/2");
@@ -334,6 +391,28 @@ describe("the test orchestrator's shards", () => {
       "[test] shard 2/2: no test files in this share; passing.",
     );
     expect(`${empty.stdout}${empty.stderr}`).not.toContain("1 pass");
+
+    // Prove global mocks are isolated in real processes after selection.
+    // A shared process would record the same PID for more than one file.
+    for (const name of ["first", "second"]) {
+      const body = [
+        'import { mock, test } from "bun:test";',
+        'mock.module("server-only", () => ({}));',
+        'test("isolated", () => console.log("mock-pid=" + process.pid));',
+      ];
+      writeFileSync(
+        join(directory, "lib/plugins/" + name + ".test.ts"),
+        body.join("\n"),
+      );
+    }
+    const isolated = run("1/1");
+    expect(isolated.status, isolated.stderr).toBe(0);
+    const pids =
+      (isolated.stdout + isolated.stderr).match(/mock-pid=\d+/gu) ?? [];
+    expect(pids).toHaveLength(2);
+    expect(new Set(pids).size).toBe(2);
+    for (const name of ["first", "second"])
+      rmSync(join(directory, "lib/plugins/" + name + ".test.ts"));
 
     // An empty inventory is still a failure, sharded or not.
     rmSync(join(directory, "lib/plugins/only.test.ts"));

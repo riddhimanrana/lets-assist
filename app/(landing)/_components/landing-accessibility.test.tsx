@@ -1017,14 +1017,14 @@ describe("hero first render", () => {
     const copy = all.filter(
       (node) =>
         node.tag === "p" &&
-        collapse(allText(node)).startsWith("One link for public signups"),
+        collapse(allText(node)).startsWith("Find a shift and keep a record"),
     );
     expect(copy).toHaveLength(1);
     expect(hiddenFirstRenderAncestors(copy[0])).toEqual([]);
 
     for (const [name, href] of [
-      ["Get started", "/signup"],
-      ["Contact us", "/contact"],
+      ["Find a volunteer project", "/projects"],
+      ["Explore the organizer dashboard", "#org-tooling"],
     ]) {
       const links = all.filter(
         (node) => node.tag === "a" && collapse(exposedText(node)) === name,
@@ -1066,12 +1066,14 @@ describe("hero first render", () => {
       "sm:text-3xl",
     ]);
 
-    // The three steps under the demo share the same first render.
-    const highlight = all.filter(
-      (node) => node.tag === "h2" && ownText(node) === "Run the day",
+    const journey = all.filter(
+      (node) => node.tag === "a" && node.attributes.href === "#journey",
     );
-    expect(highlight).toHaveLength(1);
-    expect(hiddenFirstRenderAncestors(highlight[0])).toEqual([]);
+    expect(journey).toHaveLength(1);
+    expect(collapse(exposedText(journey[0]))).toBe(
+      "See how volunteering works",
+    );
+    expect(hiddenFirstRenderAncestors(journey[0])).toEqual([]);
   }, 30_000);
 });
 

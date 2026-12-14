@@ -545,6 +545,7 @@ jobs:
           node scripts/local-dev/dv-local-env.mjs --csf-health
 
       - name: Capture unreviewed schema metadata from the owned replay
+        if: matrix.shard == 1
         run: |
           set -euo pipefail
           umask 077
@@ -552,6 +553,7 @@ jobs:
           node scripts/production/capture-isolated-release-inventory.mjs > .artifacts/release-schema/unreviewed-schema.json
 
       - name: Retain unreviewed schema metadata for source review
+        if: matrix.shard == 1
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: unreviewed-release-schema-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
@@ -584,6 +586,7 @@ jobs:
         run: node scripts/ci/database-shards.mjs ${{ matrix.shard }} 2
 
       - name: Run security advisors on the same isolated stack
+        if: matrix.shard == 1
         run: supabase db advisors --local --output-format json --fail-on warn --workdir "${CSF_ISOLATED_WORK_DIR}"
 
       - name: Validate CSF decision release REST timeout and rollback
@@ -593,6 +596,10 @@ jobs:
       - name: Replay the retired-class join-code backfill
         if: github.event_name == 'workflow_dispatch' && inputs.csf_maintenance && matrix.shard == 1
         run: bun run csf:test:retired-code-backfill
+
+      - name: Validate atomic project association and award preservation
+        if: matrix.shard == 1
+        run: bun run db:test:association
 
       - name: Validate volunteer-hours lock concurrency
         if: matrix.shard == 1
@@ -622,7 +629,7 @@ jobs:
           bun run csf:test:scale
           bun run csf:test:import:scale
 
-      # After seeding, all eleven selected worker routes must authenticate and
+      # After seeding, all registered cron routes must authenticate and
       # return without dispatching on a stack that now has fixture rows in it.
       # Running it before the seed would prove only that empty queues do nothing.
       # The browser shards run on their own stacks, so no browser run can change

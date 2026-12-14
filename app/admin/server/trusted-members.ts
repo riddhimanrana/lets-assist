@@ -3,16 +3,12 @@ import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { readAccountAccessFromMetadata } from "@/lib/auth/account-access";
 import { checkSuperAdmin } from "./auth";
-import {
-  createServerNotification,
-  readBannedUntil,
-  type UserAccessControlResult,
-} from "./shared";
+import { readBannedUntil, type UserAccessControlResult } from "./shared";
 
 export async function getTrustedMemberApplications() {
   "use server";
@@ -73,65 +69,46 @@ export async function getTrustedMemberApplications() {
 export async function updateTrustedMemberStatus(
   userId: string,
   status: boolean,
+  expected: boolean | null = null,
 ) {
   "use server";
-  // Require user and admin as you already do
-  const supabaseUser = await createClient();
-  const {
-    data: { user },
-  } = await supabaseUser.auth.getUser();
-  if (!user) return { error: "Unauthorized" };
-
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) return { error: "Unauthorized" };
-
-  // Perform the write with the service-role client to bypass RLS
-  const service = getAdminClient();
-
-  // Try user_id match first
-  const { error: userIdError } = await service
-    .from("trusted_member")
-    .update({ status })
-    .eq("user_id", userId);
-
-  if (userIdError) {
-    // Fallback to id match
-    const { error: idError } = await service
-      .from("trusted_member")
-      .update({ status })
-      .eq("id", userId);
-
-    if (idError) {
-      safeConsole.error("Error updating trusted_member status:", idError);
-      return { error: "Failed to update trusted member status" };
-    }
-  }
-
-  await service
-    .from("profiles")
-    .update({ trusted_member: status })
-    .eq("id", userId);
-
-  // Send notification with service client (already bypasses RLS)
-  if (status === true) {
-    await createServerNotification(
-      userId,
-      "Trusted Member Application Approved!",
-      "Congratulations! Your trusted member application has been approved. You can now create projects and organizations.",
-      "success",
-      "/trusted-member",
+  const { isAdmin, userId: actorId } = await checkSuperAdmin();
+  if (!isAdmin || !actorId) return { error: "Unauthorized" };
+  if (
+    !z.guid().safeParse(userId).success ||
+    typeof status !== "boolean" ||
+    (expected !== null && typeof expected !== "boolean")
+  )
+    return { error: "Invalid application decision." };
+  const failure = {
+    error:
+      "Could not confirm this decision. Refresh the application before trying again.",
+  };
+  try {
+    const { data, error } = await getAdminClient().rpc(
+      "decide_trusted_application",
+      {
+        p_actor_id: actorId,
+        p_user_id: userId,
+        p_expected: expected,
+        p_status: status,
+      },
     );
-  } else {
-    await createServerNotification(
-      userId,
-      "Trusted Member Application Update",
-      "Thank you for your interest in becoming a trusted member. Unfortunately, your application was not approved at this time. Please contact support for more information.",
-      "warning",
-      "/trusted-member",
-    );
+    if (error?.code === "P0002")
+      return {
+        error:
+          "This application or account is unavailable. Refresh the list before reviewing it again.",
+      };
+    if (error?.code === "P0001")
+      return {
+        error:
+          "Another administrator changed this application. Refresh to see the latest decision.",
+      };
+    if (error || (data !== "updated" && data !== "unchanged")) return failure;
+    return { success: true };
+  } catch {
+    return failure;
   }
-
-  return { success: true };
 }
 
 export async function searchUsers(query: string) {
@@ -170,61 +147,39 @@ export async function searchUsers(query: string) {
 
 export async function addTrustedMember(
   userId: string,
-  email: string,
-  name: string,
+  _email: string,
+  _name: string,
 ) {
   "use server";
-  const supabase = getAdminClient();
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) return { error: "Unauthorized" };
-
-  // Check if already exists
-  const { data: existing } = await supabase
-    .from("trusted_member")
-    .select("id")
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  if (existing) {
-    return { error: "User is already in the trusted member list." };
+  const { isAdmin, userId: actorId } = await checkSuperAdmin();
+  if (!isAdmin || !actorId) return { error: "Unauthorized" };
+  if (!z.guid().safeParse(userId).success) return { error: "Invalid member." };
+  // Keep the public action signature. Identity, profile synchronization and
+  // the in-app notification all belong to the server-side transaction.
+  const failure = {
+    error:
+      "Could not confirm membership. Refresh the list before trying again.",
+  };
+  try {
+    const { data, error } = await getAdminClient().rpc(
+      "grant_trusted_membership",
+      {
+        p_actor_id: actorId,
+        p_user_id: userId,
+      },
+    );
+    if (error?.code === "P0002")
+      return { error: "This account is unavailable." };
+    if (error) return failure;
+    if (data === "exists")
+      return {
+        error:
+          "This person already has a trusted member record. Review it in the list.",
+      };
+    return data === "added" ? { success: true } : failure;
+  } catch {
+    return failure;
   }
-
-  const now = new Date().toISOString();
-  // removed updated_at as it doesn't exist in the table
-  const { error } = await supabase.from("trusted_member").upsert(
-    {
-      id: userId,
-      user_id: userId,
-      email,
-      name,
-      reason: "Added manually by Admin",
-      status: true,
-      created_at: now,
-    },
-    {
-      onConflict: "user_id",
-    },
-  );
-
-  if (error) {
-    safeConsole.error("Error adding trusted member:", error);
-    return { error: error.message };
-  }
-
-  await supabase
-    .from("profiles")
-    .update({ trusted_member: true })
-    .eq("id", userId);
-
-  await createServerNotification(
-    userId,
-    "You are now a Trusted Member! 🎉",
-    "An admin has granted you trusted member status. You can now create projects and organizations.",
-    "success",
-    "/trusted-member",
-  );
-
-  return { success: true };
 }
 
 export async function getUserAccessControl(

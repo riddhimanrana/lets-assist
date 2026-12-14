@@ -70,7 +70,10 @@ export default function ContentModerationActionEmail({
               <Text style={paragraph}>{`Hi ${userName},`}</Text>
               <Text style={paragraph}>
                 We reviewed your {contentTypeLabel}{" "}
-                <strong>{contentTitle}</strong> and {actionLabel} it.
+                <strong>{contentTitle}</strong>.{" "}
+                {actionLabel === "issued a warning about"
+                  ? "We issued a warning."
+                  : `Your ${contentTypeLabel} was ${actionLabel}.`}
               </Text>
 
               <Section style={reasonBox}>

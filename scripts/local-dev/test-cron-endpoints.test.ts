@@ -321,7 +321,7 @@ describe("owned servers are terminated as a whole process group", () => {
     expect(groupAlive(pid)).toBe(true);
     expect(Number.isInteger(grandchildPid)).toBe(true);
 
-    await terminateOwnedServer("group test", { child, baseUrl: "" });
+    await terminateOwnedServer("group test", { child, baseUrl: "" }, 100);
 
     expect(groupAlive(pid)).toBe(false);
     // The grandchild has to be gone by name, not merely by group membership.
@@ -395,6 +395,7 @@ describe("the child environment is a positive allowlist", () => {
       "PROJECT_CANCELLATION_WORKER_SECRET_TOKEN",
       "ORG_CALENDAR_SYNC_WORKER_SECRET_TOKEN",
       "ORG_SHEET_SYNC_WORKER_SECRET_TOKEN",
+      "ORGANIZATION_OUTREACH_WORKER_TOKEN",
       "CSF_COMMUNICATIONS_WORKER_SECRET_TOKEN",
       "CSF_SCHEDULED_POST_PUBLISHER_SECRET_TOKEN",
       // false worker flags, including the CSF communications worker
@@ -625,6 +626,7 @@ describe("the child environment is a positive allowlist", () => {
       "PROJECT_CANCELLATION_WORKER_SECRET_TOKEN",
       "ORG_CALENDAR_SYNC_WORKER_SECRET_TOKEN",
       "ORG_SHEET_SYNC_WORKER_SECRET_TOKEN",
+      "ORGANIZATION_OUTREACH_WORKER_TOKEN",
     ].map((key) => childEnv[key]);
     expect(new Set(tokens).size).toBe(1);
     expect(tokens[0]).toBe("run-scoped-synthetic-secret");
@@ -937,52 +939,18 @@ describe("harness source contracts", () => {
     expect(harnessSource).not.toContain('"run", "dev"');
   });
 
-  test("states its exact twelve-route scope and names the six routes outside it", () => {
-    expect(harnessSource).toContain(
-      "the twelve selected worker routes: auto-publish-hours,",
-    );
-    for (const outside of [
-      "ai-moderation",
-      "anonymous-cleanup",
-      "csf-proof-cleanup",
-      "generate-recurring-projects",
-      "paper-scan-cleanup",
-      "waiver-cleanup",
-    ]) {
-      expect(harnessSource, outside).toContain(outside);
-    }
-    const finalBoundary = harnessSource.slice(
-      harnessSource.indexOf("Also not covered:"),
-    );
-    expect(finalBoundary).not.toContain("csf-communications-dispatch");
+  test("the harness uses the shared route inventory in both identity phases", () => {
+    expect(harnessSource).toContain("CRON_PROBE_ROUTE_IDS.map");
+    expect(harnessSource).toContain("CRON_PROBE_METHODS[id]");
+    expect(
+      harnessSource.match(/for \(const method of route\.methods\)/gu),
+    ).toHaveLength(2);
   });
 
   test("never adopts an externally supplied base URL", () => {
     expect(harnessSource).not.toContain("CRON_TEST_BASE_URL");
     expect(harnessSource).not.toContain("EXISTING_DEV_SERVER_URL");
     expect(harnessSource).not.toContain("Using existing dev server");
-  });
-
-  test("covers all twelve stable route IDs on both dispatching methods", () => {
-    for (const id of [
-      "auto-publish-hours",
-      "project-cancellations",
-      "organization-calendar-sync",
-      "organization-sheet-sync",
-      "data-exports",
-      "csf-communications-dispatch",
-      "csf-class-workbook-refresh",
-      "csf-import-commit",
-      "csf-scheduled-post-publisher",
-      "project-feedback-followups",
-      "paper-signup-notifications",
-      "csf-publication-notifications",
-    ]) {
-      expect(harnessSource).toContain(`id: "${id}"`);
-    }
-    expect(harnessSource).toContain(
-      'const METHODS = ["GET", "POST"] as const;',
-    );
   });
 
   test("asserts every status in the contract, including the exact bodies", () => {
@@ -1017,7 +985,7 @@ describe("harness source contracts", () => {
 
   test("does not treat empty queues, credentials, Mailpit, or worker flags as the safety proof", () => {
     expect(harnessSource).toContain(
-      "none of them are used as safety evidence here",
+      "Never adopt an existing server or infer safety from an empty queue.",
     );
     expect(harnessSource).toContain("Not proven here");
   });

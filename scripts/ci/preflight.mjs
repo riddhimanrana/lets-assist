@@ -9,7 +9,15 @@
 // they run one after another rather than at the same time.
 
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pullRequestPlan, scheduleSteps } from "./workflow-plan.mjs";
@@ -21,6 +29,7 @@ const repositoryRoot = resolve(
 const workflowPath = join(repositoryRoot, ".github/workflows/ci.yml");
 const logDirectory = join(repositoryRoot, ".artifacts/ci-preflight");
 const FAILURE_TAIL_LINES = 40;
+const FAILURE_TAIL_BYTES = 64 * 1024;
 
 export function preflightArguments(args) {
   const options = { base: null, serial: false, list: false };
@@ -88,50 +97,70 @@ function logName(step, index) {
   return `${String(index).padStart(2, "0")}-${slug}.log`;
 }
 
-function runStep(step, index) {
+export function readFailureTail(logPath) {
+  const fd = openSync(logPath, "r");
+  try {
+    const { size } = fstatSync(fd);
+    const length = Math.min(size, FAILURE_TAIL_BYTES);
+    if (!length) return [];
+    const buffer = Buffer.alloc(length);
+    const bytes = readSync(fd, buffer, 0, length, size - length);
+    return buffer
+      .toString("utf8", 0, bytes)
+      .trimEnd()
+      .split("\n")
+      .slice(-FAILURE_TAIL_LINES);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function runStep(step, index, directory = logDirectory) {
   return new Promise((resolveStep) => {
     const started = Date.now();
-    const chunks = [];
+    const logPath = join(directory, logName(step, index));
+    const fd = openSync(logPath, "w", 0o600);
+    let child;
     // The same shell contract as a workflow `run:` step.
-    const child = spawn("bash", ["-e", "-c", step.run], {
-      cwd: repositoryRoot,
-      env: { ...process.env, ...step.env },
-      stdio: ["ignore", "pipe", "pipe"],
+    try {
+      child = spawn("bash", ["-e", "-c", step.run], {
+        cwd: repositoryRoot,
+        env: { ...process.env, ...step.env, LETS_ASSIST_LOCAL_PREFLIGHT: "1" },
+        stdio: ["ignore", fd, fd],
+      });
+    } finally {
+      closeSync(fd);
+    }
+    let failure;
+    child.once("error", (error) => {
+      failure = error;
     });
-    child.stdout.on("data", (chunk) => chunks.push(chunk));
-    child.stderr.on("data", (chunk) => chunks.push(chunk));
-    const finish = (status, note = "") => {
-      const output = `${Buffer.concat(chunks).toString("utf8")}${note}`;
-      const logPath = join(logDirectory, logName(step, index));
-      writeFileSync(logPath, output);
+    child.once("close", (code, signal) => {
+      const status = failure ? 1 : (code ?? 1);
+      if (failure) appendFileSync(logPath, `\n${failure.message}\n`);
+      if (signal) appendFileSync(logPath, `\nTerminated by ${signal}.\n`);
       resolveStep({
         step,
         passed: status === 0,
         status,
         duration: Date.now() - started,
-        output,
         logPath,
       });
-    };
-    child.on("error", (error) => finish(1, `\n${error.message}\n`));
-    child.on("close", (status, signal) =>
-      finish(status ?? 1, signal ? `\nTerminated by ${signal}.\n` : ""),
-    );
+    });
   });
 }
 
 function report(result) {
-  const { step, passed, duration, output, logPath } = result;
+  const { step, passed, duration, logPath } = result;
   console.log(
     `${passed ? "PASS" : "FAIL"} ${seconds(duration)}  ${step.job} > ${step.name}`,
   );
   if (passed) return;
-  const lines = output.trimEnd().split("\n");
+  const lines = readFailureTail(logPath);
   console.log(
     `     last ${Math.min(lines.length, FAILURE_TAIL_LINES)} lines (full log: ${logPath}):`,
   );
-  for (const line of lines.slice(-FAILURE_TAIL_LINES))
-    console.log(`     | ${line}`);
+  for (const line of lines) console.log(`     | ${line}`);
 }
 
 async function runLane(steps, results, nextIndex) {
@@ -166,7 +195,7 @@ async function main() {
   const dirty = git(["status", "--porcelain"]).split("\n").filter(Boolean);
   if (dirty.length > 0) {
     console.log(
-      `[preflight] note: ${dirty.length} uncommitted paths. Checks read the working tree, but the affected-test step selects its scope from committed changes (base..HEAD), exactly as the gate does.`,
+      `[preflight] Affected tests include committed and staged changes, edits and new non-ignored files (${dirty.length} status entries).`,
     );
   }
 

@@ -1,7 +1,13 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { preflightArguments, resolveBase } from "./preflight.mjs";
+import {
+  preflightArguments,
+  readFailureTail,
+  resolveBase,
+  runStep,
+} from "./preflight.mjs";
 import {
   evaluateExpression,
   interpolate,
@@ -11,6 +17,36 @@ import {
 } from "./workflow-plan.mjs";
 
 const baseSha = "a".repeat(40);
+test("preflight streams both outputs into a private file and reads bounded failure context", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "preflight-log-"));
+  try {
+    const result = await runStep(
+      {
+        job: "test",
+        name: "sample",
+        run: 'echo "local=$LETS_ASSIST_LOCAL_PREFLIGHT"; echo problem >&2; exit 17',
+      },
+      1,
+      dir,
+    );
+    expect(result.status).toBe(17);
+    expect(result.passed).toBe(false);
+    expect(result).not.toHaveProperty("output");
+    expect(readFailureTail(result.logPath)).toEqual(["local=1", "problem"]);
+    writeFileSync(result.logPath, "x".repeat(128 * 1024));
+    expect(readFailureTail(result.logPath)[0].length).toBe(64 * 1024);
+    writeFileSync(
+      result.logPath,
+      Array.from({ length: 90 }, (_, index) => index).join("\n"),
+    );
+    expect(readFailureTail(result.logPath)).toHaveLength(40);
+    expect(readFailureTail(result.logPath)[0]).toBe("50");
+    writeFileSync(result.logPath, "");
+    expect(readFailureTail(result.logPath)).toEqual([]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 const workflowSource = readFileSync(
   join(import.meta.dir, "../../.github/workflows/ci.yml"),
   "utf8",

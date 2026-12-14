@@ -26,14 +26,14 @@ import {
 } from "@/components/ui/chart";
 import { Skeleton } from "@/components/ui/skeleton";
 
-import type { OrganizationReportData } from "./actions";
+import type { ActivityReport } from "./actions";
 
 /** Hours month by month, next to the registered and anonymous volunteer mix. */
 export function ReportsCharts({
   reportData,
   loading,
 }: {
-  reportData: OrganizationReportData | null;
+  reportData: ActivityReport | null;
   loading: boolean;
 }) {
   const chartConfig = useMemo(
@@ -80,7 +80,9 @@ export function ReportsCharts({
     <div className="grid gap-4 lg:grid-cols-3">
       <Card className="lg:col-span-2">
         <CardHeader>
-          <CardTitle>Monthly hours</CardTitle>
+          <CardTitle>
+            <h3>Monthly hours</h3>
+          </CardTitle>
           <CardDescription>
             Verified and pending hours month by month for the selected range
           </CardDescription>
@@ -103,11 +105,11 @@ export function ReportsCharts({
                   tickMargin={10}
                   tick={{ fontSize: 12 }}
                 />
-                <YAxis hide />
+                <YAxis width={36} tickLine={false} axisLine={false} unit="h" />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <Area
                   dataKey="verified"
-                  type="natural"
+                  type="linear"
                   fill="var(--color-verified)"
                   fillOpacity={0.25}
                   stroke="var(--color-verified)"
@@ -115,7 +117,7 @@ export function ReportsCharts({
                 />
                 <Area
                   dataKey="pending"
-                  type="natural"
+                  type="linear"
                   fill="var(--color-pending)"
                   fillOpacity={0.2}
                   stroke="var(--color-pending)"
@@ -129,7 +131,9 @@ export function ReportsCharts({
 
       <Card>
         <CardHeader>
-          <CardTitle>Volunteer mix</CardTitle>
+          <CardTitle>
+            <h3>Volunteer mix</h3>
+          </CardTitle>
           <CardDescription>
             Registered and anonymous participation
           </CardDescription>

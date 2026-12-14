@@ -50,10 +50,21 @@ if (url.includes('/v9/projects/')) {
 `,
     { mode: 0o755 },
   );
+  // The verifier runs real Bash against scripted provider replies. Advance
+  // the child's SECONDS by the requested backoff instead of waiting in CI.
+  // Preserve its own deadline and record each interval for the retry test.
+  const clock = join(dir, "clock.sh");
+  writeFileSync(
+    clock,
+    'sleep() { echo "$1" >> "$WAIT_LOG"; SECONDS=$((SECONDS + $1)); }\n',
+    { mode: 0o600 },
+  );
   try {
     const env = {
       ...process.env,
       PATH: `${dir}:${process.env.PATH}`,
+      BASH_ENV: clock,
+      WAIT_LOG: join(dir, "waits"),
       EXPECTED_ALIAS_OPERATION: "promote",
       EXPECTED_ALIAS_OPERATION_DEPLOYMENT_ID: "dpl_expected",
       VERCEL_TOKEN: "fictional-token",
@@ -69,13 +80,18 @@ if (url.includes('/v9/projects/')) {
       FAKE_OPERATIONS: JSON.stringify(operations),
       FAKE_DEPLOYMENT_ALIASES: JSON.stringify(deploymentAliases),
     };
+    writeFileSync(env.WAIT_LOG, "", { mode: 0o600 });
     try {
       await run(
         "/bin/bash",
         [direct ? verifier.replace("-operation.sh", ".sh") : verifier],
         { env, timeout: 15_000 },
       );
-      return { success: true, requests: readFileSync(env.REQUEST_LOG, "utf8") };
+      return {
+        success: true,
+        requests: readFileSync(env.REQUEST_LOG, "utf8"),
+        waits: readFileSync(env.WAIT_LOG, "utf8").trim(),
+      };
     } catch (error) {
       assert.equal(
         error.killed,
@@ -149,6 +165,7 @@ test(
         aliases: ["dpl_expected", failure, "dpl_expected"],
       });
       assert.equal(result.success, true);
+      assert.equal(result.waits, "5");
       assert.equal(result.requests.split("/v4/aliases").length - 1, 4);
     }
   },

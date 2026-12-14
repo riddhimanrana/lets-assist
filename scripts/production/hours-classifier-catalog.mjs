@@ -14,7 +14,7 @@ export const classifierCatalogDigest = "17a41785853ea0ec63be2ef907196b36";
 const organizationFile =
   "20261203224247_require_active_organization_integration_access.sql";
 
-function recordedMigration(file, hash) {
+export function recordedMigration(file, hash) {
   return `EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations
     WHERE version = '${file.slice(0, 14)}' AND name = '${file.slice(15, -4)}'
       AND cardinality(statements) = 1

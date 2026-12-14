@@ -123,6 +123,53 @@ selects this candidate manifest. The clean PostgreSQL 17 full replay, pgTAP,
 complete catalog comparison, hosted Development and visual acceptance remain
 release gates; the temporary catalog check is not a substitute for them.
 
+Release 744 follows the reviewed 742 hours classifier with two migrations that
+apply together. `20261209195215_organization_event_outreach` is additive: it
+adds eight `app_private` outreach tables, the `outreach_receipts_id_seq`
+sequence, the `app_private.outreach_projects` view, two `app_private` helper
+functions and seven service-role-only `public` outreach RPCs. Every new relation
+has row level security enabled and no browser-role grants.
+`20261213223000_hold_outside_schedule_hours_sessions` replaces only
+`public.claim_due_hours_publications(timestamptz,integer)`, with the same
+signature and service-role-only grant. The inventory was captured from a clean
+owned isolated replay of all 744 migrations in CI (the same unseeded stack the
+database-validation job uses). Against 741 plus the 742 classifier digest it
+adds those 19 objects, changes only the claim function, and removes nothing.
+The manifest binds ledger digest
+`b9d828781ff9b32ad19f9f1c139a0bfae4756e911af92dbf1d14c7e47235f2fa`; 743 alone
+has no accepted catalog, and the classifier's Production ledger receipt is
+still required. This registers the catalog only; it does not approve either
+migration for the online forward-migration lane. Hosted Development comparison,
+full CI and visual acceptance remain separate gates.
+
+### Reviewed 748 catalog
+
+The clean unseeded 748 replay contains 1,527 objects. The historical 744
+catalog has 1,514. The delta in `final-schema-748-changes.json` adds thirteen
+objects and replaces one. No object disappears.
+
+- 745 adds three private sandbox billing relations and two service-only billing functions.
+- 746 adds the actor check and report status helper in `app_private`, plus the
+  queue snapshot, moderation page and trusted application decision functions.
+- 747 adds `claim_due_hours_publications_v2` and `grant_trusted_membership`.
+  The only replaced identity is the original claim function. The compatibility
+  wrapper preserves the previous response while the newer classifier holds
+  outside-schedule sessions.
+- 748 adds `enforce_admin_content_action`, a service-only, row-locked transaction
+  for the moderation decision, its content effect, the audit flag and any
+  permitted owner notice. Project moderation limits discovery and signups.
+  Cancellation and its frozen volunteer audience remain organizer actions.
+
+The full manifest, including its final newline, hashes to
+`365b5b0c4abf4c10df1c0f469222080a5282c23d627cce86ed660986a4ac1217`.
+The ledger digest is
+`e837e595fcdda16b0961c3fa7cc1796c442ce2725bf272c91cc1f735e29a685e`.
+The isolated capture excludes the synthetic seed helpers only within a
+rolled-back transaction. The 741 inventory and controller remain frozen.
+A separate rehearsal upgraded a disposable 742 database, rejected a grant
+change, reconciled an interrupted response and verified all six stored SQL
+receipts against the same final catalog. See the [release procedure](../../docs/development/deployment.md#admin-and-hours-release-742--748).
+
 Release 626 keeps the same reviewed object inventory and binds it to the next
 ledger digest. Its forward migration removes a Production-only invitation DELETE
 policy that never existed in the clean replay. Browser roles already lacked the

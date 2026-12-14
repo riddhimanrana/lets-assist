@@ -88,6 +88,7 @@ export const DISABLED_WORKER_ENV_KEYS = [
   "PROJECT_CANCELLATION_WORKER_ENABLED",
   "ORG_CALENDAR_SYNC_WORKER_ENABLED",
   "ORG_SHEET_SYNC_WORKER_ENABLED",
+  "ORGANIZATION_OUTREACH_WORKER_ENABLED",
   "CSF_SHEET_WRITEBACK_ENABLED",
   "CSF_COMMUNICATIONS_WORKER_ENABLED",
   "CSF_WORKBOOK_WORKER_ENABLED",
@@ -96,6 +97,7 @@ export const DISABLED_WORKER_ENV_KEYS = [
   "CSF_OPERATIONAL_ALERTS_ENABLED",
   "PROJECT_FEEDBACK_WORKER_ENABLED",
   "PAPER_SIGNUP_NOTIFICATION_WORKER_ENABLED",
+  "AI_MODERATION_WORKER_ENABLED",
   "CSF_PUBLICATION_NOTIFICATIONS_ENABLED",
   "PUBLIC_IMAGE_CLEANUP_ENABLED",
 ];
@@ -128,6 +130,9 @@ export const DISABLED_PROVIDER_ENV_KEYS = [
   // Stripe
   "STRIPE_SECRET_KEY",
   "STRIPE_WEBHOOK_SECRET",
+  "ORG_BILLING_TEST_CHECKOUT",
+  "ORG_BILLING_STRIPE_TEST_KEY",
+  "ORG_BILLING_STRIPE_TEST_WEBHOOK_SECRET",
   // PostHog
   "NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN",
   // Turnstile — bypassed locally, so the real keys must not be present at all
@@ -161,6 +166,7 @@ const CRON_TOKEN_KEYS = [
   "PROJECT_CANCELLATION_WORKER_SECRET_TOKEN",
   "ORG_CALENDAR_SYNC_WORKER_SECRET_TOKEN",
   "ORG_SHEET_SYNC_WORKER_SECRET_TOKEN",
+  "ORGANIZATION_OUTREACH_WORKER_TOKEN",
   "CSF_COMMUNICATIONS_WORKER_SECRET_TOKEN",
   "CSF_SCHEDULED_POST_PUBLISHER_SECRET_TOKEN",
 ];
@@ -233,7 +239,7 @@ export function discoverRepositoryEnvFileKeys(
 // ---------------------------------------------------------------------------
 
 /**
- * One builder for both isolated children: the app runner and the eleven-route cron
+ * One builder for both isolated children: the app runner and the isolated cron
  * harness. They differ only in what they are allowed to reach, never in how the
  * environment is constructed.
  *

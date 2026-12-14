@@ -8,7 +8,7 @@ import { escapeCsvCell } from "@/lib/organization/report-output-safety";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { differenceInMinutes, endOfDay, format, startOfDay } from "date-fns";
+import { differenceInMinutes, format } from "date-fns";
 
 import {
   buildReportRows,
@@ -41,6 +41,7 @@ import {
   buildMonthlyHoursSeed,
   buildReportFilename,
   fillMonthlyHoursGaps,
+  reportCalendarDate,
   resolveReportWindow,
 } from "@/lib/organization/report/window";
 
@@ -126,12 +127,7 @@ async function buildReportDataForOrg(
       };
     }
 
-    const windowFrom = startOfDay(
-      new Date(reportWindow.queryRange.from),
-    ).toISOString();
-    const windowTo = endOfDay(
-      new Date(reportWindow.queryRange.to),
-    ).toISOString();
+    const { from: windowFrom, to: windowTo } = reportWindow.queryRange;
     // Each request names at most 200 projects, and certificates and attended
     // signups share one bound on how many records a report may load.
     const projectChunks = chunkReportSourceIds(projectIds);
@@ -287,13 +283,12 @@ async function buildReportDataForOrg(
 
     const ensureMonthlyRow = (dateValue?: string | null) => {
       if (!dateValue) return null;
-      const date = new Date(dateValue);
+      const date = reportCalendarDate(dateValue, dateRange?.timeZone);
       if (Number.isNaN(date.getTime())) return null;
       const sortKey = format(date, "yyyy-MM");
-      const month = format(date, "MMM yyyy");
       if (!monthlyMap.has(sortKey)) {
         monthlyMap.set(sortKey, {
-          month,
+          month: format(date, "MMM yyyy"),
           sortKey,
           verified: 0,
           pending: 0,

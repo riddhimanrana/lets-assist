@@ -2,14 +2,18 @@ import { describe, expect, test } from "bun:test";
 
 import { collectAgentToolingIssues } from "./audit-agent-tooling.mjs";
 
+const pointer =
+  "Read AGENTS.md and .agents/skills/lets-assist-delivery/SKILL.md.";
+
 function validInput() {
   return {
-    agentGuide: "Repository rules override generic skills and tool defaults.",
-    claudeGuide: "Read AGENTS.md.",
-    copilotGuide: "Read AGENTS.md.",
-    cursorGuide: "Read AGENTS.md.",
+    agentGuide:
+      "Repository rules override generic skills and tool defaults. " + pointer,
+    claudeGuide: pointer,
+    copilotGuide: pointer,
+    cursorGuide: pointer,
     deliverySkill:
-      "Keep one branch and pull request. Run the full `Code quality` workflow once.",
+      "Keep `development` and `main`. Use bun run check and bun run branches:prune. Keep one branch and pull request. Run the full `Code quality` workflow once.",
     mcpConfig: {
       mcpServers: {
         "supabase-local": {
@@ -36,6 +40,24 @@ function validInput() {
 describe("agent tooling audit", () => {
   test("accepts the reviewed repository posture", () => {
     expect(collectAgentToolingIssues(validInput())).toEqual([]);
+  });
+
+  test("keeps every agent on the shared branch, test and release workflow", () => {
+    for (const key of [
+      "agentGuide",
+      "claudeGuide",
+      "copilotGuide",
+      "cursorGuide",
+      "deliverySkill",
+    ]) {
+      const input = validInput();
+      input[key] = "Read AGENTS.md.";
+      expect(
+        collectAgentToolingIssues(input).some((issue) =>
+          issue.includes("integration loop"),
+        ),
+      ).toBe(true);
+    }
   });
 
   test("rejects writable remote MCPs, duplicate endpoints, and unpinned actions", () => {

@@ -122,7 +122,10 @@ const sharedDiscoveryIgnore = [
   "lib/plugins/private/plugins/dv-speech-debate/**",
   "tests/e2e/**",
 ];
-const discoveryIgnore = [...sharedDiscoveryIgnore, "lib/plugins/**"];
+const discoveryIgnore = [...sharedDiscoveryIgnore];
+if (platformOnly) discoveryIgnore.push("lib/plugins/private/**");
+if (rootOnly) discoveryIgnore.push("lib/plugins/**");
+if (applicationOnly) discoveryIgnore.push("scripts/**");
 
 function isTestFileArgument(argument) {
   return /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(argument);
@@ -142,49 +145,79 @@ function hasGlobalModuleMock(file) {
 }
 
 const explicitlyGroupedFiles = new Set(groups.flatMap(filesNamedByGroup));
-const discoveredRootFiles = (
-  await fg(testFilePatterns, {
+// Discover once. Read source for mock isolation only after shard selection.
+// Listing a shard never needs to read the contents of every other test.
+const prefix = privateOnly
+  ? "lib/plugins/private/"
+  : pluginsOnly
+    ? "lib/plugins/"
+    : "";
+const discoveredFiles = await fg(
+  testFilePatterns.map((pattern) => prefix + pattern),
+  {
     cwd: process.cwd(),
     ignore: discoveryIgnore,
     onlyFiles: true,
     unique: true,
-  })
-).filter((file) => !applicationOnly || !file.startsWith("scripts/"));
+  },
+);
+const discoveredRootFiles = [];
+const discoveredPluginFiles = [];
+for (const file of discoveredFiles) {
+  if (file.startsWith("lib/plugins/")) discoveredPluginFiles.push(file);
+  else discoveredRootFiles.push(file);
+}
+discoveredPluginFiles.sort();
 const remainingRootFiles = discoveredRootFiles
   .filter((file) => !explicitlyGroupedFiles.has(file))
   .sort();
-const isolatedMockFiles = remainingRootFiles.filter(hasGlobalModuleMock);
-const ordinaryRootFiles = remainingRootFiles.filter(
-  (file) => !isolatedMockFiles.includes(file),
-);
-let discoveredPluginFiles = (
-  await fg(testFilePatterns, {
-    cwd: process.cwd(),
-    ignore: platformOnly
-      ? [...sharedDiscoveryIgnore, "lib/plugins/private/**"]
-      : sharedDiscoveryIgnore,
-    onlyFiles: true,
-    unique: true,
-  })
-)
-  .filter((file) => file.startsWith("lib/plugins/"))
-  .sort();
-if (privateOnly) {
-  discoveredPluginFiles = discoveredPluginFiles.filter((file) =>
-    file.startsWith("lib/plugins/private/"),
-  );
+
+function partitionTests(files) {
+  const ordinary = [];
+  const isolated = [];
+  for (const file of files) {
+    if (!inShard(file)) continue;
+    if (hasGlobalModuleMock(file)) isolated.push(file);
+    else ordinary.push(file);
+  }
+  return { ordinary, isolated };
 }
-const isolatedPluginMockFiles =
-  discoveredPluginFiles.filter(hasGlobalModuleMock);
-const ordinaryPluginFiles = discoveredPluginFiles.filter(
-  (file) => !isolatedPluginMockFiles.includes(file),
+
+// Bun can load .env.local before the package script even starts. Forward
+// only the tools and OS settings needed by tests, including their subprocesses.
+// Application configuration belongs to fixtures, including on a CI runner.
+const unitEnvironment = Object.fromEntries(
+  [
+    "PATH",
+    "HOME",
+    "USER",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "LANG",
+    "LC_ALL",
+    "TZ",
+    "SYSTEMROOT",
+    "USERPROFILE",
+    "COMSPEC",
+    "PATHEXT",
+    "CI",
+    "GITHUB_ACTIONS",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "TERM",
+    "BUN_INSTALL",
+    "BUN_INSTALL_CACHE_DIR",
+  ].flatMap((key) =>
+    process.env[key] === undefined ? [] : [[key, process.env[key]]],
+  ),
 );
 
-function run(name, command, args) {
+function runBunTests(name, args) {
   console.log(`\n[test] ${name}`);
-  const result = spawnSync(command, args, {
+  const result = spawnSync("bun", ["--no-env-file", ...args], {
     cwd: process.cwd(),
-    env: process.env,
+    env: unitEnvironment,
     stdio: "inherit",
   });
   if (result.error) throw result.error;
@@ -192,18 +225,18 @@ function run(name, command, args) {
 }
 
 function runGroup(group) {
-  const files = filesNamedByGroup(group).filter(inShard);
+  const { ordinary: ordinaryFiles, isolated: isolatedFiles } = partitionTests(
+    filesNamedByGroup(group),
+  );
   const commonArgs = group.args.filter(
     (argument) => !isTestFileArgument(argument),
   );
-  const isolatedFiles = files.filter(hasGlobalModuleMock);
-  const ordinaryFiles = files.filter((file) => !isolatedFiles.includes(file));
 
   if (ordinaryFiles.length > 0) {
-    run(group.name, "bun", [...commonArgs, ...ordinaryFiles]);
+    runBunTests(group.name, [...commonArgs, ...ordinaryFiles]);
   }
   for (const file of isolatedFiles) {
-    run(`${group.name} mock-isolated root test: ${file}`, "bun", [
+    runBunTests(`${group.name} mock-isolated root test: ${file}`, [
       ...commonArgs,
       file,
     ]);
@@ -267,9 +300,10 @@ if (shard) {
 if (runsRoot) {
   for (const group of groups) runGroup(group);
 
-  const shardOrdinaryRootFiles = ordinaryRootFiles.filter(inShard);
+  const { ordinary: shardOrdinaryRootFiles, isolated: isolatedMockFiles } =
+    partitionTests(remainingRootFiles);
   if (shardOrdinaryRootFiles.length > 0) {
-    run("remaining root unit tests", "bun", [
+    runBunTests("remaining root unit tests", [
       "test",
       ...preload,
       ...shardOrdinaryRootFiles,
@@ -277,15 +311,17 @@ if (runsRoot) {
   }
 
   for (const file of isolatedMockFiles) {
-    if (!inShard(file)) continue;
-    run(`mock-isolated root test: ${file}`, "bun", ["test", ...preload, file]);
+    runBunTests(`mock-isolated root test: ${file}`, ["test", ...preload, file]);
   }
 }
 
 if (runsPlugins) {
-  const shardOrdinaryPluginFiles = ordinaryPluginFiles.filter(inShard);
+  const {
+    ordinary: shardOrdinaryPluginFiles,
+    isolated: isolatedPluginMockFiles,
+  } = partitionTests(discoveredPluginFiles);
   if (shardOrdinaryPluginFiles.length > 0) {
-    run("ordinary plugin unit and security", "bun", [
+    runBunTests("ordinary plugin unit and security", [
       "test",
       ...preload,
       ...shardOrdinaryPluginFiles,
@@ -293,8 +329,7 @@ if (runsPlugins) {
   }
 
   for (const file of isolatedPluginMockFiles) {
-    if (!inShard(file)) continue;
-    run(`mock-isolated plugin test: ${file}`, "bun", [
+    runBunTests(`mock-isolated plugin test: ${file}`, [
       "test",
       ...preload,
       file,

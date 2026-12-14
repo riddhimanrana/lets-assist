@@ -28,7 +28,7 @@ const repositoryRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
-const DIGESTS_PATH = "scripts/production/migration-digests.mjs";
+const DIGESTS_PATH = "scripts/production/post-cutover-digests.mjs";
 const MIGRATION_NAME = /^\d{14}_.+\.sql$/u;
 
 function sha256(value) {
@@ -103,6 +103,9 @@ function actualMigrationDigests(root) {
 
 async function migrationDigestReport(root, write) {
   const { migrationDigests } = await import(
+    join(root, "scripts/production/migration-digests.mjs")
+  );
+  const { postCutoverDigests } = await import(
     `${join(root, DIGESTS_PATH)}?read=${Date.now()}`
   );
   // The 741 controller fingerprints its whole maintenance digest map. The
@@ -110,9 +113,14 @@ async function migrationDigestReport(root, write) {
   const { classifierFile, classifierSha256 } = await import(
     join(root, "scripts/production/hours-classifier-catalog.mjs")
   );
+  if (Object.keys(postCutoverDigests).some((name) => name <= classifierFile))
+    throw new Error(
+      "An online pin cannot replace a reviewed historical migration.",
+    );
   const reviewedDigests = {
     ...migrationDigests,
     [classifierFile]: classifierSha256,
+    ...postCutoverDigests,
   };
   const comparison = compareMigrationDigests(
     reviewedDigests,
@@ -149,7 +157,7 @@ async function migrationDigestReport(root, write) {
     reviewRequired = true;
     lines.push(
       `[pins] REVIEW REQUIRED migration digests: ${comparison.drifted.length} applied migrations no longer match their recorded bytes`,
-      `  file: ${DIGESTS_PATH}`,
+      "  Check the owning migration, classifier or post-cutover digest list.",
     );
     for (const { name, recorded, actual } of comparison.drifted)
       lines.push(`  ${name}\n    current  ${recorded}\n    expected ${actual}`);
@@ -163,7 +171,7 @@ async function migrationDigestReport(root, write) {
     reviewRequired = true;
     lines.push(
       `[pins] REVIEW REQUIRED migration digests: ${comparison.orphaned.length} recorded migrations are missing from supabase/migrations`,
-      `  file: ${DIGESTS_PATH}`,
+      "  Check the owning migration, classifier or post-cutover digest list.",
       ...comparison.orphaned.map((name) => `  ${name}`),
       "  Entries are never removed here. Restore the migration file.",
     );

@@ -188,7 +188,7 @@ export default function DraftsSidebar({
           // Update local state
           setRemovedDraftIds((ids) => [...ids, draftId]);
         }
-        router.push(`/projects/${result.id}`);
+        router.push(result.publishedHref ?? `/projects/${result.id}`);
       }
     } catch (error) {
       safeConsole.error("Publish error:", error);

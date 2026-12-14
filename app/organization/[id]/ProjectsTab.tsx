@@ -70,8 +70,8 @@ const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
 const EMPTY_COPY: Record<StatusFilter, { title: string; description: string }> =
   {
     all: {
-      title: "No projects yet",
-      description: "Projects this organization runs will show up here.",
+      title: "No projects to display",
+      description: "Projects shared with you appear here.",
     },
     upcoming: {
       title: "No upcoming projects",
