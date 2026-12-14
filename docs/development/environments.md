@@ -63,7 +63,13 @@ Development Resend variables are deliberately additive rather than fallbacks:
   message, or workbook content enters those alerts.
 - `PROJECT_FEEDBACK_WORKER_ENABLED` and
   `PAPER_SIGNUP_NOTIFICATION_WORKER_ENABLED` remain unset until their own
-  Development acceptance is complete.
+  Development acceptance is complete. Vercel Cron calls
+  `/api/cron/paper-signup-notifications` every ten minutes; unset, each call
+  answers `{"enabled": false}` and sends nothing.
+- `AI_MODERATION_WORKER_ENABLED=true` lets the daily Vercel Cron call to
+  `/api/cron/ai-moderation` scan recent projects and pending reports. Unset,
+  every call, including the manual workflow, answers `{"enabled": false}` and
+  writes no flags or triage.
 - Vercel Cron calls three organization and hours workers every hour. Each
   authenticates with `CRON_SECRET` and does work only when its own Production
   flags allow it:
