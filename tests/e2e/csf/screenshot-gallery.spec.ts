@@ -10,7 +10,7 @@ const screenshotDir =
   process.env.CSF_SCREENSHOT_DIR ??
   path.join(
     process.cwd(),
-    "artifacts",
+    ".artifacts",
     "dvhs-csf-e2e",
     process.env.CSF_E2E_RUN_ID ?? "playwright-local",
     "screenshots",
@@ -97,12 +97,12 @@ test.describe("sanitized DVHS CSF screenshot gallery", () => {
       [
         "46-service-meetings",
         `${CSF_ORGANIZATION_PATH}?tab=csf-activities&csf_service=meetings`,
-        "Schedule required meetings",
+        "Meeting list",
       ],
       [
         "47-service-partner-clubs",
         `${CSF_ORGANIZATION_PATH}?tab=csf-activities&csf_service=partner-clubs`,
-        "Club Directory",
+        "Partner clubs",
       ],
       [
         "48-classes",
@@ -119,9 +119,11 @@ test.describe("sanitized DVHS CSF screenshot gallery", () => {
         "Meeting schedule",
       ],
       [
-        "49-imports",
+        // Old import bookmarks must open the class hub, where officers
+        // select their class before opening its spreadsheet settings.
+        "49-imports-alias-classes",
         `${CSF_ORGANIZATION_PATH}?tab=csf-imports`,
-        "Import records",
+        "Your classes",
       ],
       [
         // The Reports tab is retired; its old tab value aliases to Settings,
@@ -154,9 +156,16 @@ test.describe("sanitized DVHS CSF screenshot gallery", () => {
       await expect(
         tabpanel.getByText(marker, { exact: false }).first(),
       ).toBeVisible();
-      await capture(page, name);
+      if (name === "46-service-meetings") {
+        await expect(
+          tabpanel.getByRole("heading", { name: "Meetings", exact: true }),
+        ).toBeVisible();
+        await expect(
+          tabpanel.getByRole("button", { name: "Add meeting", exact: true }),
+        ).toBeEnabled();
+      }
 
-      if (name === "48-classes") {
+      if (name === "48-classes" || name === "49-imports-alias-classes") {
         // The retired setup disclosure must not come back to this route.
         await expect(
           tabpanel.getByRole("heading", { name: "Your classes" }),
@@ -183,6 +192,7 @@ test.describe("sanitized DVHS CSF screenshot gallery", () => {
         // tab keeps its markup mounted, so the id matches more than one node.
         await expect(tabpanel.locator("#applications")).toBeVisible();
       }
+      await capture(page, name);
     }
   });
 
