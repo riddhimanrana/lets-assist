@@ -316,11 +316,16 @@ Vercel Cron also calls organization calendar sync at minute 12, organization
 sheet sync at minute 27 and automatic hours publishing at minute 42 of each UTC
 hour. Scheduling does not enable them: each route still checks its own
 Production flags, listed in [environments](environments.md). Their manual
-workflows remain as approval-gated fallbacks. The other five cron routes keep
-their manual workflows but have no automatic schedule in `vercel.json`. In
-particular, waiver cleanup is not automatically enabled: it can archive/delete
-existing data and drain Storage deletion work. Enabling additional jobs
-requires separate review.
+workflows remain as approval-gated fallbacks. Paper signup notifications run
+at minutes 3, 13, 23, 33, 43 and 53 of each UTC hour, and the AI moderation
+scan runs daily at 04:05 UTC. Neither does work until its own Production flag
+is set (`PAPER_SIGNUP_NOTIFICATION_WORKER_ENABLED=true`,
+`AI_MODERATION_WORKER_ENABLED=true`); unset, each answers `{"enabled": false}`.
+The other three cron routes keep their manual workflows but have no automatic
+schedule in `vercel.json`. Waiver cleanup is not automatically enabled: it can
+archive/delete existing data and drain Storage deletion work. Anonymous and
+paper-scan cleanup stay held under SCHED-CLEANUP-HOLD. Enabling additional
+jobs requires separate review.
 
 Vercel Git deployment is enabled only for `development`. It is disabled for
 feature branches and `main`. The repository-owned ignored-build command applies

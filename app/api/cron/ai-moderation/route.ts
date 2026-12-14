@@ -32,6 +32,12 @@ export async function GET(request: NextRequest) {
   const auth = authorizeCronRequest(request);
   if (!auth.ok) return auth.response;
 
+  // Vercel Cron calls this route daily. The scan writes content flags and
+  // report triage, so it does nothing until Production opts in.
+  if (process.env.AI_MODERATION_WORKER_ENABLED !== "true") {
+    return NextResponse.json({ enabled: false });
+  }
+
   const summary = workerResponseSummary("ai-moderation");
   return observeWorkerRun(
     "ai-moderation",
@@ -39,7 +45,7 @@ export async function GET(request: NextRequest) {
       try {
         const result = await performAiModerationScan();
         summary.capture(result);
-        return NextResponse.json(result);
+        return NextResponse.json({ enabled: true, ...result });
       } catch (error) {
         safeConsole.error("Cron job failed:", error);
         return NextResponse.json(
