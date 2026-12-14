@@ -18,7 +18,6 @@ import type {
   FlaggedContent,
   FlaggedFilter,
   ModerationStats,
-  ReportsFilter,
   ReportsStats,
 } from "./dashboard-types";
 import { DataTable } from "./data-table";
@@ -26,6 +25,7 @@ import { FlagDetailDialog } from "./FlagDetailDialog";
 import { ModerationQueue } from "./ModerationQueue";
 import { ReportDetailSheet } from "./ReportDetailSheet";
 import { ScanProgressDialog } from "./ScanProgressDialog";
+import type { CanonicalReportStatus } from "./report-status";
 import { useModerationDashboard } from "./use-moderation-dashboard";
 
 export default function ModerationDashboard({
@@ -33,20 +33,32 @@ export default function ModerationDashboard({
   initialFlagged,
   initialReports,
   initialReportsStats,
+  initialTab,
+  initialReportFilter,
+  moreFlags,
+  moreReports,
 }: {
-  initialStats: ModerationStats;
+  initialTab: "reports" | "flagged";
+  initialReportFilter: CanonicalReportStatus;
+  moreFlags: boolean;
+  moreReports: boolean;
+  initialStats: Omit<ModerationStats, "monthlyActivity">;
   initialFlagged: FlaggedContent[];
   initialReports: ContentReport[];
   initialReportsStats: ReportsStats;
 }) {
   const stats = initialStats;
   const reportsStats = initialReportsStats;
-  const dashboard = useModerationDashboard({ initialFlagged, initialReports });
+  const dashboard = useModerationDashboard({
+    initialFlagged,
+    initialReports,
+    moreFlags,
+    moreReports,
+    initialReportFilter,
+  });
   const {
-    flaggedContent,
-    contentReports,
-    flaggedFilter,
-    reportFilter,
+    flags,
+    reports,
     isScanActive,
     scanProgress,
     setSelectedReport,
@@ -56,7 +68,7 @@ export default function ModerationDashboard({
 
   const automationLastRunLabel = stats.lastAutomationAt
     ? formatSafeDate(stats.lastAutomationAt, "PPP p")
-    : "No automation run recorded yet";
+    : "No AI activity recorded";
 
   const reportColumns = useMemo(
     () => getReportColumns(setSelectedReport),
@@ -73,11 +85,10 @@ export default function ModerationDashboard({
       <AdminPage>
         <PageHeader
           title="Content moderation"
-          description="Clear review workflow for queue triage, AI approvals, and automated moderation runs."
+          description="Review reports and automated flags before taking action."
           meta={
             <>
-              <span>Auto-run: every 24 hours</span>
-              <span>Last run: {automationLastRunLabel}</span>
+              <span>Latest AI activity: {automationLastRunLabel}</span>
             </>
           }
           actions={
@@ -87,7 +98,10 @@ export default function ModerationDashboard({
               {...scanIcon.triggerProps}
             >
               {isScanActive ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <Loader2
+                  data-icon="inline-start"
+                  className="motion-safe:animate-spin"
+                />
               ) : (
                 <SparklesIcon
                   ref={scanIcon.ref}
@@ -104,14 +118,14 @@ export default function ModerationDashboard({
         <StatStrip
           items={[
             {
-              label: "Human filed reports",
+              label: "Pending reports",
               value: stats.pendingReports,
               helper: "Reports waiting for moderator decisions",
             },
             {
-              label: "Ongoing AI moderation",
+              label: "Pending flags",
               value: stats.pendingFlags,
-              helper: "AI project flags awaiting review (manual run available)",
+              helper: "AI and system flags awaiting review",
             },
             {
               label: "Resolved cases",
@@ -124,9 +138,9 @@ export default function ModerationDashboard({
               helper: "Times moderators accepted AI recommendations",
             },
             {
-              label: "Critical / recent",
+              label: "High priority, all time",
               value: stats.critical,
-              helper: `${stats.automationLast24h} AI outputs in 24h · ${stats.recentWeek} new this week`,
+              helper: `${stats.automationLast24h} AI outputs in 24h · ${stats.recentWeek} received in 7 days`,
             },
           ]}
         />
@@ -140,43 +154,48 @@ export default function ModerationDashboard({
           scanResults={dashboard.scanResults}
         />
 
-        <Tabs defaultValue="reports" className="gap-6">
-          <TabsList variant="line" className="border-b">
+        <Tabs defaultValue={initialTab} className="min-w-0 gap-6">
+          <TabsList
+            variant="line"
+            className="h-auto max-w-full flex-wrap border-b"
+          >
             <TabsTrigger value="reports" className="flex-none">
-              Reports queue ({stats.pendingReports})
+              Reports ({stats.pendingReports})
             </TabsTrigger>
             <TabsTrigger value="flagged" className="flex-none">
-              AI flags queue ({stats.pendingFlags})
+              Flags ({stats.pendingFlags})
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="reports">
-            <ModerationQueue<ReportsFilter>
+            <ModerationQueue<CanonicalReportStatus>
               title="User reports"
               description={`Manual reports with AI analysis. ${reportsStats.resolved} reports resolved so far.`}
-              filter={reportFilter}
+              filter={reports.filter}
               filters={[
                 {
                   value: "pending",
                   label: `Pending (${stats.pendingReports})`,
                 },
                 { value: "under_review", label: "In review" },
+                { value: "escalated", label: "Escalated" },
                 { value: "resolved", label: "Resolved" },
                 { value: "dismissed", label: "Dismissed" },
               ]}
-              onFilterChange={(next) => {
-                dashboard.setReportFilter(next);
-                dashboard.loadContentReports(next);
-              }}
-              isLoading={dashboard.isReportsLoading}
-              isEmpty={contentReports.length === 0}
-              emptyTitle="All caught up"
-              emptyDescription={`There are no reports in the ${reportFilter.replace("_", " ")} queue right now.`}
+              onFilterChange={(next) => void reports.load(next)}
+              isLoading={reports.loading}
+              isEmpty={reports.items.length === 0}
+              error={reports.error}
+              onRetry={reports.reload}
+              page={reports.page}
+              hasMore={reports.hasMore}
+              onPageChange={reports.changePage}
+              emptyTitle="No reports on this page"
+              emptyDescription={`No more reports in the ${reports.filter.replace("_", " ")} queue right now.`}
             >
-              {/* @ts-ignore - structural typing match mostly fine, ignoring distinct type definition mismatch for now */}
               <DataTable
                 columns={reportColumns}
-                data={contentReports}
+                data={reports.items}
                 searchKey="reason"
                 rowNoun="report"
               />
@@ -185,28 +204,29 @@ export default function ModerationDashboard({
 
           <TabsContent value="flagged">
             <ModerationQueue<FlaggedFilter>
-              title="AI flagged content"
-              description="Automatically detected policy violations"
-              filter={flaggedFilter}
+              title="AI and system flags"
+              description="Content flagged for human review"
+              filter={flags.filter}
               filters={[
                 { value: "pending", label: `Pending (${stats.pendingFlags})` },
                 { value: "blocked", label: "Blocked" },
                 { value: "confirmed", label: "Confirmed" },
                 { value: "dismissed", label: "Dismissed" },
               ]}
-              onFilterChange={(next) => {
-                dashboard.setFlaggedFilter(next);
-                dashboard.loadFlaggedContent(next);
-              }}
-              isLoading={dashboard.isFlaggedLoading}
-              isEmpty={flaggedContent.length === 0}
-              emptyTitle="Clean slate"
-              emptyDescription={`No flagged content found in the ${flaggedFilter} queue.`}
+              onFilterChange={(next) => void flags.load(next)}
+              isLoading={flags.loading}
+              isEmpty={flags.items.length === 0}
+              error={flags.error}
+              onRetry={flags.reload}
+              page={flags.page}
+              hasMore={flags.hasMore}
+              onPageChange={flags.changePage}
+              emptyTitle="No flags on this page"
+              emptyDescription={`No more flags in the ${flags.filter} queue.`}
             >
-              {/* @ts-ignore */}
               <DataTable
                 columns={flaggedColumns}
-                data={flaggedContent}
+                data={flags.items}
                 searchKey="content_details"
                 rowNoun="flag"
               />

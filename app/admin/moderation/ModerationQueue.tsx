@@ -10,6 +10,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -26,6 +27,11 @@ export function ModerationQueue<Filter extends string>({
   onFilterChange,
   isLoading,
   isEmpty,
+  error,
+  onRetry,
+  page,
+  hasMore,
+  onPageChange,
   emptyTitle,
   emptyDescription,
   children,
@@ -37,19 +43,24 @@ export function ModerationQueue<Filter extends string>({
   onFilterChange: (next: Filter) => void;
   isLoading: boolean;
   isEmpty: boolean;
+  error: boolean;
+  onRetry: () => void;
+  page: number;
+  hasMore: boolean;
+  onPageChange: (page: number) => void;
   emptyTitle: string;
   emptyDescription: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="grid gap-4">
+    <section className="grid min-w-0 gap-4">
       <SectionHeader title={title} description={description} />
 
       <Tabs
         value={filter}
         onValueChange={(value) => onFilterChange(value as Filter)}
       >
-        <TabsList>
+        <TabsList className="h-auto max-w-full flex-wrap justify-start">
           {filters.map((option) => (
             <TabsTrigger key={option.value} value={option.value}>
               {option.label}
@@ -74,6 +85,16 @@ export function ModerationQueue<Filter extends string>({
             ))}
           </div>
         </div>
+      ) : error ? (
+        <div
+          role="alert"
+          className="grid justify-items-start gap-3 rounded-lg border p-4"
+        >
+          This queue could not be loaded.
+          <Button variant="outline" onClick={onRetry}>
+            Retry
+          </Button>
+        </div>
       ) : isEmpty ? (
         <Empty className="border">
           <EmptyHeader>
@@ -89,6 +110,30 @@ export function ModerationQueue<Filter extends string>({
         </Empty>
       ) : (
         children
+      )}
+      {!isLoading && (hasMore || page > 0) && (
+        <nav
+          aria-label={title + " pages"}
+          className="flex flex-wrap items-center justify-between gap-2"
+        >
+          <Button
+            variant="outline"
+            disabled={page === 0}
+            onClick={() => onPageChange(page - 1)}
+          >
+            Previous
+          </Button>
+          <span aria-live="polite" className="text-sm tabular-nums">
+            Page {page + 1}
+          </span>
+          <Button
+            variant="outline"
+            disabled={!hasMore}
+            onClick={() => onPageChange(page + 1)}
+          >
+            Next
+          </Button>
+        </nav>
       )}
     </section>
   );

@@ -3,7 +3,7 @@ import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { readAccountAccessFromMetadata } from "@/lib/auth/account-access";
@@ -73,65 +73,41 @@ export async function getTrustedMemberApplications() {
 export async function updateTrustedMemberStatus(
   userId: string,
   status: boolean,
+  expected: boolean | null = null,
 ) {
   "use server";
-  // Require user and admin as you already do
-  const supabaseUser = await createClient();
-  const {
-    data: { user },
-  } = await supabaseUser.auth.getUser();
-  if (!user) return { error: "Unauthorized" };
-
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) return { error: "Unauthorized" };
-
-  // Perform the write with the service-role client to bypass RLS
-  const service = getAdminClient();
-
-  // Try user_id match first
-  const { error: userIdError } = await service
-    .from("trusted_member")
-    .update({ status })
-    .eq("user_id", userId);
-
-  if (userIdError) {
-    // Fallback to id match
-    const { error: idError } = await service
-      .from("trusted_member")
-      .update({ status })
-      .eq("id", userId);
-
-    if (idError) {
-      safeConsole.error("Error updating trusted_member status:", idError);
-      return { error: "Failed to update trusted member status" };
-    }
-  }
-
-  await service
-    .from("profiles")
-    .update({ trusted_member: status })
-    .eq("id", userId);
-
-  // Send notification with service client (already bypasses RLS)
-  if (status === true) {
-    await createServerNotification(
-      userId,
-      "Trusted Member Application Approved!",
-      "Congratulations! Your trusted member application has been approved. You can now create projects and organizations.",
-      "success",
-      "/trusted-member",
+  const { isAdmin, userId: actorId } = await checkSuperAdmin();
+  if (!isAdmin || !actorId) return { error: "Unauthorized" };
+  if (
+    !z.guid().safeParse(userId).success ||
+    typeof status !== "boolean" ||
+    (expected !== null && typeof expected !== "boolean")
+  )
+    return { error: "Invalid application decision." };
+  const failure = {
+    error:
+      "Could not confirm this decision. Refresh the application before trying again.",
+  };
+  try {
+    const { data, error } = await getAdminClient().rpc(
+      "decide_trusted_application",
+      {
+        p_actor_id: actorId,
+        p_user_id: userId,
+        p_expected: expected,
+        p_status: status,
+      },
     );
-  } else {
-    await createServerNotification(
-      userId,
-      "Trusted Member Application Update",
-      "Thank you for your interest in becoming a trusted member. Unfortunately, your application was not approved at this time. Please contact support for more information.",
-      "warning",
-      "/trusted-member",
-    );
+    if (error?.code === "P0001")
+      return {
+        error:
+          "Another administrator changed this application. Refresh to see the latest decision.",
+      };
+    if (error || (data !== "updated" && data !== "unchanged")) return failure;
+    return { success: true };
+  } catch {
+    return failure;
   }
-
-  return { success: true };
 }
 
 export async function searchUsers(query: string) {

@@ -6,172 +6,24 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { createNotificationForUser } from "@/services/notifications-server";
-import { formatContentReportReporterLabel } from "@/lib/moderation/content-report-retention";
 import { checkSuperAdmin } from "../../actions";
-import {
-  matchesReportStatusFilter,
-  normalizeReportStatus,
-} from "../report-status";
 import { notifyReporterOfReportUpdate } from "./notifications";
 import type { ReportsStats } from "../dashboard-types";
-import {
-  hasStatisticsResult,
-  statisticsReadFailure,
-  type StatisticsReadResult,
-} from "./statistics-read-result";
+import { readAdminQueueSnapshot } from "../../server/queue-snapshot";
+import { readModerationPage, type QueuePage } from "./queue-page";
+import type { StatisticsReadResult } from "./statistics-read-result";
+import type { CanonicalReportStatus } from "../report-status";
+import type { ContentReport } from "../dashboard-types";
 
-type ProjectSummary = {
-  id: string;
-  title: string | null;
-  creator_id: string | null;
-};
-
-type ProfileSummary = {
-  id: string;
-  full_name: string | null;
-  email?: string | null;
-  username: string | null;
-  avatar_url: string | null;
-};
-
-/**
- * Get all content reports for admin review
- */
 export async function getContentReports(
-  status?: "pending" | "under_review" | "resolved" | "dismissed" | "escalated",
-) {
+  status?: CanonicalReportStatus,
+  page = 0,
+): Promise<QueuePage<ContentReport>> {
   "use server";
-  const supabase = getAdminClient();
-
-  // Check if user is super admin
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
+  const { isAdmin, userId } = await checkSuperAdmin();
+  if (!isAdmin || !userId)
     return { error: "Unauthorized - Admin access required" };
-  }
-
-  const { data: rawReports, error } = await supabase
-    .from("content_reports")
-    .select("*")
-    .order("priority", { ascending: false })
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    safeConsole.error("Error fetching content reports:", error);
-    return { error: error.message };
-  }
-
-  const normalizedReports = (rawReports || []).map((report) => ({
-    ...report,
-    status: normalizeReportStatus(report.status),
-    reporter_label: formatContentReportReporterLabel(report.reporter_reference),
-  }));
-
-  const reports = normalizedReports.filter((report) =>
-    matchesReportStatusFilter(report.status, status),
-  );
-
-  if (reports.length === 0) {
-    return { data: [] };
-  }
-
-  // Manually fetch reporter and reviewer profiles
-  if (reports) {
-    const reporterIds = reports
-      .map((r) => r.reporter_id)
-      .filter((id): id is string => id !== null);
-
-    const reviewerIds = reports
-      .map((r) => r.reviewed_by)
-      .filter((id): id is string => id !== null);
-
-    const allUserIds = [...new Set([...reporterIds, ...reviewerIds])];
-
-    if (allUserIds.length > 0) {
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("id, full_name, email, username")
-        .in("id", allUserIds);
-
-      const profileMap = new Map(profiles?.map((p) => [p.id, p]) || []);
-
-      // Fetch content details based on type
-      const projectIds = reports
-        .filter((r) => r.content_type === "project")
-        .map((r) => r.content_id);
-      const profileIds = reports
-        .filter((r) => r.content_type === "profile")
-        .map((r) => r.content_id);
-
-      let projects: ProjectSummary[] = [];
-      if (projectIds.length > 0) {
-        const { data: p } = await supabase
-          .from("projects")
-          .select("id, title, creator_id")
-          .in("id", projectIds);
-        projects = p || [];
-      }
-
-      let profilesContent: ProfileSummary[] = [];
-      if (profileIds.length > 0) {
-        const { data: p } = await supabase
-          .from("profiles")
-          .select("id, full_name, username, avatar_url")
-          .in("id", profileIds);
-        profilesContent = p || [];
-      }
-
-      // Fetch creators for projects
-      const projectCreatorIds = projects
-        .map((p) => p.creator_id)
-        .filter(Boolean);
-      let projectCreators: ProfileSummary[] = [];
-      if (projectCreatorIds.length > 0) {
-        const { data: pc } = await supabase
-          .from("profiles")
-          .select("id, full_name, username, avatar_url")
-          .in("id", projectCreatorIds);
-        projectCreators = pc || [];
-      }
-
-      const projectCreatorMap = new Map(projectCreators.map((p) => [p.id, p]));
-
-      // Enhance data with profile info and content details
-      const enhancedData = reports.map((report) => {
-        let contentDetails = null;
-        let creatorDetails = null;
-
-        if (report.content_type === "project") {
-          const project = projects.find((p) => p.id === report.content_id);
-          contentDetails = project;
-          if (project && project.creator_id) {
-            creatorDetails = projectCreatorMap.get(project.creator_id);
-          }
-        } else if (report.content_type === "profile") {
-          const profile = profilesContent.find(
-            (p) => p.id === report.content_id,
-          );
-          contentDetails = profile;
-          creatorDetails = profile;
-        }
-
-        return {
-          ...report,
-          reporter: report.reporter_id
-            ? profileMap.get(report.reporter_id)
-            : null,
-          reviewer: report.reviewed_by
-            ? profileMap.get(report.reviewed_by)
-            : null,
-          content_details: contentDetails,
-          creator_details: creatorDetails,
-        };
-      });
-
-      return { data: enhancedData };
-    }
-  }
-
-  return { data: reports };
+  return readModerationPage(userId, "reports", status, page);
 }
 
 /**
@@ -359,68 +211,14 @@ export async function getContentReportsStats(): Promise<
   StatisticsReadResult<ReportsStats>
 > {
   "use server";
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
+  const { isAdmin, userId } = await checkSuperAdmin();
+  if (!isAdmin || !userId)
     return { error: "Unauthorized - Admin access required" };
-  }
-
-  try {
-    const supabase = getAdminClient();
-    const totalResult = await supabase
-      .from("content_reports")
-      .select("*", { count: "exact", head: true });
-    if (!hasStatisticsResult(totalResult, "count")) {
-      return statisticsReadFailure("reports", totalResult.error);
-    }
-
-    const statusesResult = await supabase
-      .from("content_reports")
-      .select("status", { count: "exact" });
-    if (!hasStatisticsResult(statusesResult, "completeRows")) {
-      return statisticsReadFailure("reports", statusesResult.error);
-    }
-    const reportStatuses = statusesResult.data!;
-
-    const pendingCount = reportStatuses.filter((report) =>
-      matchesReportStatusFilter(report.status, "pending"),
-    ).length;
-
-    const resolvedCount = reportStatuses.filter((report) =>
-      matchesReportStatusFilter(report.status, "resolved"),
-    ).length;
-
-    const priorityResult = await supabase
-      .from("content_reports")
-      .select("*", { count: "exact", head: true })
-      .in("priority", ["high", "critical"]);
-    if (!hasStatisticsResult(priorityResult, "count")) {
-      return statisticsReadFailure("reports", priorityResult.error);
-    }
-
-    // Get recent reports (last 7 days)
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-
-    const recentResult = await supabase
-      .from("content_reports")
-      .select("*", { count: "exact", head: true })
-      .gte("created_at", sevenDaysAgo.toISOString());
-    if (!hasStatisticsResult(recentResult, "count")) {
-      return statisticsReadFailure("reports", recentResult.error);
-    }
-
-    return {
-      data: {
-        total: totalResult.count!,
-        pending: pendingCount || 0,
-        resolved: resolvedCount || 0,
-        highPriority: priorityResult.count!,
-        recentWeek: recentResult.count!,
-      },
-    };
-  } catch (error) {
-    return statisticsReadFailure("reports", error);
-  }
+  const result = await readAdminQueueSnapshot(userId, "reports");
+  if (!result.data) return result;
+  const { total, pending, resolved, highPriority, recentWeek } =
+    result.data.reports;
+  return { data: { total, pending, resolved, highPriority, recentWeek } };
 }
 
 export async function getDetailedReportWithContext(reportId: string) {

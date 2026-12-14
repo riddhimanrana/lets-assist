@@ -141,29 +141,34 @@ function ActionsCell({ member }: { member: TrustedMember }) {
   const router = useRouter();
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const handleApprove = async () => {
-    const targetId = member.user_id || member.id;
-    toast.promise(updateTrustedMemberStatus(targetId, true), {
-      loading: "Approving member...",
-      success: () => {
-        router.refresh();
-        return "Member approved";
-      },
-      error: (err: Error) => err.message || "Failed to approve member",
-    });
-  };
-
-  const handleDeny = async () => {
-    const targetId = member.user_id || member.id;
-    toast.promise(updateTrustedMemberStatus(targetId, false), {
-      loading: "Denying member...",
-      success: () => {
-        router.refresh();
-        return "Member denied";
-      },
-      error: (err: Error) => err.message || "Failed to deny member",
-    });
-  };
+  const [saving, setSaving] = useState(false);
+  async function decide(status: boolean) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const result = await updateTrustedMemberStatus(
+        member.user_id || member.id,
+        status,
+        member.status,
+      );
+      if (result.error) toast.error(result.error);
+      else
+        toast.success(
+          status
+            ? "Member approved"
+            : member.status
+              ? "Trusted access revoked"
+              : "Application denied",
+        );
+      router.refresh();
+    } catch {
+      toast.error(
+        "Could not confirm this decision. Refresh the application before trying again.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const name = member.profiles?.full_name || member.name;
   const isRevoke = member.status === true;
@@ -179,7 +184,8 @@ function ActionsCell({ member }: { member: TrustedMember }) {
               <Button
                 size="icon"
                 variant="ghost"
-                onClick={handleApprove}
+                disabled={saving}
+                onClick={() => void decide(true)}
                 aria-label={`Approve ${name}`}
               />
             }
@@ -198,6 +204,7 @@ function ActionsCell({ member }: { member: TrustedMember }) {
               <Button
                 size="icon"
                 variant="destructive-ghost"
+                disabled={saving}
                 onClick={() => setConfirmOpen(true)}
                 aria-label={
                   isRevoke ? `Revoke access for ${name}` : `Deny ${name}`
@@ -231,7 +238,7 @@ function ActionsCell({ member }: { member: TrustedMember }) {
               variant="destructive"
               onClick={() => {
                 setConfirmOpen(false);
-                void handleDeny();
+                void decide(false);
               }}
             >
               {denyLabel}
