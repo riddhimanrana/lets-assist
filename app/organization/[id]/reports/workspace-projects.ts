@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { getActiveOrganizationMembershipRole } from "@/lib/organization/active-membership";
 import { canManageProjectAccess } from "@/lib/projects/management-access";
+import { PUBLISHED_WORKFLOW_FILTER } from "@/lib/projects/published-workflow-filter";
 
 const optionsSchema = z.object({
   organizationId: z.string().uuid(),
@@ -46,7 +47,7 @@ export async function getWorkspaceProjects(
       "id,title,waiver_required,waiver_disable_esignature,creator_id,can_be_managed_by_staff",
     )
     .eq("organization_id", organizationId)
-    .eq("workflow_status", "published");
+    .or(PUBLISHED_WORKFLOW_FILTER);
   if (requiredOnly) query = query.eq("waiver_required", true);
   if (search)
     query = query.ilike("title", `%${search.replace(/[\\%_]/g, "\\$&")}%`);
