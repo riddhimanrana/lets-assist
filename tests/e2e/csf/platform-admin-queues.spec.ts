@@ -11,12 +11,15 @@ import {
 } from "./helpers";
 
 async function expectBounded(page: Page) {
-  const overflow = await page
-    .locator("#" + PAGE_CONTENT_ID)
-    .evaluate((node) => ({
-      content: node.scrollWidth - node.clientWidth,
-      document: document.documentElement.scrollWidth - innerWidth,
-    }));
+  // A streamed navigation can briefly include both the fallback and the
+  // incoming layout. Require one visible skip target before measuring it.
+  const content = page.locator("#" + PAGE_CONTENT_ID);
+  await expect(content).toHaveCount(1);
+  await expect(content).toBeVisible();
+  const overflow = await content.evaluate((node) => ({
+    content: node.scrollWidth - node.clientWidth,
+    document: document.documentElement.scrollWidth - innerWidth,
+  }));
   expect(overflow.content).toBeLessThanOrEqual(1);
   expect(overflow.document).toBeLessThanOrEqual(1);
 }
@@ -93,8 +96,13 @@ test("admin overview links to the intended queues on small and large screens", a
     await expect(page.getByText(fixture, { exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.goto("/admin");
+    const flagsLink = page.getByRole("link", {
+      name: "View flags",
+      exact: true,
+    });
+    await expect(flagsLink).toBeVisible();
     await expectBounded(page);
-    await page.getByRole("link", { name: "View flags", exact: true }).click();
+    await flagsLink.click();
     await expect(page.getByRole("tab", { name: /^Flags \(/ })).toHaveAttribute(
       "aria-selected",
       "true",
