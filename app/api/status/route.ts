@@ -134,6 +134,7 @@ async function checkWorkerConfiguration(): Promise<StatusCheck> {
       };
     }
     const workerFlags = {
+      aiModeration: process.env.AI_MODERATION_WORKER_ENABLED === "true",
       autoPublishHours: process.env.AUTO_PUBLISH_ENABLED === "true",
       csfCommunications: csf.workers.communications,
       csfImportCommit: csf.workers.import_commit,
@@ -144,8 +145,12 @@ async function checkWorkerConfiguration(): Promise<StatusCheck> {
       csfWorkbookRefresh: csf.workers.workbook_refresh,
       organizationCalendarSync:
         process.env.ORG_CALENDAR_SYNC_WORKER_ENABLED !== "false",
+      organizationOutreach:
+        process.env.ORGANIZATION_OUTREACH_WORKER_ENABLED === "true",
       organizationSheetSync:
         process.env.ORG_SHEET_SYNC_WORKER_ENABLED === "true",
+      paperSignupNotifications:
+        process.env.PAPER_SIGNUP_NOTIFICATION_WORKER_ENABLED === "true",
       projectCancellationWorker:
         process.env.PROJECT_CANCELLATION_WORKER_ENABLED === "true",
       publicImageCleanup: process.env.PUBLIC_IMAGE_CLEANUP_ENABLED === "true",

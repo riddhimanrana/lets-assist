@@ -17,6 +17,8 @@ import {
 } from "@/components/ui/sheet";
 import { parseReportDescription } from "@/lib/moderation/report-description";
 
+import { normalizeReportStatus } from "./report-status";
+import { contentEffect } from "./content-effects";
 import { humanize, levelTone, statusTone } from "../components/admin-status";
 import {
   formatAiRecommendation,
@@ -101,6 +103,9 @@ export function ReportDetailSheet({
       )
     : null;
 
+  const state = normalizeReportStatus(selectedReport?.status);
+  const closed = state === "dismissed" || state === "resolved";
+  const effect = closed ? null : contentEffect(selectedReport?.content_type);
   return (
     <Sheet
       open={Boolean(selectedReport)}
@@ -283,6 +288,7 @@ export function ReportDetailSheet({
                         {formatAiRecommendation(
                           selectedReport.ai_metadata.recommendedAction,
                           selectedReport.ai_metadata.suggestedStatus,
+                          selectedReport.content_type,
                         )}
                       </span>
                     </Detail>
@@ -301,60 +307,68 @@ export function ReportDetailSheet({
               )}
             </div>
 
-            <SheetFooter className="flex-row flex-wrap justify-end border-t">
-              {selectedReport.ai_metadata?.suggestedStatus && (
+            {!closed && (
+              <SheetFooter className="flex-row flex-wrap justify-end border-t">
+                {selectedReport.ai_metadata?.suggestedStatus && (
+                  <Button
+                    variant="outline"
+                    onClick={() => handleReportAiApproval(selectedReport)}
+                    disabled={isActionLoading}
+                  >
+                    <Sparkles data-icon="inline-start" />
+                    Set status to{" "}
+                    {humanize(
+                      selectedReport.ai_metadata.suggestedStatus,
+                      "Under review",
+                    )}
+                  </Button>
+                )}
+
                 <Button
-                  variant="outline"
-                  onClick={() => handleReportAiApproval(selectedReport)}
+                  variant="ghost"
+                  onClick={() =>
+                    handleReportStatusChange(
+                      selectedReport.id,
+                      "dismissed",
+                      REPORT_DISMISS_NOTE,
+                    )
+                  }
                   disabled={isActionLoading}
                 >
-                  <Sparkles data-icon="inline-start" />
-                  Approve AI suggestion
+                  Dismiss
                 </Button>
-              )}
 
-              <Button
-                variant="ghost"
-                onClick={() =>
-                  handleReportStatusChange(
-                    selectedReport.id,
-                    "dismissed",
-                    REPORT_DISMISS_NOTE,
-                  )
-                }
-                disabled={isActionLoading}
-              >
-                Dismiss
-              </Button>
+                {effect && (
+                  <Button
+                    variant="destructive"
+                    onClick={() =>
+                      handleManualReportAction(
+                        selectedReport.id,
+                        "block_content",
+                        effect.reason,
+                      )
+                    }
+                    disabled={isActionLoading}
+                  >
+                    {effect.label}
+                  </Button>
+                )}
 
-              <Button
-                variant="destructive"
-                onClick={() =>
-                  handleManualReportAction(
-                    selectedReport.id,
-                    "block_content",
-                    "Blocked via moderation review",
-                  )
-                }
-                disabled={isActionLoading}
-              >
-                Block content
-              </Button>
-
-              <Button
-                onClick={() =>
-                  handleReportStatusChange(
-                    selectedReport.id,
-                    "resolved",
-                    REPORT_RESOLVE_NOTE,
-                  )
-                }
-                disabled={isActionLoading}
-              >
-                <CheckCircle data-icon="inline-start" />
-                Resolve case
-              </Button>
-            </SheetFooter>
+                <Button
+                  onClick={() =>
+                    handleReportStatusChange(
+                      selectedReport.id,
+                      "resolved",
+                      REPORT_RESOLVE_NOTE,
+                    )
+                  }
+                  disabled={isActionLoading}
+                >
+                  <CheckCircle data-icon="inline-start" />
+                  Resolve case
+                </Button>
+              </SheetFooter>
+            )}
           </div>
         )}
       </SheetContent>

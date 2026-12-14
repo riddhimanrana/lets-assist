@@ -38,10 +38,9 @@ Before creating a private release tag, run `bun run plugin:verify`. The signed
 release workflow verifies the reviewed private source, and the root integration
 then runs the strict gate after it updates the gitlink for an embedded release.
 
-Pull requests run the short static and plugin-contract check. Merging to
-`development` does not repeat the full database and browser suite. Run the
-manual `Code quality` workflow only for a hosted full rehearsal; Production
-schema deployment has its own exact reset and pgTAP gate.
+Development pull requests run the short gate. Release pull requests run full
+`Code quality` automatically. Reserve manual dispatches for an independent
+rehearsal or club-specific maintenance. See [CI pipeline](ci-pipeline.md).
 
 CI checks out the exact committed private gitlink with the repository-scoped
 `PRIVATE_SUBMODULE_SSH_KEY`. It does not use a reusable personal access token.
@@ -201,9 +200,7 @@ supabase migration new <descriptive_name>
 Verify from an empty local database:
 
 ```bash
-export DV_LOCAL_TEST_PASSWORD='choose-a-local-only-password'
-bun run dv:dev:reset
-bun run dv:test:db
+CSF_LOCAL_TEST_PASSWORD="$(openssl rand -hex 28)" bun run db:test:redesign
 ```
 
 `plugin_data` is internal server-side plugin storage by default. Every table, view, and function requires an explicit security decision:
@@ -238,56 +235,14 @@ After migrations, regenerate Supabase types and use typed repositories. New plug
 
 ## Local development
 
-Start and verify the local stack:
+Use [local environments](environments.md) for interactive setup. `bun run dev`
+starts an isolated stack with fictional CSF fixtures. `bun run db:test:redesign`
+owns its database and browser processes. Run it separately from the dev server.
+Passwords are supplied at runtime and never committed.
 
-```bash
-bun run supabase:start
-bun run dv:dev:health
-```
-
-Reset and seed deterministic DV data:
-
-```bash
-export DV_LOCAL_TEST_PASSWORD='choose-a-local-only-password'
-bun run dv:dev:reset
-```
-
-The fixture script refuses non-local Supabase URLs. Local accounts, IDs, organizations, seasons, and scenarios are deterministic; passwords are supplied at runtime and never committed.
-
-Run checks:
-
-```bash
-bun run dv:test:db
-bun run db:audit:plugin-isolation
-bun run plugin:test:isolation
-bun test ./lib/plugins/private/plugins/dv-speech-debate/services
-bun run dv:test:e2e
-bun run lint
-bun run typecheck
-bun run build
-```
-
-External services use fixtures by default. Live tests require an explicit command and environment switch:
-
-```bash
-DV_TABROOM_TOURNAMENT_ID=12345 bun run dv:tabroom:smoke
-```
-
-## CI order
-
-CI should:
-
-1. Check out recursive submodules.
-2. Install a pinned Bun and Supabase CLI version.
-3. Install dependencies from the lockfile.
-4. Start local Supabase.
-5. Replay migrations and seed deterministic fixtures.
-6. Run RLS/database integration tests.
-7. Run unit tests, lint, typecheck, and production build.
-8. Install the pinned Playwright browser and run plugin journeys.
-9. Stop local services even when a previous step fails.
-
-Live Tabroom, Resend, or other third-party calls are excluded from normal CI.
+Use [testing](testing.md) for the current plugin, integration and release checks.
+The archived Speech and Debate commands are outside the active test path.
+Local tests use fictional providers and must not send messages or charge accounts.
 
 ## UI and dependency upgrades
 

@@ -7,19 +7,15 @@ let reads = 0;
 let reportResult: { data?: Record<string, number>; error?: string };
 let moderationResult: { data?: Record<string, number>; error?: string };
 
-const emptyRead = async () => {
-  reads += 1;
-  return { data: [] };
-};
+const queueCalls: unknown[][] = [];
+let queueFailure = false;
 mock.module("next/navigation", () => ({
   redirect(path: string) {
     throw new Error(`REDIRECT:${path}`);
   },
 }));
 mock.module("./actions", () => ({
-  checkSuperAdmin: async () => ({ isAdmin }),
-  getAllFeedback: emptyRead,
-  getTrustedMemberApplications: emptyRead,
+  checkSuperAdmin: async () => ({ isAdmin, userId: "fixture-admin" }),
 }));
 mock.module("./server/landing-demo-mode", () => ({
   getLandingDemoModeForAdmin: async () => ({ enabled: false }),
@@ -27,17 +23,29 @@ mock.module("./server/landing-demo-mode", () => ({
 mock.module("./components/LandingDemoControl", () => ({
   LandingDemoControl: () => <div>LANDING_DEMO_CONTROL</div>,
 }));
-mock.module("./moderation/actions", () => ({
-  getModerationStats: async () => {
+mock.module("./server/queue-snapshot", () => ({
+  readAdminQueueSnapshot: async (actor: string) => {
+    expect(actor).toBe("fixture-admin");
     reads += 1;
-    return moderationResult;
+    const error = moderationResult.error || reportResult.error;
+    return error
+      ? { error }
+      : {
+          data: {
+            moderation: moderationResult.data,
+            reports: reportResult.data,
+          },
+        };
   },
-  getContentReportsStats: async () => {
+}));
+mock.module("./moderation/server/queue-page", () => ({
+  readModerationPage: async (...args: unknown[]) => {
     reads += 1;
-    return reportResult;
+    queueCalls.push(args);
+    return queueFailure
+      ? { error: "Cannot load queue." }
+      : { data: [], hasMore: false };
   },
-  getFlaggedContent: emptyRead,
-  getContentReports: emptyRead,
 }));
 mock.module("./server/project-schedule-health", () => ({
   getProjectScheduleHealth: async () => ({ data: [] }),
@@ -55,11 +63,15 @@ mock.module("./moderation/ModerationDashboardWrapper", () => ({
 }));
 
 const { default: overview } = await import("./page");
-const { default: moderation } = await import("./moderation/page");
+const { default: moderationPage } = await import("./moderation/page");
+const moderation = (queue?: string | string[]) =>
+  moderationPage({ searchParams: Promise.resolve({ queue }) });
 
 beforeEach(() => {
   isAdmin = true;
   reads = 0;
+  queueCalls.length = 0;
+  queueFailure = false;
   reportResult = {
     data: { total: 0, pending: 0, resolved: 0, highPriority: 0, recentWeek: 0 },
   };
@@ -102,6 +114,42 @@ describe("admin statistics page error boundaries", () => {
     });
   }
 });
+
+test("the overview uses one bounded queue read and no detailed queues", async () => {
+  await overview();
+  expect(reads).toBe(1);
+  expect(queueCalls).toEqual([]);
+});
+
+test("a failed queue cannot be reported as an empty success", async () => {
+  queueFailure = true;
+  const html = renderToStaticMarkup(await moderation());
+  expect(html).toContain("Cannot load queue.");
+  expect(html).not.toContain("SUCCESSFUL_MODERATION");
+});
+
+for (const [value, tab, filter] of [
+  ["flagged", "flagged", "pending"],
+  ["under_review", "reports", "under_review"],
+  ["escalated", "reports", "escalated"],
+  ["invalid", "reports", "pending"],
+  [["flagged", "escalated"], "reports", "pending"],
+] as const) {
+  test(
+    "queue link " + String(value) + " selects only reviewed filters",
+    async () => {
+      const page = await moderation(
+        typeof value === "string" ? value : [...value],
+      );
+      expect(page.props.initialTab).toBe(tab);
+      expect(page.props.initialReportFilter).toBe(filter);
+      expect(queueCalls).toEqual([
+        ["fixture-admin", "flags", "pending", 0],
+        ["fixture-admin", "reports", filter, 0],
+      ]);
+    },
+  );
+}
 
 function landingControlReads(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(landingControlReads);

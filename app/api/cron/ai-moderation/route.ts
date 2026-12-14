@@ -1,3 +1,4 @@
+import { cronAuthShapeProbe } from "@/lib/cron/auth-shape-probe";
 import { workerResponseSummary } from "@/lib/cron/worker-response-summary";
 import { observeWorkerRun } from "@/lib/cron/worker-observation";
 import { safeConsole } from "@/lib/safe-console";
@@ -31,6 +32,8 @@ function authorizeCronRequest(request: NextRequest) {
 export async function GET(request: NextRequest) {
   const auth = authorizeCronRequest(request);
   if (!auth.ok) return auth.response;
+  const probe = cronAuthShapeProbe("ai-moderation", request);
+  if (probe) return probe;
 
   // Vercel Cron calls this route daily. The scan writes content flags and
   // report triage, so it does nothing until Production opts in.

@@ -25,6 +25,11 @@ export const outreachHoursHoldLedger =
 const outreachHoursHoldManifestSha256 =
   "abc632a011c524eeebb7640bf87f6dc82062af53286dfed25dca64c74aea11b6";
 
+export const adminQueuesLedger =
+  "e837e595fcdda16b0961c3fa7cc1796c442ce2725bf272c91cc1f735e29a685e";
+const adminQueuesManifestSha256 =
+  "365b5b0c4abf4c10df1c0f469222080a5282c23d627cce86ed660986a4ac1217";
+
 function reviewedCatalog(manifest, versions) {
   let catalog = finalSchemaCatalog(manifest, versions);
   catalog = csfSubmissionDeletionCatalog(catalog);
@@ -39,8 +44,14 @@ function reviewedCatalog(manifest, versions) {
 
 export function organizationAccessCatalog(versions) {
   const ledger = ledgerDigest(versions);
-  if (ledger === outreachHoursHoldLedger) {
-    if (ledgerDigest(versions.slice(0, -2)) !== classifierLedger)
+  if (ledger === outreachHoursHoldLedger || ledger === adminQueuesLedger) {
+    const predecessor =
+      ledger === adminQueuesLedger ? versions.slice(0, -4) : versions;
+    if (ledgerDigest(predecessor) !== outreachHoursHoldLedger)
+      throw new Error(
+        "The admin queue predecessor differs from the reviewed 744 ledger.",
+      );
+    if (ledgerDigest(predecessor.slice(0, -2)) !== classifierLedger)
       throw new Error(
         "The outreach and hours hold predecessor differs from the reviewed classifier ledger.",
       );
@@ -54,7 +65,41 @@ export function organizationAccessCatalog(versions) {
       throw new Error(
         "Outreach and hours hold catalog bytes are not reviewed.",
       );
-    return reviewedCatalog(JSON.parse(bytes), versions);
+    const manifest = JSON.parse(bytes);
+    if (ledger === adminQueuesLedger) {
+      // Billing and admin add service-only objects. Migration 747 also
+      // replaces the legacy claim entry point with a compatibility wrapper.
+      // Verify the full result against a separately captured clean replay.
+      manifest.ledger = ledger;
+      const changes = JSON.parse(
+        readFileSync(
+          new URL("./final-schema-748-changes.json", import.meta.url),
+          "utf8",
+        ),
+      );
+      const byIdentity = new Map(
+        manifest.objects.map((object) => [object.identity, object]),
+      );
+      for (const object of changes) {
+        if (
+          byIdentity.has(object.identity) !==
+          (object.identity === classifierIdentity)
+        )
+          throw new Error("Unexpected replacement in the 748 catalog.");
+        byIdentity.set(object.identity, object);
+      }
+      manifest.objects = [...byIdentity.values()].sort((a, b) =>
+        a.identity < b.identity ? -1 : a.identity > b.identity ? 1 : 0,
+      );
+      const digest = createHash("sha256")
+        .update(JSON.stringify(manifest, null, 2) + "\n")
+        .digest("hex");
+      if (digest !== adminQueuesManifestSha256)
+        throw new Error(
+          "The complete 748 catalog differs from the reviewed manifest.",
+        );
+    }
+    return reviewedCatalog(manifest, versions);
   }
   if (ledger !== organizationAccessLedger && ledger !== classifierLedger)
     return null;

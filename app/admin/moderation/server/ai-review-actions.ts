@@ -3,7 +3,8 @@ import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
+import { saveReportTriage } from "./report-triage";
+import { normalizeReportStatus } from "../report-status";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { notifyAdminsBatched } from "@/services/admin-notifications";
 import { checkSuperAdmin } from "../../actions";
@@ -16,36 +17,35 @@ import { takeModeratorAction } from "./enforcement";
 
 export async function runAiReviewForReport(reportId: string) {
   "use server";
-  const viewerSupabase = await createClient();
-  const supabase = getAdminClient();
-
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
+  const { isAdmin, userId } = await checkSuperAdmin();
+  if (!isAdmin || !userId)
     return { error: "Unauthorized - Admin access required" };
-  }
-
-  const {
-    data: { user },
-  } = await viewerSupabase.auth.getUser();
-  if (!user) {
-    return { error: "Unauthorized" };
-  }
-
+  const supabase = getAdminClient();
   const { data: report, error: reportError } = await supabase
     .from("content_reports")
-    .select("*")
+    .select(
+      "id,reason,description,content_type,content_id,status,reviewed_by,updated_at",
+    )
     .eq("id", reportId)
     .maybeSingle();
 
   if (reportError) {
     safeConsole.error("Error fetching report for AI review:", reportError);
-    return { error: reportError.message };
+    return {
+      error:
+        "Could not confirm the moderation request. Refresh before trying again.",
+    };
   }
 
   if (!report) {
     return { error: "Report not found" };
   }
 
+  if (
+    report.reviewed_by ||
+    !["pending", "under_review"].includes(normalizeReportStatus(report.status))
+  )
+    return { error: "This report already has a human decision." };
   let contentDetails = "";
   if (report.content_type === "project") {
     const { data: project } = await supabase
@@ -87,20 +87,17 @@ export async function runAiReviewForReport(reportId: string) {
     contentDetails,
   );
 
-  const { error: updateError } = await supabase
-    .from("content_reports")
-    .update({
-      priority: metadata.priority,
-      status: clampedStatus,
-      ai_metadata: metadata,
-      updated_at: triagedAt,
-    })
-    .eq("id", report.id);
-
-  if (updateError) {
-    safeConsole.error("Error updating report after AI review:", updateError);
-    return { error: updateError.message };
-  }
+  const outcome = await saveReportTriage(supabase, report, {
+    priority: metadata.priority,
+    status: clampedStatus,
+    ai_metadata: metadata,
+    updated_at: triagedAt,
+  });
+  if (outcome !== "saved")
+    return {
+      error:
+        "Could not save the review. Refresh the report to check for changes.",
+    };
 
   return { data: metadata };
 }
@@ -110,21 +107,10 @@ export async function runAiReviewForReport(reportId: string) {
  */
 export async function runAiReviewForProject(projectId: string) {
   "use server";
-  const viewerSupabase = await createClient();
-  const supabase = getAdminClient();
-
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
+  const { isAdmin, userId } = await checkSuperAdmin();
+  if (!isAdmin || !userId)
     return { error: "Unauthorized - Admin access required" };
-  }
-
-  const {
-    data: { user },
-  } = await viewerSupabase.auth.getUser();
-  if (!user) {
-    return { error: "Unauthorized" };
-  }
-
+  const supabase = getAdminClient();
   const { data: project, error: projectError } = await supabase
     .from("projects")
     .select("id, title, description")
@@ -133,7 +119,10 @@ export async function runAiReviewForProject(projectId: string) {
 
   if (projectError) {
     safeConsole.error("Error fetching project for AI review:", projectError);
-    return { error: projectError.message };
+    return {
+      error:
+        "Could not confirm the moderation request. Refresh before trying again.",
+    };
   }
 
   if (!project) {
@@ -152,7 +141,7 @@ export async function runAiReviewForProject(projectId: string) {
 
   const { data: existingFlags, error: existingError } = await supabase
     .from("content_flags")
-    .select("id, status")
+    .select("id, status, flag_source, reviewed_at")
     .eq("content_type", "project")
     .eq("content_id", project.id)
     .order("created_at", { ascending: false })
@@ -160,7 +149,10 @@ export async function runAiReviewForProject(projectId: string) {
 
   if (existingError) {
     safeConsole.error("Error checking existing flags:", existingError);
-    return { error: existingError.message };
+    return {
+      error:
+        "Could not confirm the moderation request. Refresh before trying again.",
+    };
   }
 
   const flagPayload = {
@@ -170,20 +162,30 @@ export async function runAiReviewForProject(projectId: string) {
   };
 
   if (existingFlags && existingFlags.length > 0) {
-    const { error: updateError } = await supabase
+    const latest = existingFlags[0];
+    if (
+      latest.status !== "pending" ||
+      latest.reviewed_at ||
+      latest.flag_source !== "ai"
+    )
+      return {
+        error:
+          "The latest flag is not an open AI flag. Its review was preserved.",
+      };
+    const { data, error: updateError } = await supabase
       .from("content_flags")
-      .update({
-        ...flagPayload,
-      })
-      .eq("id", existingFlags[0].id);
-
-    if (updateError) {
-      safeConsole.error(
-        "Error updating existing flag after AI review:",
-        updateError,
-      );
-      return { error: updateError.message };
-    }
+      .update(flagPayload)
+      .eq("id", latest.id)
+      .eq("status", "pending")
+      .eq("flag_source", "ai")
+      .is("reviewed_at", null)
+      .select("id")
+      .maybeSingle();
+    if (updateError || data?.id !== latest.id)
+      return {
+        error:
+          "Could not confirm the update. Refresh the flag before continuing.",
+      };
 
     return { data: { flagged: true, decision } };
   }
@@ -198,7 +200,10 @@ export async function runAiReviewForProject(projectId: string) {
 
   if (insertError) {
     safeConsole.error("Error inserting new flag after AI review:", insertError);
-    return { error: insertError.message };
+    return {
+      error:
+        "Could not confirm the moderation request. Refresh before trying again.",
+    };
   }
 
   await notifyAdminsBatched({
@@ -225,13 +230,16 @@ export async function applyAiRecommendationForReport(reportId: string) {
 
   const { data: report, error } = await supabase
     .from("content_reports")
-    .select("id, reason, ai_metadata")
+    .select("id, ai_metadata")
     .eq("id", reportId)
     .maybeSingle();
 
   if (error) {
     safeConsole.error("Error fetching report for AI action:", error);
-    return { error: error.message };
+    return {
+      error:
+        "Could not confirm the moderation request. Refresh before trying again.",
+    };
   }
 
   if (!report) {
@@ -250,11 +258,9 @@ export async function applyAiRecommendationForReport(reportId: string) {
     return { error: "No actionable AI recommendation available" };
   }
 
+  // Never send a model paraphrase or report text to the person under review.
   const reason =
-    report.ai_metadata?.actionJustification ||
-    report.ai_metadata?.shortSummary ||
-    report.reason ||
-    "Applied AI recommendation";
+    "A moderator reviewed this content against our community guidelines.";
 
   return takeModeratorAction(reportId, recommendedAction, reason);
 }
@@ -284,7 +290,7 @@ export async function runAiScan() {
   } catch (e) {
     safeConsole.error("AI scan exception:", e);
     return {
-      error: `Scan failed: ${e instanceof Error ? e.message : "Unknown error"}`,
+      error: "The moderation scan could not be completed.",
     };
   }
 }

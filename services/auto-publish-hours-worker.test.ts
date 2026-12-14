@@ -22,7 +22,7 @@ mock.module("@supabase/supabase-js", () => ({
     },
     async rpc(name: string, args: Record<string, unknown>) {
       rpcCalls.push({ name, args });
-      if (name === "claim_due_hours_publications") return claimResult;
+      if (name === "claim_due_hours_publications_v2") return claimResult;
       if (name === "claim_hours_publication_email_recovery") {
         // Fixtures name the selected groups. The database wraps them in its
         // counted inventory envelope.
@@ -196,7 +196,7 @@ function recoveryGroup(deliveryIds: string[], receiptId = "committed-receipt") {
   };
 }
 const claimCalls = () =>
-  rpcCalls.filter((call) => call.name === "claim_due_hours_publications");
+  rpcCalls.filter((call) => call.name === "claim_due_hours_publications_v2");
 const recoveryCalls = () =>
   rpcCalls.filter(
     (call) => call.name === "claim_hours_publication_email_recovery",
@@ -311,7 +311,7 @@ test("an approved claim carries only the boundary and limit, with no upper age w
 
   expect(claimCalls()).toEqual([
     {
-      name: "claim_due_hours_publications",
+      name: "claim_due_hours_publications_v2",
       args: { p_approved_from: "2026-01-01T00:00:00.000Z", p_limit: 10 },
     },
   ]);

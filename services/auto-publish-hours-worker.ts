@@ -406,10 +406,13 @@ async function claimDueSessions(
   supabase: ServiceClient,
   approvedFrom: string,
 ): Promise<{ sessions: ClaimedSession[]; discovery: AutoPublishDiscovery }> {
-  const { data, error } = await supabase.rpc("claim_due_hours_publications", {
-    p_approved_from: approvedFrom,
-    p_limit: MAX_SESSIONS,
-  });
+  const { data, error } = await supabase.rpc(
+    "claim_due_hours_publications_v2",
+    {
+      p_approved_from: approvedFrom,
+      p_limit: MAX_SESSIONS,
+    },
+  );
   if (error) {
     safeConsole.error(
       "Error fetching eligible signups:",

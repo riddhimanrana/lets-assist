@@ -392,8 +392,10 @@ test("the client auth origin keeps the loopback spelling the browser is actually
   );
 });
 
+// Passing undefined would read the developer's NEXT_PUBLIC_SITE_URL via the
+// default argument. Empty configuration exercises the missing-origin path.
 test("the client auth origin falls back to the loopback default with no configured value and no window", () => {
-  assert.equal(resolveClientAuthOrigin(undefined), "http://localhost:3000");
+  assert.equal(resolveClientAuthOrigin(""), "http://localhost:3000");
 });
 
 test("the client auth origin uses window.location.origin when no NEXT_PUBLIC_SITE_URL is configured", () => {
@@ -407,7 +409,7 @@ test("the client auth origin uses window.location.origin when no NEXT_PUBLIC_SIT
     },
     () => {
       assert.equal(
-        resolveClientAuthOrigin(undefined),
+        resolveClientAuthOrigin(""),
         "https://my-branch-abc123.vercel.app",
       );
       assert.equal(

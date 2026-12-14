@@ -154,7 +154,7 @@ test("the auto-publisher uses the atomic publication and durable email protocols
   // Discovery and recovery are database claims. The worker reads no table,
   // so no Data API row cap can shorten a session snapshot.
   assert.doesNotMatch(autoPublishSource, /\.from\(/u);
-  assert.match(autoPublishSource, /"claim_due_hours_publications"/u);
+  assert.match(autoPublishSource, /"claim_due_hours_publications_v2"/u);
   assert.match(autoPublishSource, /"claim_hours_publication_email_recovery"/u);
   assert.match(
     publicationServiceSource,

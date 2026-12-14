@@ -3,7 +3,7 @@ import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { checkSuperAdmin } from "./auth";
@@ -39,52 +39,44 @@ export async function updateOrganizationVerifiedStatus(
   verified: boolean,
 ) {
   "use server";
-  const supabaseUser = await createClient();
-  const {
-    data: { user },
-  } = await supabaseUser.auth.getUser();
+  const { isAdmin, userId } = await checkSuperAdmin();
+  if (!isAdmin || !userId) return { error: "Unauthorized" };
+  if (
+    !z.guid().safeParse(organizationId).success ||
+    typeof verified !== "boolean"
+  )
+    return { error: "Invalid organization or verification status." };
 
-  if (!user) {
-    return { error: "Unauthorized" };
-  }
-
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
-    return { error: "Unauthorized" };
-  }
-
+  // Only the writer that changed the flag owns the notification. A retry
+  // after a lost response reads back the saved state without writing again.
   const service = getAdminClient();
-
-  const { data: organization, error: fetchError } = await service
-    .from("organizations")
-    .select("id, name, username, created_by")
-    .eq("id", organizationId)
-    .maybeSingle();
-
-  if (fetchError) {
-    safeConsole.error(
-      "Error fetching organization before verification update:",
-      fetchError,
-    );
-    return { error: "Failed to load organization" };
-  }
-
-  if (!organization) {
-    return { error: "Organization not found" };
-  }
-
-  const { error } = await service
+  let write = service
     .from("organizations")
     .update({ verified })
     .eq("id", organizationId);
-
-  if (error) {
-    safeConsole.error(
-      "Error updating organization verification status:",
-      error,
-    );
-    return { error: "Failed to update verification status" };
+  write = verified
+    ? write.or("verified.eq.false,verified.is.null")
+    : write.eq("verified", true);
+  const { data: organization, error } = await write
+    .select("id,name,username,created_by,verified")
+    .maybeSingle();
+  const failure = {
+    error:
+      "Could not confirm verification. Refresh the organization before trying again.",
+  };
+  if (error) return failure;
+  if (!organization) {
+    const { data, error: readError } = await service
+      .from("organizations")
+      .select("verified")
+      .eq("id", organizationId)
+      .maybeSingle();
+    if (readError || !data || Boolean(data.verified) !== verified)
+      return failure;
+    return { success: true };
   }
+  if (organization.id !== organizationId || organization.verified !== verified)
+    return failure;
 
   if (organization.created_by) {
     await createServerNotification(

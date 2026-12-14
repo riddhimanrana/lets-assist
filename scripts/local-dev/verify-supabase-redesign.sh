@@ -17,6 +17,18 @@ run_step() {
   "$@"
 }
 
+PLATFORM_SUITE=false
+if [[ "$#" == 1 && "$1" == "--platform" ]]; then
+  PLATFORM_SUITE=true
+  # Only a fresh, owned stack may choose a new fixture identity. A prepared
+  # stack must keep the password that belongs to its existing users.
+  if [[ -z "${CSF_ISOLATED_WORK_DIR:-}" && -z "${CSF_LOCAL_TEST_PASSWORD:-}" ]]; then
+    CSF_LOCAL_TEST_PASSWORD="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("hex"))')"
+  fi
+elif (( $# > 0 )); then
+  echo "Usage: bash scripts/local-dev/verify-supabase-redesign.sh [--platform]" >&2
+  exit 2
+fi
 : "${CSF_LOCAL_TEST_PASSWORD:?Set CSF_LOCAL_TEST_PASSWORD to a run-scoped fixture password}"
 export CSF_LOCAL_TEST_PASSWORD
 
@@ -206,6 +218,9 @@ export SUPABASE_PROJECT_ID
 export SUPABASE_NETWORK_ID=""
 run_step "${TARGET_STEP_LABEL}" node scripts/local-dev/dv-local-env.mjs --csf-health
 run_step "${PGTAP_STEP_LABEL}" supabase test db --workdir "${CSF_ISOLATED_WORK_DIR}"
+if [[ "${PLATFORM_SUITE}" == true ]]; then
+  run_step "Check Project Association And Award Preservation" bun run db:test:association
+fi
 # The isolated seed script only. It carries PLATFORM_SEED_MODE=csf-isolated-v1,
 # which refuses to run at all without a validated CSF_ISOLATED_WORK_DIR, and it
 # is the only mode that seeds DVHS CSF data. The shared-local mode is shared
@@ -224,12 +239,17 @@ run_step "Plugin Runtime Contracts" bun run plugin:test:contracts
 run_step "Private Plugin Submodule Strict Check" bun run plugin:submodules:check:strict
 run_step "Typecheck" bun run typecheck
 run_step "Lint" bun run lint
-run_step "Plugin Login/API Isolation Browser Smoke" bun run plugin:test:isolation
+if [[ "${PLATFORM_SUITE}" == true ]]; then
+  # The full platform suite already includes the plugin isolation smoke.
+  run_step "Platform Browser Suite" bun run test:e2e:platform
+else
+  run_step "Plugin Login/API Isolation Browser Smoke" bun run plugin:test:isolation
+fi
 # The harness owns its own server on its own claimed port and refuses to adopt
 # one, so no base URL is supplied and none may be. Its scope is exactly the
-# eleven selected worker routes named by the harness.
+# route and method inventory in lib/cron/probe-routes.ts.
 run_step \
-  "Cron Auth/Shape Smoke: eleven selected worker routes (no dispatch, no egress)" \
+  "Cron Auth/Shape Smoke (no dispatch, no egress)" \
   bun run dev:test:cron
 
 if [[ "${REQUIRE_REMOTE_READINESS}" == "1" ]]; then
@@ -252,6 +272,5 @@ echo "  - the full private-plugin corpus (only the registry, contract, and stric
 echo "  - scale (bun run csf:test:scale and bun run csf:test:import:scale)"
 echo "  - the full CSF E2E suite, the action matrix, or screenshots (bun run csf:test:e2e)"
 echo "  - public route proof, unless CSF_APP_URL was supplied to csf:test:workflows"
-echo "  - the six cron routes outside the eleven-route harness: ai-moderation, anonymous-cleanup,"
-echo "    csf-proof-cleanup, generate-recurring-projects, paper-scan-cleanup, waiver-cleanup"
+echo "  - operational worker dispatch and delivery"
 echo "  - Production, the preview project, or any provider (Resend, Google, Gmail, Drive, Calendar)"

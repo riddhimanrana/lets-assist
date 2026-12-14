@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   mkdtempSync,
   rmSync,
   statSync,
@@ -209,20 +210,24 @@ describe("reviewed project organization association", () => {
       ".artifacts",
     );
     const publicPath = join(dir, ".artifacts", "public.json");
-    writeFileSync(publicPath, JSON.stringify(input()), { mode: 0o644 });
+    writeFileSync(publicPath, JSON.stringify(input()));
+    // Establish the unsafe fixture even with a restrictive process umask.
+    chmodSync(publicPath, 0o644);
     expect(() => main(["--input", publicPath], dir)).toThrow("owner-only");
   });
 });
 
-const isolatedContainer = process.env.ASSOCIATION_TEST_CONTAINER;
-test.skipIf(!isolatedContainer)(
+const requestedContainer = process.env.ASSOCIATION_TEST_CONTAINER;
+test.skipIf(
+  !requestedContainer && process.env.TEST_PROJECT_ASSOCIATION_DB !== "1",
+)(
   "isolated database proves atomic association, refusals, noops and preserved awards",
   async () => {
-    if (
-      !/^supabase_db_lets-assist-csf-browser-[a-zA-Z0-9_-]+$/.test(
-        isolatedContainer,
-      )
-    )
+    const { inspectCsfIsolatedWorkDir } =
+      await import("../local-dev/dv-local-env.mjs");
+    const stack = inspectCsfIsolatedWorkDir(process.env.CSF_ISOLATED_WORK_DIR);
+    const isolatedContainer = `supabase_db_${stack.projectId}`;
+    if (requestedContainer && requestedContainer !== isolatedContainer)
       throw new Error(
         "Only an explicitly owned isolated local container may run this fixture",
       );
@@ -246,9 +251,12 @@ SELECT extensions.no_plan();
 INSERT INTO auth.users(id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) VALUES ('${uid(2)}','authenticated','authenticated','association-boundary@local.test',now(),'{}','{"username":"association_boundary"}',now(),now());
 INSERT INTO public.organizations(id,name,username,type,join_code,verified) VALUES ('${uid(3)}','Synthetic association boundary','troop941','nonprofit','993672',true), ('${uid(30)}','Other synthetic organization','association_other','nonprofit','993673',true);
 INSERT INTO public.organization_members(organization_id,user_id,role,status) VALUES ('${uid(3)}','${uid(2)}','admin','active');
-INSERT INTO public.projects(id,creator_id,title,location,description,event_type,verification_method,schedule,status) VALUES ${[4, 5].map((n) => `('${uid(n)}','${uid(2)}','Synthetic project ${n}','Local','Protected description','oneTime','manual','{"oneTime":{"date":"2027-01-20","startTime":"10:00","endTime":"12:00","volunteers":10}}','upcoming')`).join(",")};
+-- Certificate insertion requires a finished session. Keep its schedule and
+-- UTC evidence on the same historical winter day in Pacific time.
+INSERT INTO public.projects(id,creator_id,title,location,description,event_type,verification_method,schedule,status) VALUES ${[4, 5].map((n) => `('${uid(n)}','${uid(2)}','Synthetic project ${n}','Local','Protected description','oneTime','manual','{"oneTime":{"date":"2025-01-20","startTime":"10:00","endTime":"12:00","volunteers":10}}','upcoming')`).join(",")};
 INSERT INTO public.project_signups(id,project_id,user_id,schedule_id,status) VALUES ${[4, 5].map((n) => `('${uid(n + 10)}','${uid(n)}','${uid(2)}','oneTime','approved')`).join(",")};
-INSERT INTO public.certificates(id,project_id,signup_id,project_title,is_certified,event_start,event_end,check_in_method,creator_id,type) VALUES ('${uid(25)}','${uid(4)}','${uid(14)}','Protected certificate',true,'2027-01-20T18:00:00Z','2027-01-20T20:00:00Z','manual','${uid(2)}','verified');
+UPDATE public.projects SET status='completed' WHERE id IN ('${uid(4)}','${uid(5)}');
+INSERT INTO public.certificates(id,project_id,signup_id,project_title,is_certified,event_start,event_end,check_in_method,creator_id,type) VALUES ('${uid(25)}','${uid(4)}','${uid(14)}','Protected certificate',true,'2025-01-20T18:00:00Z','2025-01-20T20:00:00Z','manual','${uid(2)}','verified');
 INSERT INTO public.hours_publication_receipts(id,project_id,schedule_id,publish_key,request_key,request_hash,requested_by,certificate_count,email_work_count) VALUES ('${uid(26)}','${uid(4)}','oneTime','oneTime','hours-publication:v1:'||repeat('b',64),repeat('b',64),'${uid(2)}',1,1);
 INSERT INTO public.hours_publication_email_outbox(id,receipt_id,certificate_id,idempotency_key) VALUES ('${uid(27)}','${uid(26)}','${uid(25)}','association-proof-email');
 CREATE TEMP TABLE association_initial AS ${inspection};

@@ -28,6 +28,12 @@ export function collectAgentToolingIssues({
   if (!cursorGuide.includes("AGENTS.md"))
     issues.push("Cursor instructions must point to AGENTS.md.");
   if (
+    ![agentGuide, claudeGuide, copilotGuide, cursorGuide].every((guide) =>
+      guide.includes(".agents/skills/lets-assist-delivery/SKILL.md"),
+    ) ||
+    !deliverySkill.includes("`development` and `main`") ||
+    !deliverySkill.includes("bun run branches:prune") ||
+    !deliverySkill.includes("bun run check") ||
     !deliverySkill.includes("one branch and pull request") ||
     !deliverySkill.includes("full `Code quality` workflow once")
   )

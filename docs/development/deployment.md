@@ -248,8 +248,9 @@ the previously served app can issue queries the new grants reject. See the
 An evidence override does not waive this ordering requirement. Already-applied
 changes can still be reconciled without another mutation.
 
-`Apply accepted forward migrations` applies only the migration names and SQL
-hashes listed in `scripts/production/forward-migration-allowlist.mjs`. It accepts
+`Apply accepted forward migrations` accepts the exact reviewed release in
+`scripts/production/release-748.mjs` and the historical suffixes listed in
+`scripts/production/forward-migration-allowlist.mjs`. It accepts
 explicit release and hosted-acceptance SHAs, verifies their identical trees and
 successful checks, and uses the Production environment's existing management
 credential. The controller verifies the complete ledger and applies only the
@@ -262,6 +263,37 @@ commit imports, or enable workers. It does not replace the recovery workflow
 for other schema changes. After its catalog checks pass, use the app-only
 workflow with the already accepted application SHA. Controller-only changes
 do not require another Development application deployment.
+
+#### Admin and hours release (742 → 748)
+
+1. Require hosted Development acceptance, full release CI and the exact
+   matching source tree and private gitlink. Record the currently served app
+   and the Production worker settings before deployment. Check the 742 ledger,
+   classifier receipt and open request writes. All CSF controls must be off
+   and publication leases idle. A change from the expected posture requires
+   reconciliation through the worker workflow before applying any migrations.
+2. Run **Apply accepted forward migrations** from `main` with the release and
+   hosted Development SHAs and `apply-forward-migrations:<release SHA>`.
+   The controller rehearses the predecessor catalog in a read-only transaction
+   on the same connection role and search path used for DDL. It checks the
+   locked predecessor, applies all six migrations and verifies the target
+   before commit. An already complete 748 ledger is verified without a write.
+   Partial ledgers are refused. Preserve the receipt and investigate any
+   drift or uncertain result before another dispatch.
+3. Verify 748 and its six SQL receipts before running **Deploy accepted
+   Production app** with those same SHAs and `deploy-app-only:<release SHA>`.
+   Confirm the production alias, smoke checks and deployment receipt. Keep
+   sandbox billing and optional outreach, AI and paper notification dispatch
+   in their separately approved states. A cron schedule does not establish
+   delivery. Do not trigger worker runs as a smoke test.
+4. If promotion fails, the prior app can serve the new schema. Its five-key
+   hours claim omits only the `outsideSchedule` counter, so held sessions
+   remain protected but that count is invisible to older monitoring. The new
+   app uses the six-key v2 contract. Never use either mutating claim RPC as a
+   schema cache probe. Inspect the next natural hourly worker result, verify
+   its heartbeat separately and fix forward without rewriting the ledger.
+   Reconcile CSF controls with the recorded pre-release state using the
+   release-scoped workflow. A previously disabled worker stays disabled.
 
 #### Hours classifier after organization permissions (741 → 742)
 
@@ -306,26 +338,25 @@ not supported by the Production schema gate. If the private plugin changes,
 merge one private integration pull request first and update its exact gitlink
 in the root integration pull request.
 
-The testing-report candidate preserves the five existing Vercel Cron schedules
-and adds protocol-2 account exports every five minutes. The four CSF workers run
-every minute, and project feedback followups run at minute 17 of each UTC hour.
-The export schedule becomes active only with the approved application release.
-Before promotion, inspect queue and delivery states as described in
-[account exports](account-exports.md); never replay legacy or uncertain sends.
-Vercel Cron also calls organization calendar sync at minute 12, organization
-sheet sync at minute 27 and automatic hours publishing at minute 42 of each UTC
-hour. Scheduling does not enable them: each route still checks its own
-Production flags, listed in [environments](environments.md). Their manual
-workflows remain as approval-gated fallbacks. Paper signup notifications run
-at minutes 3, 13, 23, 33, 43 and 53 of each UTC hour, and the AI moderation
-scan runs daily at 04:05 UTC. Neither does work until its own Production flag
-is set (`PAPER_SIGNUP_NOTIFICATION_WORKER_ENABLED=true`,
-`AI_MODERATION_WORKER_ENABLED=true`); unset, each answers `{"enabled": false}`.
-The other three cron routes keep their manual workflows but have no automatic
-schedule in `vercel.json`. Waiver cleanup is not automatically enabled: it can
-archive/delete existing data and drain Storage deletion work. Anonymous and
-paper-scan cleanup stay held under SCHED-CLEANUP-HOLD. Enabling additional
-jobs requires separate review.
+The schedule in `vercel.json` is authoritative. The 13 scheduled routes use UTC.
+The four CSF workers and organization outreach run each minute. Recurring
+project generation runs at 01:10 and 13:10. Account exports run every five
+minutes. Organization calendar sync, project feedback, organization sheet
+sync and automatic hours run hourly at minutes 12, 17, 27 and 42 respectively.
+Paper signup notifications run at minutes 3, 13, 23, 33, 43 and 53, and AI
+moderation runs daily at 04:05.
+
+A scheduled invocation still needs authorization and the relevant worker
+settings in [environments](environments.md). In particular, keep
+`ORGANIZATION_OUTREACH_WORKER_ENABLED`, `PAPER_SIGNUP_NOTIFICATION_WORKER_ENABLED`
+and `AI_MODERATION_WORKER_ENABLED` disabled until their separate rollout.
+Read `organizationOutreach`, `paperSignupNotifications` and `aiModeration`
+in the `workers` details of `/api/status?deep=0` without invoking a cron route.
+These booleans describe configuration only. Check run receipts independently.
+Check queue and delivery states as described in [account exports](account-exports.md)
+before promotion. Do not replay legacy or uncertain sends. Waiver cleanup,
+anonymous cleanup and paper-scan cleanup remain outside the automatic schedule.
+Enabling additional jobs requires separate review.
 
 Vercel Git deployment is enabled only for `development`. It is disabled for
 feature branches and `main`. The repository-owned ignored-build command applies

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { contentEffect } from "../content-effects";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { createNotificationForUser } from "@/services/notifications-server";
 import {
@@ -172,19 +173,15 @@ function buildModerationCopy(
 
   switch (action) {
     case "remove_content":
+    case "block_content": {
+      const actionLabel = contentEffect(contentTypeLabel)?.past ?? "updated";
       return {
         title: baseTitle,
-        body: `We removed your ${contentTypeLabel} “${contentTitle}”. ${safeReason}`,
-        emailSubject: `Your ${contentTypeLabel} was removed`,
-        actionLabel: "removed",
+        body: `Your ${contentTypeLabel} “${contentTitle}” was ${actionLabel}. ${safeReason}`,
+        emailSubject: `Your ${contentTypeLabel} was ${actionLabel}`,
+        actionLabel,
       };
-    case "block_content":
-      return {
-        title: baseTitle,
-        body: `We blocked your ${contentTypeLabel} “${contentTitle}”. ${safeReason}`,
-        emailSubject: `Your ${contentTypeLabel} was blocked`,
-        actionLabel: "blocked",
-      };
+    }
     case "warn_user":
       return {
         title: baseTitle,
@@ -226,17 +223,18 @@ export async function notifyContentOwnerOfModeration({
   contentId,
   action,
   reason,
+  decisionEmailKey,
 }: {
   supabase: ReturnType<typeof getAdminClient>;
   contentType: string;
   contentId: string;
   action: ModerationAction;
   reason?: string;
+  decisionEmailKey?: string;
 }) {
   const owner = await resolveContentOwnerInfo(supabase, contentType, contentId);
-  if (!owner) {
-    return;
-  }
+  if (!owner) return false;
+  let accepted = false;
 
   const { title, body, emailSubject, actionLabel } = buildModerationCopy(
     action,
@@ -245,10 +243,11 @@ export async function notifyContentOwnerOfModeration({
     reason,
   );
 
-  const shouldNotify = await shouldSendGeneralNotification(
-    supabase,
-    owner.userId,
-  );
+  // An enforcement decision saves any permitted in-app notice in PostgreSQL.
+  // A standalone warning still owns both channels here.
+  const shouldNotify =
+    !decisionEmailKey &&
+    (await shouldSendGeneralNotification(supabase, owner.userId));
 
   if (shouldNotify) {
     const { error: notificationError } = await supabase
@@ -272,14 +271,15 @@ export async function notifyContentOwnerOfModeration({
 
     if (notificationError) {
       logError("Moderation notification write failed", notificationError);
-    }
+    } else accepted = true;
   }
 
   if (owner.userEmail) {
     const baseUrl =
       process.env.NEXT_PUBLIC_SITE_URL || "https://lets-assist.com";
-    await sendModerationEmail({
+    const outcome = await sendModerationEmail({
       to: owner.userEmail,
+      idempotencyKey: decisionEmailKey,
       subject: emailSubject,
       react: ContentModerationActionEmail({
         userName: owner.userName,
@@ -293,7 +293,9 @@ export async function notifyContentOwnerOfModeration({
       userId: owner.userId,
       type: "transactional",
     });
+    if (outcome === "accepted") accepted = true;
   }
+  return accepted;
 }
 
 async function resolveReportContentSummary(

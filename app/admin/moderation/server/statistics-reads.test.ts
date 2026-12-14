@@ -1,41 +1,18 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { AuthUser } from "@/lib/supabase/types";
 
-type Response = {
-  data: Array<Record<string, unknown>> | null;
-  count: number | null;
-  error: { code: string; message: string } | null;
-};
+import { emptyQueueSnapshot } from "../../queue-snapshot.test-fixture";
+
 let actor: AuthUser | null;
 let requiresMfa = false;
-let responses: Response[];
-let throwAt: number | undefined;
-const reads: string[] = [];
+let response: { data: unknown; error: unknown };
+let rejects = false;
+const reads: Array<{ name: string; args: Record<string, unknown> }> = [];
 const authOptions: unknown[] = [];
-const selections: Array<{
-  table: string;
-  columns: string;
-  options?: Record<string, unknown>;
-}> = [];
 const privateError = {
   code: "XX000",
   message: "Synthetic private backend context",
 };
-const rows = (data: Response["data"] = []): Response => ({
-  data,
-  count: data?.length ?? null,
-  error: null,
-});
-const count = (value = 0): Response => ({
-  data: null,
-  count: value,
-  error: null,
-});
-const failed = (code = "XX000", message = privateError.message): Response => ({
-  data: null,
-  count: null,
-  error: { code, message },
-});
 
 mock.module("@/lib/safe-console", () => ({
   safeConsole: { error() {}, warn() {}, info() {} },
@@ -74,48 +51,28 @@ mock.module("@/app/admin/moderation/server/notifications", () => ({
     throw new Error("Read must not notify");
   },
 }));
-mock.module("@/app/admin/moderation/server/enforcement", () => ({
-  softRemoveContent: async () => {
+mock.module("@/app/admin/moderation/server/content-decision", () => ({
+  enforceContent: async () => {
     throw new Error("Read must not mutate");
   },
 }));
 mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => ({
-    from(table: string) {
-      const index = reads.length;
-      reads.push(table);
-      const chain = {
-        select: (columns: string, options?: Record<string, unknown>) => {
-          selections.push({ table, columns, options });
-          return chain;
-        },
-        in: () => chain,
-        gte: () => chain,
-        eq: () => chain,
-        ilike: () => chain,
-        not: () => chain,
-        order: () => chain,
-        limit: () => chain,
-        then(
-          resolve: (result: Response) => unknown,
-          reject?: (error: unknown) => unknown,
-        ) {
-          const result =
-            index === throwAt
-              ? Promise.reject(new Error(privateError.message))
-              : Promise.resolve(
-                  responses[index] ?? failed("UNEXPECTED", "Unexpected query"),
-                );
-          return result.then(resolve, reject);
-        },
-      };
-      return chain;
+    async rpc(name: string, args: Record<string, unknown>) {
+      reads.push({ name, args });
+      if (rejects) throw new Error(privateError.message);
+      return response;
+    },
+    from() {
+      throw new Error("Queue reads cannot fall back to unbounded table scans");
     },
   }),
 }));
 
-const { getContentReportsStats } = await import("./reports");
-const { getModerationStats } = await import("./queues");
+const { getContentReportsStats, getContentReports } = await import("./reports");
+const { getModerationStats, getFlaggedContent } = await import("./queues");
+const { updateTrustedMemberStatus, addTrustedMember } =
+  await import("../../server/trusted-members");
 const methods = [getContentReportsStats, getModerationStats];
 
 function user(
@@ -131,43 +88,13 @@ function user(
     user_metadata,
   };
 }
-const reportResponses = () => [
-  count(4),
-  rows([
-    { status: "pending" },
-    { status: "under_review" },
-    { status: "resolved" },
-    { status: "dismissed" },
-  ]),
-  count(2),
-  count(1),
-];
-const legacyResponses = () => [
-  count(),
-  count(),
-  rows(),
-  rows(),
-  count(),
-  count(),
-  count(),
-  count(),
-  count(),
-  count(),
-  count(),
-  count(),
-  count(),
-  rows(),
-  rows(),
-];
-
 beforeEach(() => {
   actor = user({ role: "super_admin" });
   requiresMfa = false;
-  responses = [];
-  throwAt = undefined;
+  response = { data: emptyQueueSnapshot(), error: null };
+  rejects = false;
   reads.length = 0;
   authOptions.length = 0;
-  selections.length = 0;
 });
 
 function expectReadError(result: { error?: string; data?: unknown }) {
@@ -207,11 +134,15 @@ describe("statistics retain fresh super-admin authorization", () => {
   }
   test("the existing server-managed boolean privilege also permits a real empty read", async () => {
     actor = user({ is_super_admin: true });
-    responses = [rows()];
     const result = await getModerationStats();
     expect(result.error).toBeUndefined();
     expect(result.data?.total).toBe(0);
-    expect(reads).toEqual(["content_moderation_events"]);
+    expect(reads).toEqual([
+      {
+        name: "get_admin_queue_snapshot",
+        args: { p_actor_id: "fictional-actor" },
+      },
+    ]);
   });
   test("a real super-admin still requiring MFA cannot query either reader", async () => {
     requiresMfa = true;
@@ -226,216 +157,253 @@ describe("statistics retain fresh super-admin authorization", () => {
   });
 });
 
-describe("content report statistics failures", () => {
-  for (const value of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-    test(`an invalid exact count (${value}) cannot become a snapshot`, async () => {
-      responses = reportResponses();
-      responses[0] = count(value);
-      expectReadError(await getContentReportsStats());
-      expect(reads.length).toBe(1);
+describe("one consistent queue snapshot", () => {
+  for (const bad of [
+    -1,
+    1.2,
+    null,
+    undefined,
+    NaN,
+    "0",
+    Number.MAX_SAFE_INTEGER + 1,
+  ]) {
+    test("rejects invalid count " + String(bad), async () => {
+      const snapshot = emptyQueueSnapshot();
+      response.data = {
+        ...snapshot,
+        reports: { ...snapshot.reports, pending: bad },
+      };
+      for (const method of methods) expectReadError(await method());
     });
   }
-  for (const exactCount of [null, 1001]) {
-    test(`report statuses with missing/truncated exact count (${exactCount}) return an error`, async () => {
-      responses = reportResponses();
-      responses[1].count = exactCount;
-      expectReadError(await getContentReportsStats());
-      expect(selections[1]).toMatchObject({
-        columns: "status",
-        options: { count: "exact" },
-      });
-    });
+  for (const code of [
+    "42501",
+    "42P01",
+    "42703",
+    "PGRST205",
+    "57014",
+    "XX000",
+  ]) {
+    test(
+      code + " cannot turn a failed read into a successful empty result",
+      async () => {
+        response.error = { ...privateError, code };
+        for (const method of methods) expectReadError(await method());
+        expect(reads).toHaveLength(2);
+      },
+    );
   }
-  for (const [index, label] of [
-    "total",
-    "statuses",
-    "priority",
-    "recent",
-  ].entries()) {
-    test(`${label} query error cannot become a partial or zero snapshot`, async () => {
-      responses = reportResponses();
-      responses[index] = failed();
-      expectReadError(await getContentReportsStats());
-    });
-    test(`${label} missing result cannot masquerade as zero`, async () => {
-      responses = reportResponses();
-      responses[index] = { data: null, count: null, error: null };
-      expectReadError(await getContentReportsStats());
-    });
-  }
-  test("a rejected query returns a sanitized error", async () => {
-    responses = reportResponses();
-    throwAt = 2;
-    expectReadError(await getContentReportsStats());
+  test("a missing or partial snapshot never supplies placeholder zeroes", async () => {
+    for (const bad of [
+      null,
+      [],
+      {},
+      { reports: emptyQueueSnapshot().reports },
+      { ...emptyQueueSnapshot(), feedbackCount: undefined },
+    ]) {
+      response.data = bad;
+      for (const method of methods) expectReadError(await method());
+    }
   });
-  test("valid counts retain the existing status and historical priority semantics", async () => {
-    responses = reportResponses();
+  test("rejects truncated previews, inconsistent totals and private fields", async () => {
+    const snapshot = emptyQueueSnapshot();
+    const row = {
+      id: "fe990000-0000-4000-8000-000000000001",
+      reason: "Synthetic",
+      status: "pending",
+      priority: "high",
+      created_at: null,
+    };
+    const valid = {
+      ...snapshot,
+      reports: {
+        ...snapshot.reports,
+        total: 1,
+        pending: 1,
+        highPriority: 1,
+        openHighPriority: 1,
+      },
+      moderation: {
+        ...snapshot.moderation,
+        total: 1,
+        pending: 1,
+        pendingReports: 1,
+      },
+      reportPreview: [row],
+    };
+    for (const bad of [
+      { ...valid, reportPreview: [] },
+      { ...valid, reportPreview: [{ ...row, email: "private@example.test" }] },
+      { ...valid, moderation: snapshot.moderation },
+      { ...valid, flaggedContent: [{}] },
+      { ...valid, reportPreview: Array(5).fill(row) },
+      { ...valid, reportPreview: [{ ...row, created_at: "bad" }] },
+    ]) {
+      response.data = bad;
+      expectReadError(await getModerationStats());
+    }
+    response.data = valid;
+    expect((await getModerationStats()).data?.pendingFlags).toBe(0);
     expect((await getContentReportsStats()).data).toEqual({
-      total: 4,
+      total: 1,
       pending: 1,
-      resolved: 1,
-      highPriority: 2,
-      recentWeek: 1,
+      highPriority: 1,
+      recentWeek: 0,
+      resolved: 0,
     });
   });
-  test("successful empty responses remain successful zero counts", async () => {
-    responses = [count(), rows(), count(), count()];
-    expect((await getContentReportsStats()).data).toEqual({
-      total: 0,
-      pending: 0,
-      resolved: 0,
-      highPriority: 0,
-      recentWeek: 0,
-    });
+  test("an exception is sanitized without a legacy fallback", async () => {
+    rejects = true;
+    for (const method of methods) expectReadError(await method());
+    expect(reads).toHaveLength(2);
   });
 });
 
-describe("moderation view and compatible legacy reads", () => {
-  for (const code of ["42501", "57014", "PGRST301", "ECONNRESET", "PGRST204"]) {
-    test(`${code} does not trigger a legacy fallback`, async () => {
-      responses = [
-        failed(code, "Synthetic role does not exist"),
-        ...legacyResponses(),
-      ];
-      expectReadError(await getModerationStats());
-      expect(reads).toEqual(["content_moderation_events"]);
-    });
-  }
-  test("missing view data with no error is unknown, not an empty queue", async () => {
-    responses = [
-      { data: null, count: null, error: null },
-      ...legacyResponses(),
-    ];
-    expectReadError(await getModerationStats());
-    expect(reads).toEqual(["content_moderation_events"]);
-  });
-  test("a rejected view read returns an error without legacy queries", async () => {
-    responses = [rows()];
-    throwAt = 0;
-    expectReadError(await getModerationStats());
-    expect(reads).toEqual(["content_moderation_events"]);
-  });
-  for (const code of ["42P01", "42703", "PGRST205"]) {
-    test(`${code} still supports a fully successful legacy empty read`, async () => {
-      responses = [failed(code), ...legacyResponses()];
-      const result = await getModerationStats();
-      expect(result.error).toBeUndefined();
-      expect(result.data?.total).toBe(0);
-      expect(reads.length).toBe(16);
-    });
-  }
-  for (const exactCount of [null, 1001]) {
-    test(`moderation view with missing/truncated exact count (${exactCount}) does not fall back`, async () => {
-      const result = rows(
-        Array.from({ length: 1000 }, () => ({
-          source: "flag",
-          status: "pending",
-        })),
-      );
-      result.count = exactCount;
-      responses = [result, ...legacyResponses()];
-      expectReadError(await getModerationStats());
-      expect(reads).toEqual(["content_moderation_events"]);
-      expect(selections[0].options).toEqual({ count: "exact" });
-    });
-  }
-  for (const index of [3, 4]) {
-    for (const exactCount of [null, 1001]) {
-      test(`legacy status read ${index} with missing/truncated exact count (${exactCount}) returns an error`, async () => {
-        responses = [failed("42P01"), ...legacyResponses()];
-        responses[index].count = exactCount;
-        expectReadError(await getModerationStats());
-        expect(selections[index]).toMatchObject({
-          columns: "status",
-          options: { count: "exact" },
-        });
-      });
+const member = "fe990000-0000-4000-8000-000000000003";
+const baseRow = {
+  id: member,
+  created_at: null,
+  content_type: "profile",
+  content_id: member,
+  content_details: null,
+  creator_details: null,
+};
+describe("bounded moderation queue actions", () => {
+  test("unauthorized and MFA-incomplete requests never read details or decide", async () => {
+    for (const auth of [
+      null,
+      user({ role: "admin" }),
+      user({ role: "super_admin" }),
+    ]) {
+      actor = auth;
+      requiresMfa = auth?.app_metadata?.role === "super_admin";
+      expectReadError(await getContentReports("pending"));
+      expectReadError(await getFlaggedContent("pending"));
+      expectReadError(await updateTrustedMemberStatus(member, true));
+      expectReadError(await addTrustedMember(member, "", ""));
     }
-  }
-  for (let index = 0; index < 15; index += 1) {
-    test(`legacy query ${index + 1} failure blocks the entire snapshot`, async () => {
-      responses = [failed("42P01"), ...legacyResponses()];
-      responses[index + 1] = failed();
-      expectReadError(await getModerationStats());
-    });
-  }
-  test("a complete legacy snapshot retains nonzero counts and status semantics", async () => {
-    responses = [
-      failed("42P01"),
-      count(5),
-      count(4),
-      rows([
-        { status: "pending" },
-        { status: "pending" },
-        { status: "blocked" },
-        { status: "confirmed" },
-        { status: "dismissed" },
-      ]),
-      rows([
-        { status: "pending" },
-        { status: "under_review" },
-        { status: "resolved" },
-        { status: "dismissed" },
-      ]),
-      count(2),
-      count(2),
-      count(3),
-      count(1),
-      count(1),
-      count(2),
-      count(1),
-      count(4),
-      count(3),
-      rows([{ created_at: "2026-10-11T12:00:00Z" }]),
-      rows([{ updated_at: "2026-10-11T13:00:00Z" }]),
-    ];
-    const result = await getModerationStats();
-    expect(result.error).toBeUndefined();
-    expect(result.data).toMatchObject({
-      total: 9,
-      pending: 3,
-      pendingFlags: 2,
-      pendingReports: 1,
-      resolved: 5,
-      critical: 4,
-      recentWeek: 4,
-      blocked: 1,
-      aiApproved: 1,
-      automationLast24h: 3,
-      automationTotal: 7,
-      lastAutomationAt: "2026-10-11T13:00:00.000Z",
-    });
-    expect(reads.length).toBe(16);
+    expect(reads).toEqual([]);
   });
-  for (const index of [1, 3, 14]) {
-    test(`legacy missing count/rows at ${index} is not fabricated as zero`, async () => {
-      responses = [failed("42P01"), ...legacyResponses()];
-      responses[index] = { data: null, count: null, error: null };
-      expectReadError(await getModerationStats());
-    });
-  }
-  test("one rejected legacy query returns a sanitized read error", async () => {
-    responses = [failed("42P01"), ...legacyResponses()];
-    throwAt = 7;
-    expectReadError(await getModerationStats());
+  test("uses actor and exact filter, preserving the detached reporter label without the raw reference", async () => {
+    response.data = {
+      items: [
+        {
+          ...baseRow,
+          status: "under_review",
+          reason: "Synthetic",
+          priority: null,
+          description: "Example",
+          reporter: null,
+          reporter_reference: member,
+          resolution_notes: null,
+          ai_metadata: null,
+        },
+      ],
+      hasMore: false,
+    };
+    const result = await getContentReports("under_review", 3);
+    expect(reads).toEqual([
+      {
+        name: "get_admin_moderation_page",
+        args: {
+          p_actor_id: "fictional-actor",
+          p_queue: "reports",
+          p_status: "under_review",
+          p_page: 3,
+        },
+      },
+    ]);
+    expect(result.data?.[0]?.reporter_label).toBe("Reporter FE990000");
+    expect(result.data?.[0]).not.toHaveProperty("reporter_reference");
+    expectReadError(await getContentReports("pending", 3));
   });
-  test("view success retains report and flag counts without alternate queries", async () => {
-    responses = [
-      rows([
-        { source: "flag", status: "pending" },
-        { source: "report", status: "under_review" },
-        { source: "report", status: "resolved" },
-      ]),
-    ];
-    const result = await getModerationStats();
-    expect(result.error).toBeUndefined();
-    expect(result.data).toMatchObject({
-      total: 3,
-      pending: 1,
-      pendingFlags: 1,
-      pendingReports: 0,
-      resolved: 1,
+  test("a page with more records must contain a complete and distinct batch", async () => {
+    const flag = {
+      ...baseRow,
+      status: "pending",
+      flag_type: "fixture_flag",
+      confidence_score: 0.9,
+      flag_details: { shortSummary: "Example" },
+      categories: null,
+    };
+    response.data = { items: [flag], hasMore: true };
+    expectReadError(await getFlaggedContent("pending"));
+    response.data = { items: [flag, flag], hasMore: false };
+    expectReadError(await getFlaggedContent("pending"));
+    response.data = { items: [flag], hasMore: false };
+    const page = await getFlaggedContent("pending");
+    expect(page.data?.[0]).toMatchObject({
+      severity: "critical",
+      reason: "Example",
     });
-    expect(reads).toEqual(["content_moderation_events"]);
+    expect(page.hasMore).toBe(false);
+  });
+  test("invalid pages are refused before a query", async () => {
+    for (const page of [-1, 1.5, Infinity, 2 ** 31])
+      expectReadError(await getContentReports("pending", page));
+    expect(reads).toEqual([]);
+  });
+});
+
+describe("trusted application decisions", () => {
+  test("a manual grant ignores supplied identity and accepts only a confirmed insert", async () => {
+    response.data = "added";
+    expect(await addTrustedMember(member, "spoof@local.test", "Spoof")).toEqual(
+      { success: true },
+    );
+    expect(reads).toEqual([
+      {
+        name: "grant_trusted_membership",
+        args: { p_actor_id: "fictional-actor", p_user_id: member },
+      },
+    ]);
+    response.data = "exists";
+    expectReadError(await addTrustedMember(member, "", ""));
+    rejects = true;
+    expectReadError(await addTrustedMember(member, "", ""));
+    expectReadError(await addTrustedMember("invalid", "", ""));
+    expect(reads).toHaveLength(3);
+  });
+  test("only a confirmed decision succeeds and the current expectation travels with it", async () => {
+    response.data = "updated";
+    expect(await updateTrustedMemberStatus(member, false, true)).toEqual({
+      success: true,
+    });
+    expect(reads).toEqual([
+      {
+        name: "decide_trusted_application",
+        args: {
+          p_actor_id: "fictional-actor",
+          p_user_id: member,
+          p_status: false,
+          p_expected: true,
+        },
+      },
+    ]);
+    response.data = "unchanged";
+    expect(await updateTrustedMemberStatus(member, false, true)).toEqual({
+      success: true,
+    });
+  });
+  test("errors, stale state and unconfirmed replies never report success", async () => {
+    for (const reply of [
+      { data: null, error: null },
+      { data: "maybe", error: null },
+      { data: "updated", error: privateError },
+      { data: null, error: { code: "P0001" } },
+    ]) {
+      response = reply;
+      expectReadError(await updateTrustedMemberStatus(member, true));
+      expectReadError(await addTrustedMember(member, "", ""));
+    }
+    rejects = true;
+    expectReadError(await updateTrustedMemberStatus(member, true));
+  });
+  test("untrusted input cannot become a status update", async () => {
+    expectReadError(await updateTrustedMemberStatus("invalid", true));
+    expectReadError(
+      await updateTrustedMemberStatus(member, "true" as unknown as boolean),
+    );
+    expect(reads).toEqual([]);
   });
 });

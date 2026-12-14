@@ -6,6 +6,7 @@ const report = {
   content_type: "project",
   content_id: "33333333-3333-4333-8333-333333333333",
   updated_at: "2026-10-07T00:00:00.000Z",
+  status: "pending",
 };
 const accepted: SendEmailResult = {
   outcome: "accepted",
@@ -75,7 +76,7 @@ mock.module("@/lib/supabase/server", () => ({
   createClient: async () => supabase,
 }));
 mock.module("@/app/admin/actions", () => ({
-  checkSuperAdmin: async () => ({ isAdmin: true }),
+  checkSuperAdmin: async () => ({ isAdmin: true, userId: "synthetic-admin" }),
 }));
 const { updateContentReportStatus } = await import("./reports");
 beforeEach(() => {

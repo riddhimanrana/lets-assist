@@ -4,10 +4,32 @@ Speech and Debate is archived reference code. Its explicit legacy commands remai
 
 Use the narrowest focused regression first, then expand to the appropriate gate. Mock-sensitive Bun suites run in separate processes because `mock.module` state is global to a process.
 
+## Two commands for normal delivery
+
+Use `bun run check` for the pull request checks. Use `bun run check:integration`
+for the clean database replay, project association and all platform browser tests.
+The rollback-only project association check runs before seeding and verifies that
+moving projects preserves attendance, certificates and queued notices. To repeat
+it on a prepared isolated stack, run `bun run db:test:association` with its
+validated `CSF_ISOLATED_WORK_DIR`.
+
+`bun run check:integration` creates one isolated Docker stack and a one-run fictional password,
+runs the database tests, CSF workflows, access audits, static checks, platform
+journeys and no-dispatch cron smoke, then verifies teardown. Its browser suite
+includes the two plugin isolation journeys. Install the pinned Supabase CLI,
+Docker and Playwright Chromium first. Set `CSF_ISOLATED_APP_PORT` to an
+unused app port if the usual one is busy.
+
+For a prepared stack, supply its validated `CSF_ISOLATED_WORK_DIR` and original
+`CSF_LOCAL_TEST_PASSWORD`. This mode leaves the stack online and verifies the
+existing database. A release still needs a clean replay, build, full unit suite
+and hosted acceptance. The shorter `bun run db:test:redesign` continues to run
+the two plugin browser checks with a caller-supplied fixture password.
+
 ## Delivery stages
 
 1. While coding, run the focused regression for the behavior you changed. Add the relevant static check when the change affects types, lint rules, formatting, dependencies, migrations, or agent configuration.
-2. Before updating the integration pull request, run all focused checks for that deliverable locally. `bun run ci:preflight` runs the pull request gate's own steps on your machine, and `bun run ci:pins` reports every hand-maintained pin that is out of date. The hosted pull-request `ci-gate` remains short and deterministic. See [CI pipeline](ci-pipeline.md).
+2. Before updating the integration pull request, run all focused checks for that deliverable locally. `bun run check` runs the Development pull request checks locally and includes uncommitted paths, and `bun run ci:pins` reports every hand-maintained pin that is out of date. The hosted pull-request `ci-gate` remains short and deterministic. See [CI pipeline](ci-pipeline.md).
 3. After the coherent candidate is integrated, open the `development` to `main` release PR. Its automatic full `Code quality` run owns the full tests, production build, isolated database replay, and platform browser suites used by release verification.
 
 For club-specific maintenance, dispatch `Code quality` with `csf_maintenance` enabled. Run the separate manual CSF hosted workflow when a club change needs hosted member or officer verification.
@@ -32,7 +54,7 @@ Unless the release report says otherwise, no Production database, application, b
 - `bun run test:plugins` runs the private plugin unit and security suite.
 - `bun run test` runs both of the above through the shared process orchestrator used by CI. Add `--shard=<index>/<total>` to run one deterministic share of the same files in the same process groups.
 - `bun run test:db:isolated` replays the isolated CSF database gate.
-- `bun run test:e2e:csf` and `bun run test:e2e:dv` run their respective browser suites against the same compiled runtime used by CI. Interactive `bun run dev:csf` remains a separate development-mode launcher.
+- `bun run test:e2e:platform` runs the platform browser suite on a prepared isolated stack. `bun run csf:test:e2e` covers the club. Interactive `bun run dev:csf` remains a separate development-mode launcher.
 
 The orchestrator keeps safety-sensitive groups explicit, discovers all remaining root tests, and gives every file containing `mock.module(...)` its own Bun process. Adding a test file therefore adds it to `test:unit` automatically; do not maintain a second hand-curated catch-all list.
 
@@ -45,7 +67,7 @@ The orchestrator keeps safety-sensitive groups explicit, discovers all remaining
 - `bun run source:check:organization`
 - `bun run agent:check`
 
-The pull-request gate runs these static checks, seed safety, dependency audits for every independent lockfile, plugin contract validation, and CI tooling tests. Application changes run platform application and host-plugin unit tests through `bun run test:affected <base-sha>`. Tooling, configuration and dependency changes also exercise the platform harness contracts. Changes to the private gitlink or club-specific test tooling include private unit tests. Documentation-only changes skip that unit pass. Selection is conservative because filesystem and subprocess contracts are not visible in an import graph. The existing runner still isolates global module mocks.
+The pull-request gate runs these static checks, seed safety, dependency audits for every independent lockfile, plugin contract validation, and CI tooling tests. Application changes run platform application and host-plugin unit tests through `bun run test:affected <base-sha>`. Tooling, configuration and dependency changes also exercise the platform harness contracts. Changes to the private gitlink or club-specific test tooling include private unit tests. Documentation-only changes skip that unit pass. Selection is conservative because filesystem and subprocess contracts are not visible in an import graph. The runner isolates global module mocks. Unit processes receive a limited set of operating system and CI settings and skip dotenv loading. Set application configuration explicitly in synthetic fixtures.
 
 `bun run security:audit` audits all dependencies in the root, standalone SDK, and every private package without installing or running package scripts. It requires the exact initialized private checkout. The daily `Dependency security` workflow scans both protected branches even when no pull requests are open. An advisory or registry failure blocks the audit; there are no ignored advisories. See [dependency security](dependency-security.md) for the patch rationale and open upstream blocker.
 
@@ -54,8 +76,7 @@ The production build and database/browser suites run automatically on Production
 ## Database and plugin gates
 
 - `bun run db:validate` checks migration filenames, duplicate versions, and description comments without accessing a database.
-- `bun run db:test:redesign`
-- `bun run dv:test:db`
+- `CSF_LOCAL_TEST_PASSWORD="$(openssl rand -hex 28)" bun run db:test:redesign` replays migrations and runs pgTAP, fictional workflows, audits, static checks, plugin browser isolation and local cron checks on a disposable stack.
 - `bun run csf:test:workflows`
 - `bun run csf:test:scale`
 - `bun run csf:test:import:scale`
@@ -67,14 +88,12 @@ never reset a developer's shared-local database.
 
 ## Browser gates
 
-- `bun run dv:test:e2e`
+- `bun run plugin:test:isolation` verifies plugin access for anonymous, authenticated and privileged users on a prepared isolated stack.
 - `bun run csf:test:e2e`
 - `bun run dev:test:cron`
 - `bun --no-env-file scripts/local-dev/test-select-scroll.ts` checks the shared Select with compiled app CSS at desktop and phone widths. It covers both alignment modes, pointer scrolling and keyboard selection without a database.
 
 Generated Playwright HTML, traces, screenshots, video, storage state, payloads, and logs belong under ignored `.artifacts/`. Promote only a sanitized, fictional, reviewed gallery to `docs/csf/evidence/`, replacing the previous gallery rather than accumulating copies.
-
-The DV suite requires its explicitly optional fictional DV seed and password marker. Create those fixtures through the documented isolated seed command; never fall back to a real account or print the generated password into logs.
 
 ## Synthetic-scale release criteria
 

@@ -38,6 +38,7 @@ const JAVASCRIPT_ORGANIZATION_WRITERS = [
   "tests/e2e/csf/account-deletion.spec.ts",
   "tests/e2e/csf/chapter-staff-invitation.spec.ts",
   "tests/e2e/csf/home-organization-links.spec.ts",
+  "tests/e2e/csf/platform-admin-queues.spec.ts",
   "tests/e2e/csf/platform-organization-invitations.spec.ts",
 ];
 
@@ -496,6 +497,22 @@ function javascriptOrganizationUsernameFixtures(): UsernameFixture[] {
     value: `csf-scale-${"9".repeat(9)}`,
   });
 
+  const moderationFile = "tests/e2e/csf/platform-admin-queues.spec.ts";
+  const moderationSource = readFileSync(moderationFile, "utf8");
+  const moderationExpression = 'username: "enforce-" + org.slice(0, 8)';
+  expect(moderationSource).toContain("const org = randomUUID();");
+  expect(moderationSource).toContain("getCsfIsolatedSupabaseEnv()");
+  expect(moderationSource).toContain(moderationExpression);
+  fixtures.push({
+    expression: moderationExpression,
+    file: moderationFile,
+    line: lineNumber(
+      moderationSource,
+      moderationSource.indexOf(moderationExpression),
+    ),
+    value: "enforce-89abcdef",
+  });
+
   const deletionFile = "tests/e2e/csf/account-deletion.spec.ts";
   const deletionSource = readFileSync(deletionFile, "utf8");
   const deletionExpression = "username: `del-${organizationId.slice(0, 12)}`";
@@ -746,7 +763,7 @@ describe("organization username fixture inventory", () => {
 
   test("every JavaScript seed and scale write satisfies the shared product schema", () => {
     const fixtures = javascriptOrganizationUsernameFixtures();
-    expect(fixtures).toHaveLength(13);
+    expect(fixtures).toHaveLength(14);
 
     const invalid = fixtures.filter(
       ({ value }) =>

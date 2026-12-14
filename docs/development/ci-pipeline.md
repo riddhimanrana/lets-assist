@@ -8,7 +8,7 @@ that mirror it.
 ## Delivery loop
 
 Use one task branch from `development` and one integration PR. Run focused tests
-while editing, then `bun run ci:preflight` before pushing. Development PRs run the
+while editing, then `bun run check` before pushing. Development PRs run the
 short gate. Open one `development` → `main` release PR when the batch is ready:
 it automatically runs the full build, unit, database and browser checks on its
 exact head SHA. The required `ci-gate` includes all of them, so a separate manual
@@ -127,7 +127,7 @@ The full unit suite includes root code and public host/plugin contracts. Pull re
 
 ## Local commands
 
-### `bun run ci:preflight`
+### `bun run check` (also `bun run ci:preflight`)
 
 Runs the pull request gate on your machine. It reads the step list from
 `ci.yml`, so it cannot drift from the workflow. It evaluates the workflow's own
@@ -141,7 +141,7 @@ as they do in CI. Steps inside a lane run in workflow order. The unit shards
 share your working tree, so they run one after another.
 
 It prints one line per step with the result and the time, prints the last 40
-lines of any step that failed, writes full logs under `.artifacts/ci-preflight/`,
+lines (up to 64 KiB) of any failed step, streams logs to `.artifacts/ci-preflight/`,
 and exits non-zero if any step failed.
 
 - `--base <sha-or-ref>` sets the base for the affected-test step. The default is
@@ -149,10 +149,14 @@ and exits non-zero if any step failed.
 - `--serial` runs the lanes one after another.
 - `--list` prints the plan without running it.
 
-Three differences from CI remain. The affected-test step selects its scope from
-committed changes, as the gate does, so uncommitted edits do not widen it. The
-dependency audit contacts the package registry. `ripgrep` must already be
-installed, because the step that installs it is runner-only.
+Local selection includes committed changes, staged files, edits and non-ignored
+new files. CI compares the exact base to the checkout under test. The local
+dependency audit contacts the package registry. Install `ripgrep` before running
+the local checks.
+
+Both database shards check the clean catalog before fixtures and run their own
+pgTAP partition. Shard one also captures the schema metadata and runs advisors.
+The retained metadata is for review only and cannot approve a release.
 
 ### `bun run ci:pins`
 
@@ -161,14 +165,11 @@ everything that would fail a push.
 
 It treats two kinds of pin differently.
 
-Derived pins are a function of the tree. `bun run ci:pins --write` regenerates
-them:
-
-- the host build surface, `lib/plugins/host-build-surface.generated.json`;
-- the migration digest list, `scripts/production/migration-digests.mjs`. This
-  file has no generator and is append-only. `--write` appends the missing
-  entries and leaves every existing byte in place. A migration whose bytes no
-  longer match its recorded digest is reported as an error and never rewritten.
+`bun run ci:pins --write` regenerates the host build surface and appends new
+migration byte hashes to `scripts/production/post-cutover-digests.mjs`.
+The migration 741 cutover still authenticates the frozen `migration-digests.mjs`.
+A mismatched recorded digest fails validation. Neither ledger grants permission
+to deploy a new migration.
 
 Review pins record that a person looked at something. The command never writes
 them. For each stale one it prints the file, the value recorded now, the value

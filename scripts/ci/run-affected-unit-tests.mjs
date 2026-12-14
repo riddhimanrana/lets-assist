@@ -61,18 +61,30 @@ export function runAffectedUnitTests(
     spawn = spawnSync,
     log = console.log,
     shard = null,
+    includeWorkingTree = false,
   } = {},
 ) {
   if (!/^[0-9a-f]{40}$/u.test(baseSha ?? "")) {
     throw new Error("An exact 40-character pull request base SHA is required.");
   }
-  const changedFiles = exec(
-    "git",
-    ["diff", "--name-only", "--no-renames", "-z", baseSha, "HEAD", "--"],
-    { encoding: "utf8" },
-  )
-    .split("\0")
-    .filter(Boolean);
+  const diff = ["diff", "--name-only", "--no-renames", "-z"];
+  const queries = [[...diff, baseSha, "HEAD", "--"]];
+  // A local change can cancel out a staged one. Inspect both sides of the
+  // index so neither a reverted worktree nor a new test can hide staged code.
+  if (includeWorkingTree) {
+    queries.push(
+      [...diff, "--cached", "HEAD", "--"],
+      [...diff, "--"],
+      ["ls-files", "--others", "--exclude-standard", "-z", "--"],
+    );
+  }
+  const changedFiles = [
+    ...new Set(
+      queries.flatMap((args) =>
+        exec("git", args, { encoding: "utf8" }).split("\0").filter(Boolean),
+      ),
+    ),
+  ];
   if (!requiresUnitTests(changedFiles)) {
     log(
       "[affected-tests] No runtime, test, configuration, or tooling changes.",
@@ -102,5 +114,8 @@ if (
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   const { baseSha, shard } = affectedArguments(process.argv.slice(2));
-  runAffectedUnitTests(baseSha, { shard });
+  runAffectedUnitTests(baseSha, {
+    shard,
+    includeWorkingTree: process.env.LETS_ASSIST_LOCAL_PREFLIGHT === "1",
+  });
 }

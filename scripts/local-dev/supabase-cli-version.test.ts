@@ -40,6 +40,41 @@ async function runHelperWithVersion(version: string) {
   });
 }
 
+describe("integration gate arguments", () => {
+  const gate = path.join(
+    repositoryRoot,
+    "scripts/local-dev/verify-supabase-redesign.sh",
+  );
+  function invoke(args: string[], extra: Record<string, string> = {}) {
+    return Bun.spawnSync(["/bin/bash", gate, ...args], {
+      env: { PATH: "/usr/bin:/bin", ...extra },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+  }
+  test("invalid arguments fail before any stack is started", () => {
+    for (const args of [["--platfrom"], ["--platform", "extra"]]) {
+      const result = invoke(args);
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr.toString()).toContain("Usage:");
+      expect(result.stdout.toString()).toBe("");
+    }
+  });
+  test("a prepared stack never receives an unrelated generated password", () => {
+    const result = invoke(["--platform"], {
+      CSF_ISOLATED_WORK_DIR: "/not-a-live-stack",
+    });
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr.toString()).toContain("Set CSF_LOCAL_TEST_PASSWORD");
+    expect(result.stdout.toString()).toBe("");
+  });
+  test("the original gate still requires an explicit fixture password", () => {
+    const result = invoke([]);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr.toString()).toContain("Set CSF_LOCAL_TEST_PASSWORD");
+  });
+});
+
 describe("pinned Supabase CLI helper", () => {
   test("accepts exactly 2.120.0", async () => {
     const result = await runHelperWithVersion("2.120.0");
@@ -341,15 +376,9 @@ describe("pinned Supabase CLI helper", () => {
     // The cron harness owns its server and refuses to adopt one, so the verifier
     // must not hand it a base URL to point at.
     expect(source).not.toContain("CRON_TEST_BASE_URL");
-    // The label now states the harness's exact scope: the eleven selected worker
-    // routes, not "every operational cron route".
-    expect(source).toContain(
-      '"Cron Auth/Shape Smoke: eleven selected worker routes (no dispatch, no egress)" \\',
-    );
+    expect(source).toContain("Cron Auth/Shape Smoke (no dispatch, no egress)");
     expect(source).toContain("bun run dev:test:cron");
-    expect(source).toContain(
-      "eleven selected worker routes named by the harness.",
-    );
+    expect(source).toContain("lib/cron/probe-routes.ts");
   });
 
   test("the verifier loads the app environment by exact bytes, never by sourcing a pathname", async () => {

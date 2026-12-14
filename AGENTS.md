@@ -40,9 +40,12 @@ Read [local environments](docs/development/environments.md) before running datab
 - `bun run typecheck` — TypeScript without emit.
 - `bun run build` — production build and deployment-safety checks.
 - `bun run db:validate` — non-mutating migration file validation. Use `db:test:redesign` for an owned isolated replay.
-- `bun run db:test:redesign` — full isolated schema/plugin gate.
+- `bun run db:test:redesign` — isolated schema/plugin gate with a focused browser smoke.
+- `bun run check:integration` — one isolated replay with all platform browser tests and verified teardown.
 - `bun run csf:test:workflows` / `bun run csf:test:e2e` — CSF database workflows and browser journeys.
 - `bun run plugin:submodules:init` / `bun run plugin:submodules:check:strict` — initialize and validate the private gitlink.
+- `bun run check` — local Development pull request checks, including uncommitted code. Use `--list` to inspect the plan.
+- `bun run branches:check` — inspect local and cached remote branch exceptions. Add `--private` for the initialized plugin repository.
 - `bun run agent:check` — validate instruction pointers, MCP scope, package-manager ownership, and pinned GitHub Actions.
 
 The cleanup program is standardizing additional interfaces. Use `package.json` as the executable source of truth and [testing](docs/development/testing.md) for grouped test requirements.
@@ -126,8 +129,9 @@ for publication and deployment.
 
 - Check for an existing branch or pull request for the same deliverable before creating one. Put review fixes and failing-check repairs in that branch and pull request.
 - During implementation, run the narrowest test that proves the changed behavior, plus the static checks affected by the change. Record the command and result before switching scope.
-- Development pull requests run the short `ci-gate`: repository policy, dependency audit, formatting, seed safety, lint, plugin contracts, type checking, and CI tooling tests. They do not run the isolated database or browser suites.
-- Production release PRs run full `Code quality` automatically on the exact head; do not dispatch a duplicate manual run. Use manual `Code quality` only for a candidate rehearsal before opening its release PR. Reusable Production preflight calls run the same full tests, build, isolated database replay, and platform browser suites.
+- All agents use [the delivery skill](.agents/skills/lets-assist-delivery/SKILL.md). Refresh origin and reuse current work. Branch from `origin/development` and target `development` for ordinary changes. After merge, switch to the integrated checkout and run `bun run branches:prune` to refresh origin and retire local merged branches. It preserves active worktrees, published branches and unique commits. Add `--private` to operate on the initialized plugin repository.
+- Development pull requests run the short `ci-gate` with repository policy, dependency audit, formatting, seed safety, lint, plugin contracts, type checking, CI tooling tests and affected unit groups.
+- An authorized `development` → `main` release pull request automatically runs full `Code quality` on the exact head including build, isolated database replay and platform browser suites. Avoid duplicate dispatches. Manual and reusable runs remain available for independent rehearsals and Production preflight.
 - Treat a failed check as work on the current deliverable. Diagnose it and update the same pull request. Create another pull request only for an independent product or release boundary.
 - Use subagents only for independent work that can proceed in parallel. Give each one an owned path or question, and keep integration ownership in the parent task.
 

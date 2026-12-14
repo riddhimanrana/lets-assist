@@ -1,3 +1,4 @@
+import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -77,12 +78,14 @@ test("partial, changed and future workflow ledgers remain unaccepted", () => {
   }
 });
 
-test("the integrated candidate cannot use the online migration lane", async () => {
+test("the 742 classifier requires its own release lane", async (t) => {
+  const historical = historicalReleaseTestFixture("20261206200000");
+  t.after(historical.dispose);
   let requests = 0;
   await assert.rejects(
     applyForwardMigrations(
       {
-        cwd: root,
+        cwd: historical.cwd,
         projectRef: "fotdmeakexgrkronxlof",
         token: "fictional-test-token",
       },
