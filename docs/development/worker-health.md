@@ -69,6 +69,14 @@ cutoff. These sessions remain held for organizer review. The receipt counts
 the remaining holds as refused. Claims from before this evidence was available
 count every hold as refused.
 
+`heldSessions.outsideSchedule` counts sessions with attendance before the
+scheduled start or after the scheduled end and no recorded reason that the
+publication transaction can reuse. Publication would refuse them with
+`outside_schedule_requires_reason`, so the claim holds them instead of selecting
+them. The receipt does not count them as refused: they wait for an organizer to
+record the reason and publish from the hours page. Claims from databases before
+migration `20261213223000` omit this count and select those sessions.
+
 The classifiers copy only fixed counters and outcome codes into receipts. They
 do not persist recipients, source identities, returned job rows, or raw errors.
 The default reader rejects invalid or oversized response evidence without

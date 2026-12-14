@@ -440,6 +440,18 @@ test("held backlog is reported beside the ready session it does not starve", asy
   });
 });
 
+test("sessions held for a missing out-of-schedule reason are reported, not published or refused", async () => {
+  claimResult = claim({ heldSessions: { ...noHeld, outsideSchedule: 1 } });
+
+  const result = await processExpiredSessions();
+
+  expect(publicationInputs).toHaveLength(0);
+  expect(result.heldSessions).toEqual({ ...noHeld, outsideSchedule: 1 });
+  expect(
+    classifyWorkerResponse("auto-publish-hours", 200, result),
+  ).toMatchObject({ outcome: "no_run", code: "empty_queue", refused: 0 });
+});
+
 test("the worker result feeds the shared outcome arithmetic through its top-level aliases", async () => {
   const classify = async () =>
     classifyWorkerResponse("auto-publish-hours", 200, {

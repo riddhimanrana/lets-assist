@@ -5,6 +5,7 @@ import React from "react";
 import type { useEventForm } from "@/hooks/use-event-form";
 
 import BasicInfo from "./BasicInfo";
+import { ProjectEmailAudiences } from "../_components/ProjectEmailAudiences";
 import EventTypeStep from "./EventType";
 import Finalize from "./Finalize";
 import { FormGroup, StepSection } from "./form-parts";
@@ -36,6 +37,8 @@ export function CreateStepContent({
   pluginSteps,
   finalStep,
   initialOrgOptions,
+  canPrepareOutreach,
+  outreachDisabled,
   canUsePublicVisibility,
   showLocationPointer,
   onLocationPointerDismiss,
@@ -48,6 +51,8 @@ export function CreateStepContent({
   pluginSteps: CreatePluginStep[];
   finalStep: number;
   initialOrgOptions?: CreateOrgOption[];
+  canPrepareOutreach: boolean;
+  outreachDisabled: boolean;
   canUsePublicVisibility: boolean;
   showLocationPointer: boolean;
   onLocationPointerDismiss: () => void;
@@ -270,7 +275,18 @@ export function CreateStepContent({
             coverImageUploadState={coverImageUploadState}
             documentUploadStates={documentUploadStates}
             getUploadKey={getUploadKey}
-          />
+          >
+            {canPrepareOutreach && (
+              <FormGroup>
+                <ProjectEmailAudiences
+                  selected={state.outreachAudiences ?? []}
+                  onChange={form.updateOutreachAudiences}
+                  disabled={outreachDisabled}
+                  description="Choose who to invite. After publishing, you can review the recipients and email before sending."
+                />
+              </FormGroup>
+            )}
+          </Finalize>
         );
       }
       return null;

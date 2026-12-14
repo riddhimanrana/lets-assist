@@ -36,6 +36,7 @@ const ALLOWED_DOCUMENT_TYPES = [
 
 interface FinalizeProps {
   state: FinalizeState;
+  children?: React.ReactNode;
   setCoverImageAction: (file: File | null) => void;
   setDocumentsAction: (docs: File[]) => void;
   hasProfanity: boolean;
@@ -50,6 +51,7 @@ interface FinalizeProps {
 
 export default function Finalize({
   state,
+  children,
   setCoverImageAction,
   setDocumentsAction,
   hasProfanity,
@@ -285,6 +287,7 @@ export default function Finalize({
       />
 
       <FinalizeSummary state={state} />
+      {children}
 
       <FormGroup>
         {/* Show the last submit-time profanity result from parent state */}

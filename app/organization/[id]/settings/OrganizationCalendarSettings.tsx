@@ -198,7 +198,9 @@ export default function OrganizationCalendarSettings({
           label: "Last sync",
           value: lastSynced || "Never",
           helper: status.autoSync
-            ? "Updates run automatically in the background"
+            ? status.autoSyncWorkerEnabled
+              ? "Updates run automatically in the background"
+              : "Scheduled sync is paused"
             : "Manual syncs only until auto-sync is enabled",
         },
         {
@@ -238,7 +240,7 @@ export default function OrganizationCalendarSettings({
         footerHint={
           status?.connected
             ? null
-            : "Connect a Google account to sync your organization projects to Google Calendar automatically."
+            : "Connect a Google account to sync your organization projects to Google Calendar."
         }
         footer={
           status?.connected ? (
@@ -287,7 +289,9 @@ export default function OrganizationCalendarSettings({
               htmlFor="organization-calendar-auto-sync"
               description={
                 status.autoSync
-                  ? "Calendar syncs every hour automatically"
+                  ? status.autoSyncWorkerEnabled
+                    ? "Calendar syncs every hour automatically"
+                    : "Hourly sync is saved. Scheduled updates are paused."
                   : "Enable to sync calendar hourly"
               }
             >

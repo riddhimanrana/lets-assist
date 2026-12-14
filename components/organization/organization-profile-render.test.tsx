@@ -196,7 +196,7 @@ describe("landing organization mock", () => {
   test("uses a reserved example domain and claims no verified status", () => {
     const section = readFileSync(
       new URL(
-        "../../app/(landing)/_components/OrgToolingSection.tsx",
+        "../../app/(landing)/_components/organization-demo-data.ts",
         import.meta.url,
       ),
       "utf8",
@@ -226,7 +226,7 @@ describe("landing organization mock", () => {
     );
     expect(intro).not.toContain("Fictional organization demo");
     expect(intro).toContain("Interactive organization demo");
-    expect(intro).toContain("One workspace for your team");
+    expect(intro).toContain("Your organization dashboard");
     expect(intro).not.toContain("SignUpGenius");
   });
 });
@@ -365,11 +365,11 @@ describe("organization overview tab", () => {
 
   test("shows an empty state, with New project only for staff and admins", () => {
     const visitor = overview({ projects: [], userRole: null });
-    expect(visitor).toContain("No projects yet");
+    expect(visitor).toContain("No projects to display");
     expect(visitor).not.toContain("New project");
 
     const staff = overview({ projects: [], userRole: "staff" });
-    expect(staff).toContain("No projects yet");
+    expect(staff).toContain("No projects to display");
     expect(staff).toContain('href="/projects/create?org=org-1"');
   });
 
@@ -460,7 +460,7 @@ describe("organization projects tab", () => {
 
   test("offers New project in the empty state to staff and admins only", () => {
     const visitor = tab({ projects: [], userRole: null });
-    expect(visitor).toContain("No projects yet");
+    expect(visitor).toContain("No projects to display");
     expect(visitor).not.toContain("New project");
     expect(tab({ projects: [], userRole: "staff" })).toContain(
       'href="/projects/create?org=org-1"',

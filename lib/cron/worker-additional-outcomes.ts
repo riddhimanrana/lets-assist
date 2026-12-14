@@ -156,6 +156,9 @@ function readAutoPublishCounts(
       held.oversized,
       held.missingCreator,
       held.invalidSchedule,
+      // held.outsideSchedule is not refused work. Those sessions wait for an
+      // organizer to record why attendance ran past the scheduled slot, which
+      // automatic publication can never do for them.
     );
     pendingSessions = count(value.pendingSessions);
   } else {

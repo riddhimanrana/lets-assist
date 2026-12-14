@@ -255,7 +255,7 @@ SELECT public.claim_due_hours_publications(now() - interval '1 day') AS result;
 
 SELECT extensions.is(
   (SELECT pg_temp.held_delta(recent_claim.result, baseline.recent) FROM recent_claim, baseline),
-  '{"historical":4,"oversized":1,"invalidAttendance":1,"missingCreator":0,"invalidSchedule":0}'::jsonb,
+  '{"historical":4,"oversized":1,"invalidAttendance":1,"missingCreator":0,"invalidSchedule":0,"outsideSchedule":0}'::jsonb,
   'checkouts older than the approval boundary are held as historical, beside the invalid and oversized sessions'
 );
 
@@ -285,7 +285,7 @@ SELECT extensions.is(
 
 SELECT extensions.is(
   (SELECT pg_temp.held_delta(first_claim.result, baseline.mixed) FROM first_claim, baseline),
-  '{"historical":1,"oversized":1,"invalidAttendance":1,"missingCreator":0,"invalidSchedule":0}'::jsonb,
+  '{"historical":1,"oversized":1,"invalidAttendance":1,"missingCreator":0,"invalidSchedule":0,"outsideSchedule":0}'::jsonb,
   'a session straddling the boundary, an invalid required row, and 1,001 volunteers each hold their whole session'
 );
 

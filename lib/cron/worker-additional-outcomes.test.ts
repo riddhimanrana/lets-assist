@@ -509,6 +509,42 @@ test("cutoff proof cannot come from a contended or uncounted discovery", () => {
   }
 });
 
+test("out-of-schedule holds wait for organizer review without refusing the pass", () => {
+  // Only sessions held for a missing out-of-schedule reason: an empty queue.
+  expect(
+    hours(
+      hoursPass({ heldSessions: { ...noHeldSessions, outsideSchedule: 2 } }),
+    ),
+  ).toMatchObject({ outcome: "no_run", code: "empty_queue", refused: 0 });
+  // A published session beside them completes the pass.
+  expect(
+    hours(
+      hoursPass({
+        heldSessions: { ...noHeldSessions, outsideSchedule: 1 },
+        processedSessions: 1,
+        successfulSessions: 1,
+        results: [{ success: true, errors: [] }],
+      }),
+    ),
+  ).toMatchObject({ outcome: "processed", code: "completed", refused: 0 });
+  // They do not hide other holds.
+  expect(
+    hours(
+      hoursPass({
+        heldSessions: { ...noHeldSessions, outsideSchedule: 3, oversized: 1 },
+      }),
+    ),
+  ).toMatchObject({ outcome: "partial", refused: 1 });
+});
+
+test("an out-of-schedule hold count must be a valid count when present", () => {
+  for (const outsideSchedule of [-1, 1.5, "0", null])
+    expect(
+      hours(hoursPass({ heldSessions: { ...noHeldSessions, outsideSchedule } }))
+        .code,
+    ).toBe("invalid_response");
+});
+
 test("a counted hours pass must carry all five held counts and its pending count", () => {
   const withoutPending = without(hoursPass(), "pendingSessions");
   for (const body of [

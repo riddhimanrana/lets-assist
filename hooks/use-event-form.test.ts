@@ -13,6 +13,30 @@ const recurring = {
   weekdays: ["monday" as const],
 };
 
+test("email choices survive a draft resume and clear when the publishing organization changes", () => {
+  const selected = eventFormReducer(
+    createInitialEventFormState({ organizationId: "org-a" }),
+    {
+      type: "UPDATE_OUTREACH_AUDIENCES",
+      payload: ["members", "contacts"],
+    },
+  );
+  const restored = createInitialEventFormState({
+    draft: JSON.parse(JSON.stringify(selected)),
+  });
+  expect(restored.outreachAudiences).toEqual(["members", "contacts"]);
+  for (const organizationId of ["org-b", null]) {
+    const switched = eventFormReducer(restored, {
+      type: "UPDATE_BASIC_INFO",
+      payload: { field: "organizationId", value: organizationId },
+    });
+    expect(switched.outreachAudiences).toEqual([]);
+  }
+  expect(
+    createInitialEventFormState({ draft: { step: 5 } }).outreachAudiences,
+  ).toEqual([]);
+});
+
 describe("a multi-day project never has a repeat schedule", () => {
   test("choosing multi-day turns the repeat schedule off", () => {
     const repeating = eventFormReducer(createInitialEventFormState(), {

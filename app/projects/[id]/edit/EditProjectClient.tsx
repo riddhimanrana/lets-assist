@@ -4,6 +4,7 @@ import { Project, ProjectSchedule } from "@/types";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { stripHtml } from "@/lib/utils";
+import { publishedProjectHref } from "@/lib/projects/outreach";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -229,7 +230,7 @@ export default function EditProjectClient({ project }: Props) {
         return;
       }
       toast.success("Project published");
-      router.push(`/projects/${project.id}`);
+      router.push(publishedProjectHref(project.id, project.organization_id));
       router.refresh();
     } catch {
       setPublishError("The project could not be published. Please try again.");
