@@ -950,18 +950,3 @@ export const pointsFirstApprovedMigrations = [
     "694673006e4a8b1d34e7d57469a7c96b41eb50d789c75d613c8c45a876380a00",
   ],
 ];
-
-// Online tail after the reviewed 742 hours classifier: the additive organization
-// event outreach migration and the out-of-schedule hours hold, which replaces
-// only public.claim_due_hours_publications with the same signature and grants.
-// Both apply together in one transaction; the 744 catalog has no 743 stop.
-export const outreachHoursHoldApprovedMigrations = [
-  [
-    "20261209195215_organization_event_outreach",
-    "bae599551c455497003fd7e269fae361d93fce21ac7b0e19ce816c948a43c232",
-  ],
-  [
-    "20261213223000_hold_outside_schedule_hours_sessions",
-    "97e51301cb9c694bb6676003a6588ab4a9b08e38071369c261a413f3b5aa5a7b",
-  ],
-];

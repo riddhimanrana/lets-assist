@@ -137,9 +137,9 @@ database-validation job uses). Against 741 plus the 742 classifier digest it
 adds those 19 objects, changes only the claim function, and removes nothing.
 The manifest binds ledger digest
 `b9d828781ff9b32ad19f9f1c139a0bfae4756e911af92dbf1d14c7e47235f2fa`; 743 alone
-has no accepted catalog. `Apply accepted forward migrations` applies the two
-files as one reviewed online tail after the 742 ledger, and the classifier's
-Production ledger receipt is still required. Hosted Development comparison,
+has no accepted catalog, and the classifier's Production ledger receipt is
+still required. This registers the catalog only; it does not approve either
+migration for the online forward-migration lane. Hosted Development comparison,
 full CI and visual acceptance remain separate gates.
 
 Release 626 keeps the same reviewed object inventory and binds it to the next

@@ -1492,8 +1492,4 @@ export const migrationDigests = {
     "33f971e40a211fa12a4adb1249f0605cb857fc71545d33e53c168da4f5af0c26",
   "20261203224247_require_active_organization_integration_access.sql":
     "b06ca72431ebe87eeef426884c1e036c04dda8f9a1e0c7158ab5766c1c125527",
-  "20261209195215_organization_event_outreach.sql":
-    "bae599551c455497003fd7e269fae361d93fce21ac7b0e19ce816c948a43c232",
-  "20261213223000_hold_outside_schedule_hours_sessions.sql":
-    "97e51301cb9c694bb6676003a6588ab4a9b08e38071369c261a413f3b5aa5a7b",
 };

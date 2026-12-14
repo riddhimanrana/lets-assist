@@ -6,14 +6,11 @@ import test from "node:test";
 import { acceptedCatalogQuery } from "./app-release-catalog.mjs";
 import { expectedVersions } from "./app-release-checks.mjs";
 import { ledgerDigest } from "./final-schema-manifest.mjs";
-import { outreachHoursHoldApprovedMigrations } from "./forward-migration-allowlist.mjs";
-import { prepareMigration } from "./forward-migration-release.mjs";
 import {
   classifierCatalogDigest,
   classifierIdentity,
   classifierLedger,
 } from "./hours-classifier-catalog.mjs";
-import { migrationDigests } from "./migration-digests.mjs";
 import { outreachHoursHoldLedger } from "./organization-access-catalog.mjs";
 
 const fixture = historicalReleaseTestFixture("20261213223000");
@@ -67,31 +64,5 @@ test("744 registers its catalog and refuses a partial or extended ledger", () =>
   assert.throws(() => acceptedCatalogQuery("", versions.slice(0, -1)));
   assert.throws(() =>
     acceptedCatalogQuery("", [...versions, "20990101000000"]),
-  );
-});
-
-test("the online tail applies both reviewed migrations after the classifier", () => {
-  for (const [name, hash] of outreachHoursHoldApprovedMigrations) {
-    const bytes = readFileSync(
-      new URL(`../../supabase/migrations/${name}.sql`, import.meta.url),
-    );
-    assert.equal(createHash("sha256").update(bytes).digest("hex"), hash);
-    assert.equal(migrationDigests[`${name}.sql`], hash);
-  }
-  const prepared = prepareMigration(fixture.cwd);
-  assert.equal(prepared.prefix.length, 742);
-  assert.equal(prepared.versions.length, 744);
-  assert.ok(
-    prepared.query.includes("'20261209195215','organization_event_outreach'"),
-  );
-  assert.ok(
-    prepared.query.includes(
-      "'20261213223000','hold_outside_schedule_hours_sessions'",
-    ),
-  );
-  const applied = prepareMigration(fixture.cwd, readFileSync, versions);
-  assert.equal(applied.prefix.length, 744);
-  assert.throws(() =>
-    prepareMigration(fixture.cwd, readFileSync, versions.slice(0, 741)),
   );
 });

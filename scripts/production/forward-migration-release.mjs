@@ -15,7 +15,6 @@ import {
 
 import {
   approvedMigrations,
-  outreachHoursHoldApprovedMigrations,
   pointsFirstApprovedMigrations,
 } from "./forward-migration-allowlist.mjs";
 export { approvedMigrations } from "./forward-migration-allowlist.mjs";
@@ -39,11 +38,7 @@ const ledgerQuery =
 
 export function prepareMigration(cwd, read = readFileSync, appliedVersions) {
   const versions = expectedVersions(cwd);
-  const selected = [
-    approvedMigrations,
-    pointsFirstApprovedMigrations,
-    outreachHoursHoldApprovedMigrations,
-  ].find(
+  const selected = [approvedMigrations, pointsFirstApprovedMigrations].find(
     (migrations) =>
       JSON.stringify(versions.slice(-migrations.length)) ===
       JSON.stringify(migrations.map(([name]) => name.slice(0, 14))),

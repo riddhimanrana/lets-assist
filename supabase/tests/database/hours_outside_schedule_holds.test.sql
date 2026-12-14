@@ -62,8 +62,8 @@ CREATE FUNCTION pg_temp.selected(n integer) RETURNS boolean LANGUAGE sql AS $$
 $$;
 
 SELECT extensions.is(
-  (SELECT (body->'heldSessions'->>'outsideSchedule')::integer
-     - (b.body->'heldSessions'->>'outsideSchedule')::integer FROM first_pass, hours_baseline b),2,
+  (SELECT (f.body->'heldSessions'->>'outsideSchedule')::integer
+     - (b.body->'heldSessions'->>'outsideSchedule')::integer FROM first_pass f, hours_baseline b),2,
   'sessions that need an out-of-schedule reason are counted as held');
 SELECT extensions.ok(NOT pg_temp.selected(11),'a late checkout with no reason is never claimed for automatic publication');
 SELECT extensions.ok(NOT pg_temp.selected(14),'a reason for an older attendance revision does not authorize the current intervals');
