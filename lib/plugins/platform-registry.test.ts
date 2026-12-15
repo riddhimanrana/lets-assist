@@ -16,8 +16,12 @@ mock.module("./private/plugins/dvhs-csf/services/plugin-platform", () => ({
   resolveCsfPlatformFeedItems: feed,
   resolveCsfPlatformDashboardCard: card,
 }));
-const { getPlatformPlugin, platformPluginKeys, hasProjectHook } =
-  await import("./platform-registry");
+const {
+  getPlatformPlugin,
+  platformPluginKeys,
+  hasProjectHook,
+  hasProjectSteps,
+} = await import("./platform-registry");
 const { listRegisteredPlugins } = await import("./registry");
 
 test("every platform plugin has the exact registered manifest, methods and no workspace renderer", () => {
@@ -29,6 +33,7 @@ test("every platform plugin has the exact registered manifest, methods and no wo
   for (const plugin of plugins) {
     const projected = getPlatformPlugin(plugin.manifest.key);
     expect(projected?.manifest).toBe(plugin.manifest);
+    expect(projected?.lifecycle).toEqual(plugin.lifecycle);
     expect(typeof projected?.resolvePlatformDashboardCard).toBe(
       typeof plugin.resolvePlatformDashboardCard,
     );
@@ -49,6 +54,22 @@ test("every platform plugin has the exact registered manifest, methods and no wo
     }
   }
 });
+test("the editor only skips project steps when the registered plugins contribute none", async () => {
+  const hook = "project.create.additional_steps";
+  expect(hasProjectSteps()).toBe(false);
+  for (const plugin of listRegisteredPlugins()) {
+    expect(plugin.manifest.behaviorAccess?.[hook]).toBeUndefined();
+    for (const viewerRole of ["admin", "staff"] as const) {
+      const steps = await plugin.resolveBehaviorHook?.(hook, {
+        organizationId: "fixture",
+        pluginConfiguration: null,
+        viewerRole,
+      });
+      expect(steps ?? []).toEqual([]);
+    }
+  }
+});
+
 test("the full and lightweight registries forward the same scoped viewer and limit to both private resolvers", async () => {
   const plugin = listRegisteredPlugins().find(
     (plugin) => plugin.manifest.key === "dvhs-csf",
@@ -84,6 +105,10 @@ test("the server projection cannot outlive the reviewed private entry points", (
       "47b93d7b2ff6ca8a55ea4a752eaadff4122d8bf2c22e634144e1118802c6ea73",
     "plugins/dvhs-csf/plugin.tsx":
       "585c43d21f434d369c7b30244ba93c9e6b93463fe33c92b0f2603ecb5fe3ae91",
+    // Project creation has no contribution, including under conditional
+    // targeting. Review a changed dispatcher before skipping its queries.
+    "plugins/dvhs-csf/plugin-behavior.tsx":
+      "f577b2619455b185787aa27b06530ceca6e88e4a30396388f88d59ec04884ba4",
   };
   for (const [file, digest] of Object.entries(entries)) {
     const source = readFileSync(new URL("./private/" + file, import.meta.url));

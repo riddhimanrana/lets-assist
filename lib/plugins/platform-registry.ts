@@ -3,6 +3,10 @@ import type { OrganizationPluginDefinition } from "@/types";
 import { createPluginPackages, createPluginRegistry } from "./registry-core";
 import { dvhsCsfPluginManifest } from "./private/plugins/dvhs-csf/plugin-manifest";
 import {
+  onDvhsCsfInstall,
+  onDvhsCsfDataDelete,
+} from "./private/plugins/dvhs-csf/lifecycle";
+import {
   resolveCsfPlatformFeedItems,
   resolveCsfPlatformDashboardCard,
 } from "./private/plugins/dvhs-csf/services/plugin-platform";
@@ -15,16 +19,19 @@ import {
 type ProjectHook = "onProjectCreate" | "onProjectClone" | "onSignup";
 type PlatformPlugin = Pick<
   OrganizationPluginDefinition,
-  "manifest" | "resolvePlatformFeedItems" | "resolvePlatformDashboardCard"
-> & {
-  lifecycle?: Pick<
-    NonNullable<OrganizationPluginDefinition["lifecycle"]>,
-    ProjectHook
-  >;
-};
+  | "manifest"
+  | "lifecycle"
+  | "resolveBehaviorHook"
+  | "resolvePlatformFeedItems"
+  | "resolvePlatformDashboardCard"
+>;
 const definitions: PlatformPlugin[] = [
   {
     manifest: dvhsCsfPluginManifest,
+    lifecycle: {
+      onInstall: onDvhsCsfInstall,
+      onDataDelete: onDvhsCsfDataDelete,
+    },
     resolvePlatformFeedItems: resolveCsfPlatformFeedItems,
     resolvePlatformDashboardCard: resolveCsfPlatformDashboardCard,
   },
@@ -38,10 +45,24 @@ export function platformPluginKeys() {
   return [...packages.keys()].sort();
 }
 
+// Contract synchronization only inspects lifecycle names. Actual install
+// and deletion operations still use the authorized control plane.
+export function platformContractDefinitions(): readonly PlatformPlugin[] {
+  return definitions;
+}
+
 // Skip even the membership and install queries when no loaded plugin handles
-// this event. Installation and deletion hooks stay in the full control plane.
+// this event.
 export function hasProjectHook(hook: ProjectHook) {
   return definitions.some(
     (plugin) => typeof plugin.lifecycle?.[hook] === "function",
+  );
+}
+
+// Only project creation steps belong here. Organization navigation and
+// workspace renderers stay in the full registry on organization routes.
+export function hasProjectSteps() {
+  return definitions.some(
+    (plugin) => typeof plugin.resolveBehaviorHook === "function",
   );
 }

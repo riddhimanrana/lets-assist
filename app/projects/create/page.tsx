@@ -1,8 +1,12 @@
 import { Metadata } from "next";
 import ProjectCreator from "./ProjectCreator";
+import {
+  getPlatformPlugin,
+  hasProjectSteps,
+} from "@/lib/plugins/platform-registry";
+import { resolveOrganizationPluginBehaviorHook } from "@/lib/plugins/resolve-plugin-behaviors";
 import { createClient } from "@/lib/supabase/server";
 import { getProjectCreatorProfileById } from "@/lib/profile/public";
-import { resolveOrganizationPluginBehaviorHook } from "@/lib/plugins/resolve-plugin-behaviors";
 import { toOrganizationPluginAccessRole } from "@/lib/plugins/access-role";
 import { notFound, redirect } from "next/navigation";
 import type { EventFormState } from "@/hooks/use-event-form";
@@ -149,13 +153,16 @@ export default async function CreateProjectPage({
   );
   const initialOrgId = selectedOrg?.id;
   let pluginSteps: ProjectCreateAdditionalStep[] = [];
-  if (selectedOrg) {
-    const contributions = await resolveOrganizationPluginBehaviorHook({
-      organizationId: selectedOrg.id,
-      hook: "project.create.additional_steps",
-      viewerRole: toOrganizationPluginAccessRole(selectedOrg.role),
-      viewerUserId: user.id,
-    });
+  if (selectedOrg && hasProjectSteps()) {
+    const contributions = await resolveOrganizationPluginBehaviorHook(
+      {
+        organizationId: selectedOrg.id,
+        hook: "project.create.additional_steps",
+        viewerRole: toOrganizationPluginAccessRole(selectedOrg.role),
+        viewerUserId: user.id,
+      },
+      getPlatformPlugin,
+    );
     pluginSteps = contributions.flatMap((c) => c.behavior || []);
   }
 

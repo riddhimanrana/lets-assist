@@ -25,6 +25,7 @@ const drafts = [
   },
 ];
 const pluginOrganizations: string[] = [];
+let includesSteps = true;
 const projections: Array<[string, string]> = [];
 let draftError = false;
 let trusted = true;
@@ -114,6 +115,10 @@ mock.module("@/lib/profile/public", () => ({
     data: { trusted_member: true },
   }),
 }));
+mock.module("@/lib/plugins/platform-registry", () => ({
+  getPlatformPlugin: () => undefined,
+  hasProjectSteps: () => includesSteps,
+}));
 mock.module("@/lib/plugins/resolve-plugin-behaviors", () => ({
   resolveOrganizationPluginBehaviorHook: async ({
     organizationId,
@@ -147,9 +152,18 @@ async function editor(search: {
 describe("project create route draft intent", () => {
   beforeEach(() => {
     pluginOrganizations.length = 0;
+    includesSteps = true;
     projections.length = 0;
     draftError = false;
     trusted = true;
+  });
+
+  test("an organization needs no install lookup without registered creation steps", async () => {
+    includesSteps = false;
+    const result = await editor({ org: "org-c" });
+    expect(result.props.initialOrgId).toBe("org-c");
+    expect(result.props.pluginSteps).toEqual([]);
+    expect(pluginOrganizations).toEqual([]);
   });
 
   test("new organization project stays empty despite existing drafts", async () => {

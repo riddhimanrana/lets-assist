@@ -97,9 +97,8 @@ export default function PluginOverview({
       (count, plugin) => count + plugin.force_pending_count,
       0,
     ) +
-    applicationInstalls.filter(
-      (install) => install.deployment_healthy === false,
-    ).length;
+    applicationInstalls.filter((install) => install.deployment_healthy !== true)
+      .length;
 
   return (
     <div className="grid gap-6">
@@ -123,7 +122,7 @@ export default function PluginOverview({
           {
             label: "Needs attention",
             value: attentionCount,
-            helper: "blocked or forced",
+            helper: "forced updates or unconfirmed health",
           },
         ]}
       />

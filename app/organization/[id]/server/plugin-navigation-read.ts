@@ -1,4 +1,5 @@
 import "server-only";
+import { getRegisteredPlugin } from "@/lib/plugins/registry";
 
 import { resolveOrganizationPluginBehaviorHook } from "@/lib/plugins/resolve-plugin-behaviors";
 import { resolveOrganizationPlugins } from "@/lib/plugins/resolve-org-plugins";
@@ -27,15 +28,21 @@ export async function loadOrganizationPluginNavigation(input: {
   };
   // Each resolver still reads current access. Only their scheduling is shared.
   const [tabs, overrides, plugins] = await Promise.all([
-    resolveOrganizationPluginBehaviorHook({
-      ...context,
-      hook: "organization.tabs",
-      hookInput: { searchParams: input.searchParams },
-    }),
-    resolveOrganizationPluginBehaviorHook({
-      ...context,
-      hook: "organization.navigation.overrides",
-    }),
+    resolveOrganizationPluginBehaviorHook(
+      {
+        ...context,
+        hook: "organization.tabs",
+        hookInput: { searchParams: input.searchParams },
+      },
+      getRegisteredPlugin,
+    ),
+    resolveOrganizationPluginBehaviorHook(
+      {
+        ...context,
+        hook: "organization.navigation.overrides",
+      },
+      getRegisteredPlugin,
+    ),
     resolveOrganizationPlugins({
       organizationId: input.organizationId,
       userRole: input.viewerRole,

@@ -1,15 +1,17 @@
-import { getRegisteredPlugin } from "@/lib/plugins/registry";
+import "server-only";
 import { loadAccessibleOrganizationPluginAccess } from "@/lib/plugins/organization-plugin-access";
 import {
   hasSurfaceAccess,
+  isRecord,
   matchesPluginTargeting,
-} from "@/lib/plugins/resolve-plugin-surfaces";
+} from "./surface-access";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveOrganizationMembershipRole } from "@/lib/organization/active-membership";
 import type {
   OrganizationPluginAccessRole,
   OrganizationPluginBehaviorHook,
+  OrganizationPluginDefinition,
   OrganizationPluginBehaviorHookResultMap,
   OrganizationPluginSurfaceRenderTargetContext,
   OrganizationPluginTargetingConfig,
@@ -32,10 +34,6 @@ export interface ResolvedOrganizationPluginBehaviorContribution<
 > {
   pluginKey: string;
   behavior: OrganizationPluginBehaviorHookResultMap[THook];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 function toTargetingConfig(
@@ -64,6 +62,11 @@ export async function resolveOrganizationPluginBehaviorHook<
   THook extends OrganizationPluginBehaviorHook,
 >(
   options: ResolveOrganizationPluginBehaviorHookOptions & { hook: THook },
+  lookup: (
+    key: string,
+  ) =>
+    | Pick<OrganizationPluginDefinition, "manifest" | "resolveBehaviorHook">
+    | undefined,
 ): Promise<Array<ResolvedOrganizationPluginBehaviorContribution<THook>>> {
   const supabase = options.useAdminClient
     ? getAdminClient()
@@ -86,7 +89,7 @@ export async function resolveOrganizationPluginBehaviorHook<
     [];
 
   for (const install of installRows) {
-    const plugin = getRegisteredPlugin(install.plugin_key);
+    const plugin = lookup(install.plugin_key);
     if (!plugin?.resolveBehaviorHook) {
       continue;
     }

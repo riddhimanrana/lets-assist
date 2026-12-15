@@ -1,6 +1,9 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 
 mock.module("server-only", () => ({}));
+mock.module("@/lib/plugins/registry", () => ({
+  getRegisteredPlugin: () => undefined,
+}));
 function deferred() {
   let resolve!: (value: unknown[]) => void;
   let reject!: (reason: Error) => void;

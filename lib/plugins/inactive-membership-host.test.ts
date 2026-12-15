@@ -134,15 +134,18 @@ describe("inactive organization membership plugin host denial", () => {
         status: "inactive",
       };
 
-      const contributions = await resolveOrganizationPluginBehaviorHook({
-        organizationId: "org-1",
-        hook: "organization.tabs",
-        viewerRole: role,
-        viewerUserId: "user-1",
-        useAdminClient: true,
-      } as Parameters<typeof resolveOrganizationPluginBehaviorHook>[0] & {
-        viewerUserId: string;
-      });
+      const contributions = await resolveOrganizationPluginBehaviorHook(
+        {
+          organizationId: "org-1",
+          hook: "organization.tabs",
+          viewerRole: role,
+          viewerUserId: "user-1",
+          useAdminClient: true,
+        },
+        () => {
+          throw new Error("Inactive viewers must not reach the registry");
+        },
+      );
 
       expect(contributions).toEqual([]);
       expect(behaviorCalls).toBe(0);

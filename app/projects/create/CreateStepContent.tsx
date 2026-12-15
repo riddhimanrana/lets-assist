@@ -1,18 +1,30 @@
 "use client";
 
 import React from "react";
+import dynamic from "next/dynamic";
 
 import type { useEventForm } from "@/hooks/use-event-form";
 
 import BasicInfo from "./BasicInfo";
 import { ProjectEmailAudiences } from "../_components/ProjectEmailAudiences";
 import EventTypeStep from "./EventType";
-import Finalize from "./Finalize";
 import { FormGroup, StepSection } from "./form-parts";
-import Schedule from "./Schedule";
 import type { useProjectFileUploads } from "./use-project-file-uploads";
 import type { useStepValidation } from "./use-step-validation";
-import VerificationSettings from "./VerificationSettings";
+
+function StepLoading() {
+  return (
+    <p role="status" className="py-8 text-sm text-muted-foreground">
+      Loading project details…
+    </p>
+  );
+}
+
+const Schedule = dynamic(() => import("./Schedule"), { loading: StepLoading });
+const VerificationSettings = dynamic(() => import("./VerificationSettings"), {
+  loading: StepLoading,
+});
+const Finalize = dynamic(() => import("./Finalize"), { loading: StepLoading });
 
 export interface CreatePluginStep {
   id: string;
