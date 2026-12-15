@@ -101,6 +101,19 @@ export async function loginAs(
   return loginWithEmail(page, localActors[actor].email, redirectPath);
 }
 
+// Without an explicit replay, the tour can arrive after the menu opens
+// while the first-visit check is still reading the officer's preferences.
+export async function loginForAdminNavigation(page: Page) {
+  await loginAs(page, "admin", `${CSF_ORGANIZATION_PATH}?csf_tour=officer`);
+  const tour = page.getByRole("dialog", { name: "Officer workspace tour" });
+  await expect(tour).toBeVisible();
+  await tour.getByRole("button", { name: "Skip tour", exact: true }).click();
+  await expect(tour).toBeHidden();
+  await expect(
+    page.locator('[data-organization-tabs-hydrated="true"]'),
+  ).toBeVisible();
+}
+
 /**
  * Sign in as a fictional account that is not one of the named fixture actors.
  *

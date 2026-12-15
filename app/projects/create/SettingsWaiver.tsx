@@ -15,10 +15,8 @@ import { UploadIcon, useAnimatedIcon } from "@/components/icons/animated";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { DetectedPdfField } from "@/lib/waiver/pdf-field-detect";
-import {
-  WaiverBuilderDialog,
-  WaiverDefinitionInput,
-} from "@/components/waiver/WaiverBuilderDialog";
+import type { WaiverDefinitionInput } from "@/components/waiver/WaiverBuilderDialog";
+import { LazyWaiverBuilder } from "@/components/waiver/LazyWaiverBuilder";
 import { cn } from "@/lib/utils";
 import {
   waiverDefinitionInputSchema,
@@ -89,30 +87,26 @@ export function WaiverSettings({
       setPdfError(null);
 
       try {
-        // ... existing checks ...
         // Check file type
         if (file.type !== "application/pdf") {
           setPdfError("Please upload a PDF file");
-          setIsValidatingPdf(false);
           return;
         }
 
         // Check file size
         if (file.size > MAX_PDF_SIZE) {
           setPdfError("File size must be less than 10MB");
-          setIsValidatingPdf(false);
           return;
         }
 
-        // Read file and validate structure
-        const arrayBuffer = await file.arrayBuffer();
+        // Only read the header before loading the PDF engine.
+        const arrayBuffer = await file.slice(0, 5).arrayBuffer();
         const bytes = new Uint8Array(arrayBuffer);
 
         // Check PDF header
         const header = String.fromCharCode(...bytes.slice(0, 5));
         if (header !== "%PDF-") {
           setPdfError("Invalid PDF file");
-          setIsValidatingPdf(false);
           return;
         }
 
@@ -302,6 +296,7 @@ export function WaiverSettings({
               <input
                 ref={fileInputRef}
                 type="file"
+                disabled={isValidatingPdf}
                 accept="application/pdf"
                 onChange={handleFileChange}
                 className="hidden"
@@ -403,7 +398,7 @@ export function WaiverSettings({
 
           {/* Waiver Builder Dialog */}
           {showBuilder && (
-            <WaiverBuilderDialog
+            <LazyWaiverBuilder
               open={showBuilder}
               onOpenChange={setShowBuilder}
               pdfFile={waiverPdfFile || null}

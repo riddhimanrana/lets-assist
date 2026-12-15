@@ -32,8 +32,9 @@ mock.module("next/cache", () => ({ revalidatePath: () => undefined }));
 mock.module("@/lib/security/html.server", () => ({
   sanitizeRichTextHtml: (value: string) => value,
 }));
-mock.module("@/lib/plugins/registry", () => ({
-  getPluginRegistry: () => ({ get: () => undefined }),
+mock.module("@/lib/plugins/platform-registry", () => ({
+  hasProjectHook: () => false,
+  getPlatformPlugin: () => undefined,
 }));
 mock.module("@/lib/plugins/lifecycle", () => ({
   runProjectCreate: async () => undefined,

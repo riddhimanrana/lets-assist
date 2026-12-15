@@ -1,5 +1,21 @@
 # Repository cleanup register
 
+## December 15 platform and delivery changes
+
+This table tracks the implementation and its local checks. The integration
+PR, release PR and deployment receipts record hosted results independently.
+
+| Finding                     | Correction                                                                                                                                                                                                    | Local verification                                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| FILES-20261215 (P1)         | Confirm organizer access, metadata, current links and exact detach. Protect shared objects and live links during concurrent edits. Preserve the separate waiver cleanup queue.                                | File lifecycle and Storage policy pgTAP, upload retry and waiver tests, project editor browser journey, 748 → 749 transaction rehearsal    |
+| HOURS-20261215 (P1)         | Scope additions and removals to the verified owner. Reconcile a lost reply by submission identity. Preserve additional goal fields and reject stale updates.                                                  | Hours and goal action tests, lost-receipt and dashboard browser journeys                                                                   |
+| PRIVACY-20261215 (P1)       | Scope coordinator contact details, receipt reads and analytics to the current viewer or allowed route. Degrade a failed optional account lookup without confirming a link.                                    | Project visibility and guest receipt tests, analytics entry-point test and intercepted browser transport                                   |
+| READS-20261215 (P2)         | Bound project and certificate reads. Reject uncertain counts, preserve inbox depth and surface unresolved schedules. Eliminate repeated slot alias scans and date formatter construction.                     | Paging, schedule, calendar and inbox tests, synthetic capacity and certificate measurements                                                |
+| HEALTH-20261215 (P2)        | Keep totals and provider details out of the public health response. Limit outstanding reads and share a deadline.                                                                                             | Unit and local browser checks of shallow and deep status                                                                                   |
+| STORAGE-20261215 (P2, open) | Replaced, detached and abandoned objects can remain publicly readable. Added a count-only inventory. Retention still needs review and any removal must recheck ownership and references under the asset lock. | Checked aggregate totals through attachment and removal. Two organizers reused a file without broader listing access. No automated purge.  |
+| PLUGINS-20261215 (P2)       | Avoid loading the workspace in project creation and the plugin console. Verify complete paged lists and skip unchanged contract writes.                                                                       | Registry parity, draft intent, 1,005 organizations, authorization, incomplete reads, bounded health checks and lost contract receipt tests |
+| DELIVERY-20261215 (P2)      | Share agent routing and branch cleanup, bound isolated test concurrency and set route transfer budgets in release CI.                                                                                         | Temporary Git repositories, agent policy tests, serial and parallel comparison, local preview build                                        |
+
 ## December 14 integrated release
 
 This table records repository evidence. The release PR and deployment workflow

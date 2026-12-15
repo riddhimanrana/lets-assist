@@ -84,8 +84,8 @@ mock.module("@/lib/supabase/admin", () => ({
 mock.module("@/lib/supabase/server", () => ({
   createClient: async () => client,
 }));
-mock.module("@/lib/plugins/registry", () => ({
-  getRegisteredPlugin: (key: string) =>
+mock.module("@/lib/plugins/platform-registry", () => ({
+  getPlatformPlugin: (key: string) =>
     key === definition.manifest.key ? definition : undefined,
 }));
 mock.module("@/lib/plugins/published-releases", () => ({

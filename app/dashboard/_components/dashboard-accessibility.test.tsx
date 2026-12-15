@@ -1,9 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProgressCircle } from "./ProgressCircle";
 import { ExportSection } from "./ExportSection";
-import { AllHoursSection } from "./AllHoursSection";
+mock.module("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
+const { AllHoursSection } = await import("./AllHoursSection");
 
 describe("dashboard progress semantics", () => {
   test("each goal identifies its own progress and retains the empty state", () => {
@@ -132,4 +133,36 @@ test("self-reported list and export use the persisted zone with no project relat
   );
   expect(exportRows).toContain("2026-10-13");
   expect(exportRows).not.toContain("2026-10-12");
+});
+
+test("large histories render a bounded first page while retaining the full export count", () => {
+  const certificates = Array.from({ length: 1001 }, (_, index) => ({
+    id: "record-" + index,
+    project_title: "Activity " + index,
+    creator_name: null,
+    is_certified: true,
+    event_start: "2026-01-01T16:00Z",
+    event_end: "2026-01-01T17:00Z",
+    credited_minutes: 60,
+    volunteer_email: null,
+    organization_name: null,
+    project_id: null,
+    issued_at: "2026-01-01T17:00Z",
+    volunteer_name: null,
+    project_location: null,
+  }));
+  const list = renderToStaticMarkup(
+    createElement(AllHoursSection, { certificates }),
+  );
+  expect(list.match(/href="\/certificates\//gu)).toHaveLength(25);
+  expect(list).toContain("976 remaining");
+  const preview = renderToStaticMarkup(
+    createElement(ExportSection, {
+      userEmail: "viewer@example.test",
+      certificatesData: certificates,
+    }),
+  );
+  expect(preview).toContain("Showing 25 of 1001 selected entries");
+  expect(preview).toContain("1001 entries selected for CSV export");
+  expect(preview).not.toContain("record-1000");
 });

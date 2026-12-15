@@ -35,13 +35,14 @@ test("admin overview links to the intended queues on small and large screens", a
   });
   const id = randomUUID();
   const fixture = "Synthetic review " + id.slice(0, 8);
+  const prior = "Earlier review " + id.slice(0, 8);
   // A full page plus one record proves both keyboard transitions. The
   // critical report remains the first visible item on the overview.
   const fixtures = Array.from({ length: 51 }, (_, index) => ({
     id: index === 0 ? id : randomUUID(),
     content_type: "project",
     content_id: IDS.publicProject,
-    reason: index === 0 ? fixture : "Synthetic pagination " + index,
+    reason: index === 0 ? prior : "Synthetic pagination " + index,
     priority: index === 0 ? "critical" : "low",
     description: "Fictional queue description",
     status: "under_review",
@@ -56,6 +57,25 @@ test("admin overview links to the intended queues on small and large screens", a
     await expect(
       page.getByRole("heading", { name: "Admin overview", exact: true }),
     ).toBeVisible();
+    const olderLink = page.getByRole("link", { name: new RegExp(prior) });
+    await expect(olderLink).toBeVisible();
+    const refreshed = await client
+      .from("content_reports")
+      .update({ reason: fixture })
+      .eq("id", id)
+      .eq("reason", prior)
+      .select("id")
+      .single();
+    expect(refreshed.error).toBeNull();
+    const refresh = page.getByRole("button", {
+      name: "Refresh overview",
+      exact: true,
+    });
+    await refresh.focus();
+    await page.keyboard.press("Enter");
+    await expect(olderLink).toHaveCount(0);
+    await expect(refresh).toBeFocused();
+    await expect(page.getByText(/Queues loaded at/u)).toBeVisible();
     const link = page.getByRole("link", { name: new RegExp(fixture) });
     await expect(link).toBeVisible();
     await expect(page.getByText("Fictional queue description")).toHaveCount(0);

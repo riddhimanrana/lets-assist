@@ -36,13 +36,13 @@ async function runCheck(
       durationMs: Date.now() - started,
       ...result,
     };
-  } catch (error) {
+  } catch {
     return {
       name,
       critical,
       state: "fail",
       durationMs: Date.now() - started,
-      message: error instanceof Error ? error.message : "Unknown error",
+      message: "The service check could not be completed.",
     };
   }
 }
@@ -64,10 +64,6 @@ async function checkEnvironment(): Promise<StatusCheck> {
       return {
         state: "fail",
         message: "Required environment variables are missing",
-        details: {
-          missing,
-          missingCronSecret: !hasCronSecret,
-        },
       };
     }
 
@@ -78,10 +74,6 @@ async function checkEnvironment(): Promise<StatusCheck> {
       return {
         state: "warn",
         message: "Development mode is configured to a non-local Supabase URL",
-        details: {
-          configuredSupabaseUrl,
-          expectedLocalUrl: "http://127.0.0.1:54321",
-        },
       };
     }
 
@@ -100,26 +92,36 @@ async function checkEnvironment(): Promise<StatusCheck> {
   });
 }
 
-async function checkDatabase(): Promise<StatusCheck> {
+// Confirm each relation is reachable without fetching a row or counting the
+// entire table. The public response never includes a provider error or a URL.
+async function canRead(
+  db: ReturnType<typeof getAdminClient>,
+  table: string,
+  signal: AbortSignal,
+) {
+  if (signal.aborted) return false;
+  try {
+    const field =
+      table === "organization_calendar_syncs" ? "organization_id" : "id";
+    const { error } = await db
+      .from(table)
+      .select(field, { head: true })
+      .limit(1)
+      .abortSignal(signal);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+async function checkDatabase(signal: AbortSignal): Promise<StatusCheck> {
   return runCheck("database", true, async () => {
-    const supabase = getAdminClient();
-
-    const { error, count } = await supabase
-      .from("projects")
-      .select("id", { head: true, count: "exact" })
-      .limit(1);
-
-    if (error) {
-      return {
-        state: "fail",
-        message: `Database connectivity check failed: ${error.message}`,
-      };
-    }
-
+    if (!(await canRead(getAdminClient(), "projects", signal)))
+      return { state: "fail", message: "Database connectivity check failed" };
     return {
       state: "pass",
       message: "Database connectivity check passed",
-      details: { projectsCountApprox: count ?? null },
+      details: { projectsCountApprox: null },
     };
   });
 }
@@ -176,11 +178,10 @@ async function checkWorkerConfiguration(): Promise<StatusCheck> {
   });
 }
 
-async function checkTablesDeep(): Promise<StatusCheck> {
+async function checkTablesDeep(signal: AbortSignal): Promise<StatusCheck> {
   return runCheck("tables-deep", false, async () => {
     const supabase = getAdminClient();
     const tables = [
-      "projects",
       "project_signups",
       "organization_calendar_syncs",
       "organization_sheet_syncs",
@@ -189,21 +190,20 @@ async function checkTablesDeep(): Promise<StatusCheck> {
       "certificates",
     ];
 
-    const tableStates: Record<string, { state: CheckState; message?: string }> =
-      {};
+    // The database check just covered projects. Probe the remaining tables
+    // three at a time under one deadline, preserving the response order.
+    const tableStates: Record<string, { state: CheckState }> = {
+      projects: { state: "pass" },
+    };
     let failedCount = 0;
-
-    for (const table of tables) {
-      const { error } = await supabase
-        .from(table)
-        .select("*", { head: true, count: "exact" })
-        .limit(1);
-
-      if (error) {
-        failedCount++;
-        tableStates[table] = { state: "fail", message: error.message };
-      } else {
-        tableStates[table] = { state: "pass" };
+    for (let i = 0; i < tables.length; i += 3) {
+      const group = tables.slice(i, i + 3);
+      const results = await Promise.all(
+        group.map((table) => canRead(supabase, table, signal)),
+      );
+      for (const [index, table] of group.entries()) {
+        if (!results[index]) failedCount++;
+        tableStates[table] = { state: results[index] ? "pass" : "fail" };
       }
     }
 
@@ -227,28 +227,22 @@ export async function GET(request: NextRequest) {
   const started = Date.now();
   const deep = isDeepCheckEnabled(request);
 
-  const checks: StatusCheck[] = [];
-
   const envCheck = await checkEnvironment();
-  checks.push(envCheck);
-
-  if (envCheck.state !== "fail") {
-    checks.push(await checkDatabase());
-  } else {
-    checks.push({
-      name: "database",
-      state: "fail",
-      critical: true,
-      durationMs: 0,
-      message: "Skipped because required environment variables are missing",
-    });
-  }
-
-  checks.push(await checkWorkerConfiguration());
-
-  if (deep && checks.find((c) => c.name === "database")?.state === "pass") {
-    checks.push(await checkTablesDeep());
-  }
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(5000)]);
+  const skipped = (name: string, critical: boolean): StatusCheck => ({
+    name,
+    critical,
+    state: "fail",
+    durationMs: 0,
+    message: "Skipped because required environment variables are missing",
+  });
+  const [database, workers] =
+    envCheck.state === "fail"
+      ? [skipped("database", true), skipped("workers", false)]
+      : await Promise.all([checkDatabase(signal), checkWorkerConfiguration()]);
+  const checks = [envCheck, database, workers];
+  if (deep && database.state === "pass")
+    checks.push(await checkTablesDeep(signal));
 
   const criticalFailure = checks.some(
     (check) => check.critical && check.state === "fail",

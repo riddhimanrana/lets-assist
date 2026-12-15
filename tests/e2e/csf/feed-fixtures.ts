@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { localActors } from "./helpers";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
@@ -286,4 +287,19 @@ export async function cleanFeedPosts(
   if (error) {
     throw new Error(`Could not clean fixture feed posts: ${error.message}`);
   }
+}
+
+// The organization has multiple admins. Ownership fixtures must match the
+// exact account loginAs(page, "admin") will use, independent of seed order.
+export async function namedAdminId({
+  admin,
+}: Pick<CsfFeedFixture, "admin">): Promise<string> {
+  const { data, error } = await admin
+    .from("profiles")
+    .select("id")
+    .eq("email", localActors.admin.email)
+    .single();
+  if (error || !data)
+    throw new Error("The named local admin profile is missing.");
+  return data.id;
 }

@@ -101,6 +101,17 @@ describe("link account states", () => {
     expect(html).not.toContain('data-testid="linking-dialog"');
   });
 
+  test("pending verification with an undisclosed address has no email action", () => {
+    const html = render({
+      linkStatus: "verification-pending",
+      isLinked: true,
+      verificationPendingEmail: null,
+    });
+    expect(html).toContain("Check the email address on your linked account");
+    expect(html).not.toContain("/signup/success");
+    expect(html).not.toContain("@example.test");
+  });
+
   test("linked", () => {
     const html = render({ linkStatus: "linked", isLinked: true });
     expect(html).toContain("Account linked successfully");

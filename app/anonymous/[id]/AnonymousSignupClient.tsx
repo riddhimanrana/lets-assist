@@ -6,8 +6,7 @@ import { Card } from "@/components/ui/card";
 import { CircleX } from "lucide-react";
 import Link from "next/link";
 import { format } from "date-fns";
-import { Project } from "@/types";
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -17,7 +16,6 @@ import { AnimatedLinkButton } from "@/components/projects/AnimatedLinkButton";
 import { NoticePage } from "@/components/projects/NoticePage";
 import {
   cancelSignup,
-  getAnonymousWaiverSignatureMeta,
   getWaiverDownloadUrl,
 } from "@/app/projects/[id]/actions";
 import { linkAnonymousToAuthenticatedAccount } from "./actions";
@@ -25,7 +23,6 @@ import {
   AUTO_LINK_SUCCESS_MESSAGE,
   useAnonymousAutoLink,
 } from "./use-anonymous-auto-link";
-import type { AnonymousProfileExperienceBehavior } from "@/types";
 import { CancelSlotDialog } from "./_components/CancelSlotDialog";
 import {
   LinkAccountSection,
@@ -34,30 +31,30 @@ import {
 import { SlotRow } from "./_components/SlotRow";
 import {
   getAutoDeletionDate,
+  type ReceiptProject,
   type SlotData,
 } from "./_components/signup-schedule";
 
 interface AnonymousSignupClientProps {
   id: string;
+  renderedAt: number;
   accessToken: string;
   name: string;
   email: string;
   phone_number: string | null;
   confirmed_at: string | null;
   created_at: string;
-  project: Project;
+  project: ReceiptProject;
   isProjectCancelled: boolean;
   slots: SlotData[];
-  linkedUserId: string | null;
-  linkedAccountEmail: string | null;
-  linkedAccountVerified: boolean;
-  certificateIds: Record<string, string>;
-  anonymousPluginCards: ReactNode[];
-  anonymousPluginBehavior: AnonymousProfileExperienceBehavior | null;
+  hasLinkedAccount: boolean;
+  verificationEmail: string | null;
+  linkedAccountVerified: boolean | null;
 }
 
 export default function AnonymousSignupClient({
   id,
+  renderedAt,
   accessToken,
   name,
   email,
@@ -67,12 +64,9 @@ export default function AnonymousSignupClient({
   project,
   isProjectCancelled,
   slots,
-  linkedUserId,
-  linkedAccountEmail,
+  hasLinkedAccount,
+  verificationEmail,
   linkedAccountVerified,
-  certificateIds,
-  anonymousPluginCards: _anonymousPluginCards,
-  anonymousPluginBehavior: _anonymousPluginBehavior,
 }: AnonymousSignupClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -81,29 +75,38 @@ export default function AnonymousSignupClient({
   const [cancellingSlotId, setCancellingSlotId] = useState<string | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [removedSlots, setRemovedSlots] = useState<Set<string>>(new Set());
-  const [linkStatus, setLinkStatus] = useState<LinkStatus>(
-    linkedUserId
-      ? linkedAccountVerified
+  const savedLinkStatus: LinkStatus = !hasLinkedAccount
+    ? "unlinked"
+    : linkedAccountVerified === null
+      ? "verification-unavailable"
+      : linkedAccountVerified
         ? "linked"
-        : "verification-pending"
-      : "unlinked",
-  );
+        : "verification-pending";
+  const [linkStatus, setLinkStatus] = useState<LinkStatus>(savedLinkStatus);
   const [verificationPendingEmail, setVerificationPendingEmail] = useState<
     string | null
-  >(
-    linkedUserId && !linkedAccountVerified
-      ? (linkedAccountEmail ?? email)
-      : null,
-  );
+  >(hasLinkedAccount && !linkedAccountVerified ? verificationEmail : null);
   // A new account that still needs email verification. The guest profile is
   // not linked yet, so this never changes linkStatus or isLinked.
   const [accountCreatedEmail, setAccountCreatedEmail] = useState<string | null>(
     null,
   );
   const [autoLinkError, setAutoLinkError] = useState<string | null>(null);
-  const [waiverSignatures, setWaiverSignatures] = useState<
-    Record<string, { signature_type: string; signed_at?: string | null } | null>
-  >({});
+  const [now, setNow] = useState(renderedAt);
+  useEffect(() => {
+    if (
+      isProjectCancelled ||
+      slots.every(
+        (slot) =>
+          slot.published ||
+          !slot.endsAt ||
+          slot.endsAt + 48 * 3600000 <= renderedAt,
+      )
+    )
+      return;
+    const clock = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(clock);
+  }, [isProjectCancelled, renderedAt, slots]);
 
   // Computed values
   const createdDate = new Date(created_at);
@@ -113,49 +116,17 @@ export default function AnonymousSignupClient({
     (s) => !removedSlots.has(s.project_signup_id),
   );
 
-  // Load waiver signatures for all slots
   useEffect(() => {
-    if (!project.waiver_required) return;
-
-    const loadWaivers = async () => {
-      const results: Record<
-        string,
-        { signature_type: string; signed_at?: string | null } | null
-      > = {};
-      for (const slot of slots) {
-        try {
-          const result = await getAnonymousWaiverSignatureMeta(
-            slot.project_signup_id,
-            id,
-            accessToken,
-          );
-          if ("error" in result) {
-            results[slot.project_signup_id] = null;
-          } else if (result.signatureId) {
-            results[slot.project_signup_id] = {
-              signature_type: result.signature_type || "upload",
-              signed_at: result.signed_at,
-            };
-          } else {
-            results[slot.project_signup_id] = null;
-          }
-        } catch {
-          results[slot.project_signup_id] = null;
-        }
-      }
-      setWaiverSignatures(results);
-    };
-    void loadWaivers();
-  }, [slots, id, accessToken, project.waiver_required]);
-
-  useEffect(() => {
-    if (linkedUserId) {
-      setLinkStatus(linkedAccountVerified ? "linked" : "verification-pending");
-      setVerificationPendingEmail(
-        linkedAccountVerified ? null : (linkedAccountEmail ?? email),
-      );
-    }
-  }, [email, linkedAccountEmail, linkedAccountVerified, linkedUserId]);
+    setLinkStatus(savedLinkStatus);
+    setVerificationPendingEmail(
+      hasLinkedAccount && !linkedAccountVerified ? verificationEmail : null,
+    );
+  }, [
+    verificationEmail,
+    linkedAccountVerified,
+    hasLinkedAccount,
+    savedLinkStatus,
+  ]);
 
   const shouldAutoLink = searchParams.get("link") === "1";
   const isLinked = linkStatus !== "unlinked";
@@ -336,13 +307,14 @@ export default function AnonymousSignupClient({
           <ul className="divide-y">
             {activeSlots.map((slot) => (
               <SlotRow
+                now={now}
                 key={slot.project_signup_id}
                 slot={slot}
                 project={project}
                 isProjectCancelled={isProjectCancelled}
                 isConfirmed={isConfirmed}
-                waiverSignature={waiverSignatures[slot.project_signup_id]}
-                certificateId={certificateIds[slot.project_signup_id]}
+                waiverSignature={slot.waiverSignature}
+                certificateId={slot.certificateId}
                 onCancel={() => {
                   setCancellingSlotId(slot.project_signup_id);
                   setCancelDialogOpen(true);

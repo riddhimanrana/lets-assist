@@ -4,12 +4,7 @@ import { ArrowRight, Building2 } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Card } from "@/components/ui/card";
-import {
-  isPluginHidden,
-  loadPluginDisplayPreferences,
-} from "@/lib/plugins/plugin-display-preferences";
-import { resolveOrganizationPluginExperiences } from "@/lib/plugins/resolve-org-plugins";
-import { createClient } from "@/lib/supabase/server";
+import { homeOrganizationLinks } from "@/lib/plugins/resolve-platform-surfaces";
 import { getServerPreviewSource } from "@/lib/supabase/preview-source.server";
 import { cn } from "@/lib/utils";
 
@@ -31,45 +26,7 @@ export async function HomeOrganizationLinks({ userId }: { userId: string }) {
     );
   }
 
-  const supabase = await createClient();
-  const preferences = await loadPluginDisplayPreferences(supabase, userId);
-  if (
-    !preferences.showPluginContent ||
-    isPluginHidden(preferences, CSF_PLUGIN_KEY)
-  ) {
-    return null;
-  }
-
-  const { data, error } = await supabase
-    .from("organization_members")
-    .select(
-      "organization_id, organization:organizations(id, name, username, logo_url)",
-    )
-    .eq("user_id", userId)
-    .eq("status", "active");
-
-  if (error || !data?.length) return null;
-
-  const organizations = data.flatMap((row) => {
-    const organization = Array.isArray(row.organization)
-      ? row.organization[0]
-      : row.organization;
-    return organization ? [organization] : [];
-  });
-  if (!organizations.length) return null;
-
-  const csfOrganizationIds = new Set(
-    (
-      await resolveOrganizationPluginExperiences(
-        organizations.map(({ id }) => id),
-      )
-    )
-      .filter(({ pluginKey }) => pluginKey === CSF_PLUGIN_KEY)
-      .map(({ organizationId }) => organizationId),
-  );
-  const csfOrganizations = organizations.filter(({ id }) =>
-    csfOrganizationIds.has(id),
-  );
+  const csfOrganizations = await homeOrganizationLinks(userId, CSF_PLUGIN_KEY);
   if (!csfOrganizations.length) return null;
 
   return (

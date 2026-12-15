@@ -1,10 +1,12 @@
-import { safeConsole } from "@/lib/safe-console";
+import { listAttendanceSessions } from "@/lib/attendance/schedule";
+import { buildScheduleReadIndex } from "@/lib/projects/schedule-read-index";
+import { isActiveProjectSignupStatus } from "@/lib/projects/availability";
 
 import {
   differenceInHours,
   differenceInMinutes,
   format,
-  formatDistanceToNowStrict,
+  formatDistanceStrict,
   isAfter,
   isBefore,
   parseISO,
@@ -15,42 +17,33 @@ import {
   isVolunteerSessionPublished,
   type VolunteerCertificate,
 } from "@/lib/projects/volunteer-attendance-duration";
-import { getScheduleIdAliases } from "@/lib/projects/hours-publish-key";
 import { getSlotDetails } from "@/utils/project";
 
-// Helper function to format remaining time (copied from AttendanceClient)
-function formatRemainingTime(minutes: number): string {
-  if (minutes <= 0) return "Session ended";
-  const hours = Math.floor(minutes / 60);
-  const remainingMinutes = Math.round(minutes % 60) + 1;
-  let result = "";
-  if (hours > 0) {
-    result += `${hours}h `;
-  }
-  if (remainingMinutes > 0 || hours === 0) {
-    result += `${remainingMinutes}m`;
-  }
-  return result.trim() || "0m"; // Ensure "0m" if exactly 0
+export function hasUnmatchedSignup(
+  signups: Signup[],
+  index: Map<string, string | null>,
+) {
+  return signups.some(
+    (signup) =>
+      isActiveProjectSignupStatus(signup.status) &&
+      !index.get(signup.schedule_id),
+  );
 }
 
-// Helper function to get combined DateTime from date and time strings
-function getCombinedDateTime(dateStr: string, timeStr: string): Date | null {
-  if (!dateStr || !timeStr) return null;
-  try {
-    // Use date-fns parse which is more robust
-    const dateTime = parseISO(`${dateStr}T${timeStr}`);
-    return isNaN(dateTime.getTime()) ? null : dateTime;
-  } catch (e) {
-    safeConsole.error("Error parsing date/time:", e);
-    return null;
-  }
+function formatRemainingTime(minutes: number) {
+  if (minutes <= 0) return "Session ended";
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return [hours ? `${hours}h` : "", remainder ? `${remainder}m` : ""]
+    .filter(Boolean)
+    .join(" ");
 }
 
 type SlotDetails = NonNullable<ReturnType<typeof getSlotDetails>>;
 
 function getSessionDisplayName(
   project: Project,
-  startTime: Date | null,
+  calendarDate: string,
   details: SlotDetails,
 ): string {
   // If multiRole event with named roles, keep using the role name
@@ -62,9 +55,9 @@ function getSessionDisplayName(
     return "Main event";
   }
   // For multiDay events, format the date nicely with time
-  else if (project.schedule?.multiDay && startTime) {
+  else if (project.schedule?.multiDay && calendarDate) {
     // Format the date from the session start time and include time info
-    const formattedDate = format(startTime, "MMMM d, yyyy");
+    const formattedDate = format(parseISO(calendarDate), "MMMM d, yyyy");
     const formattedStartTime = formatTimeTo12Hour(details.startTime);
     const formattedEndTime = formatTimeTo12Hour(details.endTime);
     return `${formattedDate} (${formattedStartTime} - ${formattedEndTime})`;
@@ -83,97 +76,39 @@ export function getSignupStatuses(
   project: Project,
   now: Date,
   certMap: Record<string, VolunteerCertificate>,
+  index = buildScheduleReadIndex(project),
 ) {
+  const sessions = new Map(
+    listAttendanceSessions(project).map((session) => [
+      session.scheduleId,
+      session,
+    ]),
+  );
   return signups
     .map((signup) => {
-      // First check if signup status is valid for processing
-      // Using type-safe approach with Array.includes
-      const validStatuses: Signup["status"][] = [
-        "approved",
-        "attended",
-        "pending",
-      ];
-      if (!validStatuses.includes(signup.status)) {
-        return null; // Skip signups that are not approved, attended, or pending
-      }
-
-      // Handle pending signups (e.g., from linked anonymous profiles)
+      if (!isActiveProjectSignupStatus(signup.status)) return null;
+      const id = index.get(signup.schedule_id);
+      const session = id ? sessions.get(id) : null;
+      if (!session) return null;
+      const details = getSlotDetails(project, session.scheduleId);
+      if (!details) return null;
+      const startTime = new Date(session.startsAt);
+      const endTime = new Date(session.endsAt);
+      const sessionDisplayName = getSessionDisplayName(
+        project,
+        session.date,
+        details,
+      );
       if (signup.status === "pending") {
-        const details = getSlotDetails(
-          project,
-          getScheduleIdAliases(project, signup.schedule_id)[0] ??
-            signup.schedule_id,
-        );
-        if (!details) return null; // Skip if slot details not found
-
-        // Find the date for the slot
-        let slotDate: string | undefined;
-        if (project.schedule?.multiDay) {
-          for (const day of project.schedule.multiDay) {
-            if (day.slots.some((slot) => slot === details)) {
-              slotDate = day.date;
-              break;
-            }
-          }
-        } else if (project.schedule?.oneTime) {
-          slotDate = project.schedule.oneTime.date;
-        } else if (project.schedule?.sameDayMultiArea) {
-          slotDate = project.schedule.sameDayMultiArea.date;
-        }
-
-        if (!slotDate || !details.startTime || !details.endTime) {
-          return null; // Skip if essential time info is missing
-        }
-
-        const startTime = getCombinedDateTime(slotDate, details.startTime);
-        const endTime = getCombinedDateTime(slotDate, details.endTime);
-
-        if (!startTime || !endTime) {
-          return null; // Skip if dates are invalid
-        }
-
         return {
           signup,
           slotDetails: details,
           sessionStartTime: startTime,
           sessionEndTime: endTime,
           renderState: "pendingLinked" as const,
-          sessionDisplayName: getSessionDisplayName(
-            project,
-            startTime,
-            details,
-          ),
+          sessionDisplayName,
         };
       }
-
-      const details = getSlotDetails(
-        project,
-        getScheduleIdAliases(project, signup.schedule_id)[0] ??
-          signup.schedule_id,
-      );
-      if (!details) return null; // Skip if slot details not found
-
-      // Find the date for the slot
-      let slotDate: string | undefined;
-      if (project.schedule?.multiDay) {
-        for (const day of project.schedule.multiDay) {
-          if (day.slots.some((slot) => slot === details)) {
-            slotDate = day.date;
-            break;
-          }
-        }
-      } else if (project.schedule?.oneTime) {
-        slotDate = project.schedule.oneTime.date;
-      } else if (project.schedule?.sameDayMultiArea) {
-        slotDate = project.schedule.sameDayMultiArea.date;
-      }
-
-      if (!slotDate || !details.startTime || !details.endTime) {
-        return null; // Skip if essential time info is missing
-      }
-
-      const startTime = getCombinedDateTime(slotDate, details.startTime);
-      const endTime = getCombinedDateTime(slotDate, details.endTime);
 
       // Use type-safe comparison for status
       const isAttended = signup.status === "attended";
@@ -184,10 +119,6 @@ export function getSignupStatuses(
       const checkOut = signup.check_out_time
         ? new Date(signup.check_out_time)
         : null;
-
-      if (!startTime || !endTime) {
-        return null; // Skip if dates are invalid
-      }
 
       const diffHours = differenceInHours(startTime, now);
       const diffMinutes = differenceInMinutes(startTime, now);
@@ -223,11 +154,7 @@ export function getSignupStatuses(
           sessionEndTime: endTime,
           isSessionOver: sessionOver,
           renderState: "missedEvent",
-          sessionDisplayName: getSessionDisplayName(
-            project,
-            startTime,
-            details,
-          ),
+          sessionDisplayName,
           certificateId,
         };
       }
@@ -243,11 +170,7 @@ export function getSignupStatuses(
           hoursSinceEnd,
           checkInTime: checkIn,
           renderState: "postEventHours",
-          sessionDisplayName: getSessionDisplayName(
-            project,
-            startTime,
-            details,
-          ),
+          sessionDisplayName,
         };
       }
 
@@ -285,7 +208,9 @@ export function getSignupStatuses(
         } else {
           progress = now >= endTime ? 100 : 0;
         }
-        const remainingMinutes = differenceInMinutes(endTime, now);
+        const remainingMinutes = Math.ceil(
+          (endTime.getTime() - now.getTime()) / 60000,
+        );
         remainingFormatted = formatRemainingTime(remainingMinutes);
       } else if (isAttended && now >= endTime) {
         // If attended but no check-in time, show 100% progress after session ends
@@ -295,7 +220,7 @@ export function getSignupStatuses(
 
       let untilStartFormatted = "";
       if (diffMinutes > 0) {
-        untilStartFormatted = formatDistanceToNowStrict(startTime, {
+        untilStartFormatted = formatDistanceStrict(startTime, now, {
           unit: diffHours >= 1 ? "hour" : "minute",
         });
       }
@@ -353,7 +278,7 @@ export function getSignupStatuses(
         hoursSinceEnd,
         isInPostEventWindow,
         isPastPostEventWindow,
-        sessionDisplayName: getSessionDisplayName(project, startTime, details),
+        sessionDisplayName,
         renderState,
         certificateId, // 🆕 include here
         areHoursPublished,

@@ -170,6 +170,25 @@ A separate rehearsal upgraded a disposable 742 database, rejected a grant
 change, reconciled an interrupted response and verified all six stored SQL
 receipts against the same final catalog. See the [release procedure](../../docs/development/deployment.md#admin-and-hours-release-742--748).
 
+### Reviewed 749 catalog
+
+A clean isolated replay of all 749 migrations retains all 1,527 application
+objects. Only `function:app_private.guard_project_asset_object_delete()`
+changes, from `0a6b9971226e7f80d496342b1ad6e7a3` to
+`b3f10c14d7e821c35950ef5f02675ebc`. The inventory file SHA-256 is
+`72fd8be1ec3a00ab71629299c73e1b781fa2ae20b80149b25ce1c94976f9088b`.
+The ledger digest is
+`adca0437afa6f2211f869f02f2280c78e62f06300f305b50f9c0f5783002e73a`.
+
+Provider-owned Storage policies are checked separately. The 21-policy
+contract changes from `20e8c7d6bee8e6de48c1cab4343e12fe` to
+`96687b5965adf8d824d5c37706cc4c2e`. Two project UPDATE policies are
+replaced by SELECT for a current organizer's own uploads. No new callable
+function or table grant is introduced. The rehearsal rejects a broadened
+policy and a new browser grant, confirms rollback, then verifies a lost
+commit response against the stored migration. See the
+[release procedure](../../docs/development/deployment.md#linked-project-files-748--749).
+
 Release 626 keeps the same reviewed object inventory and binds it to the next
 ledger digest. Its forward migration removes a Production-only invitation DELETE
 policy that never existed in the clean replay. Browser roles already lacked the

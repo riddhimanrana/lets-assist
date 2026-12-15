@@ -11,13 +11,12 @@ import { linkProjectUploadedAssets } from "./actions";
 export type UploadStatus =
   "idle" | "uploading" | "processing" | "error" | "done";
 
-type UploadedProjectDocument = {
-  name: string;
-  originalName: string;
-  type: string;
-  size: number;
-  url: string;
-};
+import {
+  MAX_COVER_IMAGE_SIZE,
+  MAX_DOCUMENT_SIZE,
+  type UploadedProjectDocument,
+} from "@/lib/projects/asset-limits";
+import { storeProjectFile, projectDocument } from "@/lib/projects/asset-upload";
 
 /**
  * Files the server has confirmed as attached, and the project they belong to.
@@ -25,42 +24,6 @@ type UploadedProjectDocument = {
  * Keyed by the File object, so a file picked again is a new entry.
  */
 const confirmedAttachments = new WeakMap<File, string>();
-
-/**
- * Names the stored object after the file itself: its name, type and bytes.
- * The same file always lands on the same key for a project, so a retry (even
- * after a reload) reuses the object and the link action can tell it is already
- * attached. A changed file with the same name gets a different key.
- */
-const fingerprintFile = async (file: File) => {
-  const identity = new Blob([file.name, "\0", file.type, "\0", file]);
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    await identity.arrayBuffer(),
-  );
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  )
-    .join("")
-    .slice(0, 32);
-};
-
-/** Storage refused the upload because this exact key is already stored. */
-const isAlreadyStored = (error: unknown) => {
-  if (!error || typeof error !== "object") return false;
-  const storageError = error as {
-    statusCode?: unknown;
-    status?: unknown;
-    error?: unknown;
-    message?: unknown;
-  };
-  return (
-    String(storageError.statusCode) === "409" ||
-    storageError.status === 409 ||
-    storageError.error === "Duplicate" ||
-    /already exists/i.test(String(storageError.message ?? ""))
-  );
-};
 
 /**
  * The cover image and supporting documents picked on the last step, and the
@@ -92,19 +55,6 @@ export function useProjectFileUploads() {
   const getUploadKey = (file: File) =>
     `${file.name}-${file.size}-${file.lastModified}`;
 
-  const getSafeExtension = (file: File) => {
-    const extensionFromName = file.name
-      .split(".")
-      .pop()
-      ?.toLowerCase()
-      .replace(/[^a-z0-9]/g, "");
-    const extensionFromType = file.type
-      .split("/")[1]
-      ?.toLowerCase()
-      .replace(/[^a-z0-9]/g, "");
-    return extensionFromName || extensionFromType || "file";
-  };
-
   const uploadProjectFiles = async (projectId: string) => {
     if (!coverImage && documents.length === 0) {
       return { hasErrors: false };
@@ -125,21 +75,6 @@ export function useProjectFileUploads() {
         return next;
       });
 
-    /** Stores the file under its own key. A key that is already stored is reused. */
-    const storeFile = async (bucket: string, path: string, file: File) => {
-      const { error: uploadError } = await supabase.storage
-        .from(bucket)
-        .upload(path, file, {
-          contentType: file.type,
-          cacheControl: "3600",
-          upsert: false,
-        });
-
-      if (uploadError && !isAlreadyStored(uploadError)) throw uploadError;
-
-      return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
-    };
-
     const coverAttached = coverImage ? isAttached(coverImage) : false;
     setCoverImageUploadState(coverAttached ? "done" : "idle");
     setDocumentUploadStates(
@@ -152,13 +87,13 @@ export function useProjectFileUploads() {
     );
 
     if (coverImage && !coverAttached) {
-      if (validateFileSize(coverImage, 5 * 1024 * 1024)) {
+      if (validateFileSize(coverImage, MAX_COVER_IMAGE_SIZE)) {
         setCoverImageUploadState("uploading");
         try {
-          const filePath = `project_${projectId}_cover_${await fingerprintFile(coverImage)}.${getSafeExtension(coverImage)}`;
-          coverImageUrl = await storeFile(
+          coverImageUrl = await storeProjectFile(
+            supabase,
+            projectId,
             "project-images",
-            filePath,
             coverImage,
           );
           setCoverImageUploadState("processing");
@@ -176,7 +111,7 @@ export function useProjectFileUploads() {
     for (const document of documents) {
       if (isAttached(document)) continue;
 
-      if (!validateFileSize(document, 10 * 1024 * 1024)) {
+      if (!validateFileSize(document, MAX_DOCUMENT_SIZE)) {
         setDocumentStates([document], "error");
         hasErrors = true;
         continue;
@@ -185,16 +120,13 @@ export function useProjectFileUploads() {
       setDocumentStates([document], "uploading");
 
       try {
-        const filePath = `project_${projectId}_${await fingerprintFile(document)}.${getSafeExtension(document)}`;
-        const url = await storeFile("project-documents", filePath, document);
-
-        uploadedDocuments.push({
-          name: document.name,
-          originalName: document.name,
-          type: document.type,
-          size: document.size,
-          url,
-        });
+        const url = await storeProjectFile(
+          supabase,
+          projectId,
+          "project-documents",
+          document,
+        );
+        uploadedDocuments.push(projectDocument(document, url));
         pendingDocumentFiles.push(document);
 
         setDocumentStates([document], "processing");

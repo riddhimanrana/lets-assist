@@ -248,8 +248,8 @@ the previously served app can issue queries the new grants reject. See the
 An evidence override does not waive this ordering requirement. Already-applied
 changes can still be reconciled without another mutation.
 
-`Apply accepted forward migrations` accepts the exact reviewed release in
-`scripts/production/release-748.mjs` and the historical suffixes listed in
+`Apply accepted forward migrations` accepts the exact reviewed releases in
+`scripts/production/reviewed-forward-releases.mjs` and the historical suffixes listed in
 `scripts/production/forward-migration-allowlist.mjs`. It accepts
 explicit release and hosted-acceptance SHAs, verifies their identical trees and
 successful checks, and uses the Production environment's existing management
@@ -263,6 +263,64 @@ commit imports, or enable workers. It does not replace the recovery workflow
 for other schema changes. After its catalog checks pass, use the app-only
 workflow with the already accepted application SHA. Controller-only changes
 do not require another Development application deployment.
+
+#### Linked project files (748 → 749)
+
+749 does not contract access used by the 748 app. The disposable rehearsal
+proves that an organizer can insert both kinds of file on 748, and that
+targeted reads, replacements and deletes affect zero rows there. On 749
+the same account can read and remove its detached uploads. Replacement
+still affects zero rows. The existing editor uses insert without upsert.
+Ordinary hosted Development acceptance applies to this compatible change.
+
+1. Confirm the release tree and private gitlink match accepted hosted
+   Development, full release CI has passed and the previous app is recorded.
+   Require the complete 748 catalog, the classifier and six 748 SQL receipts,
+   open request writes, disabled CSF controls and idle publication leases.
+   Record the worker settings. Reconcile differences through the audited
+   worker workflow before migrating.
+2. Choose a low-traffic period. Use **Apply accepted forward migrations** on `main` with the release SHA,
+   hosted Development SHA and `apply-forward-migrations:<release SHA>`.
+   The controller rehearses 748 read-only, locks and rechecks it, then applies
+   one migration in a single transaction. It checks the file guard and exact
+   21-policy Storage contract before commit. A lost receipt requires ledger,
+   SQL and catalog reconciliation. An already complete 749 needs no write.
+3. Confirm 749 and run **Deploy accepted Production app** with those same
+   SHAs and `deploy-app-only:<release SHA>`. Check the alias, smoke results
+   and deployment identity. Restore only workers previously enabled, using
+   their audited controls. Keep notification and billing settings unchanged.
+
+Changing the policies on `storage.objects` can briefly queue reads and writes
+across all buckets. Immediately before the 749 DDL, the controller limits each
+lock acquisition to one second and each statement to five seconds. The lock
+is held through the final catalog check and commit. These are per-operation
+limits. In two December 15 isolated rehearsals, the final check took 100–101 ms
+in a separate read-only transaction and the complete migration took 223 ms
+including client startup. Measure again with `bun run check:release-db`.
+Hosted timings may differ. If a timeout occurs, reconcile the ledger and
+catalog before choosing a quieter retry window.
+
+The app workflow can restore the previous alias **during the same run** if
+promotion fails to settle. It verifies the alias still points to one of the
+two recorded deployments. Compare `app-only-release-<run ID>` with the live
+alias and public release identity before retrying. After the workflow ends,
+use the incident recovery process for an alias intervention or ship a
+corrected app through the normal 749 checks. Do not submit the old 748
+commit (`4c37ecd5`) to the app-only workflow on a 749 database. Its ledger
+check will refuse the deployment.
+
+An alias restore leaves 749 in place. The previous app uploads new objects
+without overwriting an existing key. Its early removal request can be
+refused while the project still links the file. A later detach can leave
+an accessible original. Use the corrected editor after promotion and
+investigate unconfirmed removals by project identity. Never delete an object
+by filename alone or run bulk cleanup as part of deployment.
+
+For public health checks, verify the HTTP status, release SHA and check
+states on `/api/status`. Deep checks use bounded HEAD requests with a shared
+five-second database deadline. The compatibility field
+`projectsCountApprox` is always null. A passing check confirms reachability
+and does not report row totals or prove an authenticated workflow.
 
 #### Admin and hours release (742 → 748)
 
@@ -365,15 +423,16 @@ a second check:
 - `main` never builds from a Git push. The protected Production workflow owns
   the one schema-first application release.
 - `development` builds when the final commit subject contains
-  `[deploy-development]`, or when GitHub merge-commits a branch named
-  `codex/csf-integration-*`.
+  `[deploy-development]`, the default GitHub merge message includes a PR
+  title starting with `[deploy-development] `, or GitHub merges a branch
+  named `codex/csf-integration-*` with its default message.
 - Ordinary `development` commits and feature branches skip dependency install
   and application build.
 
-Put `[deploy-development]` in the final commit subject for either a squash or
-rebase merge. A marker in the body or pull request title alone is not
-sufficient. A merge commit from `codex/csf-integration-*` needs no extra marker. The hosted
-CSF acceptance workflow uses the same rule, so one
+GitHub's default merge message places the PR title on the third line, after
+a blank line. The selector ignores markers elsewhere in the body. For
+squash, rebase or custom merge messages, put `[deploy-development]` in the
+final commit subject. Hosted acceptance uses the same rule, so one
 Development build and one acceptance run cover the exact release SHA. Manual
 acceptance dispatches may check a SHA that already has a successful Vercel
 status. They do not create another deployment.

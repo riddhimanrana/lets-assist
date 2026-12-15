@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { runIsolated, testWorkers } from "./ci/isolated-tests.mjs";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import fg from "fast-glob";
@@ -297,6 +298,16 @@ if (shard) {
   }
 }
 
+const workers = testWorkers();
+console.log(`[test] Running up to ${workers} isolated processes at a time.`);
+const runMocks = (files, scope) =>
+  runIsolated(files, {
+    args: ["test", ...preload],
+    env: unitEnvironment,
+    workers,
+    scope,
+  });
+
 if (runsRoot) {
   for (const group of groups) runGroup(group);
 
@@ -310,7 +321,13 @@ if (runsRoot) {
     ]);
   }
 
-  for (const file of isolatedMockFiles) {
+  await runMocks(
+    isolatedMockFiles.filter((file) => !file.startsWith("scripts/")),
+    "root",
+  );
+  for (const file of isolatedMockFiles.filter((file) =>
+    file.startsWith("scripts/"),
+  )) {
     runBunTests(`mock-isolated root test: ${file}`, ["test", ...preload, file]);
   }
 }
@@ -328,13 +345,7 @@ if (runsPlugins) {
     ]);
   }
 
-  for (const file of isolatedPluginMockFiles) {
-    runBunTests(`mock-isolated plugin test: ${file}`, [
-      "test",
-      ...preload,
-      file,
-    ]);
-  }
+  await runMocks(isolatedPluginMockFiles, "plugin");
 }
 
 console.log(

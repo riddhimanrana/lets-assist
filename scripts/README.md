@@ -16,17 +16,17 @@ This is discovery evidence, not runtime proof. Effective grants, deployed reacha
 
 ### `bun run db:validate`
 
-Checks migration filenames without starting or changing a database.
+Checks migration filenames, duplicate timestamps and header comments locally.
 
 ```bash
 bun run db:validate
+bun run db:validate --verbose
 ```
 
-**What it does:**
-
-- Validates migration filenames (YYYYMMDDHHMMSS_description.sql).
-- Rejects duplicate timestamps.
-- Warns about missing description comments.
+An empty ledger, an invalid filename (`YYYYMMDDHHMMSS_description.sql`), a
+symlink or a duplicate timestamp fails the check. The summary counts files
+without a `--` comment in the first five lines. Use `--verbose` to see each
+file. Add descriptions to new migrations and keep recorded migrations intact.
 
 This command does not reset a database, replay migrations, or verify schema
 behavior. Run `bun run db:test:redesign` for the owned isolated replay and

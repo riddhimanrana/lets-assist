@@ -15,7 +15,10 @@ import crypto from "crypto";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { validateWaiverPayload } from "@/lib/waiver/validate-waiver-payload";
 import { waiverSignatureTypeError } from "@/lib/waiver/signature-type-policy";
-import { getPluginRegistry } from "@/lib/plugins/registry";
+import {
+  getPlatformPlugin,
+  hasProjectHook,
+} from "@/lib/plugins/platform-registry";
 import { runPluginOnSignup } from "@/lib/plugins/lifecycle";
 import { resolveOrganizationPlugins } from "@/lib/plugins/resolve-org-plugins";
 import { createAnonymousSignupContinuation } from "@/lib/anonymous-signup-continuation";
@@ -473,7 +476,11 @@ export async function signUpForProject(
     }
 
     // --- Trigger Plugin onSignup Hooks ---
-    if (project.organization_id && createdSignupId) {
+    if (
+      project.organization_id &&
+      createdSignupId &&
+      hasProjectHook("onSignup")
+    ) {
       try {
         logSignupDebug(traceId, "plugin_hooks_start", {
           organizationId: project.organization_id,
@@ -496,8 +503,6 @@ export async function signUpForProject(
           ...(user ? { viewerUserId: user.id } : {}),
         });
 
-        const registry = getPluginRegistry();
-
         // Prepare formData with a compatibility shim for plugins that expect .get()
         const pluginFormData = {
           ...(formData || {}),
@@ -505,7 +510,7 @@ export async function signUpForProject(
         };
 
         for (const resolved of installedPlugins) {
-          const definition = registry.get(resolved.key);
+          const definition = getPlatformPlugin(resolved.key);
           if (definition && definition.lifecycle?.onSignup) {
             await runPluginOnSignup(definition, {
               organization: { id: project.organization_id, role: viewerRole },

@@ -36,7 +36,7 @@ import {
 } from "@/utils/project";
 import Schedule from "@/app/projects/create/Schedule";
 import FilePreview from "@/app/projects/_components/FilePreview";
-import { WaiverBuilderDialog } from "@/components/waiver/WaiverBuilderDialog";
+import { LazyWaiverBuilder } from "@/components/waiver/LazyWaiverBuilder";
 import { buildRecurrenceRuleFromState } from "@/lib/projects/recurrence";
 import { ProjectToolBreadcrumb } from "../ProjectToolBreadcrumb";
 import {
@@ -498,8 +498,8 @@ export default function EditProjectClient({ project }: Props) {
         fileType={media.previewDocType}
       />
 
-      {waiverPdfUrl && (
-        <WaiverBuilderDialog
+      {waiverPdfUrl && media.waiverBuilderOpen && (
+        <LazyWaiverBuilder
           open={media.waiverBuilderOpen}
           onOpenChange={media.setWaiverBuilderOpen}
           pdfFile={null}

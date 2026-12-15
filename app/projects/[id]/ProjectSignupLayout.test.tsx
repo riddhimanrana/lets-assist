@@ -7,6 +7,7 @@ import {
 } from "./ProjectSlotAction";
 import { ProjectSlotsCard } from "./ProjectSlotsCard";
 import { ProjectDetailsAside } from "./ProjectDetailsAside";
+import { coordinatorMailto } from "./coordinator-mailto";
 
 const project: Project = {
   id: "00000000-0000-4000-8000-000000000081",
@@ -64,6 +65,49 @@ function action(overrides: Partial<ProjectSlotActionProps> = {}) {
 }
 
 describe("previous slot signup layout with current state guards", () => {
+  test("coordinator links keep one recipient and one single-line subject", () => {
+    const link = coordinatorMailto(
+      "a+weekly%40tag@example.test",
+      "Team @ 5? &bcc=other@example.test#room\r\nBcc: ignored",
+    );
+    expect(link).toBe(
+      "mailto:a%2Bweekly%2540tag@example.test?subject=Team%20%40%205%3F%20%26bcc%3Dother%40example.test%23room%20Bcc%3A%20ignored",
+    );
+    for (const email of [
+      null,
+      undefined,
+      "",
+      "person",
+      "person@",
+      "@example.test",
+      "one@two@example.test",
+      "one@example.test@",
+      "one,two@example.test",
+      "one;two@example.test",
+      "one\r\nbcc:two@example.test",
+    ]) {
+      expect(coordinatorMailto(email, "Cleanup")).toBeNull();
+    }
+  });
+  test("the rejection contact link sits outside the disabled signup and requires a visible address", () => {
+    const rejected = { isRejected: true, creatorEmail: "a+b@example.test" };
+    const html = renderToStaticMarkup(action(rejected));
+    expect(html).toContain("disabled");
+    expect(html).toContain(
+      '</button><a href="mailto:a%2Bb@example.test?subject=Regarding%20rejected%20signup%20for%3A%20Fictional%20neighborhood%20cleanup"',
+    );
+    for (const overrides of [
+      { isPast: true },
+      { isCreator: true },
+      { isRejected: false },
+      { creatorEmail: null },
+      { creatorEmail: "bad@invalid@example.test" },
+    ]) {
+      expect(
+        renderToStaticMarkup(action({ ...rejected, ...overrides })),
+      ).not.toContain("mailto:");
+    }
+  });
   test("each available slot retains its own filled signup action and exact callback", () => {
     let invoked = 0;
     const button = action({ onClick: () => invoked++ });
@@ -164,13 +208,24 @@ describe("previous slot signup layout with current state guards", () => {
     const html = renderToStaticMarkup(
       <ProjectDetailsAside
         project={project}
-        creator={null}
+        creator={{
+          id: project.creator_id,
+          username: "fictional-coordinator",
+          full_name: "Fictional Coordinator",
+          avatar_url: null,
+          created_at: null,
+          trusted_member: false,
+          profile_visibility: "public",
+          email: null,
+        }}
         eagerImage={false}
         onPreviewImage={() => {}}
       />,
     );
     expect(html).toContain("<h2>Project details</h2>");
     expect(html).toContain("Project coordinator");
+    expect(html).toContain('href="/profile/fictional-coordinator"');
+    expect(html).not.toContain("Contact information");
     expect(html).toContain("Sign-up requirements");
     expect(html).toContain("Account required");
     expect(html).toContain("Manual check-in");
@@ -200,6 +255,8 @@ describe("previous slot signup layout with current state guards", () => {
       .find((part) => part.includes("Organization</h3>"));
     expect(section).toContain('href="/organization/fictional-volunteers"');
     expect(section).toContain("Fictional volunteers");
-    expect(section).not.toContain("Project coordinator");
+    expect(html).not.toContain("Project coordinator");
+    expect(html).not.toContain('href="/profile/');
+    expect(html).not.toContain("Contact information");
   });
 });

@@ -73,6 +73,13 @@ if (catalogUpsertError) {
 }
 
 const syncResult = await syncRegisteredPluginRuntimeContracts();
+const replay = await syncRegisteredPluginRuntimeContracts();
+if (
+  replay.synced !== 0 ||
+  !registeredPluginKeys.every((key) => replay.skipped.includes(key))
+) {
+  throw new Error("Repeated contract sync rewrote an unchanged registration.");
+}
 
 const { data: contractRows, error: contractError } = await admin
   .from("plugin_runtime_contracts")

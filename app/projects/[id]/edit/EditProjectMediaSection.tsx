@@ -16,7 +16,7 @@ import {
   MAX_COVER_IMAGE_SIZE,
   MAX_DOCUMENTS_COUNT,
   MAX_DOCUMENT_SIZE,
-} from "./edit-project-form";
+} from "@/lib/projects/asset-limits";
 import type { EditProjectMedia } from "./useEditProjectMedia";
 
 function FileTypeIcon({ type }: { type: string }) {
@@ -186,7 +186,8 @@ export function EditProjectMediaSection({
                     type="button"
                     variant="destructive-ghost"
                     size="icon"
-                    aria-label={`Delete ${doc.name}`}
+                    disabled={media.uploadingDocuments}
+                    aria-label={`Remove ${doc.name} from project`}
                     onClick={() => media.handleDeleteDocument(doc.url)}
                   >
                     <Trash2 aria-hidden="true" />

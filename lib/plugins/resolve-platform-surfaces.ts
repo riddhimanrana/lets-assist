@@ -1,7 +1,11 @@
 import "server-only";
+import { cache } from "react";
 import { safeConsole } from "@/lib/safe-console";
 
-import { toOrganizationPluginAccessRole } from "@/lib/plugins/access-role";
+import {
+  hasOrganizationPluginRoleAccess,
+  toOrganizationPluginAccessRole,
+} from "@/lib/plugins/access-role";
 import {
   loadAccessibleOrganizationPluginAccess,
   type PluginAccessQueryClient,
@@ -10,8 +14,11 @@ import {
   isPluginHidden,
   loadPluginDisplayPreferences,
 } from "@/lib/plugins/plugin-display-preferences";
-import { getRegisteredPlugin } from "@/lib/plugins/registry";
-import { hasSurfaceAccess } from "@/lib/plugins/resolve-plugin-surfaces";
+import { compatibleInstallVersion } from "./install-contract";
+import {
+  getPlatformPlugin,
+  platformPluginKeys,
+} from "@/lib/plugins/platform-registry";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -54,6 +61,7 @@ type PlatformPluginMembership = {
   organizationId: string;
   organizationName: string;
   organizationSlug: string | null;
+  organization: MembershipOrganizationRow | null;
   role: OrganizationPluginAccessRole;
 };
 
@@ -93,6 +101,7 @@ type MembershipOrganizationRow = {
   id: string;
   name: string | null;
   username: string | null;
+  logo_url?: string | null;
 };
 
 type MembershipRow = {
@@ -108,11 +117,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 async function loadActiveMemberships(
   supabase: Awaited<ReturnType<typeof createClient>>,
   userId: string,
+  includeLogo: boolean,
 ): Promise<PlatformPluginMembership[]> {
   const { data, error } = await supabase
     .from("organization_members")
     .select(
-      "organization_id, role, organization:organizations(id, name, username)",
+      includeLogo
+        ? "organization_id, role, organization:organizations(id, name, username, logo_url)"
+        : "organization_id, role, organization:organizations(id, name, username)",
     )
     .eq("user_id", userId)
     .eq("status", "active");
@@ -132,7 +144,9 @@ async function loadActiveMemberships(
     const organization = Array.isArray(row.organization)
       ? row.organization[0]
       : row.organization;
+    if (organization && organization.id !== row.organization_id) continue;
     memberships.push({
+      organization: organization ?? null,
       organizationId: row.organization_id,
       organizationName: organization?.name ?? "Organization",
       organizationSlug: organization?.username ?? null,
@@ -142,18 +156,31 @@ async function loadActiveMemberships(
   return memberships;
 }
 
-/**
- * Every plugin the viewer is entitled to see on at least one of `surfaces`.
- * Preference-agnostic on purpose: the account setting needs the full list so a
- * hidden plugin can be switched back on.
- */
-async function loadEligiblePlatformPlugins(input: {
+// Membership, install compatibility and preferences are shared. A link to
+// the organization is independent of its feed implementation and role.
+function servesSurface(
+  { plugin, membership }: EligiblePlatformPlugin,
+  surface: PlatformPluginSurface,
+) {
+  const access = plugin.manifest.platformSurfaces?.[surface];
+  return Boolean(
+    access &&
+    hasOrganizationPluginRoleAccess(membership.role, access) &&
+    SURFACE_IMPLEMENTATIONS[surface](plugin),
+  );
+}
+
+async function loadPlatformInstalls(input: {
   supabase: Awaited<ReturnType<typeof createClient>>;
   userId: string;
-  surfaces: readonly PlatformPluginSurface[];
+  includeLogo: boolean;
 }): Promise<EligiblePlatformPlugin[]> {
   const { supabase } = input;
-  const memberships = await loadActiveMemberships(supabase, input.userId);
+  const memberships = await loadActiveMemberships(
+    supabase,
+    input.userId,
+    input.includeLogo,
+  );
   if (memberships.length === 0) return [];
 
   // The consolidated access read model needs entitlement rows, which RLS
@@ -180,16 +207,8 @@ async function loadEligiblePlatformPlugins(input: {
     const membership = membershipByOrganization.get(install.organization_id);
     if (!membership) continue;
 
-    const plugin = getRegisteredPlugin(install.plugin_key);
-    if (!plugin) continue;
-
-    const servesASurface = input.surfaces.some((surface) => {
-      const surfaceAccess = plugin.manifest.platformSurfaces?.[surface];
-      if (!surfaceAccess) return false;
-      if (!hasSurfaceAccess(surfaceAccess, membership.role)) return false;
-      return SURFACE_IMPLEMENTATIONS[surface](plugin);
-    });
-    if (!servesASurface) continue;
+    const plugin = getPlatformPlugin(install.plugin_key);
+    if (!plugin || !compatibleInstallVersion(install)) continue;
 
     eligible.push({
       plugin,
@@ -202,33 +221,53 @@ async function loadEligiblePlatformPlugins(input: {
   return eligible;
 }
 
-/**
- * Contributions for one surface, with the viewer's display preference already
- * applied. The preference is read first and a hidden plugin never reaches this
- * list, so its resolver is never invoked — the cheapest way to honour the
- * setting is also the correct one.
- */
+// The feed and chapter shortcuts render in separate Suspense boundaries.
+// React only shares this promise within the current server render. Never
+// persist a viewer's access decision or preferences across requests.
+const visiblePlugins = cache(
+  async (userId: string, surface: PlatformPluginSurface) => {
+    const supabase = await createClient();
+    const preferences = await loadPluginDisplayPreferences(supabase, userId);
+    if (
+      !preferences.showPluginContent ||
+      platformPluginKeys().every((key) => isPluginHidden(preferences, key))
+    )
+      return [];
+    const eligible = await loadPlatformInstalls({
+      supabase,
+      userId,
+      includeLogo: surface === "platform.home.feed",
+    });
+    return eligible.filter(
+      ({ plugin }) => !isPluginHidden(preferences, plugin.manifest.key),
+    );
+  },
+);
+
+export async function homeOrganizationLinks(userId: string, pluginKey: string) {
+  if (!userId) return [];
+  const entries = await visiblePlugins(userId, "platform.home.feed");
+  return entries.flatMap(({ plugin, membership }) =>
+    plugin.manifest.key === pluginKey &&
+    plugin.manifest.organizationExperience &&
+    hasOrganizationPluginRoleAccess(
+      membership.role,
+      plugin.manifest.minimumRole ?? "member",
+    ) &&
+    membership.organization
+      ? [membership.organization]
+      : [],
+  );
+}
+
 async function loadPlatformSurfaceContributions(input: {
   userId: string;
   surface: PlatformPluginSurface;
   limit: number;
 }): Promise<PlatformPluginContribution[]> {
-  const supabase = await createClient();
-
-  const preferences = await loadPluginDisplayPreferences(
-    supabase,
-    input.userId,
-  );
-  if (!preferences.showPluginContent) return [];
-
-  const eligible = await loadEligiblePlatformPlugins({
-    supabase,
-    userId: input.userId,
-    surfaces: [input.surface],
-  });
-
+  const eligible = await visiblePlugins(input.userId, input.surface);
   return eligible
-    .filter((entry) => !isPluginHidden(preferences, entry.plugin.manifest.key))
+    .filter((entry) => servesSurface(entry, input.surface))
     .map(({ plugin, membership, configuration }) => ({
       plugin,
       context: {
@@ -254,17 +293,20 @@ export async function listPlatformPluginSources(
   if (!userId) return [];
 
   const supabase = await createClient();
-  const eligible = await loadEligiblePlatformPlugins({
+  const eligible = await loadPlatformInstalls({
     supabase,
     userId,
-    surfaces: PLATFORM_SURFACES,
+    includeLogo: false,
   });
 
   const sources = new Map<
     string,
     PlatformPluginSource & { orgs: Set<string> }
   >();
-  for (const { plugin, membership } of eligible) {
+  for (const entry of eligible) {
+    if (!PLATFORM_SURFACES.some((surface) => servesSurface(entry, surface)))
+      continue;
+    const { plugin, membership } = entry;
     const key = plugin.manifest.key;
     const existing = sources.get(key);
     if (existing) {

@@ -3,8 +3,7 @@ import { safeConsole } from "@/lib/safe-console";
 
 import { useCallback, useEffect, useRef, useState, Suspense } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import InitialOnboardingModal from "@/components/onboarding/InitialOnboardingModal";
-import FirstLoginTour from "@/components/onboarding/FirstLoginTour";
+import dynamic from "next/dynamic";
 import { NotificationProvider } from "@/components/providers/NotificationContext";
 import {
   isCsfConnectOnboardingContext,
@@ -12,6 +11,13 @@ import {
 } from "@/components/providers/onboarding-visibility";
 import { useAuth } from "@/hooks/useAuth";
 import { createClient } from "@/lib/supabase/client";
+
+const InitialOnboardingModal = dynamic(
+  () => import("@/components/onboarding/InitialOnboardingModal"),
+);
+const FirstLoginTour = dynamic(
+  () => import("@/components/onboarding/FirstLoginTour"),
+);
 
 function GlobalNotificationProviderInner({
   children,
@@ -391,9 +397,6 @@ function GlobalNotificationProviderInner({
               setShowOnboardingModal(false);
               onboardingCompletedRef.current = true;
               safeConsole.log("Onboarding modal closed by user.");
-              setTimeout(() => {
-                // Trigger any higher-level refreshes if needed
-              }, 500);
             }}
             userId={user.id}
             currentFullName={currentUserFullName}

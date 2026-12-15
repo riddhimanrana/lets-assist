@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, realpathSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ export function collectAgentToolingIssues({
   copilotGuide,
   cursorGuide,
   deliverySkill,
+  sharedClaudeSkill,
   mcpConfig,
   packageJson,
   rootFiles,
@@ -32,14 +33,27 @@ export function collectAgentToolingIssues({
       guide.includes(".agents/skills/lets-assist-delivery/SKILL.md"),
     ) ||
     !deliverySkill.includes("`development` and `main`") ||
-    !deliverySkill.includes("bun run branches:prune") ||
-    !deliverySkill.includes("bun run check") ||
-    !deliverySkill.includes("one branch and pull request") ||
-    !deliverySkill.includes("full `Code quality` workflow once")
+    !deliverySkill.includes("origin/development") ||
+    !deliverySkill.includes("bun run branches:finish") ||
+    !deliverySkill.includes("bun run check:integration") ||
+    !deliverySkill.includes("[deploy-development]")
   )
     issues.push(
       "The delivery skill must preserve the efficient integration loop.",
     );
+  if (!sharedClaudeSkill)
+    issues.push("Claude must resolve the canonical delivery skill.");
+  for (const [, command] of deliverySkill.matchAll(
+    /`bun run ([a-z][a-z0-9:-]*)\b/gu,
+  )) {
+    if (!Object.hasOwn(packageJson.scripts ?? {}, command))
+      issues.push("Unknown delivery skill command: " + command);
+  }
+  if (
+    packageJson.scripts?.["branches:finish"] !==
+    "node scripts/ci/branch-hygiene.mjs --all --apply --strict"
+  )
+    issues.push("The branch finish command must verify both repositories.");
   if (
     !agentGuide.includes("generic skills") ||
     !agentGuide.includes("tool defaults")
@@ -103,6 +117,16 @@ export function collectAgentToolingIssues({
   return issues;
 }
 
+export function sharesDeliverySkill(root) {
+  const file = (directory) =>
+    path.join(root, directory, "skills/lets-assist-delivery/SKILL.md");
+  try {
+    return realpathSync(file(".claude")) === realpathSync(file(".agents"));
+  } catch {
+    return false;
+  }
+}
+
 export function auditRepository(root) {
   const read = (relativePath) =>
     readFileSync(path.join(root, relativePath), "utf8");
@@ -127,6 +151,7 @@ export function auditRepository(root) {
     claudeGuide: read("CLAUDE.md"),
     copilotGuide: read(".github/copilot-instructions.md"),
     cursorGuide: read(".cursor/rules/lets-assist.mdc"),
+    sharedClaudeSkill: sharesDeliverySkill(root),
     deliverySkill: read(".agents/skills/lets-assist-delivery/SKILL.md"),
     mcpConfig: JSON.parse(read(".mcp.json")),
     packageJson: JSON.parse(read("package.json")),

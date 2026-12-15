@@ -1,237 +1,173 @@
-import { PROJECT_CLIENT_SELECT } from "@/lib/projects/client-projection";
+import { getAttendanceScheduleWindow } from "@/lib/attendance/schedule";
+import { isVolunteerSessionPublished } from "@/lib/projects/volunteer-attendance-duration";
 import { safeConsole } from "@/lib/safe-console";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { notFound, redirect } from "next/navigation";
-import { Project } from "@/types";
 import AnonymousSignupClient from "./AnonymousSignupClient";
+import type { ReceiptProject, SlotData } from "./_components/signup-schedule";
 import {
   getAnonymousSignupAccessRecord,
   normalizeAnonymousSignupToken,
+  type AnonymousSignupAccessRecord,
 } from "@/lib/anonymous-signup-access";
-import {
-  mergeAnonymousProfileExperienceBehaviors,
-  resolveOrganizationPluginBehaviorHook,
-} from "@/lib/plugins/resolve-plugin-behaviors";
-import { resolveOrganizationPluginSurfaces } from "@/lib/plugins/resolve-plugin-surfaces";
 
 interface PageProps {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ token?: string }>;
+  searchParams: Promise<{ token?: string | string[] }>;
 }
 
-type LinkedAccountSnapshot = {
-  email: string | null;
-  isVerified: boolean;
+type Waiver = { signed_at: string | null };
+type Receipt = Omit<AnonymousSignupAccessRecord, "token"> & {
+  slots: Array<
+    Pick<
+      SlotData,
+      "status" | "schedule_id" | "check_in_time" | "check_out_time"
+    > & {
+      id: string;
+      project_id: string;
+      created_at: string | null;
+      certificates: { id: string; type: string | null }[];
+      waiver: Waiver | Waiver[] | null;
+    }
+  >;
 };
 
 export default async function AnonymousSignupPage({
   params,
   searchParams,
 }: PageProps): Promise<React.ReactElement> {
-  const param = await params;
-  const resolvedSearchParams = await searchParams;
-  const signupId = param.id;
-  const accessToken = normalizeAnonymousSignupToken(resolvedSearchParams.token);
+  const [{ id: signupId }, { token }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
+  const accessToken = normalizeAnonymousSignupToken(token);
+  if (!signupId || !accessToken) notFound();
 
-  if (!signupId || !accessToken) {
-    notFound();
-  }
-
-  const supabase = await createClient();
-  const admin = getAdminClient();
-
-  const { data: signupData, error } = await getAnonymousSignupAccessRecord({
+  // Bind every slot and its metadata to the same token-checked snapshot.
+  // No browser-supplied slot IDs, waiver evidence or download links. Actual
+  // downloads and cancellations still recheck access at action time.
+  const { data: guest, error } = await getAnonymousSignupAccessRecord<Receipt>({
     anonymousSignupId: signupId,
     token: accessToken,
+    columns: `
+      id,project_id,email,name,phone_number,confirmed_at,created_at,linked_user_id,
+      slots:project_signups!project_signups_anonymous_id_fkey(
+        id,project_id,created_at,status,schedule_id,check_in_time,check_out_time,
+        certificates!certificates_signup_id_fkey(id,type),
+        waiver:waiver_signatures!waiver_signatures_signup_project_fkey(signed_at)
+      )`,
   });
-
-  if (error || !signupData) {
+  if (error || !guest || guest.id !== signupId) {
     safeConsole.error("Error fetching anonymous signup:", error);
     notFound();
   }
-
-  // Fetch ALL project_signups linked to this anonymous profile (1:many)
-  const { data: projectSignups, error: signupsError } = await admin
-    .from("project_signups")
-    .select(
-      `
-      id,
-      status,
-      schedule_id,
-      check_in_time,
-      check_out_time,
-      volunteer_comment
-    `,
-    )
-    .eq("anonymous_id", signupId)
-    .order("created_at", { ascending: true });
-
-  if (signupsError) {
-    safeConsole.error("Error fetching project signups:", signupsError);
+  if (!guest.slots.length) {
+    if (guest.linked_user_id) redirect("/dashboard");
     notFound();
   }
-
-  if (!projectSignups || projectSignups.length === 0) {
-    if (signupData.linked_user_id) {
-      redirect("/dashboard");
-    }
-    safeConsole.error("No linked project signups found");
+  if (
+    !guest.project_id ||
+    guest.slots.some((slot) => slot.project_id !== guest.project_id)
+  )
     notFound();
-  }
 
-  // Fetch the project data
+  // Project visibility remains subject to the visitor's RLS. Never forward
+  // organizer settings, calendar identifiers or storage paths on a guest URL.
+  const supabase = await createClient();
   const { data: project, error: projectError } = await supabase
     .from("projects")
-    .select(PROJECT_CLIENT_SELECT)
-    .eq("id", signupData.project_id)
-    .single();
+    .select(
+      "id,title,status,event_type,schedule,published,project_timezone,waiver_required",
+    )
+    .eq("id", guest.project_id)
+    .single<ReceiptProject>();
 
   if (projectError || !project) {
     safeConsole.error("Error fetching project:", projectError);
     notFound();
   }
 
-  const isProjectCancelled = project.status === "cancelled";
-
-  const {
-    name,
-    email,
-    phone_number,
-    confirmed_at,
-    created_at,
-    linked_user_id,
-  } = signupData;
-
-  let linkedAccountSnapshot: LinkedAccountSnapshot | null = null;
-
-  if (linked_user_id) {
-    const { data: linkedUserData, error: linkedUserError } =
-      await admin.auth.admin.getUserById(linked_user_id);
-
-    if (linkedUserError) {
-      safeConsole.error(
-        "Error fetching linked account details:",
-        linkedUserError,
-      );
-    } else if (linkedUserData?.user) {
-      const linkedUser = linkedUserData.user;
-      linkedAccountSnapshot = {
-        email: linkedUser.email ?? null,
-        isVerified: Boolean(
-          linkedUser.email_confirmed_at || linkedUser.phone_confirmed_at,
-        ),
+  let hasLinkedAccount = Boolean(guest.linked_user_id);
+  let linkedAccountVerified: boolean | null = false;
+  let verificationEmail: string | null = null;
+  if (guest.linked_user_id) {
+    try {
+      const { data, error: userError } =
+        await getAdminClient().auth.admin.getUserById(guest.linked_user_id);
+      if (userError?.code === "user_not_found" || (!userError && !data.user)) {
+        hasLinkedAccount = false;
+      } else if (userError) {
+        throw userError;
+      } else if (data.user) {
+        linkedAccountVerified = Boolean(
+          data.user.email_confirmed_at || data.user.phone_confirmed_at,
+        );
+        // A guest link must never disclose another account's address.
+        if (
+          !linkedAccountVerified &&
+          data.user.email?.toLowerCase() === guest.email.toLowerCase()
+        )
+          verificationEmail = guest.email;
+      }
+    } catch {
+      // The receipt and its cancellation rights come from the checked token.
+      // An outage must not imply that the account needs new verification.
+      safeConsole.error("Could not verify the linked account.");
+      linkedAccountVerified = null;
+    }
+  }
+  const slots: SlotData[] = guest.slots
+    .sort(
+      (a, b) =>
+        (a.created_at ?? "").localeCompare(b.created_at ?? "") ||
+        a.id.localeCompare(b.id),
+    )
+    .map((slot) => {
+      const signature = Array.isArray(slot.waiver)
+        ? slot.waiver[0]
+        : slot.waiver;
+      const published = isVolunteerSessionPublished(project, slot.schedule_id);
+      return {
+        project_signup_id: slot.id,
+        published,
+        endsAt:
+          getAttendanceScheduleWindow(project, slot.schedule_id)?.endsAt ??
+          null,
+        status: slot.status,
+        schedule_id: slot.schedule_id,
+        check_in_time: slot.check_in_time,
+        check_out_time: slot.check_out_time,
+        waiverSignature:
+          project.waiver_required && signature
+            ? { signed_at: signature.signed_at }
+            : null,
+        certificateId: published
+          ? slot.certificates.find(
+              (cert) => cert.type === "verified" || cert.type === null,
+            )?.id
+          : undefined,
       };
-    }
-  }
-
-  // Map signup data for the client component
-  const slots = projectSignups.map(
-    (ps: {
-      id: string;
-      status: string;
-      schedule_id: string;
-      check_in_time: string | null;
-      check_out_time: string | null;
-      volunteer_comment: string | null;
-    }) => ({
-      project_signup_id: ps.id,
-      status: ps.status,
-      schedule_id: ps.schedule_id,
-      check_in_time: ps.check_in_time,
-      check_out_time: ps.check_out_time,
-    }),
-  );
-
-  let certificateIds: Record<string, string> = {};
-  const signupIds = slots.map((slot) => slot.project_signup_id);
-  if (signupIds.length > 0) {
-    const { data: certificates, error: certificatesError } = await admin
-      .from("certificates")
-      .select("id, signup_id")
-      .in("signup_id", signupIds);
-
-    if (certificatesError) {
-      safeConsole.error(
-        "Error fetching anonymous certificates:",
-        certificatesError,
-      );
-    } else if (certificates) {
-      certificateIds = certificates.reduce<Record<string, string>>(
-        (acc, cert) => {
-          if (cert.signup_id) {
-            acc[cert.signup_id] = cert.id;
-          }
-          return acc;
-        },
-        {},
-      );
-    }
-  }
-
-  const anonymousPluginCards = project.organization_id
-    ? (
-        await resolveOrganizationPluginSurfaces({
-          organizationId: project.organization_id,
-          surface: "anonymous.profile.cards",
-          useAdminClient: true,
-          viewerRole: null,
-          target: {
-            anonymousSignupId: signupData.id,
-            userId: signupData.linked_user_id,
-            userProfileId: null,
-            projectId: signupData.project_id,
-            anonymousEmail: signupData.email,
-          },
-        })
-      ).map((surface) => surface.node)
-    : [];
-
-  const anonymousPluginBehavior = project.organization_id
-    ? mergeAnonymousProfileExperienceBehaviors(
-        (
-          await resolveOrganizationPluginBehaviorHook({
-            organizationId: project.organization_id,
-            hook: "anonymous.profile.experience",
-            useAdminClient: true,
-            viewerRole: null,
-            target: {
-              anonymousSignupId: signupData.id,
-              userId: signupData.linked_user_id,
-              userProfileId: null,
-              projectId: signupData.project_id,
-              anonymousEmail: signupData.email,
-            },
-            hookInput: {
-              projectStatus: project.status,
-              slotCount: slots.length,
-            },
-          })
-        ).map((entry) => entry.behavior),
-      )
-    : null;
+    });
 
   return (
     <AnonymousSignupClient
-      // A different guest profile is a different client: removed slots,
-      // link status and waiver state must not carry over between IDs.
+      // Removed slots and link state must not carry over between guest IDs.
       key={signupId}
       id={signupId}
+      renderedAt={Date.now()}
       accessToken={accessToken}
-      name={name}
-      email={email}
-      phone_number={phone_number}
-      confirmed_at={confirmed_at}
-      created_at={created_at}
-      project={project as Project}
-      isProjectCancelled={isProjectCancelled}
+      name={guest.name}
+      email={guest.email}
+      phone_number={guest.phone_number}
+      confirmed_at={guest.confirmed_at}
+      created_at={guest.created_at}
+      project={project}
+      isProjectCancelled={project.status === "cancelled"}
       slots={slots}
-      linkedUserId={linked_user_id}
-      linkedAccountEmail={linkedAccountSnapshot?.email ?? null}
-      linkedAccountVerified={linkedAccountSnapshot?.isVerified ?? false}
-      certificateIds={certificateIds}
-      anonymousPluginCards={anonymousPluginCards}
-      anonymousPluginBehavior={anonymousPluginBehavior}
+      hasLinkedAccount={hasLinkedAccount}
+      verificationEmail={verificationEmail}
+      linkedAccountVerified={linkedAccountVerified}
     />
   );
 }

@@ -1,0 +1,222 @@
+// Only called by the opt-in disposable database rehearsal at 748 and 749.
+// No provider URLs, env files, or externally supplied SQL.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+
+const owner = "ab100000-0000-4000-8000-000000000001";
+const project = "ab100000-0000-4000-8000-000000000002";
+const actor = "ab100000-0000-4000-8000-000000000003";
+const key = "project_" + project + "_cover_a.png";
+const account = `SET LOCAL request.jwt.claims='{"sub":"${owner}","role":"authenticated"}';
+SET LOCAL ROLE authenticated;`;
+const service = `SET LOCAL request.jwt.claims='{"role":"service_role"}';
+SET LOCAL ROLE service_role;`;
+
+// Hold a transaction open until PostgreSQL itself reports that the other
+// session is blocked by this exact writer. Timing alone is not evidence.
+async function race(
+  env,
+  query,
+  first,
+  second,
+  { end = "COMMIT", holdUntilTimeout = false } = {},
+) {
+  const sessions = [];
+  function start(name, sql) {
+    const child = spawn("psql", ["-XqAt", "-v", "ON_ERROR_STOP=1"], {
+      env: { ...env, PGAPPNAME: name },
+      stdio: ["pipe", "pipe", "pipe"],
+      timeout: 17000,
+    });
+    const state = { child, out: "", err: "", closed: once(child, "close") };
+    sessions.push(state);
+    child.stdout.on("data", (chunk) => (state.out += chunk));
+    child.stderr.on("data", (chunk) => (state.err += chunk));
+    child.stdin.on("error", () => {
+      /* the exit status and stderr are checked below */
+    });
+    child.stdin.write(
+      "BEGIN; SET LOCAL statement_timeout='12s'; SET LOCAL idle_in_transaction_session_timeout='12s';\n" +
+        sql +
+        "\n",
+    );
+    return state;
+  }
+  async function observe(condition) {
+    const until = Date.now() + 5000;
+    for (let pause = 10; Date.now() < until; pause = Math.min(100, 2 * pause)) {
+      for (const s of sessions)
+        if (s.child.exitCode !== null)
+          assert.fail("Session exited before the lock check: " + s.err);
+      if (query("SELECT EXISTS(" + condition + ")") === "t") return;
+      await delay(pause);
+    }
+    assert.fail("Could not confirm the expected PostgreSQL lock state.");
+  }
+  try {
+    const left = start("release-race-first", first);
+    await observe(
+      "SELECT 1 FROM pg_stat_activity WHERE application_name='release-race-first' AND state='idle in transaction'",
+    );
+    const right = start("release-race-second", second);
+    right.child.stdin.end("COMMIT;\n");
+    await observe(`SELECT 1 FROM pg_stat_activity a JOIN pg_stat_activity b
+      ON a.pid=ANY(pg_blocking_pids(b.pid))
+      WHERE a.application_name='release-race-first'
+      AND b.application_name='release-race-second'`);
+    if (holdUntilTimeout) await right.closed;
+    left.child.stdin.end(end + ";\n");
+    assert.equal((await left.closed)[0], 0, left.err);
+    const [code] = await right.closed;
+    return { code, output: right.out.trim(), error: right.err };
+  } finally {
+    for (const s of sessions) if (s.child.exitCode === null) s.child.kill();
+    await Promise.allSettled(sessions.map((s) => s.closed));
+  }
+}
+
+export async function verifyBusyStorage(env, query, sql) {
+  const contention = await race(
+    env,
+    query,
+    "LOCK TABLE storage.objects IN ACCESS SHARE MODE;",
+    sql.replace(/^BEGIN;\s*/u, "").replace(/COMMIT;\s*$/u, ""),
+    { holdUntilTimeout: true },
+  );
+  assert.equal(contention.code, 3);
+  assert.match(contention.error, /lock timeout/u);
+  assert.equal(
+    query("SELECT count(*) FROM supabase_migrations.schema_migrations"),
+    "748",
+  );
+  assert.equal(
+    query(
+      "SELECT pg_catalog.pg_get_functiondef('app_private.guard_project_asset_object_delete()'::regprocedure) LIKE '%v_name_project%'",
+    ),
+    "t",
+  );
+  console.log(
+    "Busy Storage stopped the migration at its lock timeout with the 748 ledger and guard intact.",
+  );
+}
+
+const fixture = `
+    INSERT INTO auth.users (id,aud,role,email,raw_app_meta_data,raw_user_meta_data)
+    VALUES ('${owner}','authenticated','authenticated','race-owner@local.test','{}','{}'),
+      ('${actor}','authenticated','authenticated','race-admin@local.test','{"is_super_admin":true}','{}');
+    INSERT INTO public.projects(id,creator_id,title,location,description,event_type,verification_method,schedule,require_login)
+    VALUES ('${project}','${owner}','Release race','Local','Synthetic','oneTime','manual',
+      '{"oneTime":{"date":"2090-10-01","startTime":"09:00","endTime":"10:00","volunteers":5}}',true);
+    ${account}
+    INSERT INTO storage.objects(bucket_id,name,owner,owner_id,metadata)
+    VALUES ('project-images','${key}','${owner}','${owner}','{"size":"32768"}');`;
+
+// Exercise the previous editor's unprivileged exact-key access, including
+// a signed-in manager who owns the file. Leave no rows on the predecessor.
+export function verifyProjectStorageAccess(query, version) {
+  assert.equal(
+    query("SELECT count(*) FROM supabase_migrations.schema_migrations"),
+    String(version),
+  );
+  const match = `(bucket_id,name) IN (('project-images','${key}'),('project-documents','project_${project}_a.pdf'))`;
+  const actual = query(`BEGIN; ${fixture}
+    INSERT INTO storage.objects(bucket_id,name,owner,owner_id)
+    VALUES ('project-documents','project_${project}_a.pdf','${owner}','${owner}');
+    SELECT count(*) FROM storage.objects WHERE ${match};
+    WITH edited AS (
+      UPDATE storage.objects SET metadata='{"size":1}' WHERE ${match} RETURNING id
+    ) SELECT count(*) FROM edited;
+    SET LOCAL storage.allow_delete_query='true';
+    WITH removed AS (
+      DELETE FROM storage.objects WHERE ${match} RETURNING id
+    ) SELECT count(*) FROM removed;
+    ROLLBACK;`);
+  assert.equal(actual, version === 748 ? "0\n0\n0" : "2\n0\n2");
+  console.log(
+    "Verified organizer insert, visibility, replacement denial and detached removal at " +
+      version +
+      ".",
+  );
+}
+
+export async function verifyReleaseRaces(env, query) {
+  assert.equal(
+    query("SELECT max(version) FROM supabase_migrations.schema_migrations"),
+    "20261215100108",
+  );
+  query(`BEGIN; ${fixture} COMMIT;`);
+  const inventory = readFileSync(
+    new URL("../production/project-storage-inventory.sql", import.meta.url),
+    "utf8",
+  );
+  const storageTotals = () => query(`BEGIN READ ONLY; ${inventory} ROLLBACK;`);
+  assert.equal(storageTotals(), "project-images|unlinked|1|32768|0");
+  const link = `${account}
+    UPDATE public.projects SET cover_image_url='https://local.test/storage/v1/object/public/project-images/${key}'
+    WHERE id='${project}';`;
+  const remove = `${account}
+    SET LOCAL storage.allow_delete_query='true';
+    DELETE FROM storage.objects WHERE bucket_id='project-images' AND name='${key}';`;
+  const stillLinked = await race(env, query, link, remove);
+  assert.equal(stillLinked.code, 3);
+  assert.match(stillLinked.error, /project_asset_referenced/u);
+  assert.equal(storageTotals(), "project-images|linked|1|32768|0");
+  assert.equal(
+    query(`SELECT count(*) FROM storage.objects WHERE name='${key}'`),
+    "1",
+  );
+  query(
+    `UPDATE public.projects SET cover_image_url=NULL WHERE id='${project}'`,
+  );
+  const removed = await race(env, query, remove, link);
+  assert.equal(removed.code, 3);
+  assert.match(removed.error, /project_asset_unavailable/u);
+  assert.equal(storageTotals(), "");
+  assert.equal(
+    query(
+      `SELECT cover_image_url IS NULL FROM public.projects WHERE id='${project}'`,
+    ),
+    "t",
+  );
+  assert.equal(
+    query(`SELECT count(*) FROM storage.objects WHERE name='${key}'`),
+    "0",
+  );
+  console.log(
+    "Concurrent project edits preserved the committed reference or the committed removal in both orders.",
+  );
+
+  const pending = `${service}
+    INSERT INTO public.trusted_member(id,user_id,name,email) VALUES
+      ('${owner}','${owner}','Synthetic Applicant','race-owner@local.test');`;
+  const grant = `${service} SELECT public.grant_trusted_membership('${actor}','${owner}');`;
+  const count = `SELECT count(*) FROM public.notifications WHERE user_id='${owner}' AND action_url='/trusted-member'`;
+  const commit = await race(env, query, pending, grant);
+  assert.equal(commit.code, 0, commit.error);
+  assert.equal(commit.output, "exists");
+  assert.equal(
+    query(
+      `SELECT status IS NULL FROM public.trusted_member WHERE user_id='${owner}'`,
+    ),
+    "t",
+  );
+  assert.equal(query(count), "0");
+  query(
+    `BEGIN; ${service} DELETE FROM public.trusted_member WHERE user_id='${owner}'; COMMIT;`,
+  );
+  const rollback = await race(env, query, pending, grant, { end: "ROLLBACK" });
+  assert.equal(rollback.code, 0, rollback.error);
+  assert.equal(rollback.output, "added");
+  assert.equal(
+    query(`SELECT status FROM public.trusted_member WHERE user_id='${owner}'`),
+    "t",
+  );
+  assert.equal(query(`BEGIN; ${grant} COMMIT;`), "exists");
+  assert.equal(query(count), "1");
+  console.log(
+    "Concurrent trusted grants kept a pending application, recovered a rollback and sent one in-app notification.",
+  );
+}

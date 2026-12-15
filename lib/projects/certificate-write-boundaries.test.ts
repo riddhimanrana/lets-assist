@@ -161,8 +161,13 @@ test("self-reported deletion still re-checks ownership above the policy", () => 
     "utf8",
   );
 
-  assert.match(source, /certificate\.user_id !== user\.id/u);
-  assert.match(source, /certificate\.type !== "self-reported"/u);
+  const deletion = source.slice(
+    source.indexOf(".delete()"),
+    source.indexOf('.select("id")'),
+  );
+  assert.match(deletion, /\.eq\("user_id", user\.id\)/u);
+  assert.match(deletion, /\.eq\("type", "self-reported"\)/u);
+  assert.match(deletion, /\.eq\("is_certified", false\)/u);
 });
 
 test("the certificate policy migration stays inside its blast radius", () => {

@@ -37,6 +37,7 @@ import {
   SignupConfirmationActionFeedback,
   SignupConfirmationActionFrame,
 } from "./SignupConfirmationActionFeedback";
+import { calendarSignupReturn } from "./calendar-signup-return";
 import { SignupConfirmationCalendar } from "./SignupConfirmationCalendar";
 
 interface UserProfile {
@@ -46,6 +47,7 @@ interface UserProfile {
 }
 
 interface SignupConfirmationModalProps {
+  userId: string;
   isOpen: boolean;
   onClose: () => void;
   onConfirm: (
@@ -75,6 +77,7 @@ interface SignupConfirmationModalProps {
 }
 
 export function SignupConfirmationModal({
+  userId,
   isOpen,
   onClose,
   onConfirm,
@@ -195,11 +198,7 @@ export function SignupConfirmationModal({
       // Store modal state before OAuth
       sessionStorage.setItem(
         "signupModalState",
-        JSON.stringify({
-          projectId: project.id,
-          scheduleId: scheduleId,
-          returnToModal: true,
-        }),
+        calendarSignupReturn(project.id, userId, scheduleId),
       );
 
       // Build return URL for this project

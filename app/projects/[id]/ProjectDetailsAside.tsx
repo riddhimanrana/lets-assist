@@ -13,7 +13,6 @@ import {
   Users,
   Zap,
 } from "lucide-react";
-import { toast } from "sonner";
 
 import { NoAvatar } from "@/components/shared/NoAvatar";
 import {
@@ -21,10 +20,11 @@ import {
   ProfileHoverCard,
 } from "@/components/shared/ProfileHoverCard";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ProjectCreatorProfileRecord } from "@/lib/profile/public";
 import type { Project } from "@/types";
+import { coordinatorMailto } from "./coordinator-mailto";
 
 function AsideHeading({ children }: { children: React.ReactNode }) {
   return (
@@ -67,6 +67,10 @@ export function ProjectDetailsAside({
   eagerImage: boolean;
   onPreviewImage: (url: string, fileName: string, fileType: string) => void;
 }) {
+  const contact = coordinatorMailto(
+    creator?.email,
+    `Regarding project: ${project.title}`,
+  );
   const verification =
     project.verification_method === "qr-code"
       ? { icon: QrCode, label: "QR code check-in" }
@@ -111,43 +115,45 @@ export function ProjectDetailsAside({
           </section>
         )}
 
-        <section>
-          <AsideHeading>Project coordinator</AsideHeading>
-          <ProfileHoverCard
-            username={creator?.username || ""}
-            fullName={creator?.full_name || "Anonymous"}
-            avatarUrl={creator?.avatar_url || undefined}
-            createdAt={creator?.created_at || undefined}
-          >
-            <Link
-              href={`/profile/${creator?.username || ""}`}
-              className="flex min-h-9 items-center gap-3"
+        {creator?.username && (
+          <section>
+            <AsideHeading>Project coordinator</AsideHeading>
+            <ProfileHoverCard
+              username={creator?.username || ""}
+              fullName={creator?.full_name || "Anonymous"}
+              avatarUrl={creator?.avatar_url || undefined}
+              createdAt={creator?.created_at || undefined}
             >
-              <Avatar className="size-9">
-                {creator?.avatar_url ? (
-                  <AvatarImage
-                    src={creator.avatar_url}
-                    alt={creator?.full_name || "Creator"}
-                  />
-                ) : null}
-                <AvatarFallback className="bg-muted">
-                  <NoAvatar
-                    fullName={creator?.full_name}
-                    className="text-sm font-medium"
-                  />
-                </AvatarFallback>
-              </Avatar>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">
-                  {creator?.full_name || "Anonymous"}
-                </p>
-                <p className="text-muted-foreground truncate text-sm">
-                  @{creator?.username || "user"}
-                </p>
-              </div>
-            </Link>
-          </ProfileHoverCard>
-        </section>
+              <Link
+                href={`/profile/${creator?.username || ""}`}
+                className="flex min-h-9 items-center gap-3"
+              >
+                <Avatar className="size-9">
+                  {creator?.avatar_url ? (
+                    <AvatarImage
+                      src={creator.avatar_url}
+                      alt={creator?.full_name || "Creator"}
+                    />
+                  ) : null}
+                  <AvatarFallback className="bg-muted">
+                    <NoAvatar
+                      fullName={creator?.full_name}
+                      className="text-sm font-medium"
+                    />
+                  </AvatarFallback>
+                </Avatar>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">
+                    {creator?.full_name || "Anonymous"}
+                  </p>
+                  <p className="text-muted-foreground truncate text-sm">
+                    @{creator?.username || "user"}
+                  </p>
+                </div>
+              </Link>
+            </ProfileHoverCard>
+          </section>
+        )}
 
         {project.organization && (
           <section className="grid gap-3">
@@ -193,20 +199,17 @@ export function ProjectDetailsAside({
           </section>
         )}
 
-        {creator?.email && (
+        {contact && (
           <section>
             <AsideHeading>Contact information</AsideHeading>
-            <p className="mb-3 text-sm wrap-break-word">{creator.email}</p>
-            <Button
-              variant="outline"
-              onClick={() => {
-                window.location.href = `mailto:${creator.email}?subject=Regarding project: ${project.title}`;
-                toast.success("Opening email client");
-              }}
+            <p className="mb-3 text-sm wrap-break-word">{creator?.email}</p>
+            <a
+              href={contact}
+              className={buttonVariants({ variant: "outline" })}
             >
               <Mail data-icon="inline-start" aria-hidden="true" />
               Contact project coordinator
-            </Button>
+            </a>
           </section>
         )}
 

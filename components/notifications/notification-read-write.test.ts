@@ -124,7 +124,7 @@ describe("optimistic mark as read", () => {
     );
     expect(source.match(/\.update\(\{ read: true \}\)/gu)).toHaveLength(2);
     expect(source.match(/writeReadStateOptimistically\(\{/gu)).toHaveLength(2);
-    expect(source.match(/reconcile: reconcileUnreadCount/gu)).toHaveLength(2);
+    expect(source.match(/reconcile: requestRefresh/gu)).toHaveLength(2);
     // The inbox is presentational and must not grow its own write path.
     const inbox = readFileSync(
       join(import.meta.dir, "NotificationInbox.tsx"),

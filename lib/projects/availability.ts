@@ -6,8 +6,8 @@ import type { Project, Signup } from "@/types";
  * and then turned away. Rejected and cancelled sign-ups free theirs.
  *
  * Every count of remaining capacity reads this list: the project cards
- * (`getProjectRemainingSpots`) and the project page (`getSlotCapacities` in
- * `utils/project.ts`). Do not write the statuses out anywhere else.
+ * (`getProjectRemainingSpots`) and the project page (`readProjectCapacity` in
+ * `lib/projects/project-capacity.ts`). Do not write the statuses out anywhere else.
  */
 export const ACTIVE_PROJECT_SIGNUP_STATUSES = [
   "pending",

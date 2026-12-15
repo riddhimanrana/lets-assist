@@ -1,7 +1,6 @@
 "use client";
 
 import type { WaiverSignatureInput } from "@/types";
-import { AuthUser } from "@/lib/supabase/types";
 import { RichTextContent } from "@/components/ui/rich-text-content";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LocationMapCard } from "@/app/projects/_components/LocationMapCard";
@@ -11,19 +10,13 @@ import { formatDateDisplay } from "@/utils/project";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSignupConfirmationAction } from "@/app/projects/_components/useSignupConfirmationAction";
-import FilePreview from "@/app/projects/_components/FilePreview";
-import CreatorDashboard from "./CreatorDashboard";
+import dynamic from "next/dynamic";
 import { ProjectDetailsAside } from "./ProjectDetailsAside";
 import { ProjectDetailsHeader } from "./ProjectDetailsHeader";
 import { ProjectDocumentsCard } from "./ProjectDocumentsCard";
 import { ProjectEmailConfirmationDialog } from "./ProjectEmailConfirmationDialog";
-import UserDashboard from "./UserDashboard";
-import { ProjectSignupForm } from "./ProjectForm";
 import ProjectInstructionsModal from "./ProjectInstructionsModalWrapper";
 import { SlotAttendeesDropdown } from "@/components/projects/SlotAttendeesDropdown";
-import { SignupConfirmationModal } from "@/app/projects/_components/SignupConfirmationModal";
-import { CancelSignupModal } from "@/app/projects/_components/CancelSignupModal";
-import CalendarOptionsModal from "@/app/projects/_components/CalendarOptionsModal";
 import { ReportContentButton } from "@/components/feedback/ReportContentButton";
 import {
   EMPTY_DEMO_ATTENDEES,
@@ -53,6 +46,42 @@ import { useProjectStatusSync } from "./useProjectStatusSync";
 import { usePublicAttendees } from "./usePublicAttendees";
 import { useResendConfirmation } from "./useResendConfirmation";
 
+// Keep the public view and the landing demo independent of organizer tools,
+// attendee scanning, calendar exports, signup forms and waiver signing.
+const CreatorDashboard = dynamic(() => import("./CreatorDashboard"));
+const UserDashboard = dynamic(() => import("./UserDashboard"));
+const ProjectSignupForm = dynamic(
+  () => import("./ProjectForm").then((mod) => mod.ProjectSignupForm),
+  {
+    loading: () => (
+      <p role="status" className="p-4 text-sm text-muted-foreground">
+        Loading signup form…
+      </p>
+    ),
+  },
+);
+const SignupConfirmationModal = dynamic(
+  () =>
+    import("@/app/projects/_components/SignupConfirmationModal").then(
+      (mod) => mod.SignupConfirmationModal,
+    ),
+  {
+    loading: () => (
+      <p role="status" className="sr-only">
+        Loading signup details…
+      </p>
+    ),
+  },
+);
+const CancelSignupModal = dynamic(() =>
+  import("@/app/projects/_components/CancelSignupModal").then(
+    (mod) => mod.CancelSignupModal,
+  ),
+);
+const FilePreview = dynamic(
+  () => import("@/app/projects/_components/FilePreview"),
+);
+
 export default function ProjectDetails({
   project,
   creator,
@@ -62,14 +91,14 @@ export default function ProjectDetails({
   initialCanManageProject,
   initialUser,
   userSignupsData,
-  allSignups = [],
+  attendanceBySchedule,
   demoMode = false,
   demoPublicAttendees = EMPTY_DEMO_ATTENDEES,
 }: ProjectDetailsProps) {
   const router = useRouter();
-  const [isCreator] = useState(initialIsCreator);
-  const [canManageProject] = useState(initialCanManageProject);
-  const [user] = useState<AuthUser | null>(initialUser);
+  const isCreator = initialIsCreator;
+  const canManageProject = initialCanManageProject;
+  const user = initialUser;
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
   const [anonymousDialogOpen, setAnonymousDialogOpen] = useState(false);
   const [anonymousSlotSelectionOpen, setAnonymousSlotSelectionOpen] =
@@ -91,7 +120,6 @@ export default function ProjectDetails({
   const [showCancelConfirmation, setShowCancelConfirmation] = useState(false);
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [pendingScheduleId, setPendingScheduleId] = useState<string>("");
-  const [showCalendarModal, setShowCalendarModal] = useState(false);
 
   const calculatedStatus = useProjectStatusSync(project, canManageProject);
   const {
@@ -118,8 +146,7 @@ export default function ProjectDetails({
     waiverDefinition,
     waiverDefinitionStatus,
     retryWaiverDefinition,
-    completedSignup,
-  } = useProjectSignupState({ project, user, initialSlotData });
+  } = useProjectSignupState({ project, initialSlotData });
   const waiverDefinitionLoad = useMemo(
     () => ({ status: waiverDefinitionStatus, retry: retryWaiverDefinition }),
     [waiverDefinitionStatus, retryWaiverDefinition],
@@ -137,7 +164,8 @@ export default function ProjectDetails({
 
   useReopenSignupAfterOAuth({
     projectId: project.id,
-    user,
+    userId: user?.id,
+    remainingSlots,
     setPendingScheduleId,
     setShowSignupConfirmation,
   });
@@ -342,7 +370,7 @@ export default function ProjectDetails({
         {isCreator && (
           <CreatorDashboard
             project={project}
-            allSignups={allSignups || []}
+            attendanceBySchedule={attendanceBySchedule}
             canSyncProjectCalendar={isCreator}
           />
         )}
@@ -351,11 +379,7 @@ export default function ProjectDetails({
           !isCreator &&
           userSignupsData &&
           userSignupsData.length > 0 && (
-            <UserDashboard
-              project={project}
-              user={user}
-              signups={userSignupsData}
-            />
+            <UserDashboard project={project} signups={userSignupsData} />
           )}
         {/* Project Content */}
         <div className="grid gap-6 lg:grid-cols-5">
@@ -478,16 +502,19 @@ export default function ProjectDetails({
 
       <ProjectResendConfirmationDialog resend={resend} />
 
-      <FilePreview
-        url={previewDoc || ""}
-        open={previewOpen}
-        onOpenChange={setPreviewOpen}
-        fileName={previewDocName}
-        fileType={previewDocType}
-      />
+      {previewDoc && (
+        <FilePreview
+          url={previewDoc}
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          fileName={previewDocName}
+          fileType={previewDocType}
+        />
+      )}
 
-      {pendingScheduleId && (
+      {pendingScheduleId && user && (
         <SignupConfirmationModal
+          userId={user.id}
           isOpen={showSignupConfirmation}
           onClose={handleCloseModals}
           onConfirm={handleConfirmSignup}
@@ -525,27 +552,6 @@ export default function ProjectDetails({
           projectId={project.id}
           scheduleId={pendingScheduleId}
           userId={user.id}
-        />
-      )}
-
-      {/* Calendar options modal after successful signup */}
-      {completedSignup && (
-        <CalendarOptionsModal
-          open={showCalendarModal}
-          onOpenChange={setShowCalendarModal}
-          project={project}
-          signup={{
-            id: completedSignup.signupId,
-            schedule_id: completedSignup.scheduleId,
-            project_id: project.id,
-            user_id: user?.id || null,
-            status: "approved",
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            check_in_time: null,
-            check_out_time: null,
-          }}
-          mode="volunteer"
         />
       )}
     </WaiverDefinitionLoadProvider>

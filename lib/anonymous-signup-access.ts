@@ -13,8 +13,8 @@ export type AnonymousSignupAccessRecord = {
   linked_user_id: string | null;
 };
 
-export function normalizeAnonymousSignupToken(token?: string | null) {
-  const normalized = token?.trim();
+export function normalizeAnonymousSignupToken(token?: unknown) {
+  const normalized = typeof token === "string" ? token.trim() : "";
   return normalized && normalized.length > 0 ? normalized : null;
 }
 

@@ -1,11 +1,10 @@
 import { redirect } from "next/navigation";
 
-import { checkSuperAdmin } from "@/app/admin/actions";
 import { AdminLoadError, AdminPage } from "@/app/admin/components/AdminPage";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import PluginControlPlane from "./PluginControlPlane";
-import { getPluginControlPlaneData } from "./actions";
+import { getPluginControlPlaneData } from "./server/query";
 
 export const metadata = {
   title: "Admin plugins",
@@ -13,12 +12,10 @@ export const metadata = {
 };
 
 export default async function AdminPluginsPage() {
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
+  const data = await getPluginControlPlaneData();
+  if (data.unauthorized) {
     redirect("/not-found");
   }
-
-  const data = await getPluginControlPlaneData();
 
   if (data.error) {
     return (
@@ -36,7 +33,7 @@ export default async function AdminPluginsPage() {
     <AdminPage>
       {data.warning ? (
         <Alert variant="warning">
-          <AlertTitle>Migration notice</AlertTitle>
+          <AlertTitle>Plugin checks</AlertTitle>
           <AlertDescription>{data.warning}</AlertDescription>
         </Alert>
       ) : null}

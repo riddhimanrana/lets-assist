@@ -16,7 +16,8 @@ import { anonymousLinkLoginHref } from "./link-routes";
  * linked_user_id). A new account that still needs verification before any
  * link is a separate notice, `accountCreatedEmail`, and keeps "unlinked".
  */
-export type LinkStatus = "unlinked" | "linked" | "verification-pending";
+export type LinkStatus =
+  "unlinked" | "linked" | "verification-pending" | "verification-unavailable";
 
 export const LINK_ACCOUNT_DESCRIPTION =
   "Link this guest profile to a Let's Assist account to keep your signups, attendance, hours and certificates in one place.";
@@ -54,7 +55,7 @@ export function LinkAccountSection({
   onLinkedPendingVerification: (email: string) => void;
   onAccountCreatedPendingVerification?: (email: string) => void;
 }) {
-  const pendingEmail = verificationPendingEmail ?? email;
+  const pendingEmail = verificationPendingEmail;
 
   return (
     <SettingsSection
@@ -74,32 +75,49 @@ export function LinkAccountSection({
             Account linked successfully! Your signups have been transferred.
           </AlertTitle>
         </Alert>
+      ) : linkStatus === "verification-unavailable" ? (
+        <Alert variant="info">
+          <AlertTitle>Account status unavailable</AlertTitle>
+          <AlertDescription>
+            We couldn’t check verification right now. You can still use this
+            signup receipt. Refresh later to check your account.
+          </AlertDescription>
+        </Alert>
       ) : linkStatus === "verification-pending" ? (
         <Alert variant="info">
           <AlertTitle>Verify your new account</AlertTitle>
           <AlertDescription className="grid gap-3 [&_p:not(:last-child)]:mb-0">
             <p>
-              Your volunteer profile is linked. We sent a verification email to{" "}
-              <span className="text-foreground font-medium wrap-break-word">
-                {pendingEmail}
-              </span>
-              .
+              Your volunteer profile is linked.{" "}
+              {pendingEmail ? (
+                <>
+                  Check{" "}
+                  <span className="text-foreground font-medium wrap-break-word">
+                    {pendingEmail}
+                  </span>{" "}
+                  for a verification message.
+                </>
+              ) : (
+                "Check the email address on your linked account for a verification message."
+              )}
             </p>
             <p>
               After verifying, sign in to access your volunteer dashboard,
               approvals, hours, and certificates.
             </p>
-            <Link
-              href={`/signup/success?email=${encodeURIComponent(pendingEmail)}`}
-              className={cn(
-                buttonVariants({
-                  variant: "outline",
-                  className: "justify-self-start no-underline!",
-                }),
-              )}
-            >
-              Manage verification email
-            </Link>
+            {pendingEmail && (
+              <Link
+                href={`/signup/success?email=${encodeURIComponent(pendingEmail)}`}
+                className={cn(
+                  buttonVariants({
+                    variant: "outline",
+                    className: "justify-self-start no-underline!",
+                  }),
+                )}
+              >
+                Manage verification email
+              </Link>
+            )}
           </AlertDescription>
         </Alert>
       ) : (

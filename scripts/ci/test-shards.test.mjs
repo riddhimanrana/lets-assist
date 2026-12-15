@@ -165,6 +165,7 @@ function runnerFixture() {
   for (const file of [
     "scripts/run-tests.mjs",
     "scripts/ci/test-isolation.mjs",
+    "scripts/ci/isolated-tests.mjs",
     "scripts/ci/test-shards.mjs",
     "scripts/local-dev/server-only-test-preload.ts",
   ]) {

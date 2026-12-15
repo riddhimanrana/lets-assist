@@ -32,6 +32,20 @@ the audit; any later use of historical values needs its own provenance review.
 
 The database counts pending, approved, and attended signup rows before returning a compact project summary, so the Data API row limit cannot truncate occupancy. Empty schedule IDs contribute to the total but not the schedule map. Callers validate every result and treat missing projects or errors as unavailable. The aggregate is informational; signup capacity transactions remain authoritative.
 
+Project details use the same aggregate for published public projects. Only
+after the application checks project access, managers and views outside the
+public projection use a server-side keyset read of active signup IDs, schedule
+IDs and statuses. Verify completeness against the initial count. Return only
+slot totals to the viewer and attendance totals to managers. Ambiguous aliases
+stay unmatched. A failed read offers a retry instead of showing open spots.
+
+Only the coordinator can see a private coordinator profile on a project.
+For public profiles, contact email is restricted to the coordinator, managers
+and signed-in volunteers with their own signup for that project, including an
+applicant contacting the coordinator about a rejection. A profile ID alone
+never grants access to contact details. Guest receipts use the receipt token
+for the related signup data and a separate visibility check for project data.
+
 ## Project schedule health
 
 Publishing a project requires a complete schedule accepted by the existing status-window validator. The publication trigger checks new published rows and changes to the schedule, event type, timezone, or publication state. An unrelated edit to a legacy invalid row stays available. Drafts can remain incomplete.
@@ -87,7 +101,48 @@ Imports retain immutable source identity, range/tab provenance, mapping versions
 
 These constraints describe source shape without recording identities. Source rows and account-link evidence remain private, server-only data.
 
+## Project files
+
+The creation and edit actions recheck the signed-in user, completed MFA
+and current organizer authority. Cover and document object keys include
+the project, filename, type and bytes in their identity. The server checks
+the exact bucket URL and Storage metadata for each new link, limits the
+combined document list to five files and 10 MiB and compares the previous
+value on write. It can merge independent additions after a conflict. A
+stale cover change or removal must be refreshed.
+
+Storage RLS limits an organizer's listing to their own canonical uploads.
+Both buckets serve public links. A second organizer who supplies the same
+file can verify metadata at its exact public key and reuse it without
+listing or deleting the first organizer's uploads. Link authorization
+still runs on the server. Links copied to a clone count as references.
+An ordinary edit must confirm the exact saved
+detach before requesting deletion of an object belonging to that project.
+The database also rejects deletion while any reference survives. A pending
+whole-project deletion can remove its own claimed object after rechecking
+the actor and the operation. Other references always protect the file.
+
+A detached object may remain publicly available, including when a different
+organizer uploaded it or a storage response is lost. Report that distinction
+in the editor. Do not infer deletion from an empty Storage result.
+Replacement covers and abandoned uploads may also remain. A whole-project
+deletion claims only proven candidates. An elapsed retention period alone
+cannot prove a file safe to delete. No scheduled removal is enabled here.
+
+For a size review, an operator can run the [project storage inventory](../../scripts/production/project-storage-inventory.sql)
+in an approved read-only database session. It reports counts and known
+bytes for each bucket, with a separate count of missing or invalid sizes.
+An unverified object has no matching current registration. An unlinked
+object has a current registration but no project references at that moment.
+Neither group is a deletion list. The report exposes no file keys or users.
+
 ## Waiver publication
+
+Both staged creation and editing validate the source PDF and compare the
+previous source path, URL and definition when attaching it. A retry can
+reuse a matching current source after checking its bytes. Unconfirmed
+uploads go through the same reference-checked cleanup queue as superseded
+sources. Changing a waiver never authorizes direct deletion of signed evidence.
 
 RLS on `public.projects` is column blind, so an organizer holds a direct
 UPDATE on their own project row. Staging a waiver project in application code

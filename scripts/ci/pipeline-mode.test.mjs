@@ -179,6 +179,9 @@ describe("CI delivery modes", () => {
 
     expect(build).toContain(`    if: ${FULL_PATH}\n`);
     expect(build).toContain("run: bun run build\n");
+    expect(build.indexOf("run: bun run perf:routes")).toBeGreaterThan(
+      build.indexOf("run: bun run build"),
+    );
     expect(build).toContain("run: bun run plugin:submodules:check:strict");
   });
 

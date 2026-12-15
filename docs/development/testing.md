@@ -26,6 +26,21 @@ existing database. A release still needs a clean replay, build, full unit suite
 and hosted acceptance. The shorter `bun run db:test:redesign` continues to run
 the two plugin browser checks with a caller-supplied fixture password.
 
+To rehearse the release controllers, run `bun run check:release-db` with Docker,
+the pinned Supabase CLI and `psql` available. This optional check creates an
+unseeded, isolated 740 database from the committed migration prefix, exercises
+the 741, 742, 748 and 749 transactions in order, then verifies competing
+file edits and trusted member grants with two PostgreSQL sessions. Each case
+requires evidence of real lock contention. The rehearsal checks the same
+organizer's file access on 748 and 749 and compares the aggregate inventory
+before linking, after linking and after removal. The output includes the full 749
+transaction time with client startup and a separate read-only measurement
+of the final catalog check. Neither measures the hosted lock duration.
+The check removes its own stack and
+accepts no database URL, existing work directory or command arguments.
+Port 33613 is the default app port. Use `CSF_ISOLATED_APP_PORT` if occupied.
+The ordinary integration check tests a clean replay of the entire ledger.
+
 ## Delivery stages
 
 1. While coding, run the focused regression for the behavior you changed. Add the relevant static check when the change affects types, lint rules, formatting, dependencies, migrations, or agent configuration.
@@ -69,13 +84,17 @@ The orchestrator keeps safety-sensitive groups explicit, discovers all remaining
 
 The pull-request gate runs these static checks, seed safety, dependency audits for every independent lockfile, plugin contract validation, and CI tooling tests. Application changes run platform application and host-plugin unit tests through `bun run test:affected <base-sha>`. Tooling, configuration and dependency changes also exercise the platform harness contracts. Changes to the private gitlink or club-specific test tooling include private unit tests. Documentation-only changes skip that unit pass. Selection is conservative because filesystem and subprocess contracts are not visible in an import graph. The runner isolates global module mocks. Unit processes receive a limited set of operating system and CI settings and skip dotenv loading. Set application configuration explicitly in synthetic fixtures.
 
+Independent application and plugin tests with global mocks or DOM replacements use up to four separate Bun processes. The limit scales with available CPU. The ordinary batch, named safety groups and tool harnesses keep their existing order. `LETS_ASSIST_TEST_WORKERS=1 bun run test` serializes the full unit run. `bun run check --serial` serializes both the local lanes and these test processes. `bun run test --list` lists files without running them.
+
+The disposable PostgreSQL checks need `initdb`, `postgres`, `pg_ctl` and `psql` on the path. Point the shell at a full PostgreSQL installation. Check that the server and cluster tools are installed together if `initdb` reports a version but fails to initialize a test cluster. These tests use a temporary local Unix socket.
+
 `bun run security:audit` audits all dependencies in the root, standalone SDK, and every private package without installing or running package scripts. It requires the exact initialized private checkout. The daily `Dependency security` workflow scans both protected branches even when no pull requests are open. An advisory or registry failure blocks the audit; there are no ignored advisories. See [dependency security](dependency-security.md) for the patch rationale and open upstream blocker.
 
 The production build and database/browser suites run automatically on Production release PRs and remain available through manual or reusable release gates.
 
 ## Database and plugin gates
 
-- `bun run db:validate` checks migration filenames, duplicate versions, and description comments without accessing a database.
+- `bun run db:validate` checks migration filenames, duplicate versions and description comments without accessing a database. Add `--verbose` to list each file.
 - `CSF_LOCAL_TEST_PASSWORD="$(openssl rand -hex 28)" bun run db:test:redesign` replays migrations and runs pgTAP, fictional workflows, audits, static checks, plugin browser isolation and local cron checks on a disposable stack.
 - `bun run csf:test:workflows`
 - `bun run csf:test:scale`

@@ -92,6 +92,12 @@ export default function PluginOverview({
   const applicationInstalls = activeInstalls.filter(
     (install) => install.application_enabled,
   );
+  const unknownSelections = activeInstalls.filter(
+    (row) => row.application_enabled === null,
+  ).length;
+  const unknownHealth = applicationInstalls.filter(
+    (row) => row.deployment_healthy === null,
+  ).length;
   const attentionCount =
     data.plugins.reduce(
       (count, plugin) => count + plugin.force_pending_count,
@@ -118,12 +124,16 @@ export default function PluginOverview({
           {
             label: "App runtimes",
             value: applicationInstalls.length,
-            helper: "selected now",
+            helper: unknownSelections
+              ? `${unknownSelections} unknown`
+              : "selected now",
           },
           {
             label: "Needs attention",
             value: attentionCount,
-            helper: "blocked or forced",
+            helper: unknownHealth
+              ? `Plus ${unknownHealth} without health data`
+              : "failed checks or forced updates",
           },
         ]}
       />
@@ -145,11 +155,16 @@ export default function PluginOverview({
             const selectedApplications = installs.filter(
               (install) => install.application_enabled,
             );
-            const healthyApplications = selectedApplications.filter(
-              (install) => install.deployment_healthy === true,
+            const unknown = installs.filter(
+              (install) => install.application_enabled === null,
+            ).length;
+            const unhealthy = selectedApplications.some(
+              (install) => install.deployment_healthy === false,
             );
-            const allHealthy =
-              healthyApplications.length === selectedApplications.length;
+            const unconfirmed = selectedApplications.some(
+              (install) => install.deployment_healthy === null,
+            );
+            const allHealthy = !unhealthy && !unconfirmed && !unknown;
 
             return (
               <Card key={plugin.key}>
@@ -191,14 +206,19 @@ export default function PluginOverview({
                           <dt>Using app</dt>
                           <dd className="font-medium tabular-nums">
                             {selectedApplications.length}
+                            {unknown > 0 ? ` · ${unknown} unknown` : null}
                           </dd>
                         </div>
-                        {selectedApplications.length > 0 ? (
+                        {selectedApplications.length > 0 || unknown > 0 ? (
                           <div className="pt-2.5">
                             <Badge variant={allHealthy ? "success" : "warning"}>
-                              {allHealthy
-                                ? "Selected deployments are healthy"
-                                : "Check the selected deployment"}
+                              {unhealthy
+                                ? "Check the selected deployment"
+                                : unknown
+                                  ? "Selection unavailable"
+                                  : unconfirmed
+                                    ? "Health unavailable"
+                                    : "Selected deployments are healthy"}
                             </Badge>
                           </div>
                         ) : null}

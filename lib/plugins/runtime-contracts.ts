@@ -1,5 +1,7 @@
+import "server-only";
+import { isDeepStrictEqual } from "node:util";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { listRegisteredPlugins } from "@/lib/plugins/registry";
+import { platformContractDefinitions } from "@/lib/plugins/platform-registry";
 import type { OrganizationPluginDefinition } from "@/types";
 
 type RuntimeContractRow = {
@@ -75,7 +77,9 @@ function lifecycleKeys(definition: OrganizationPluginDefinition): string[] {
 }
 
 export function buildPluginRuntimeContractRow(
-  definition: OrganizationPluginDefinition,
+  definition: OrganizationPluginDefinition & {
+    lifecycleHookNames?: readonly string[];
+  },
   now = new Date(),
 ): RuntimeContractRow {
   const { manifest } = definition;
@@ -102,65 +106,88 @@ export function buildPluginRuntimeContractRow(
     data_access: dataAccess,
     storage_access: manifest.storageAccess ?? [],
     required_scopes: manifest.requiredScopes ?? [],
-    lifecycle_hooks: lifecycleKeys(definition),
+    lifecycle_hooks: definition.lifecycleHookNames
+      ? [...definition.lifecycleHookNames].sort()
+      : lifecycleKeys(definition),
     synced_at: now.toISOString(),
     updated_at: now.toISOString(),
   };
 }
 
-export async function syncRegisteredPluginRuntimeContracts() {
+export async function syncRegisteredPluginRuntimeContracts(
+  currentCatalog?: readonly PluginCatalogReleaseRow[],
+) {
   const service = getAdminClient();
-
-  const { data: catalogRows, error: catalogError } = await service
-    .from("plugins")
-    .select("key, latest_version, is_active");
-
-  if (catalogError) {
-    throw new Error(
-      `Failed to load plugin catalog for contract sync: ${catalogError.message}`,
-    );
-  }
-
-  const registeredPlugins = listRegisteredPlugins();
-  const registeredKeys = registeredPlugins.map(
-    (definition) => definition.manifest.key,
+  const definitions = platformContractDefinitions();
+  const keys = definitions.map(({ manifest }) => manifest.key);
+  if (!keys.length) return { synced: 0, skipped: [] as string[] };
+  const expectedRows = definitions.map((item) =>
+    buildPluginRuntimeContractRow(item),
   );
-  const { data: publishedRows, error: publishedError } = await service
-    .from("plugin_versions")
-    .select("plugin_key, version")
-    .eq("status", "published")
-    .in("plugin_key", registeredKeys);
-  if (publishedError) {
-    throw new Error(
-      `Failed to load published plugin releases: ${publishedError.message}`,
-    );
+  // Timestamps record the last actual write. Derive the comparison and
+  // projection from the same complete set of contract fields.
+  const contractColumns = (
+    Object.keys(expectedRows[0]) as (keyof RuntimeContractRow)[]
+  ).filter((key) => key !== "updated_at" && key !== "synced_at");
+  type StoredRow = Omit<RuntimeContractRow, "updated_at" | "synced_at">;
+  const versions = [
+    ...new Set(definitions.map(({ manifest }) => manifest.version)),
+  ];
+  const [catalog, published, stored] = await Promise.all([
+    currentCatalog
+      ? { data: currentCatalog, error: null }
+      : service
+          .from("plugins")
+          .select("key, latest_version, is_active")
+          .in("key", keys),
+    service
+      .from("plugin_versions")
+      .select("plugin_key, version")
+      .eq("status", "published")
+      .in("plugin_key", keys)
+      .in("version", versions),
+    service
+      .from("plugin_runtime_contracts")
+      .select(contractColumns.join(","), { count: "exact" })
+      .in("plugin_key", keys)
+      .returns<StoredRow[]>(),
+  ]);
+  if (
+    catalog.error ||
+    published.error ||
+    stored.error ||
+    !stored.data ||
+    stored.count !== stored.data.length
+  ) {
+    throw new Error("Could not confirm the plugin contracts.");
   }
-
   assertPluginReleaseAlignment({
-    definitions: registeredPlugins,
-    catalogRows: (catalogRows ?? []) as PluginCatalogReleaseRow[],
-    publishedRows: (publishedRows ?? []) as PublishedReleaseRow[],
+    definitions,
+    catalogRows: catalog.data ?? [],
+    publishedRows: published.data ?? [],
   });
-  const rows = registeredPlugins.map((definition) =>
-    buildPluginRuntimeContractRow(definition),
-  );
-
-  if (rows.length === 0) {
-    return { synced: 0, skipped: [] as string[] };
+  const existing = new Map(stored.data.map((row) => [row.plugin_key, row]));
+  const skipped: string[] = [];
+  const changed = expectedRows.filter((row) => {
+    const previous = existing.get(row.plugin_key);
+    if (!previous) return true;
+    // Match the database wire representation. Object key order may
+    // differ in JSONB, but changing an array's order is meaningful.
+    const expected = JSON.parse(JSON.stringify(row)) as RuntimeContractRow;
+    if (
+      !contractColumns.every((key) =>
+        isDeepStrictEqual(previous[key], expected[key]),
+      )
+    )
+      return true;
+    skipped.push(row.plugin_key);
+    return false;
+  });
+  if (changed.length) {
+    const { error } = await service
+      .from("plugin_runtime_contracts")
+      .upsert(changed, { onConflict: "plugin_key" });
+    if (error) throw new Error("Could not save the plugin contracts.");
   }
-
-  const { error } = await service
-    .from("plugin_runtime_contracts")
-    .upsert(rows, { onConflict: "plugin_key" });
-
-  if (error) {
-    throw new Error(
-      `Failed to sync plugin runtime contracts: ${error.message}`,
-    );
-  }
-
-  return {
-    synced: rows.length,
-    skipped: [] as string[],
-  };
+  return { synced: changed.length, skipped };
 }

@@ -18,7 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   releasePdfLoadingTask,
   waitForPdfWorkerRelease,
-} from "./pdf-viewer/pdf-task-lifecycle";
+} from "@/lib/waiver/pdf-task-lifecycle";
 
 interface WaiverSigningPdfPaneProps {
   pdfUrl: string;

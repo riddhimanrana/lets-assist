@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { verifyCaptureLedger } from "./capture-ledger-policy.mjs";
@@ -61,6 +61,29 @@ test("the CI wrapper and frozen helper manifest bind the same reviewed private s
       .update(readFileSync(new URL("./code-manifest.sha256", import.meta.url)))
       .digest("hex"),
   );
+});
+
+test("each audited helper still matches the exact manifest used by CI", () => {
+  const manifest = readFileSync(
+    new URL("./code-manifest.sha256", import.meta.url),
+    "utf8",
+  );
+  const entries = new Set();
+  for (const line of manifest.trim().split("\n")) {
+    const [sha, name] = line.split("  ");
+    assert.match(name, /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/u);
+    assert.ok(!name.includes("..") && !entries.has(name), name);
+    entries.add(name);
+    const contents = readFileSync(new URL(name, import.meta.url));
+    assert.equal(
+      createHash("sha256").update(contents).digest("hex"),
+      sha,
+      name,
+    );
+  }
+  for (const name of readdirSync(new URL(".", import.meta.url))) {
+    if (/\.[cm]?js$/u.test(name)) assert.ok(entries.has(name), name);
+  }
 });
 
 test("the old ledger and unknown additions, suffix bytes or ordering cannot acquire capture approval", () => {

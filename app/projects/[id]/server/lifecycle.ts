@@ -12,7 +12,10 @@ import { type Project, ProjectStatus } from "@/types";
 import { toOrganizationPluginAccessRole } from "@/lib/plugins/access-role";
 import { removeCalendarEventForProject } from "@/utils/calendar-helpers";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { getPluginRegistry } from "@/lib/plugins/registry";
+import {
+  getPlatformPlugin,
+  hasProjectHook,
+} from "@/lib/plugins/platform-registry";
 import { runProjectClone } from "@/lib/plugins/lifecycle";
 import { resolveOrganizationPlugins } from "@/lib/plugins/resolve-org-plugins";
 import {
@@ -359,7 +362,7 @@ export async function cloneProject(projectId: string) {
     return { error: `Failed to create clone: ${insertError.message}` };
   }
 
-  if (source.organization_id) {
+  if (source.organization_id && hasProjectHook("onProjectClone")) {
     try {
       const { data: orgMember } = await supabase
         .from("organization_members")
@@ -376,10 +379,8 @@ export async function cloneProject(projectId: string) {
         viewerUserId: user.id,
       });
 
-      const registry = getPluginRegistry();
-
       for (const resolved of installedPlugins) {
-        const definition = registry.get(resolved.key);
+        const definition = getPlatformPlugin(resolved.key);
         if (definition && definition.lifecycle?.onProjectClone) {
           await runProjectClone(definition, {
             organization: {
@@ -453,6 +454,14 @@ export async function updateProject(
     if (!project || !(await canUserManageProject(supabase, project, user.id))) {
       return { error: "Unauthorized" };
     }
+
+    // Asset changes need the checked upload or unlink actions. A stale form
+    // cannot replace the whole document list or inject an arbitrary URL.
+    if (
+      Object.hasOwn(updates, "cover_image_url") ||
+      Object.hasOwn(updates, "documents")
+    )
+      return { error: "Use the project file controls to change attachments." };
 
     const sanitizedUpdates: Partial<Project> = {
       ...updates,
