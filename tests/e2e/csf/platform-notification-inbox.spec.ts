@@ -58,7 +58,8 @@ test("a closed inbox reads only the badge and an open inbox pages equal timestam
     await expect(bell).toContainText("9+");
     expect(countReads).toBeGreaterThan(0);
     expect(requests).toHaveLength(0);
-    await bell.click();
+    await bell.focus();
+    await bell.press("Enter");
     const first = page.getByText(prefix + " 0", { exact: false }).first();
     await expect(first).toBeVisible();
     await expect(page.getByText(prefix + " 9", { exact: false })).toBeVisible();
@@ -121,6 +122,20 @@ test("a closed inbox reads only the badge and an open inbox pages equal timestam
     await expect(
       page.getByRole("heading", { name: "Notifications", exact: true }),
     ).toHaveCount(0);
+    await expect(bell).toBeFocused();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(bell).toHaveCount(1);
+    await bell.click();
+    const drawer = page.getByRole("dialog", {
+      name: "Notifications",
+      exact: true,
+    });
+    await expect(drawer).toBeVisible();
+    await expect(
+      drawer.getByText(prefix + " 0", { exact: true }),
+    ).toBeVisible();
+    await drawer.getByRole("button", { name: "Close notifications" }).click();
+    await expect(drawer).toHaveCount(0);
   } finally {
     const cleanup = await db
       .from("notifications")

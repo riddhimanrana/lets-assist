@@ -4,13 +4,14 @@ import { safeConsole } from "@/lib/safe-console";
 
 import * as React from "react";
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 
 import { logout } from "@/app/logout/actions";
-import dynamic from "next/dynamic";
+import { NotificationPopover } from "@/components/notifications/NotificationPopover";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/useAuth";
@@ -30,13 +31,6 @@ const FeedbackDialog = dynamic(() =>
   import("@/components/feedback/FeedbackDialog").then(
     (mod) => mod.FeedbackDialog,
   ),
-);
-const NotificationPopover = dynamic(
-  () =>
-    import("@/components/notifications/NotificationPopover").then(
-      (mod) => mod.NotificationPopover,
-    ),
-  { loading: () => <Skeleton className="size-9 rounded-full" /> },
 );
 
 export default function Navbar() {
@@ -183,7 +177,11 @@ export default function Navbar() {
               <Skeleton className="size-9 rounded-full" />
             ) : user ? (
               <>
-                <NotificationPopover key={user.id} viewport="desktop" />
+                <NotificationPopover
+                  key={user.id}
+                  viewerId={user.id}
+                  viewport="desktop"
+                />
                 <AccountMenu account={account} />
               </>
             ) : (
@@ -201,7 +199,13 @@ export default function Navbar() {
             {isAuthLoading ? (
               <Skeleton className="size-9 rounded-full" />
             ) : (
-              user && <NotificationPopover key={user.id} viewport="mobile" />
+              user && (
+                <NotificationPopover
+                  key={user.id}
+                  viewerId={user.id}
+                  viewport="mobile"
+                />
+              )
             )}
             <MobileNavigation
               open={isSheetOpen}

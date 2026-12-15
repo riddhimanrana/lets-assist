@@ -2,6 +2,7 @@
 import { safeConsole } from "@/lib/safe-console";
 
 import { useState, useEffect } from "react";
+import dynamic from "next/dynamic";
 import * as VisuallyHidden from "@radix-ui/react-visually-hidden";
 import { useRouter } from "next/navigation";
 import { useInView } from "react-intersection-observer";
@@ -24,14 +25,29 @@ import {
 } from "@/components/ui/popover";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useNotificationInbox } from "./use-notification-inbox";
-import { useAuth } from "@/hooks/useAuth";
 import { createClient } from "@/lib/supabase/client";
 
-import { NotificationDetailDialog } from "./NotificationDetailDialog";
-import { NotificationInbox } from "./NotificationInbox";
 import type { Notification } from "./notification-format";
 import { resolveNotificationAction } from "./notification-action-url";
 import { writeReadStateOptimistically } from "./notification-read-write";
+
+// The bell is part of navigation. Fetch its panel and the first page together
+// on demand, without making the trigger wait on either request.
+const NotificationInbox = dynamic(
+  () => import("./NotificationInbox").then((mod) => mod.NotificationInbox),
+  {
+    loading: () => (
+      <p className="text-muted-foreground p-4 text-sm" role="status">
+        Loading notifications…
+      </p>
+    ),
+  },
+);
+const NotificationDetailDialog = dynamic(() =>
+  import("./NotificationDetailDialog").then(
+    (mod) => mod.NotificationDetailDialog,
+  ),
+);
 
 /** Drawer below this width, Popover above it. */
 export const NOTIFICATION_MOBILE_MEDIA_QUERY = "(max-width: 768px)";
@@ -58,15 +74,21 @@ export type NotificationSurface = "placeholder" | "drawer" | "popover" | "none";
 export function resolveNotificationSurface({
   viewport,
   mounted,
+  ownerId,
+  viewerId,
   isDesktopNav,
   isMobile,
 }: {
   viewport: NotificationViewport;
   mounted: boolean;
+  ownerId: string | undefined;
+  viewerId: string;
   isDesktopNav: boolean;
   isMobile: boolean;
 }): NotificationSurface {
-  if (!mounted) return "placeholder";
+  // The navbar and the notification session already observe auth. Both
+  // must agree before exposing a badge, an open panel or its write actions.
+  if (!mounted || !ownerId || ownerId !== viewerId) return "placeholder";
   if (viewport !== (isDesktopNav ? "desktop" : "mobile")) return "none";
   return isMobile ? "drawer" : "popover";
 }
@@ -78,11 +100,12 @@ export function isActiveNotificationSurface(
 }
 
 export function NotificationPopover({
+  viewerId,
   viewport,
 }: {
+  viewerId: string;
   viewport: NotificationViewport;
 }) {
-  const { user } = useAuth();
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -90,6 +113,7 @@ export function NotificationPopover({
     useState<Notification | null>(null);
 
   const {
+    ownerId,
     unreadCount,
     setUnreadCount,
     refreshTrigger,
@@ -107,6 +131,8 @@ export function NotificationPopover({
   const surface = resolveNotificationSurface({
     viewport,
     mounted,
+    ownerId,
+    viewerId,
     isDesktopNav,
     isMobile,
   });
@@ -122,7 +148,7 @@ export function NotificationPopover({
     captureMarkAll,
   } = useNotificationInbox({
     client: supabase,
-    owner: open && isActiveSurface ? user?.id : undefined,
+    owner: open && isActiveSurface ? viewerId : undefined,
     refreshTrigger,
     readChanges,
   });
@@ -136,8 +162,7 @@ export function NotificationPopover({
 
   // Manual writes and their realtime echoes share a single reconciliation.
   const markAllAsRead = async () => {
-    if (!user?.id) return;
-    const userId = user.id;
+    if (ownerId !== viewerId) return;
     const previousCount = unreadCount;
     const markLoaded = captureMarkAll();
     const saved = await writeReadStateOptimistically({
@@ -146,7 +171,7 @@ export function NotificationPopover({
         supabase
           .from("notifications")
           .update({ read: true })
-          .eq("user_id", userId)
+          .eq("user_id", viewerId)
           .eq("read", false),
       rollback: () => setUnreadCount(previousCount),
 
@@ -161,8 +186,7 @@ export function NotificationPopover({
   };
 
   async function markAsRead(id: string) {
-    if (!user?.id) return;
-    const userId = user.id;
+    if (ownerId !== viewerId) return;
     const saved = await writeReadStateOptimistically({
       // The realtime UPDATE re-reads the true count; this keeps the bell honest
       // in the meantime.
@@ -172,7 +196,7 @@ export function NotificationPopover({
           .from("notifications")
           .update({ read: true })
           .eq("id", id)
-          .eq("user_id", userId)
+          .eq("user_id", viewerId)
           .select("id")
           .single(),
       rollback: () => setUnreadCount((count) => count + 1),
@@ -222,7 +246,7 @@ export function NotificationPopover({
     if (!nextOpen) setActiveNotification(null);
   };
 
-  const detailDialog = (
+  const detailDialog = (open || detailOpen) && (
     <NotificationDetailDialog
       notification={activeNotification}
       open={detailOpen}

@@ -21,6 +21,7 @@ import { safeConsole } from "@/lib/safe-console";
 import { startNotificationSession } from "./notification-session";
 
 interface NotificationContextType {
+  ownerId: string | undefined;
   unreadCount: number;
   setUnreadCount: Dispatch<SetStateAction<number>>;
   refreshTrigger: number;
@@ -167,6 +168,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
+      ownerId: userId,
       unreadCount,
       setUnreadCount,
       refreshTrigger: inbox.version,
