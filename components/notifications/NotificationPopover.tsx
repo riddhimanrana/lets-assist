@@ -119,7 +119,7 @@ export function NotificationPopover({
     fetching,
     hasError,
     fetchNextPage,
-    hasCachedTail,
+    captureMarkAll,
   } = useNotificationInbox({
     client: supabase,
     owner: open && isActiveSurface ? user?.id : undefined,
@@ -139,31 +139,25 @@ export function NotificationPopover({
     if (!user?.id) return;
     const userId = user.id;
     const previousCount = unreadCount;
-    let confirmed: string[] = [];
+    const markLoaded = captureMarkAll();
     const saved = await writeReadStateOptimistically({
       apply: () => setUnreadCount(0),
-      write: async () => {
-        const write = supabase
+      write: () =>
+        supabase
           .from("notifications")
           .update({ read: true })
           .eq("user_id", userId)
-          .eq("read", false);
-        // A normal sized inbox is completely reconciled by its next read.
-        // At larger depths also reconcile only returned IDs in the cached tail.
-        if (!hasCachedTail) return await write;
-        const { data, error } = await write.select("id");
-        if (!error && data) confirmed = data.map((item) => item.id);
-        return { error };
-      },
+          .eq("read", false),
       rollback: () => setUnreadCount(previousCount),
 
       reconcile: requestRefresh,
       onError: (error) =>
         safeConsole.error("Error marking all notifications as read:", error),
     });
-    // Only rows present at the time of the write can be reconciled here.
-    // Later arrivals are read back from the server.
-    if (saved) requestRefresh(confirmed);
+    if (saved) {
+      markLoaded?.();
+      requestRefresh();
+    }
   };
 
   async function markAsRead(id: string) {

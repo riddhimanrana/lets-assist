@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { getCsfIsolatedSupabaseEnv } from "../../../scripts/local-dev/dv-local-env.mjs";
-import { localActors, loginAs } from "./helpers";
+import { localTestPassword, loginWithEmail } from "./helpers";
 
 test("a closed inbox reads only the badge and an open inbox pages equal timestamps without totals", async ({
   page,
@@ -11,14 +11,17 @@ test("a closed inbox reads only the badge and an open inbox pages equal timestam
   const db = createClient(url, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const result = await db
-    .from("profiles")
-    .select("id")
-    .eq("email", localActors.member.email)
-    .single();
-  if (result.error || !result.data)
+  // Mark-all is owner-wide, so this test owns its recipient as well as the messages.
+  const email = `inbox.${randomUUID()}@local.test`;
+  const account = await db.auth.admin.createUser({
+    email,
+    password: localTestPassword(),
+    email_confirm: true,
+    user_metadata: { full_name: "Fictional inbox volunteer" },
+  });
+  if (account.error || !account.data.user)
     throw new Error("Missing fictional notification recipient");
-  const owner = result.data.id;
+  const owner = account.data.user.id;
   const prefix = "Fictional inbox " + randomUUID().slice(0, 8);
   const ids = Array.from({ length: 13 }, () => randomUUID())
     .sort()
@@ -43,10 +46,10 @@ test("a closed inbox reads only the badge and an open inbox pages equal timestam
     if (request.method() === "GET") requests.push(endpoint);
     if (request.method() === "HEAD") countReads++;
   });
-  await page.setViewportSize({ width: 1280, height: 850 });
   try {
+    await page.setViewportSize({ width: 1280, height: 850 });
     expect((await db.from("notifications").insert(notices)).error).toBeNull();
-    await loginAs(page, "member", "/dashboard");
+    await loginWithEmail(page, email, "/dashboard");
     const bell = page.getByRole("button", {
       name: "Notifications",
       exact: true,
@@ -93,6 +96,27 @@ test("a closed inbox reads only the badge and an open inbox pages equal timestam
     await expect(
       page.getByRole("button", { name: /Unread.*Fictional inbox/ }).first(),
     ).toBeVisible();
+    const markAll = page.getByRole("button", { name: "Mark all as read" });
+    const response = page.waitForResponse(
+      (res) =>
+        res.request().method() === "PATCH" &&
+        new URL(res.url()).pathname === "/rest/v1/notifications",
+    );
+    await markAll.click();
+    const receipt = await response;
+    expect(receipt.ok()).toBe(true);
+    expect(new URL(receipt.url()).searchParams.has("select")).toBe(false);
+    await expect(markAll).toBeDisabled();
+    const saved = await db
+      .from("notifications")
+      .select("id", { head: true, count: "exact" })
+      .eq("user_id", owner)
+      .eq("read", false);
+    expect(saved.error).toBeNull();
+    expect(saved.count).toBe(0);
+    await expect(
+      page.getByRole("button", { name: /Unread.*Fictional inbox/ }),
+    ).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(
       page.getByRole("heading", { name: "Notifications", exact: true }),
@@ -103,6 +127,8 @@ test("a closed inbox reads only the badge and an open inbox pages equal timestam
       .delete()
       .eq("user_id", owner)
       .in("id", ids);
+    const removed = await db.auth.admin.deleteUser(owner);
     expect(cleanup.error).toBeNull();
+    expect(removed.error).toBeNull();
   }
 });

@@ -322,7 +322,9 @@ async function readControlPlane(
         desired_version: install.desired_version,
         update_policy: install.update_policy,
         application_enabled:
-          status?.applicationEnabled ?? flag?.enabled ?? false,
+          status?.applicationEnabled ??
+          flag?.enabled ??
+          (runtimeFlags ? false : null),
         application_environment:
           status && applicationEnvironment
             ? applicationEnvironment

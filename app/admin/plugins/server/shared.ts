@@ -81,7 +81,7 @@ export type PluginInstallRuntimeSummary = {
   installed_version: string | null;
   desired_version: string | null;
   update_policy: "manual" | "security_only";
-  application_enabled: boolean;
+  application_enabled: boolean | null;
   application_environment: "development" | "production" | null;
   application_version: string | null;
   deployment_healthy: boolean | null;

@@ -5,7 +5,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   createNotificationInbox,
   notificationPage,
-  refreshLimit,
 } from "./notification-inbox-query";
 import type { Notification } from "./notification-format";
 
@@ -65,7 +64,7 @@ export function useNotificationInbox({
   const current = owner && state?.owner === owner ? state : undefined;
   return {
     rows: current?.rows ?? [],
-    hasCachedTail: (current?.rows.length ?? 0) > refreshLimit,
+    captureMarkAll: () => inbox.current?.captureMarkAll(),
     isLoading: !current || (current.loading && !current.rows.length),
     hasMore: Boolean(current?.more && !current.error),
     fetching: current?.loading ?? false,

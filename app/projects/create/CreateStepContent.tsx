@@ -8,6 +8,7 @@ import type { useEventForm } from "@/hooks/use-event-form";
 import BasicInfo from "./BasicInfo";
 import { ProjectEmailAudiences } from "../_components/ProjectEmailAudiences";
 import EventTypeStep from "./EventType";
+import Finalize from "./Finalize";
 import { FormGroup, StepSection } from "./form-parts";
 import type { useProjectFileUploads } from "./use-project-file-uploads";
 import type { useStepValidation } from "./use-step-validation";
@@ -24,7 +25,6 @@ const Schedule = dynamic(() => import("./Schedule"), { loading: StepLoading });
 const VerificationSettings = dynamic(() => import("./VerificationSettings"), {
   loading: StepLoading,
 });
-const Finalize = dynamic(() => import("./Finalize"), { loading: StepLoading });
 
 export interface CreatePluginStep {
   id: string;

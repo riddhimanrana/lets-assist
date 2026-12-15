@@ -26,7 +26,8 @@ const files748 = [
   "20261214102151_protect_hours_and_trusted_member_transitions.sql",
   "20261214103631_atomic_moderation_enforcement.sql",
 ];
-const files749 = ["20261215100108_protect_linked_project_assets.sql"];
+const storagePolicyChange = "20261215100108_protect_linked_project_assets.sql";
+const files749 = [storagePolicyChange];
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const receiptFor = (files) =>
   files
@@ -82,10 +83,9 @@ export function reviewedForwardRelease(cwd, versions, read) {
   return {
     // 749 changes policies on a shared provider table. Fail safely on a
     // busy lock and bound the final scan after the predecessor was checked.
-    ddlLimits:
-      number === 749
-        ? "SET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';"
-        : "",
+    ddlLimits: files.includes(storagePolicyChange)
+      ? "SET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';"
+      : "",
     tail: files.map((name) => [name.slice(0, -4), postCutoverDigests[name]]),
     guard: (ledger) => releaseGuard(release, ledger),
   };

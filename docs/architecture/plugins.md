@@ -29,8 +29,8 @@ organizations. A registered step goes through the same current membership,
 install, role and targeting checks as other behaviors.
 
 Run the registry parity tests on every gitlink change. They compare the
-complete set of plugin keys, the manifest, lifecycle handlers and platform
-outputs. They also pin the reviewed bindings and behavior dispatcher. If
+complete set of plugin keys, the manifest, lifecycle names, project hooks and
+platform outputs. Install and erasure handlers stay in the full registry. They also pin the reviewed bindings and behavior dispatcher. If
 a private entry point adds a condition, move that logic into an export shared
 by both registries before accepting the new gitlink. Review new creation
 steps for the platform registry. Do not update a digest without checking
@@ -39,8 +39,8 @@ which callers the new behavior affects.
 The plugin console checks current super-admin access before opening a
 service client. Its inventory loads organizations, entitlements, installs,
 data boundaries and runtime selections in ordered pages. Application health
-requests run at most four at a time. A missing health response remains
-unknown. Health observations do not change deployment selection.
+requests run at most four at a time. An unconfirmed selection stays
+unknown. Missing deployment health is reported separately from a failed check. Health observations do not change deployment selection.
 
 Contract synchronization checks the active catalog and exact published
 version before writing. It saves only missing or changed declarations.

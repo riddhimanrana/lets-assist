@@ -77,7 +77,9 @@ function lifecycleKeys(definition: OrganizationPluginDefinition): string[] {
 }
 
 export function buildPluginRuntimeContractRow(
-  definition: OrganizationPluginDefinition,
+  definition: OrganizationPluginDefinition & {
+    lifecycleHookNames?: readonly string[];
+  },
   now = new Date(),
 ): RuntimeContractRow {
   const { manifest } = definition;
@@ -104,7 +106,9 @@ export function buildPluginRuntimeContractRow(
     data_access: dataAccess,
     storage_access: manifest.storageAccess ?? [],
     required_scopes: manifest.requiredScopes ?? [],
-    lifecycle_hooks: lifecycleKeys(definition),
+    lifecycle_hooks: definition.lifecycleHookNames
+      ? [...definition.lifecycleHookNames].sort()
+      : lifecycleKeys(definition),
     synced_at: now.toISOString(),
     updated_at: now.toISOString(),
   };

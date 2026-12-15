@@ -3,10 +3,6 @@ import type { OrganizationPluginDefinition } from "@/types";
 import { createPluginPackages, createPluginRegistry } from "./registry-core";
 import { dvhsCsfPluginManifest } from "./private/plugins/dvhs-csf/plugin-manifest";
 import {
-  onDvhsCsfInstall,
-  onDvhsCsfDataDelete,
-} from "./private/plugins/dvhs-csf/lifecycle";
-import {
   resolveCsfPlatformFeedItems,
   resolveCsfPlatformDashboardCard,
 } from "./private/plugins/dvhs-csf/services/plugin-platform";
@@ -20,18 +16,25 @@ type ProjectHook = "onProjectCreate" | "onProjectClone" | "onSignup";
 type PlatformPlugin = Pick<
   OrganizationPluginDefinition,
   | "manifest"
-  | "lifecycle"
   | "resolveBehaviorHook"
   | "resolvePlatformFeedItems"
   | "resolvePlatformDashboardCard"
->;
-const definitions: PlatformPlugin[] = [
+> & {
+  lifecycle?: Pick<
+    NonNullable<OrganizationPluginDefinition["lifecycle"]>,
+    ProjectHook
+  >;
+};
+type PlatformRegistration = PlatformPlugin & {
+  // Report the contract without exposing install or erasure handlers.
+  lifecycleHookNames: readonly (keyof NonNullable<
+    OrganizationPluginDefinition["lifecycle"]
+  >)[];
+};
+const definitions: PlatformRegistration[] = [
   {
     manifest: dvhsCsfPluginManifest,
-    lifecycle: {
-      onInstall: onDvhsCsfInstall,
-      onDataDelete: onDvhsCsfDataDelete,
-    },
+    lifecycleHookNames: ["onDataDelete", "onInstall"],
     resolvePlatformFeedItems: resolveCsfPlatformFeedItems,
     resolvePlatformDashboardCard: resolveCsfPlatformDashboardCard,
   },
@@ -47,7 +50,7 @@ export function platformPluginKeys() {
 
 // Contract synchronization only inspects lifecycle names. Actual install
 // and deletion operations still use the authorized control plane.
-export function platformContractDefinitions(): readonly PlatformPlugin[] {
+export function platformContractDefinitions(): readonly PlatformRegistration[] {
   return definitions;
 }
 

@@ -3,7 +3,7 @@ import type { Notification } from "./notification-format";
 import { resolveNotificationAction } from "./notification-action-url";
 
 const pageSize = 10;
-export const refreshLimit = 100;
+const refreshLimit = 100;
 type Cursor = Pick<Notification, "created_at" | "id">;
 
 // Keep microseconds intact. Converting to Date would skip notices written
@@ -136,6 +136,22 @@ export function createNotificationInbox(
 
   return {
     next: () => load(retryRefresh),
+    // A successful owner-wide update covers all unread rows at click time.
+    // Preserve later arrivals and never return thousands of IDs over the wire.
+    captureMarkAll() {
+      const snapshot = new Set(
+        rows.filter((row) => !row.read).map((row) => row.id),
+      );
+      return () => {
+        if (signal.aborted || !snapshot.size) return;
+        rows = rows.map((row) =>
+          !row.read && snapshot.has(row.id) ? { ...row, read: true } : row,
+        );
+        snapshot.clear();
+        // The caller schedules the usual head and badge reconciliation.
+        publish({ rows, more, loading, error: false });
+      };
+    },
     refresh: (changes?: ReadonlyMap<string, boolean>) => {
       if (changes?.size && !signal.aborted) {
         rows = rows.map((item) => {

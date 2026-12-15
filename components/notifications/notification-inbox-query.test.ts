@@ -296,3 +296,39 @@ test("a disconnected inbox never joins two windows across a gap", async () => {
   expect(shown).toEqual(all.slice(0, 110));
   inbox.close();
 });
+
+test("a confirmed mark-all reconciles more than 1,000 loaded rows without marking a new arrival", async () => {
+  let all = Array.from({ length: 1210 }, (_, i) => row(i - 300));
+  let shown: Notification[] = [];
+  let requests = 0;
+  const inbox = createNotificationInbox(
+    async (cursor, _signal, limit) => {
+      requests++;
+      const offset = cursor
+        ? all.findIndex((item) => item.id === cursor.id) + 1
+        : 0;
+      return {
+        rows: all.slice(offset, offset + limit),
+        more: offset + limit < all.length,
+      };
+    },
+    (result) => {
+      shown = result.rows;
+    },
+  );
+  for (let i = 0; i < 121; i++) await inbox.next();
+  expect(shown.length).toBe(1210);
+  const commit = inbox.captureMarkAll();
+  expect(shown.some((item) => item.read)).toBe(false);
+  const arrival = row(-301);
+  all = [arrival, ...all.map((item) => ({ ...item, read: true }))];
+  await inbox.refresh();
+  expect(shown.at(-1)?.read).toBe(false);
+  commit();
+  expect(shown.filter((item) => !item.read)).toEqual([arrival]);
+  expect(requests).toBe(122);
+  const stale = inbox.captureMarkAll();
+  inbox.close();
+  stale();
+  expect(shown[0].read).toBe(false);
+});

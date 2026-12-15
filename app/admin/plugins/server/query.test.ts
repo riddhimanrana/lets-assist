@@ -210,3 +210,13 @@ test("unknown deployment health stays unknown and internal errors stay private",
   expect(data.installRuntimes.at(-1)?.application_enabled).toBe(true);
   expect(JSON.stringify(data)).not.toContain("sensitive");
 });
+
+test("a failed flag read never turns an unconfirmed selection into a disabled app", async () => {
+  badTable = "organization_plugin_feature_flags";
+  loseStatus = true;
+  const data = await read();
+  expect(data.warning).toContain("selections");
+  expect(data.installRuntimes.at(-1)?.application_enabled).toBeNull();
+  expect(data.installRuntimes[0]?.application_enabled).toBe(true);
+  expect(JSON.stringify(data)).not.toContain("server-only");
+});

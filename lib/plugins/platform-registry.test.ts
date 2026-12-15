@@ -21,6 +21,7 @@ const {
   platformPluginKeys,
   hasProjectHook,
   hasProjectSteps,
+  platformContractDefinitions,
 } = await import("./platform-registry");
 const { listRegisteredPlugins } = await import("./registry");
 
@@ -33,7 +34,8 @@ test("every platform plugin has the exact registered manifest, methods and no wo
   for (const plugin of plugins) {
     const projected = getPlatformPlugin(plugin.manifest.key);
     expect(projected?.manifest).toBe(plugin.manifest);
-    expect(projected?.lifecycle).toEqual(plugin.lifecycle);
+    expect(projected?.lifecycle ?? {}).not.toHaveProperty("onInstall");
+    expect(projected?.lifecycle ?? {}).not.toHaveProperty("onDataDelete");
     expect(typeof projected?.resolvePlatformDashboardCard).toBe(
       typeof plugin.resolvePlatformDashboardCard,
     );
@@ -54,6 +56,19 @@ test("every platform plugin has the exact registered manifest, methods and no wo
     }
   }
 });
+test("admin contract metadata matches the full registry without exposing privileged handlers", async () => {
+  const { buildPluginRuntimeContractRow } = await import("./runtime-contracts");
+  const now = new Date(0);
+  for (const plugin of listRegisteredPlugins()) {
+    const projected = platformContractDefinitions().find(
+      (item) => item.manifest.key === plugin.manifest.key,
+    )!;
+    expect(buildPluginRuntimeContractRow(projected, now)).toEqual(
+      buildPluginRuntimeContractRow(plugin, now),
+    );
+  }
+});
+// The pinned dispatcher below covers unsampled configurations and roles.
 test("the editor only skips project steps when the registered plugins contribute none", async () => {
   const hook = "project.create.additional_steps";
   expect(hasProjectSteps()).toBe(false);
