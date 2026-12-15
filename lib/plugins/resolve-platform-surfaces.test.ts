@@ -11,7 +11,7 @@ mock.module("server-only", () => ({}));
 // ---------------------------------------------------------------------------
 // Harness: module boundaries are mocked so the resolver is exercised against
 // controlled memberships, install rows, and plugin definitions. The role
-// gate (`hasSurfaceAccess`) stays real.
+// gate (`hasOrganizationPluginRoleAccess`) stays real.
 // ---------------------------------------------------------------------------
 
 type Row = Record<string, unknown>;
@@ -61,8 +61,18 @@ mock.module("@/lib/supabase/server", () => ({
 mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => ({ from: tableQuery }),
 }));
-mock.module("@/lib/plugins/registry", () => ({
-  getRegisteredPlugin: (key: string) => registeredPlugins.get(key),
+mock.module("@/lib/plugins/published-releases", () => ({
+  getPublishedPluginRelease: (key: string, profile: string) =>
+    key === "unpublished" || profile !== "embedded"
+      ? undefined
+      : {
+          version: "1.0.0",
+          supportedInstallContracts: { minimum: "1.0.0", maximum: "1.0.0" },
+        },
+}));
+mock.module("@/lib/plugins/platform-registry", () => ({
+  platformPluginKeys: () => [...registeredPlugins.keys()],
+  getPlatformPlugin: (key: string) => registeredPlugins.get(key),
 }));
 
 const {
@@ -569,4 +579,29 @@ describe("listPlatformPluginSources", () => {
       resolvePlatformDashboardCard: async () => dashboardCard(),
     });
   }
+});
+
+test("unsupported or unpublished installs cannot resolve a feed, card or preference row", async () => {
+  membershipRows = [membership(ORG_A, "admin")];
+  const invoked = mock(() => Promise.resolve([]));
+  for (const [key, version] of [
+    ["unsupported", "0.1.0"],
+    ["future", "1.1.0"],
+    ["unpublished", "1.0.0"],
+  ]) {
+    registerPlugin(key, {
+      feedLevel: "member",
+      cardLevel: "member",
+      resolvePlatformFeedItems: invoked,
+      resolvePlatformDashboardCard: async () => {
+        await invoked();
+        return null;
+      },
+    });
+    installRows = [{ ...install(ORG_A, key), installed_version: version }];
+    expect(await resolvePlatformFeedItems(USER)).toEqual([]);
+    expect(await resolvePlatformDashboardCards(USER)).toEqual([]);
+    expect(await listPlatformPluginSources(USER)).toEqual([]);
+  }
+  expect(invoked).not.toHaveBeenCalled();
 });

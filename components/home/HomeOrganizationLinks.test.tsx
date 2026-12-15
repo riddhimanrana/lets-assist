@@ -1,6 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
+mock.module("server-only", () => ({}));
 let source = "local";
 let queryError = false;
 let isMember = true;
@@ -20,7 +21,7 @@ function client(label: string) {
       return {
         select(columns: string) {
           expect(columns).toBe(
-            "organization_id, organization:organizations(id, name, username, logo_url)",
+            "organization_id, role, organization:organizations(id, name, username, logo_url)",
           );
           const query = {
             eq(field: string, value: string) {
@@ -34,6 +35,7 @@ function client(label: string) {
                   ? [
                       {
                         organization_id: `${label}-org`,
+                        role: "member",
                         organization: {
                           id: `${label}-org`,
                           name: `${label} chapter`,
@@ -47,6 +49,7 @@ function client(label: string) {
                         ? [
                             {
                               organization_id: "other-org",
+                              role: "member",
                               organization: {
                                 id: "other-org",
                                 name: "Other group",
@@ -73,17 +76,17 @@ const loadPluginDisplayPreferences = mock(async () => ({
   showPluginContent,
   hiddenPluginKeys,
 }));
-const resolveOrganizationPluginExperiences = mock(
-  async (organizationIds: string[]) =>
-    organizationIds
-      .filter((organizationId) =>
-        accessibleOrganizationIds.includes(organizationId),
-      )
-      .map((organizationId) => ({
-        organizationId,
-        pluginKey: accessiblePluginKey,
-        experience: {},
-      })),
+const accessibleInstalls = mock(async (organizationIds: string[]) =>
+  organizationIds
+    .filter((organizationId) =>
+      accessibleOrganizationIds.includes(organizationId),
+    )
+    .map((organizationId) => ({
+      organization_id: organizationId,
+      plugin_key: accessiblePluginKey,
+      installed_version: "1.1.0",
+      force_update_version: null,
+    })),
 );
 mock.module("@/lib/supabase/server", () => ({ createClient }));
 mock.module("@/lib/plugins/plugin-display-preferences", () => ({
@@ -93,8 +96,27 @@ mock.module("@/lib/plugins/plugin-display-preferences", () => ({
     pluginKey: string,
   ) => preferences.hiddenPluginKeys.includes(pluginKey),
 }));
-mock.module("@/lib/plugins/resolve-org-plugins", () => ({
-  resolveOrganizationPluginExperiences,
+mock.module("@/lib/supabase/admin", () => ({ getAdminClient: () => ({}) }));
+mock.module("@/lib/plugins/organization-plugin-access", () => ({
+  loadAccessibleOrganizationPluginAccess: ({
+    organizationIds,
+  }: {
+    organizationIds: string[];
+  }) => accessibleInstalls(organizationIds),
+}));
+mock.module("@/lib/plugins/platform-registry", () => ({
+  platformPluginKeys: () => ["dvhs-csf"],
+  getPlatformPlugin: (key: string) =>
+    key === "dvhs-csf"
+      ? {
+          manifest: {
+            key,
+            organizationExperience: {},
+            platformSurfaces: { "platform.home.feed": "member" },
+          },
+          resolvePlatformFeedItems: async () => [],
+        }
+      : undefined,
 }));
 mock.module("@/lib/supabase/preview-source.server", () => ({
   getServerPreviewSource: async () => source,
@@ -124,7 +146,7 @@ beforeEach(() => {
   calls.length = 0;
   createClient.mockClear();
   loadPluginDisplayPreferences.mockClear();
-  resolveOrganizationPluginExperiences.mockClear();
+  accessibleInstalls.mockClear();
 });
 
 async function renderLinks() {
@@ -180,10 +202,7 @@ test("only organizations with accessible DVHS CSF installs receive a shortcut", 
   const html = await renderLinks();
   expect(html).toContain("local chapter");
   expect(html).not.toContain("Other group");
-  expect(resolveOrganizationPluginExperiences).toHaveBeenCalledWith([
-    "local-org",
-    "other-org",
-  ]);
+  expect(accessibleInstalls).toHaveBeenCalledWith(["local-org", "other-org"]);
 });
 
 test("accounts without an accessible DVHS CSF install receive no shortcut", async () => {
@@ -199,14 +218,14 @@ test("access to another plugin does not create an organization shortcut", async 
 test("the global plugin content setting hides the CSF shortcut", async () => {
   showPluginContent = false;
   expect(await renderLinks()).toBe("");
-  expect(resolveOrganizationPluginExperiences).not.toHaveBeenCalled();
+  expect(accessibleInstalls).not.toHaveBeenCalled();
   expect(calls).toEqual([]);
 });
 
 test("the DVHS CSF content setting hides the CSF shortcut", async () => {
   hiddenPluginKeys = ["dvhs-csf"];
   expect(await renderLinks()).toBe("");
-  expect(resolveOrganizationPluginExperiences).not.toHaveBeenCalled();
+  expect(accessibleInstalls).not.toHaveBeenCalled();
   expect(calls).toEqual([]);
 });
 

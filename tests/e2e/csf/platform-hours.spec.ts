@@ -96,7 +96,13 @@ test("self-reported hours reject a missing local time and preserve a DST interva
     let capturedResult:
       | { success: boolean; certificate: { id: string; type: string } }
       | undefined;
-    let forwardedSubmissions = 0;
+    const submissionKeys: string[] = [];
+    let firstId: string | undefined;
+    let navigations = 0;
+    page.on("request", (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+        navigations++;
+    });
     const origin = new URL(page.url()).origin;
     await page.route("**/api/self-reported-hours", async (route) => {
       const request = route.request();
@@ -117,23 +123,46 @@ test("self-reported hours reject a missing local time and preserve a DST interva
       const response = await route.fetch({ maxRedirects: 0 });
       const responseBody = await response.body();
       capturedResult = JSON.parse(responseBody.toString());
-      forwardedSubmissions++;
+      submissionKeys.push(request.headers()["idempotency-key"]);
+      if (submissionKeys.length === 1 && response.ok()) {
+        firstId = capturedResult?.certificate.id;
+        // The write committed but its receipt never reached the form.
+        await route.fulfill({
+          status: 503,
+          json: { error: "Test receipt unavailable." },
+        });
+        return;
+      }
       await route.fulfill({ response, body: responseBody });
     });
-    const validResponse = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/self-reported-hours" &&
-        response.request().method() === "POST",
+    const submit = async () => {
+      const next = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/self-reported-hours" &&
+          response.request().method() === "POST",
+      );
+      await dialog
+        .getByRole("button", { name: "Add hours", exact: true })
+        .click();
+      return next;
+    };
+    expect((await submit()).status()).toBe(503);
+    await expect(dialog.getByLabel("Title *", { exact: true })).toHaveValue(
+      title,
     );
-    await dialog
-      .getByRole("button", { name: "Add hours", exact: true })
-      .click();
-    const valid = await validResponse;
-    expect(valid.status()).toBe(200);
-    expect(forwardedSubmissions).toBe(1);
+    expect(firstId).toBeTruthy();
+    expect((await submit()).status()).toBe(200);
+    expect(submissionKeys[0]).toBeTruthy();
+    expect(submissionKeys).toEqual([submissionKeys[0], submissionKeys[0]]);
+    expect((await matching()).count).toBe(1);
     expect(capturedResult).toBeDefined();
     const result = capturedResult!;
     expect(result.success).toBe(true);
+    expect(result.certificate.id).toBe(firstId);
+    await expect(dialog).toBeHidden();
+    await page.getByRole("tab", { name: "All hours", exact: true }).click();
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
+    expect(navigations).toBe(0);
     expect(result.certificate.type).toBe("self-reported");
     const stored = await admin
       .from("certificates")
@@ -162,6 +191,15 @@ test("self-reported hours reject a missing local time and preserve a DST interva
       page.getByRole("heading", { name: title, exact: true }),
     ).toBeVisible();
     await expect(page.getByText("1 hour", { exact: true })).toBeVisible();
+    await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
+    await page.getByRole("tab", { name: "All hours", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Delete " + title, exact: true })
+      .click();
+    const confirm = page.getByRole("alertdialog");
+    await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+    expect((await matching()).count).toBe(0);
     expect(externalRequests).toEqual([]);
   } finally {
     const cleanup = await admin

@@ -8,7 +8,7 @@ describe("volunteer dashboard module boundaries", () => {
   test("the route delegates data loading and presentation", () => {
     const page = read("app/dashboard/page.tsx");
     // The route delegates loading and passes optional content into the view.
-    expect(page).toContain("loadVolunteerDashboardData()");
+    expect(page).toContain("loadVolunteerDashboardData(user)");
     expect(page).toContain("resolvePlatformDashboardCards");
     expect(page).toMatch(
       /<VolunteerDashboardView\s+\{\.\.\.data\}\s+pluginCards=\{pluginCards\}/u,

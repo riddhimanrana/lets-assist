@@ -12,7 +12,8 @@ import { Metadata } from "next";
 import { ProjectsInfiniteScroll } from "@/components/projects/ProjectsInfiniteScroll";
 import { PluginFeedSection } from "@/components/plugins/PluginFeedSection";
 import { HomeOrganizationLinks } from "@/components/home/HomeOrganizationLinks";
-import { checkSuperAdmin } from "@/app/admin/actions";
+import { checkSuperAdmin } from "@/app/admin/server/auth";
+import { hasSuperAdminMetadata } from "@/lib/auth/super-admin";
 import { withRetryableSupabaseQuery } from "@/lib/supabase/retry-query";
 import { HomeHeaderActions } from "./HomeHeaderActions";
 
@@ -36,19 +37,23 @@ export default async function Home({ searchParams }: HomePageProps) {
     redirect("/login?redirect=/home");
   }
 
-  const profileResult = await withRetryableSupabaseQuery(() =>
-    supabase
-      .from("profiles")
-      .select("full_name, avatar_url, username")
-      .eq("id", user.id)
-      .maybeSingle(),
-  );
+  // Only a positive claim needs a fresh admin and MFA check for the shortcut.
+  // The admin routes and actions always perform their own authorization.
+  const [profileResult, admin] = await Promise.all([
+    withRetryableSupabaseQuery(() =>
+      supabase
+        .from("profiles")
+        .select("full_name, avatar_url")
+        .eq("id", user.id)
+        .maybeSingle(),
+    ),
+    hasSuperAdminMetadata(user) ? checkSuperAdmin() : { isAdmin: false },
+  ]);
 
   const { data: profileData, error: profileError } = profileResult as {
     data: {
       full_name: string | null;
       avatar_url: string | null;
-      username: string | null;
     } | null;
     error: { message?: string } | null;
   };
@@ -69,9 +74,6 @@ export default async function Home({ searchParams }: HomePageProps) {
       : null);
   const userName =
     displayName || user.email?.split("@")[0] || "Let's Assist user";
-
-  // Check if user is super admin
-  const { isAdmin } = await checkSuperAdmin();
 
   return (
     <div className="min-h-screen">
@@ -95,7 +97,7 @@ export default async function Home({ searchParams }: HomePageProps) {
           }
           title={<span data-tour-id="home-greeting">Hi, {userName}</span>}
           description="Check out the latest projects"
-          actions={<HomeHeaderActions isAdmin={isAdmin} />}
+          actions={<HomeHeaderActions isAdmin={admin.isAdmin} />}
         />
 
         <Suspense fallback={null}>

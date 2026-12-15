@@ -1,3 +1,4 @@
+import { zonedFormatter } from "@/lib/format/zoned-formatter";
 import { safeConsole } from "@/lib/safe-console";
 /**
  * Timezone utility functions for handling project times across different timezones
@@ -88,6 +89,8 @@ export function formatDateForDisplay(dateString: string): string {
   }
 }
 
+const abbreviationFormat = zonedFormatter("en", { timeZoneName: "short" });
+
 /**
  * Get timezone abbreviation (e.g., EST, PST).
  *
@@ -101,11 +104,7 @@ export function getTimezoneAbbreviation(
   date?: Date | string | null,
 ): string {
   try {
-    const formatter = new Intl.DateTimeFormat("en", {
-      timeZone: timezone,
-      timeZoneName: "short",
-    });
-
+    const formatter = abbreviationFormat(timezone);
     const parts = formatter.formatToParts(resolveAbbreviationDate(date));
     const timeZoneName = parts.find((part) => part.type === "timeZoneName");
     return timeZoneName?.value || timezone;

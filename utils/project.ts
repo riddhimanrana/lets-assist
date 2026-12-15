@@ -572,7 +572,10 @@ export async function getSlotCapacities(
   return remainingSlots;
 }
 
-export function getSlotDetails(project: Project, scheduleId: string) {
+export function getSlotDetails(
+  project: Pick<Project, "schedule" | "event_type">,
+  scheduleId: string,
+) {
   if (!project || !scheduleId) {
     if (shouldLogProjectDebug) {
       safeConsole.log("Invalid project or scheduleId:", {

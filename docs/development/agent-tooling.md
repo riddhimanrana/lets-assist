@@ -45,13 +45,14 @@ Development pull requests and the merge queue use the short `ci-gate`. Run
 shards and four browser shards. Avoid a duplicate dispatch on that SHA.
 [CI pipeline](ci-pipeline.md) documents the job graph and evidence requirements.
 
-Claude, Codex, Cursor and Copilot use the [same delivery skill](../../.agents/skills/lets-assist-delivery/SKILL.md).
-Keep `main` and `development` long lived. Reuse an open pull request for repairs.
-Run `bun run branches:check` to inventory exceptions, then `bun run branches:prune`
-after merge from the updated checkout. The latter refreshes origin, skips published
-and active work, checks ancestry against `origin/development` and uses Git's
-non-forced local deletion. Use `--private` for the initialized plugin checkout.
-Inspect separate worktrees for uncommitted files before retiring them.
+Claude, Codex, Cursor and Copilot use the [same delivery skill](../../.agents/skills/lets-assist-delivery/SKILL.md). Claude's skill directory links to the canonical copy. The agent audit verifies that they resolve to the same file.
+
+Keep `main` and `development` long lived. Use one temporary branch for the current deliverable. Repair checks on the existing PR. Read-only reviewers do not need another branch.
+
+- Run `bun run branches:check --all --refresh` for both repositories. Without `--refresh`, the command reads cached refs. Use `--private` instead of `--all` to check only the initialized plugin checkout.
+- Run `bun run branches:check --all --strict` to refresh and return a nonzero status for any extra local or remote branch or missing long-lived remote branch. This is useful at handoff, when no task branch should remain.
+- After merge, fast-forward the integrated checkout and run `bun run branches:finish`. Both origins must be reachable and both long-lived branches must exist before local pruning starts. This checks ancestry against `origin/development`, skips published or checked-out branches, and uses Git's non-forced local deletion. GitHub handles deletion of merged temporary branches. The command never deletes remote refs or worktrees. Investigate exceptions and preserve unique or dirty work.
+- Run `bun run branches:prune` for local pruning in one repository, adding `--private` for the plugin. A nonzero final check on an active task can reflect legitimate ongoing work.
 
 Check current GitHub environment and branch rules before release. Keep the
 required checks, protected branches, scoped credentials and explicit Production

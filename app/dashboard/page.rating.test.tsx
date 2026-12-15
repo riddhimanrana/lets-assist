@@ -54,8 +54,8 @@ test("dashboard never mounts an ineligible prompt", async () => {
   show = false;
   expect((await Page()).props.ratingPrompt).toBeNull();
 });
-test("dashboard does not look up or mount a prompt without an account", async () => {
+test("dashboard redirects before any personal reads without an account", async () => {
   user = null;
-  expect((await Page()).props.ratingPrompt).toBeNull();
+  await expect(Page()).rejects.toThrow("NEXT_REDIRECT");
   expect(promptReads).toHaveLength(0);
 });

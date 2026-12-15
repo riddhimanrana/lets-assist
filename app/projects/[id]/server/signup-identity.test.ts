@@ -121,9 +121,9 @@ mock.module("@/services/email", () => ({
     return { outcome: emailOutcome };
   },
 }));
-mock.module("@/lib/plugins/registry", () => ({
-  getPluginRegistry: () => new Map(),
-  getRegisteredPlugin: () => null,
+mock.module("@/lib/plugins/platform-registry", () => ({
+  hasProjectHook: () => false,
+  getPlatformPlugin: () => undefined,
 }));
 mock.module("@/lib/plugins/lifecycle", () => ({
   runPluginOnSignup: async () => {},
@@ -327,6 +327,9 @@ describe("signUpForProject actor derivation", () => {
 
     expect(result.success).toBe(true);
     expect(signupInserts()).toHaveLength(1);
+    expect(
+      tableCalls.filter((call) => call.table === "organization_members"),
+    ).toHaveLength(0);
   });
 });
 

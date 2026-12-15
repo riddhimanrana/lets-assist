@@ -1,9 +1,28 @@
+import { zonedFormatter } from "@/lib/format/zoned-formatter";
+
 const LEGACY_PROJECT_TIMEZONE = "America/Los_Angeles";
+
+const isoDate = zonedFormatter("en-US", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const displayDate = zonedFormatter("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+});
+const displayTime = zonedFormatter("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+  timeZoneName: "short",
+});
 
 export function certificateTimezone(timeZone?: string | null): string {
   if (timeZone) {
     try {
-      new Intl.DateTimeFormat("en-US", { timeZone });
+      isoDate(timeZone);
       return timeZone;
     } catch {
       // Legacy records without a valid project zone use the existing default.
@@ -25,13 +44,9 @@ export function formatCertificateDate(
 ): string {
   const date = instant(value);
   if (!date) return "Unknown Date";
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: certificateTimezone(timeZone),
-    year: "numeric",
-    month: style === "display" ? "short" : "2-digit",
-    day: style === "display" ? "numeric" : "2-digit",
-  });
-  if (style === "display") return formatter.format(date);
+  const zone = certificateTimezone(timeZone);
+  if (style === "display") return displayDate(zone).format(date);
+  const formatter = isoDate(zone);
   const parts = formatter.formatToParts(date);
   const part = (type: string) => parts.find((p) => p.type === type)?.value;
   return `${part("year")}-${part("month")}-${part("day")}`;
@@ -43,13 +58,7 @@ export function formatCertificateTime(
 ): string {
   const date = instant(value);
   if (!date) return "Unknown";
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: certificateTimezone(timeZone),
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-    timeZoneName: "short",
-  })
+  return displayTime(certificateTimezone(timeZone))
     .format(date)
     .replace(/[\u00a0\u202f]/gu, " ");
 }

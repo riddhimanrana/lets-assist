@@ -167,8 +167,9 @@ mock.module("@/lib/supabase/admin", () => ({
     },
   }),
 }));
-mock.module("@/lib/plugins/registry", () => ({
-  getRegisteredPlugin: () => null,
+mock.module("@/lib/plugins/platform-registry", () => ({
+  hasProjectHook: () => false,
+  getPlatformPlugin: () => null,
 }));
 mock.module("@/lib/plugins/lifecycle", () => ({
   runProjectCreate: async () => {},

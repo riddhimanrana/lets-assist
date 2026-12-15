@@ -131,8 +131,9 @@ mock.module("next/cache", () => ({ revalidatePath: () => {} }));
 mock.module("@/lib/security/html.server", () => ({
   sanitizeRichTextHtml: (value: string) => value,
 }));
-mock.module("@/lib/plugins/registry", () => ({
-  getRegisteredPlugin: () => null,
+mock.module("@/lib/plugins/platform-registry", () => ({
+  hasProjectHook: () => false,
+  getPlatformPlugin: () => null,
 }));
 mock.module("@/lib/plugins/lifecycle", () => ({
   runProjectCreate: async () => {},

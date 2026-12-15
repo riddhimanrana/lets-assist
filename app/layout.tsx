@@ -96,6 +96,7 @@ const nohemi = localFont({
 
 const cheeseMilky = localFont({
   src: "./fonts/cheese-milky.otf",
+  preload: false,
   display: "swap",
   variable: "--font-cheese-milky",
   weight: "400",

@@ -64,7 +64,7 @@ mock.module("@/lib/plugins/organization-plugin-access", () => ({
     },
   ],
 }));
-mock.module("@/lib/plugins/registry", () => ({
+const definitions = {
   getRegisteredPlugin: () => ({
     manifest: {
       key: "private-plugin",
@@ -86,6 +86,10 @@ mock.module("@/lib/plugins/registry", () => ({
       return [];
     },
   }),
+};
+mock.module("@/lib/plugins/registry", () => definitions);
+mock.module("@/lib/plugins/platform-registry", () => ({
+  getPlatformPlugin: definitions.getRegisteredPlugin,
 }));
 
 const { resolveOrganizationPlugins } = await import("./resolve-org-plugins");

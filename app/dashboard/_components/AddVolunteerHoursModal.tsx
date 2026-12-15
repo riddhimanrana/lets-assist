@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useHydrated } from "@/hooks/useHydrated";
 import {
   Dialog,
@@ -49,6 +50,9 @@ export function AddVolunteerHoursModal({
   trigger,
 }: AddVolunteerHoursModalProps) {
   const hydrated = useHydrated();
+  const router = useRouter();
+  const submitting = useRef(false);
+  const attempt = useRef<{ body: string; key: string } | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [formData, setFormData] = useState<UnverifiedHoursData>({
@@ -149,12 +153,14 @@ export function AddVolunteerHoursModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting.current) return;
 
     if (!validateForm()) {
       toast.error("Please fix the errors in the form");
       return;
     }
 
+    submitting.current = true;
     setIsLoading(true);
 
     try {
@@ -169,10 +175,18 @@ export function AddVolunteerHoursModal({
         description: formData.description?.trim() || null,
       };
 
+      // Retain the original key across uncertain network outcomes. A changed
+      // form or a confirmed success starts a new submission.
+      const body = JSON.stringify(payload);
+      if (attempt.current?.body !== body)
+        attempt.current = { body, key: crypto.randomUUID() };
       const res = await fetch("/api/self-reported-hours", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": attempt.current.key,
+        },
+        body,
       });
 
       const data = await res.json();
@@ -181,20 +195,11 @@ export function AddVolunteerHoursModal({
         throw new Error(data.error || "Failed to add hours");
       }
 
-      if (onAdd) {
-        onAdd(formData); // optional external hook
-      }
-
-      // Trigger a soft refresh so new hours appear
-      try {
-        // Prefer router.refresh but to avoid importing, fallback to location.reload if needed
-        if (typeof window !== "undefined" && window.location) {
-          // Use partial reload by calling a revalidation endpoint in future; for now simple reload
-          window.location.reload();
-        }
-      } catch {
-        // Ignore refresh errors in non-browser environments
-      }
+      if (data?.success !== true || !data.certificate?.id)
+        throw new Error("Could not confirm the submission. Please retry.");
+      attempt.current = null;
+      router.refresh();
+      onAdd?.(formData);
 
       toast.success("Self-reported hours added", {
         description: `${payload.title} • ${calculateDuration() || "Time recorded"}`,
@@ -221,6 +226,7 @@ export function AddVolunteerHoursModal({
         description: message,
       });
     } finally {
+      submitting.current = false;
       setIsLoading(false);
     }
   };

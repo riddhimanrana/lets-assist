@@ -346,6 +346,9 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ci-nonfunctional-service-role-key
           NEXT_PUBLIC_SITE_URL: http://localhost:3000
 
+      - name: Check initial JavaScript budgets
+        run: bun run perf:routes
+
   quality:
     name: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main') || github.event_name == 'merge_group') && 'pr-quality' || 'full-quality' }}
     needs:

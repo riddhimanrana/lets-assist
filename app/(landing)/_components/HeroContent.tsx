@@ -24,8 +24,6 @@ import { MotionLinkButton } from "./MotionLinkButton";
 import { LandingDemoWindowChrome } from "./LandingDemoWindowChrome";
 import { landingDemoDate } from "./landing-demo-dates";
 
-export { ProjectDemo } from "./ProjectDemo";
-
 const { projectImage: PROJECT_IMAGE, coordinatorImage: COORDINATOR_IMAGE } =
   landingDemoAssets(process.env.NEXT_PUBLIC_SUPABASE_URL);
 // Display only: the example is not a live signup destination.

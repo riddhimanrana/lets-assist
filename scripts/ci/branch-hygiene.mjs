@@ -72,27 +72,31 @@ function inspect(git) {
   return {
     development,
     rows,
+    missing: [...permanent].filter((name) => !remote.has(name)),
     remote: [...remote.keys()].filter((name) => !permanent.has(name)),
   };
 }
 
-// The audit is offline. Apply refreshes origin before deriving any candidates,
-// skips published work and leaves all remote deletion to the merge workflow.
-export function branchHygiene(
-  directory,
-  { apply = false, log = console.log } = {},
-) {
-  const git = repository(directory);
-  if (apply)
-    git(
-      "fetch",
-      "--prune",
-      "--no-tags",
-      "--no-recurse-submodules",
-      "origin",
-      "+refs/heads/*:refs/remotes/origin/*",
-    );
+// An offline report is useful during work. A finish check must fetch every
+// origin before pruning so a stale or incomplete clone cannot authorize it.
+function refreshOrigin(git) {
+  git(
+    "fetch",
+    "--prune",
+    "--no-tags",
+    "--no-recurse-submodules",
+    "origin",
+    "+refs/heads/*:refs/remotes/origin/*",
+  );
+}
+
+function reportBranches(git, apply, log) {
   const audit = inspect(git);
+  for (const name of audit.missing) log("MISSING  origin/" + name);
+  if (apply && audit.missing.length)
+    throw new Error(
+      "A long-lived branch is missing on origin. Cleanup stopped.",
+    );
   for (const name of audit.remote) log("REMOTE   " + name);
   for (const row of audit.rows) {
     const { name, sha, reason } = row;
@@ -120,31 +124,74 @@ export function branchHygiene(
     git("branch", "-d", "--", name);
     log("PRUNED   " + name);
   }
+  const result = apply ? inspect(git) : audit;
   log(
-    "Extra branches at inspection: " +
-      audit.rows.length +
-      " local, " +
-      audit.remote.length +
-      " on origin.",
+    `Extra branches: ${result.rows.length} local, ${result.remote.length} on origin.`,
   );
-  return audit;
+  return result;
+}
+
+export function branchHygiene(
+  directory,
+  { apply = false, refresh = false, log = console.log } = {},
+) {
+  const git = repository(directory);
+  if (refresh || apply) refreshOrigin(git);
+  return reportBranches(git, apply, log);
+}
+
+export function checkBranches(directory, flags, log = console.log) {
+  const options = new Set(flags);
+  const allowed = new Set([
+    "--all",
+    "--private",
+    "--refresh",
+    "--strict",
+    "--apply",
+  ]);
+  if (
+    flags.some((flag) => !allowed.has(flag)) ||
+    options.size !== flags.length ||
+    (options.has("--private") && options.has("--all"))
+  ) {
+    throw new Error(
+      "Usage: branch-hygiene.mjs [--all | --private] [--refresh] [--strict] [--apply]",
+    );
+  }
+  const entries = [];
+  if (!options.has("--private"))
+    entries.push(["Platform", repository(directory)]);
+  if (options.has("--private") || options.has("--all"))
+    entries.push([
+      "Private plugins",
+      repository(resolve(directory, "lib/plugins/private")),
+    ]);
+  const apply = options.has("--apply");
+  const refresh = apply || options.has("--refresh") || options.has("--strict");
+  if (refresh) for (const [, git] of entries) refreshOrigin(git);
+  if (apply)
+    for (const [name, git] of entries) {
+      if (inspect(git).missing.length)
+        throw new Error(
+          name + " is missing a long-lived branch on origin. Cleanup stopped.",
+        );
+    }
+  let clean = true;
+  for (const [name, git] of entries) {
+    log(name + (refresh ? " (refreshed)" : " (cached)"));
+    const audit = reportBranches(git, apply, log);
+    if (audit.missing.length || audit.remote.length || audit.rows.length)
+      clean = false;
+  }
+  return !options.has("--strict") || clean;
 }
 
 if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const flags = process.argv.slice(2);
-  if (flags.some((flag) => !["--apply", "--private"].includes(flag))) {
-    throw new Error("Usage: branch-hygiene.mjs [--private] [--apply]");
-  }
   try {
-    branchHygiene(
-      flags.includes("--private") ? resolve(root, "lib/plugins/private") : root,
-      {
-        apply: flags.includes("--apply"),
-      },
-    );
+    if (!checkBranches(root, process.argv.slice(2))) process.exitCode = 1;
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

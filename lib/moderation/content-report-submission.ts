@@ -1,3 +1,7 @@
+import {
+  readBoundedJson,
+  JsonBodyError as ContentReportBodyError,
+} from "@/lib/security/bounded-json";
 import { createHash } from "node:crypto";
 
 import { z } from "zod";
@@ -81,59 +85,9 @@ export const contentReportSchema = z
 
 export type ContentReportSubmission = z.infer<typeof contentReportSchema>;
 
-export class ContentReportBodyError extends Error {
-  constructor(readonly code: "invalid" | "too_large") {
-    super(code);
-    this.name = "ContentReportBodyError";
-  }
-}
-
-export async function readBoundedContentReportBody(
-  request: Request,
-): Promise<unknown> {
-  const declaredLength = request.headers.get("content-length");
-  if (declaredLength !== null) {
-    if (!/^\d+$/u.test(declaredLength)) {
-      throw new ContentReportBodyError("invalid");
-    }
-    if (Number(declaredLength) > MAX_CONTENT_REPORT_BODY_BYTES) {
-      throw new ContentReportBodyError("too_large");
-    }
-  }
-
-  if (!request.body) throw new ContentReportBodyError("invalid");
-
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalBytes += value.byteLength;
-      if (totalBytes > MAX_CONTENT_REPORT_BODY_BYTES) {
-        await reader.cancel("content report body exceeded the byte limit");
-        throw new ContentReportBodyError("too_large");
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const bytes = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch {
-    throw new ContentReportBodyError("invalid");
-  }
+export { ContentReportBodyError };
+export function readBoundedContentReportBody(request: Request) {
+  return readBoundedJson(request, MAX_CONTENT_REPORT_BODY_BYTES);
 }
 
 /**

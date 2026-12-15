@@ -1,6 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { collectAgentToolingIssues } from "./audit-agent-tooling.mjs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  sharesDeliverySkill,
+  collectAgentToolingIssues,
+} from "./audit-agent-tooling.mjs";
 
 const pointer =
   "Read AGENTS.md and .agents/skills/lets-assist-delivery/SKILL.md.";
@@ -12,8 +24,9 @@ function validInput() {
     claudeGuide: pointer,
     copilotGuide: pointer,
     cursorGuide: pointer,
+    sharedClaudeSkill: true,
     deliverySkill:
-      "Keep `development` and `main`. Use bun run check and bun run branches:prune. Keep one branch and pull request. Run the full `Code quality` workflow once.",
+      "Keep `development` and `main`. Use origin/development and [deploy-development]. Run `bun run check:integration` and `bun run branches:finish`.",
     mcpConfig: {
       mcpServers: {
         "supabase-local": {
@@ -26,7 +39,14 @@ function validInput() {
         },
       },
     },
-    packageJson: { packageManager: "bun@1.3.14" },
+    packageJson: {
+      packageManager: "bun@1.4.2",
+      scripts: {
+        "check:integration": "bash fixture",
+        "branches:finish":
+          "node scripts/ci/branch-hygiene.mjs --all --apply --strict",
+      },
+    },
     rootFiles: ["bun.lock", "package.json"],
     workflows: [
       [
@@ -128,4 +148,35 @@ describe("agent tooling audit", () => {
       true,
     );
   });
+});
+
+test("the Claude alias must resolve the same source, including after the canonical file changes", () => {
+  const root = mkdtempSync(join(tmpdir(), "agent-guides-"));
+  const source = join(root, ".agents/skills/lets-assist-delivery");
+  const copy = join(root, ".claude/skills/lets-assist-delivery");
+  try {
+    for (const folder of [source, copy]) {
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "SKILL.md"), "same for now");
+    }
+    expect(sharesDeliverySkill(root)).toBe(false);
+    rmSync(copy, { recursive: true });
+    symlinkSync("../../.agents/skills/lets-assist-delivery", copy, "dir");
+    expect(sharesDeliverySkill(root)).toBe(true);
+    rmSync(join(source, "SKILL.md"));
+    expect(sharesDeliverySkill(root)).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+test("a stale test command and a partial branch cleanup are both reported", () => {
+  const input = validInput();
+  input.packageJson.scripts["branches:finish"] =
+    "node scripts/ci/branch-hygiene.mjs";
+  input.deliverySkill += " Run `bun run old:check`.";
+  const issues = collectAgentToolingIssues(input);
+  expect(issues).toContain("Unknown delivery skill command: old:check");
+  expect(issues).toContain(
+    "The branch finish command must verify both repositories.",
+  );
 });

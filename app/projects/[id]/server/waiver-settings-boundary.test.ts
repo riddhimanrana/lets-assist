@@ -101,9 +101,9 @@ mock.module("next/cache", () => ({ revalidatePath: () => {} }));
 mock.module("@/utils/calendar-helpers", () => ({
   removeCalendarEventForProject: async () => {},
 }));
-mock.module("@/lib/plugins/registry", () => ({
-  getPluginRegistry: () => new Map(),
-  getRegisteredPlugin: () => null,
+mock.module("@/lib/plugins/platform-registry", () => ({
+  hasProjectHook: () => false,
+  getPlatformPlugin: () => undefined,
 }));
 mock.module("@/lib/plugins/lifecycle", () => ({
   runProjectClone: async () => {},

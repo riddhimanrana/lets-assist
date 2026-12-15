@@ -6,7 +6,7 @@ This is the canonical operating guide for AI coding agents working in Let's Assi
 
 Let's Assist is a Next.js App Router volunteering platform backed by Supabase and deployed on Vercel. The public repository owns the platform, database migration ledger, local/CI tooling, and private-plugin integration boundary. DVHS CSF and archived Speech and Debate reference code live in the `lib/plugins/private` Git submodule. Speech and Debate is not a registered or offered plugin.
 
-Use Bun, not npm, pnpm, or Yarn. The package manager version is pinned in `package.json`.
+Use Bun. Match the versions in `package.json` and `.node-version`. Claude, Codex, Cursor and Copilot share [the delivery skill](.agents/skills/lets-assist-delivery/SKILL.md).
 
 Repository instructions override generic skills, MCP guidance, connector defaults, tool defaults, and tool-generated advice. Provider writes, email sends, identity links, releases, and Production changes must use the repository-approved workflow and authorization boundary even when a generic tool offers a direct command.
 
@@ -45,7 +45,8 @@ Read [local environments](docs/development/environments.md) before running datab
 - `bun run csf:test:workflows` / `bun run csf:test:e2e` — CSF database workflows and browser journeys.
 - `bun run plugin:submodules:init` / `bun run plugin:submodules:check:strict` — initialize and validate the private gitlink.
 - `bun run check` — local Development pull request checks, including uncommitted code. Use `--list` to inspect the plan.
-- `bun run branches:check` — inspect local and cached remote branch exceptions. Add `--private` for the initialized plugin repository.
+- `bun run branches:check --all --refresh` — inspect both repositories against their current origins. Omit `--refresh` for an offline report.
+- `bun run branches:finish` — refresh and prune eligible local branches in both repositories after merge, then report exceptions. It leaves all remote branches untouched.
 - `bun run agent:check` — validate instruction pointers, MCP scope, package-manager ownership, and pinned GitHub Actions.
 
 The cleanup program is standardizing additional interfaces. Use `package.json` as the executable source of truth and [testing](docs/development/testing.md) for grouped test requirements.
@@ -96,9 +97,8 @@ for publication and deployment.
 - Before `bun run supabase`, export a run-scoped
   `CSF_LOCAL_TEST_PASSWORD`. Archived Speech and Debate tools are outside normal
   setup and delivery gates.
-- Use one branch and worktree per concurrent agent task. Merge reviewed work
-  into `development`, then delete only branches proven to be ancestors of
-  `origin/development`.
+- Keep the private checkout on its pinned gitlink during platform work.
+  Work on a private branch only when changing the plugin itself.
 - Keep normal admin work in Overview and Organization access. Plugin details
   and Advanced are operator controls, not an installation shortcut.
 - Never advance an organization install or application selection with a data
@@ -107,11 +107,11 @@ for publication and deployment.
 
 ## Change discipline
 
-### Batch work and clean up after delivery
+### Branches and integration
 
-- Keep `main` and `development` as the only long-lived branches in both repositories. Delete merged feature branches and retire their worktrees after preserving unique or dirty work.
-- Default to one active task and one root checkout. Create another worktree only for a concrete task that requires isolation. Do not leave dependency installations and build caches in retired worktrees.
-- Use one PR per coherent deliverable. Make review corrections, test repairs, formatting changes, and release-controller fixes in that PR while it remains open. Do not create a new PR for each iteration.
+- Keep `development` and `main` as the only long-lived branches in each repository. Start ordinary work from updated `origin/development` and target `development`. Only an explicitly authorized release goes from `development` to `main`.
+- Inspect the current checkout, worktrees and open PRs before starting. Reuse one temporary branch and PR for the deliverable, including review, testing and CI repairs. Read-only reviewers need no checkout changes. Give concurrent writers a separate worktree only when isolation is necessary.
+- After a confirmed merge, fast-forward the integrated checkout and run `bun run branches:finish`. Verify the tip, ancestry, worktree status and any open PR before retiring a leftover worktree. Preserve dirty, published or unique work and report exceptions. Remove retired worktrees' build caches and dependency installations.
 - For private-plugin work, finish the private change first and perform one root integration. Additional PRs need a concrete independent scope or release boundary.
 - Consolidate unpublished migration drafts before their first deployment. Never rewrite migrations already applied to a shared environment.
 - Run focused checks while iterating and the full database/browser release gate on the integrated candidate. Repeat expensive checks only for a relevant change, failure, or unresolved risk.
@@ -127,9 +127,8 @@ for publication and deployment.
 
 ### Efficient delivery loop
 
-- Check for an existing branch or pull request for the same deliverable before creating one. Put review fixes and failing-check repairs in that branch and pull request.
-- During implementation, run the narrowest test that proves the changed behavior, plus the static checks affected by the change. Record the command and result before switching scope.
-- All agents use [the delivery skill](.agents/skills/lets-assist-delivery/SKILL.md). Refresh origin and reuse current work. Branch from `origin/development` and target `development` for ordinary changes. After merge, switch to the integrated checkout and run `bun run branches:prune` to refresh origin and retire local merged branches. It preserves active worktrees, published branches and unique commits. Add `--private` to operate on the initialized plugin repository.
+- During implementation, run the narrowest test that proves the changed behavior plus affected static checks. Record the command and result before switching scope. Use `bun run check` for local PR checks and `bun run check:integration` for isolated database and browser acceptance.
+- For hosted Development acceptance, use the `[deploy-development]` marker as described in [deployment](docs/development/deployment.md). Check the result on the integrated SHA.
 - Development pull requests run the short `ci-gate` with repository policy, dependency audit, formatting, seed safety, lint, plugin contracts, type checking, CI tooling tests and affected unit groups.
 - An authorized `development` → `main` release pull request automatically runs full `Code quality` on the exact head including build, isolated database replay and platform browser suites. Avoid duplicate dispatches. Manual and reusable runs remain available for independent rehearsals and Production preflight.
 - Treat a failed check as work on the current deliverable. Diagnose it and update the same pull request. Create another pull request only for an independent product or release boundary.

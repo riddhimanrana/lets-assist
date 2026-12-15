@@ -56,8 +56,9 @@ mock.module("@/lib/turnstile", () => ({
   isTurnstileTokenRequired: () => false,
   verifyTurnstileToken: async () => false,
 }));
-mock.module("@/lib/plugins/registry", () => ({
-  getPluginRegistry: () => ({ get: () => null }),
+mock.module("@/lib/plugins/platform-registry", () => ({
+  hasProjectHook: () => false,
+  getPlatformPlugin: () => undefined,
 }));
 mock.module("@/lib/plugins/lifecycle", () => ({
   runProjectCreate: async () => {},

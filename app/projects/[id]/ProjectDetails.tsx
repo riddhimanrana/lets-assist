@@ -11,19 +11,13 @@ import { formatDateDisplay } from "@/utils/project";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSignupConfirmationAction } from "@/app/projects/_components/useSignupConfirmationAction";
-import FilePreview from "@/app/projects/_components/FilePreview";
-import CreatorDashboard from "./CreatorDashboard";
+import dynamic from "next/dynamic";
 import { ProjectDetailsAside } from "./ProjectDetailsAside";
 import { ProjectDetailsHeader } from "./ProjectDetailsHeader";
 import { ProjectDocumentsCard } from "./ProjectDocumentsCard";
 import { ProjectEmailConfirmationDialog } from "./ProjectEmailConfirmationDialog";
-import UserDashboard from "./UserDashboard";
-import { ProjectSignupForm } from "./ProjectForm";
 import ProjectInstructionsModal from "./ProjectInstructionsModalWrapper";
 import { SlotAttendeesDropdown } from "@/components/projects/SlotAttendeesDropdown";
-import { SignupConfirmationModal } from "@/app/projects/_components/SignupConfirmationModal";
-import { CancelSignupModal } from "@/app/projects/_components/CancelSignupModal";
-import CalendarOptionsModal from "@/app/projects/_components/CalendarOptionsModal";
 import { ReportContentButton } from "@/components/feedback/ReportContentButton";
 import {
   EMPTY_DEMO_ATTENDEES,
@@ -52,6 +46,45 @@ import {
 import { useProjectStatusSync } from "./useProjectStatusSync";
 import { usePublicAttendees } from "./usePublicAttendees";
 import { useResendConfirmation } from "./useResendConfirmation";
+
+// Keep the public view and the landing demo independent of organizer tools,
+// attendee scanning, calendar exports, signup forms and waiver signing.
+const CreatorDashboard = dynamic(() => import("./CreatorDashboard"));
+const UserDashboard = dynamic(() => import("./UserDashboard"));
+const ProjectSignupForm = dynamic(
+  () => import("./ProjectForm").then((mod) => mod.ProjectSignupForm),
+  {
+    loading: () => (
+      <p role="status" className="p-4 text-sm text-muted-foreground">
+        Loading signup form…
+      </p>
+    ),
+  },
+);
+const SignupConfirmationModal = dynamic(
+  () =>
+    import("@/app/projects/_components/SignupConfirmationModal").then(
+      (mod) => mod.SignupConfirmationModal,
+    ),
+  {
+    loading: () => (
+      <p role="status" className="sr-only">
+        Loading signup details…
+      </p>
+    ),
+  },
+);
+const CancelSignupModal = dynamic(() =>
+  import("@/app/projects/_components/CancelSignupModal").then(
+    (mod) => mod.CancelSignupModal,
+  ),
+);
+const CalendarOptionsModal = dynamic(
+  () => import("@/app/projects/_components/CalendarOptionsModal"),
+);
+const FilePreview = dynamic(
+  () => import("@/app/projects/_components/FilePreview"),
+);
 
 export default function ProjectDetails({
   project,
@@ -478,13 +511,15 @@ export default function ProjectDetails({
 
       <ProjectResendConfirmationDialog resend={resend} />
 
-      <FilePreview
-        url={previewDoc || ""}
-        open={previewOpen}
-        onOpenChange={setPreviewOpen}
-        fileName={previewDocName}
-        fileType={previewDocType}
-      />
+      {previewDoc && (
+        <FilePreview
+          url={previewDoc}
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          fileName={previewDocName}
+          fileType={previewDocType}
+        />
+      )}
 
       {pendingScheduleId && (
         <SignupConfirmationModal
