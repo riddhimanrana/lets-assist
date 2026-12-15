@@ -94,7 +94,7 @@ The production build and database/browser suites run automatically on Production
 
 ## Database and plugin gates
 
-- `bun run db:validate` checks migration filenames, duplicate versions, and description comments without accessing a database.
+- `bun run db:validate` checks migration filenames, duplicate versions and description comments without accessing a database. Add `--verbose` to list each file.
 - `CSF_LOCAL_TEST_PASSWORD="$(openssl rand -hex 28)" bun run db:test:redesign` replays migrations and runs pgTAP, fictional workflows, audits, static checks, plugin browser isolation and local cron checks on a disposable stack.
 - `bun run csf:test:workflows`
 - `bun run csf:test:scale`
