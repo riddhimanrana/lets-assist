@@ -36,6 +36,7 @@ const fixture = () => ({
 });
 let guest = fixture();
 let visible = true;
+let unavailable: "error" | "throw" | null = null;
 const calls: string[] = [];
 const columns: string[] = [];
 const account = {
@@ -80,6 +81,9 @@ mock.module("@/lib/supabase/admin", () => ({
       admin: {
         getUserById: async (id: string) => {
           calls.push("account:" + id);
+          if (unavailable === "throw") throw new Error("synthetic outage");
+          if (unavailable === "error")
+            return { data: { user: account }, error: { status: 503 } };
           return { data: { user: account }, error: null };
         },
       },
@@ -119,6 +123,7 @@ beforeEach(() => {
   calls.length = columns.length = 0;
   guest = fixture();
   visible = true;
+  unavailable = null;
   account.email = "other@example.test";
   account.email_confirmed_at = null;
 });
@@ -175,4 +180,19 @@ test("guest access cannot expose linked account IDs or a different account addre
   expect((await load()).verificationEmail).toBe(guest.email);
   account.email_confirmed_at = "2026-01-01";
   expect((await load()).verificationEmail).toBeNull();
+});
+
+test("unavailable account verification keeps the token receipt usable without exposing a linked account", async () => {
+  guest.linked_user_id = "private-id";
+  for (const failure of ["throw", "error"] as const) {
+    unavailable = failure;
+    const props = await load();
+    expect(props.slots.length).toBeGreaterThan(0);
+    expect(props.hasLinkedAccount).toBe(true);
+    expect(props.verificationEmail).toBeNull();
+    expect(props.linkedAccountVerified).toBeNull();
+    expect(JSON.stringify(props)).not.toMatch(
+      /private-id|other@example|synthetic outage/u,
+    );
+  }
 });

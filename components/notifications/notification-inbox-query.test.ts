@@ -154,3 +154,72 @@ test("a failed continuation retains existing rows and retries the same cursor wi
   expect(states.at(-1)?.rows).toEqual([row(1), row(2)]);
   expect(states.at(-1)?.error).toBe(false);
 });
+
+test("realtime refresh keeps both pages mounted, updates read state, and can recover a failed refresh", async () => {
+  let calls = 0;
+  const states: Array<{
+    rows: Notification[];
+    loading: boolean;
+    error: boolean;
+  }> = [];
+  const inbox = createNotificationInbox(
+    async (cursor, _signal, limit) => {
+      calls++;
+      if (calls === 3) throw new Error("temporary");
+      const start = cursor ? 10 : 0;
+      if (calls > 2) {
+        expect(cursor).toBeUndefined();
+        expect(limit).toBe(13);
+      }
+      const all = Array.from({ length: 13 }, (_, i) => ({
+        ...row(i),
+        read: calls > 3,
+      }));
+      return {
+        rows: all.slice(start, start + limit),
+        more: start + limit < all.length,
+      };
+    },
+    (s) => states.push(s),
+  );
+  await inbox.next();
+  await inbox.next();
+  expect(states.at(-1)?.rows).toHaveLength(13);
+  await inbox.refresh();
+  expect(states.at(-1)?.error).toBe(true);
+  await inbox.next();
+  expect(states.slice(3).every((s) => s.rows.length === 13)).toBe(true);
+  expect(states.at(-1)?.rows.every((item) => item.read)).toBe(true);
+  expect(states.at(-1)?.error).toBe(false);
+  expect(calls).toBe(4);
+  inbox.close();
+});
+
+test("a burst during pagination reconciles the new depth once, without overlapping reads", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const calls: number[] = [];
+  const inbox = createNotificationInbox(
+    async (cursor, _signal, limit) => {
+      calls.push(limit);
+      if (cursor) await gate;
+      return {
+        rows: Array.from({ length: limit }, (_, i) =>
+          row(i + (cursor ? 10 : 0)),
+        ),
+        more: true,
+      };
+    },
+    () => {},
+  );
+  await inbox.next();
+  const next = inbox.next();
+  await Promise.all([inbox.refresh(), inbox.refresh(), inbox.refresh()]);
+  expect(calls).toEqual([10, 10]);
+  release();
+  await next;
+  expect(calls).toEqual([10, 10, 20]);
+  inbox.close();
+});

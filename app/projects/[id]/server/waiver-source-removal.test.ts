@@ -67,8 +67,8 @@ mock.module("@/lib/supabase/server", () => ({
 }));
 mock.module("@/lib/supabase/admin", () => ({ getAdminClient: () => client }));
 mock.module("next/cache", () => ({ revalidatePath: () => {} }));
-mock.module("@/app/projects/[id]/server/access", () => ({
-  canCurrentUserManageProject: async () => allowed,
+mock.module("@/lib/supabase/auth-helpers", () => ({
+  getAuthUser: async () => ({ user: allowed ? { id: "owner" } : null }),
 }));
 const { removeProjectWaiverPdf } = await import("./waiver-assets");
 
@@ -79,6 +79,7 @@ beforeEach(() => {
   effects.length = 0;
   project = {
     id: projectId,
+    creator_id: "owner",
     workflow_status: "draft",
     waiver_required: true,
     waiver_pdf_storage_path: sourcePath,

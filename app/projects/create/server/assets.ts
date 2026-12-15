@@ -1,426 +1,387 @@
 "use server";
-import { safeConsole } from "@/lib/safe-console";
-
 import "server-only";
-
 import { createClient } from "@/lib/supabase/server";
-import { v4 as uuidv4 } from "uuid";
-import {
-  parseWaiverDataUrl,
-  waiverFileProblem,
-} from "@/lib/waiver/file-validation";
-import { ENCRYPTED_WAIVER_PDF_MESSAGE } from "@/lib/waiver/source-replacement-policy";
+import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { canUserManageProject } from "../../[id]/server/access-helpers";
 import {
   ALLOWED_DOCUMENT_TYPES,
   ALLOWED_IMAGE_TYPES,
   MAX_COVER_IMAGE_SIZE,
+  MAX_DOCUMENT_SIZE,
+  MAX_DOCUMENTS_COUNT,
+  projectDocumentLimit,
   type UploadedProjectDocument,
-} from "./shared";
+} from "@/lib/projects/asset-limits";
+import {
+  projectDocument,
+  storeProjectFile,
+  type ProjectAssetBucket,
+} from "@/lib/projects/asset-upload";
 
-export async function uploadCoverImage(projectId: string, imageBase64: string) {
-  "use server";
-  const supabase = await createClient();
+type Assets = {
+  coverImageUrl?: string;
+  expectedCoverImageUrl?: string | null;
+  documents?: UploadedProjectDocument[];
+};
+type DB = Awaited<ReturnType<typeof createClient>>;
+type AssetRow = {
+  id: string;
+  creator_id: string;
+  organization_id: string | null;
+  can_be_managed_by_staff?: boolean | null;
+  cover_image_url: string | null;
+  documents: UploadedProjectDocument[] | null;
+};
 
-  try {
-    // Skip if no image data - cover images are optional
-    if (!imageBase64 || !imageBase64.includes("base64")) {
-      return { success: true };
-    }
+const linkFailure = {
+  error: "Uploaded files could not be attached to the project.",
+};
+const conflict = {
+  error: "Project files changed. Refresh the project and try again.",
+};
 
-    // Process base64 image
-    const base64Str = imageBase64.split(",")[1];
-    const buffer = Buffer.from(base64Str, "base64");
-    const contentType = imageBase64.split(";")[0].split(":")[1];
-
-    // Validate content type
-    if (!ALLOWED_IMAGE_TYPES.includes(contentType)) {
-      return {
-        error: "Invalid cover image type. Please use JPEG, JPG, PNG or WebP.",
-      };
-    }
-
-    // Validate size (approximate from base64)
-    const sizeInBytes = Math.ceil(base64Str.length * 0.75);
-    if (sizeInBytes > MAX_COVER_IMAGE_SIZE) {
-      return { error: "Cover image is too large. Maximum size is 5MB." };
-    }
-
-    // Create unique filename - now directly in the bucket root
-    const timestamp = Date.now();
-    const fileName = `project_${projectId}_cover_${timestamp}.${contentType.split("/")[1]}`;
-
-    // Upload to Supabase Storage - no subfolder
-    const { error: uploadError } = await supabase.storage
-      .from("project-images")
-      .upload(fileName, buffer, {
-        contentType: contentType,
-        cacheControl: "3600",
-        upsert: false,
-      });
-
-    if (uploadError) {
-      safeConsole.error("Error uploading cover image:", uploadError);
-      return { error: "Failed to upload cover image." };
-    }
-
-    // Get public URL
-    const { data: publicUrlData } = supabase.storage
-      .from("project-images")
-      .getPublicUrl(fileName);
-
-    // Update project with cover image URL
-    const { error: updateError } = await supabase
+async function authorizeAssets(projectId: string) {
+  const { user, error, requiresMfa } = await getAuthUser({
+    sensitive: true,
+    checkMfa: true,
+  });
+  if (error || !user || requiresMfa)
+    return { error: "You must be logged in to upload files." } as const;
+  const db = await createClient();
+  const load = async () => {
+    const { data, error } = await db
       .from("projects")
-      .update({
-        cover_image_url: publicUrlData.publicUrl,
-      })
-      .eq("id", projectId);
+      .select(
+        "id,creator_id,organization_id,can_be_managed_by_staff,cover_image_url,documents",
+      )
+      .eq("id", projectId)
+      .single();
+    if (error || !data || data.id !== projectId) return null;
+    return data as AssetRow;
+  };
+  const row = await load();
+  if (!row) return { error: "Project not found." } as const;
+  if (!(await canUserManageProject(db, row, user.id)))
+    return {
+      error: "You don't have permission to update this project.",
+    } as const;
+  return { db, row, load } as const;
+}
+type Session = Extract<Awaited<ReturnType<typeof authorizeAssets>>, { db: DB }>;
 
-    if (updateError) {
-      safeConsole.error("Error linking cover image to project:", updateError);
-      return { error: "Failed to link cover image to project." };
-    }
+// Use only the storage client's own canonical URL, with this project's
+// precise bucket and prefix. A matching filename on another host, a nested
+// key or a cloned project's link is never authority to delete an object.
+function ownedKey(
+  db: DB,
+  id: string,
+  bucket: ProjectAssetBucket,
+  url: unknown,
+) {
+  if (typeof url !== "string" || url.length > 2048) return null;
+  const key = url.slice(url.lastIndexOf("/") + 1);
+  if (
+    key.length > 255 ||
+    !key.startsWith("project_" + id + "_") ||
+    !/^[A-Za-z0-9._-]+$/u.test(key)
+  )
+    return null;
+  return db.storage.from(bucket).getPublicUrl(key).data.publicUrl === url
+    ? key
+    : null;
+}
 
-    return { success: true, url: publicUrlData.publicUrl };
-  } catch (error) {
-    safeConsole.error("Error uploading cover image:", error);
-    return { error: "An unexpected error occurred during image upload." };
+// Validate metadata for new links once per action. In particular a client
+// cannot turn a missing object or an understated byte count into a receipt.
+async function matchesUpload(
+  db: DB,
+  id: string,
+  bucket: ProjectAssetBucket,
+  url: string,
+  doc?: UploadedProjectDocument,
+) {
+  const key = ownedKey(db, id, bucket, url);
+  if (!key) return false;
+  try {
+    const { data, error } = await db.storage.from(bucket).info(key);
+    if (error || !data || data.name !== key || data.isDeleteMarker)
+      return false;
+    const size = data.size ?? data.metadata?.size;
+    const type = (data.contentType ?? data.metadata?.mimetype)
+      ?.split(";", 1)[0]
+      .trim()
+      .toLowerCase();
+    if (!type || !size || !Number.isSafeInteger(size) || size <= 0)
+      return false;
+    return doc
+      ? size === doc.size && type === doc.type
+      : size <= MAX_COVER_IMAGE_SIZE && ALLOWED_IMAGE_TYPES.includes(type);
+  } catch {
+    return false;
   }
 }
 
-// Improved document upload function with stricter size validation
+// Compatibility actions and direct browser uploads use the same immutable keys
+// and compare-and-set attachment. A lost reply never authorizes a delete.
+async function storeEncodedFile(
+  projectId: string,
+  encoded: string,
+  name: string,
+  cover: boolean,
+  declared?: string,
+) {
+  const session = await authorizeAssets(projectId);
+  if (!session.db) return { error: session.error };
+  const limit = cover ? MAX_COVER_IMAGE_SIZE : MAX_DOCUMENT_SIZE;
+  if (
+    typeof encoded !== "string" ||
+    encoded.length > 4 * Math.ceil(limit / 3) + 128
+  )
+    return { error: "Invalid project file." };
+  const comma = encoded.indexOf(",");
+  const type = /^data:([^;,]+);base64$/u.exec(encoded.slice(0, comma))?.[1];
+  if (
+    !type ||
+    (declared && type !== declared) ||
+    !(cover ? ALLOWED_IMAGE_TYPES : ALLOWED_DOCUMENT_TYPES).includes(type)
+  )
+    return { error: "Invalid project file type." };
+  const body = encoded.slice(comma + 1);
+  const bytes = Buffer.from(body, "base64");
+  if (
+    !bytes.length ||
+    bytes.length > limit ||
+    bytes.toString("base64") !== body
+  )
+    return { error: "Invalid project file." };
+  try {
+    const file = new File([bytes], name, { type });
+    const url = await storeProjectFile(
+      session.db,
+      projectId,
+      cover ? "project-images" : "project-documents",
+      file,
+    );
+    const document = projectDocument(file, url);
+    const result = await linkUploads(
+      session,
+      cover
+        ? {
+            coverImageUrl: url,
+            expectedCoverImageUrl: session.row.cover_image_url,
+          }
+        : { documents: [document] },
+    );
+    return "error" in result ? result : { success: true, url, document };
+  } catch {
+    return { error: "Could not confirm the file upload. Try again." };
+  }
+}
+
+export async function uploadCoverImage(projectId: string, imageBase64: string) {
+  if (!imageBase64) return { success: true };
+  const result = await storeEncodedFile(projectId, imageBase64, "cover", true);
+  return "error" in result ? result : { success: true, url: result.url };
+}
 export async function uploadProjectDocument(
   projectId: string,
   documentBase64: string,
   fileName: string,
   fileType: string,
 ) {
-  "use server";
-  const supabase = await createClient();
-
-  try {
-    // Skip if no document data
-    if (!documentBase64 || !documentBase64.includes("base64")) {
-      return { success: true };
-    }
-
-    // Process base64 document - check size first
-    const base64Str = documentBase64.split(",")[1];
-    const sizeInBytes = Math.ceil(base64Str.length * 0.75);
-
-    // More strict size validation (10MB max per document)
-    if (sizeInBytes > 10 * 1024 * 1024) {
-      return { error: "Document is too large. Maximum size is 10MB." };
-    }
-
-    const buffer = Buffer.from(base64Str, "base64");
-    const contentType = fileType || documentBase64.split(";")[0].split(":")[1];
-
-    // Validate content type
-    if (!ALLOWED_DOCUMENT_TYPES.includes(contentType)) {
-      return { error: "Invalid document type." };
-    }
-
-    // Create unique filename with a smaller random ID
-    const timestamp = Date.now();
-    const documentId = uuidv4().substring(0, 8);
-    const fileExt =
-      fileName.split(".").pop() || contentType.split("/")[1] || "file";
-    const safeFileName = `project_${projectId}_${documentId}_${timestamp}.${fileExt}`;
-
-    // Upload to Supabase Storage
-    const { error: uploadError } = await supabase.storage
-      .from("project-documents")
-      .upload(safeFileName, buffer, {
-        contentType: contentType,
-        cacheControl: "3600",
-        upsert: false,
-      });
-
-    if (uploadError) {
-      safeConsole.error("Error uploading document:", {
-        fileName,
-        error: uploadError,
-      });
-      return { error: "Failed to upload document." };
-    }
-
-    // Get public URL
-    const { data: publicUrlData } = supabase.storage
-      .from("project-documents")
-      .getPublicUrl(safeFileName);
-
-    // Get current documents and append new one
-    const { data: projectData } = await supabase
-      .from("projects")
-      .select("documents")
-      .eq("id", projectId)
-      .single();
-
-    const currentDocs = projectData?.documents || [];
-
-    // Add new document
-    const newDoc = {
-      name: fileName,
-      originalName: fileName,
-      type: contentType,
-      size: sizeInBytes,
-      url: publicUrlData.publicUrl,
-    };
-
-    // Update project with document URLs
-    const { error: updateError } = await supabase
-      .from("projects")
-      .update({
-        documents: [...currentDocs, newDoc],
-      })
-      .eq("id", projectId);
-
-    if (updateError) {
-      safeConsole.error("Error linking document to project:", updateError);
-      return { error: "Failed to link document to project." };
-    }
-
-    return { success: true, document: newDoc };
-  } catch (error) {
-    safeConsole.error("Error uploading document:", error);
-    return { error: "An unexpected error occurred during document upload." };
-  }
+  if (!documentBase64) return { success: true };
+  const result = await storeEncodedFile(
+    projectId,
+    documentBase64,
+    fileName,
+    false,
+    fileType,
+  );
+  return "error" in result
+    ? result
+    : { success: true, document: result.document };
 }
 
 export async function linkProjectUploadedAssets(
   projectId: string,
-  assets: {
-    coverImageUrl?: string;
-    documents?: UploadedProjectDocument[];
-  },
+  assets: Assets,
 ) {
-  "use server";
-  const supabase = await createClient();
+  const session = await authorizeAssets(projectId);
+  if (!session.db) return { error: session.error };
+  return linkUploads(session, assets);
+}
 
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) {
-    return { error: "You must be logged in to upload files." };
-  }
-
-  const loadProject = async () =>
-    await supabase
-      .from("projects")
-      .select("id, creator_id, organization_id, cover_image_url, documents")
-      .eq("id", projectId)
-      .single();
-
-  const { data: project, error: projectError } = await loadProject();
-
-  if (projectError || !project) {
-    safeConsole.error(
-      "Error loading project for uploaded file linking:",
-      projectError,
-    );
-    return { error: "Project not found." };
-  }
-
-  let hasPermission = project.creator_id === user.id;
-
-  if (!hasPermission && project.organization_id) {
-    const { data: membership } = await supabase
-      .from("organization_members")
-      .select("role")
-      .eq("organization_id", project.organization_id)
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-    hasPermission =
-      membership?.role === "admin" || membership?.role === "staff";
-  }
-
-  if (!hasPermission) {
-    return { error: "You don't have permission to update this project." };
-  }
-
-  // The stored URL is the document's identity. A URL sent twice, or sent
-  // again by a retry, is attached once.
-  const requestedUrls = new Set<string>();
-  const safeDocuments: UploadedProjectDocument[] = [];
-  for (const document of Array.isArray(assets.documents)
-    ? assets.documents
-    : []) {
+async function linkUploads({ db, row, load }: Session, assets: Assets) {
+  const projectId = row.id;
+  if (
+    !assets ||
+    (assets.documents !== undefined &&
+      (!Array.isArray(assets.documents) ||
+        assets.documents.length > MAX_DOCUMENTS_COUNT))
+  )
+    return linkFailure;
+  const urls = new Set<string>();
+  const documents: UploadedProjectDocument[] = [];
+  for (const doc of assets.documents ?? []) {
     if (
-      !document ||
-      typeof document.name !== "string" ||
-      typeof document.originalName !== "string" ||
-      typeof document.type !== "string" ||
-      typeof document.size !== "number" ||
-      typeof document.url !== "string" ||
-      !document.url ||
-      !ALLOWED_DOCUMENT_TYPES.includes(document.type) ||
-      requestedUrls.has(document.url)
-    ) {
+      !doc ||
+      typeof doc.type !== "string" ||
+      !ALLOWED_DOCUMENT_TYPES.includes(doc.type)
+    )
       continue;
-    }
-    requestedUrls.add(document.url);
-    safeDocuments.push({
-      name: document.name,
-      originalName: document.originalName,
-      type: document.type,
-      size: document.size,
-      url: document.url,
-    });
+    if (
+      typeof doc.name !== "string" ||
+      !doc.name.trim() ||
+      doc.name.length > 255 ||
+      typeof doc.originalName !== "string" ||
+      !doc.originalName.trim() ||
+      doc.originalName.length > 255 ||
+      !Number.isSafeInteger(doc.size) ||
+      doc.size <= 0 ||
+      !ownedKey(db, projectId, "project-documents", doc.url)
+    )
+      return linkFailure;
+    if (urls.has(doc.url)) continue;
+    urls.add(doc.url);
+    const { name, originalName, type, size, url } = doc;
+    documents.push({ name, originalName, type, size, url });
   }
-  const coverImageUrl =
-    typeof assets.coverImageUrl === "string" && assets.coverImageUrl
-      ? assets.coverImageUrl
-      : null;
+  if (assets.documents?.length && !documents.length) return linkFailure;
+  const cover = assets.coverImageUrl;
+  if (cover !== undefined && !ownedKey(db, projectId, "project-images", cover))
+    return linkFailure;
 
-  // The documents column is replaced as a whole, so an append is written only
-  // while the column still holds the exact value the append was built from.
-  // A write that matched no row, or changed nothing, is rebuilt from the row
-  // as it is now. Success is reported only for what the row really holds.
-  const maxWrites = 3;
-  let current: {
-    cover_image_url?: unknown;
-    documents?: unknown;
-  } = project;
-  for (let pass = 0; ; pass += 1) {
-    const currentDocuments: unknown[] = Array.isArray(current.documents)
-      ? current.documents
-      : [];
-    const attachedUrls = new Set(
-      currentDocuments.map((document) =>
-        document && typeof document === "object"
-          ? (document as { url?: unknown }).url
-          : undefined,
-      ),
-    );
-    const missingDocuments = safeDocuments.filter(
-      (document) => !attachedUrls.has(document.url),
-    );
-    const coverPending =
-      coverImageUrl !== null && current.cover_image_url !== coverImageUrl;
-
-    if (missingDocuments.length === 0 && !coverPending) {
-      return { success: true };
+  // Rebuild a racing document append from the current row. A stale cover
+  // replacement never overwrites somebody else's edit. A successful retry
+  // can observe the desired state before issuing any mutation.
+  const verified = new Set<string>();
+  let current = row;
+  const expectedCover =
+    assets.expectedCoverImageUrl === undefined
+      ? row.cover_image_url
+      : assets.expectedCoverImageUrl;
+  for (let pass = 0; pass <= 3; pass++) {
+    const previous = current.documents ?? [];
+    if (!Array.isArray(previous)) return linkFailure;
+    const attached = new Set(previous.map((doc) => doc?.url));
+    const missing = documents.filter((doc) => !attached.has(doc.url));
+    const replace = cover !== undefined && current.cover_image_url !== cover;
+    if (!missing.length && !replace) return { success: true };
+    if (replace && current.cover_image_url !== expectedCover) return conflict;
+    if (pass === 3) return linkFailure;
+    const next = [...previous, ...missing];
+    if (missing.length) {
+      const problem = projectDocumentLimit(next);
+      if (problem) return { error: problem };
     }
-
-    if (pass === maxWrites) {
-      safeConsole.error("Uploaded project assets were not stored on the row.");
-      return { error: "Uploaded files could not be attached to the project." };
-    }
-
-    const updatePayload: Record<string, unknown> = {};
-    if (coverPending) updatePayload.cover_image_url = coverImageUrl;
-    let write = supabase
-      .from("projects")
-      .update(updatePayload)
-      .eq("id", projectId);
-    if (missingDocuments.length > 0) {
-      updatePayload.documents = [...currentDocuments, ...missingDocuments];
-      // jsonb equality needs the value as JSON text. SQL NULL equals nothing,
-      // so it has its own filter. A cover-only write carries no documents and
-      // needs no condition.
-      write =
-        current.documents === null || current.documents === undefined
-          ? write.is("documents", null)
-          : write.eq("documents", JSON.stringify(current.documents));
-    }
-
-    const { error: updateError } = await write;
-
-    if (updateError) {
-      safeConsole.error("Error linking uploaded project assets:", updateError);
-      return { error: "Uploaded files could not be attached to the project." };
-    }
-
-    const { data: stored, error: storedError } = await loadProject();
-    if (storedError || !stored) {
-      safeConsole.error(
-        "Error confirming uploaded project assets:",
-        storedError,
+    const checks = missing
+      .filter((doc) => !verified.has(doc.url))
+      .map((doc) =>
+        matchesUpload(db, projectId, "project-documents", doc.url, doc),
       );
-      return { error: "Uploaded files could not be attached to the project." };
-    }
+    if (replace && !verified.has(cover))
+      checks.push(matchesUpload(db, projectId, "project-images", cover));
+    if (checks.length && !(await Promise.all(checks)).every(Boolean))
+      return linkFailure;
+    for (const doc of missing) verified.add(doc.url);
+    if (replace) verified.add(cover);
+    const update = {
+      ...(replace ? { cover_image_url: cover } : {}),
+      ...(missing.length ? { documents: next } : {}),
+    };
+    let write = db.from("projects").update(update).eq("id", projectId);
+    if (missing.length)
+      write =
+        current.documents === null
+          ? write.is("documents", null)
+          : write.eq("documents", JSON.stringify(previous));
+    if (replace)
+      write =
+        expectedCover === null
+          ? write.is("cover_image_url", null)
+          : write.eq("cover_image_url", expectedCover);
+    const { error } = await write;
+    if (error) return linkFailure;
+    const stored = await load();
+    if (!stored) return linkFailure;
     current = stored;
+  }
+  return linkFailure;
+}
+
+export async function removeProjectAsset(
+  projectId: string,
+  kind: "cover" | "document",
+  url: string,
+) {
+  const session = await authorizeAssets(projectId);
+  if (!session.db) return { error: session.error };
+  const { db, row } = session;
+  if (
+    typeof url !== "string" ||
+    !url ||
+    (kind !== "document" && kind !== "cover")
+  )
+    return conflict;
+  const cover = kind === "cover";
+  const documents = row.documents ?? [];
+  if (!Array.isArray(documents)) return conflict;
+  if (
+    cover
+      ? row.cover_image_url !== url
+      : !documents.some((doc) => doc?.url === url)
+  )
+    return conflict;
+  const next = documents.filter((doc) => doc?.url !== url);
+  const update = db
+    .from("projects")
+    .update(cover ? { cover_image_url: null } : { documents: next })
+    .eq("id", projectId);
+  const guarded = cover
+    ? update.eq("cover_image_url", url)
+    : update.eq("documents", JSON.stringify(documents));
+  const { data, error } = await guarded
+    .select("id,cover_image_url,documents")
+    .maybeSingle();
+  if (
+    error ||
+    data?.id !== projectId ||
+    (cover
+      ? data.cover_image_url !== null
+      : !Array.isArray(data.documents) ||
+        data.documents.some((doc: UploadedProjectDocument) => doc?.url === url))
+  )
+    return conflict;
+
+  // A confirmed unlink is durable even if object cleanup fails. Migration 749
+  // also protects references added after this response, including by clones.
+  const bucket = cover ? "project-images" : "project-documents";
+  const key = ownedKey(db, projectId, bucket, url);
+  if (!key) return { success: true, removedFromStorage: false };
+  try {
+    const removal = await db.storage.from(bucket).remove([key]);
+    return {
+      success: true,
+      removedFromStorage:
+        !removal.error &&
+        removal.data?.length === 1 &&
+        removal.data[0].name === key,
+    };
+  } catch {
+    return { success: true, removedFromStorage: false };
   }
 }
 
-// Handle waiver PDF upload for a project
+// Keep the creation signature, while enforcing the same permission, bytes,
+// publication lock and concurrent-edit checks as the editor.
 export async function uploadWaiverPdf(
   projectId: string,
   pdfBase64: string,
   fileName: string,
 ) {
-  "use server";
-  const supabase = await createClient();
-
-  try {
-    const parsed = parseWaiverDataUrl(pdfBase64);
-    if (!parsed || parsed.contentType !== "application/pdf") {
-      return { error: "Choose a valid waiver PDF and try again." };
-    }
-    const buffer = parsed.buffer;
-    const contentType = "application/pdf";
-
-    // Validate size (10MB max)
-    const sizeInBytes = parsed.size;
-    if (sizeInBytes > 10 * 1024 * 1024) {
-      return { error: "Waiver PDF is too large. Maximum size is 10MB." };
-    }
-    const pdfProblem = await waiverFileProblem(buffer, contentType);
-    if (pdfProblem === "encrypted")
-      return { error: ENCRYPTED_WAIVER_PDF_MESSAGE };
-    if (pdfProblem)
-      return {
-        error:
-          "The waiver PDF could not be read. Choose a valid PDF and try again.",
-      };
-
-    // Create unique filename
-    const timestamp = Date.now();
-    const safeFileName = fileName.replace(/[^a-zA-Z0-9.-]/g, "_");
-    const storagePath = `project_waivers/${projectId}/${timestamp}_${safeFileName}`;
-
-    // Upload to Supabase Storage
-    const { error: uploadError } = await supabase.storage
-      .from("waiver-uploads")
-      .upload(storagePath, buffer, {
-        contentType,
-        cacheControl: "3600",
-        upsert: false,
-      });
-
-    if (uploadError) {
-      safeConsole.error("Error uploading waiver PDF:", uploadError);
-      return { error: "Failed to upload waiver PDF." };
-    }
-
-    // Get public URL
-    const { data: publicUrlData } = supabase.storage
-      .from("waiver-uploads")
-      .getPublicUrl(storagePath);
-
-    // Update project with waiver PDF URL
-    const { error: updateError } = await supabase
-      .from("projects")
-      .update({
-        waiver_pdf_url: publicUrlData.publicUrl,
-        waiver_pdf_storage_path: storagePath,
-      })
-      .eq("id", projectId);
-
-    if (updateError) {
-      safeConsole.error("Error linking waiver PDF to project:", updateError);
-      // Clean up uploaded file
-      await supabase.storage.from("waiver-uploads").remove([storagePath]);
-      return { error: "Failed to link waiver PDF to project." };
-    }
-
-    return { success: true, url: publicUrlData.publicUrl };
-  } catch (error) {
-    safeConsole.error("Error uploading waiver PDF:", error);
-    return { error: "An unexpected error occurred during waiver PDF upload." };
-  }
+  const { uploadProjectWaiverPdf } =
+    await import("../../[id]/server/waiver-assets");
+  const result = await uploadProjectWaiverPdf(projectId, pdfBase64, fileName);
+  if (!result.success) return { error: result.error };
+  return { success: true, url: result.waiverPdfUrl };
 }

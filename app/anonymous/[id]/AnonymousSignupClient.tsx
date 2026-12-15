@@ -49,7 +49,7 @@ interface AnonymousSignupClientProps {
   slots: SlotData[];
   hasLinkedAccount: boolean;
   verificationEmail: string | null;
-  linkedAccountVerified: boolean;
+  linkedAccountVerified: boolean | null;
 }
 
 export default function AnonymousSignupClient({
@@ -75,13 +75,14 @@ export default function AnonymousSignupClient({
   const [cancellingSlotId, setCancellingSlotId] = useState<string | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [removedSlots, setRemovedSlots] = useState<Set<string>>(new Set());
-  const [linkStatus, setLinkStatus] = useState<LinkStatus>(
-    hasLinkedAccount
-      ? linkedAccountVerified
+  const savedLinkStatus: LinkStatus = !hasLinkedAccount
+    ? "unlinked"
+    : linkedAccountVerified === null
+      ? "verification-unavailable"
+      : linkedAccountVerified
         ? "linked"
-        : "verification-pending"
-      : "unlinked",
-  );
+        : "verification-pending";
+  const [linkStatus, setLinkStatus] = useState<LinkStatus>(savedLinkStatus);
   const [verificationPendingEmail, setVerificationPendingEmail] = useState<
     string | null
   >(hasLinkedAccount && !linkedAccountVerified ? verificationEmail : null);
@@ -117,12 +118,17 @@ export default function AnonymousSignupClient({
 
   useEffect(() => {
     if (hasLinkedAccount) {
-      setLinkStatus(linkedAccountVerified ? "linked" : "verification-pending");
+      setLinkStatus(savedLinkStatus);
       setVerificationPendingEmail(
         linkedAccountVerified ? null : verificationEmail,
       );
     }
-  }, [verificationEmail, linkedAccountVerified, hasLinkedAccount]);
+  }, [
+    verificationEmail,
+    linkedAccountVerified,
+    hasLinkedAccount,
+    savedLinkStatus,
+  ]);
 
   const shouldAutoLink = searchParams.get("link") === "1";
   const isLinked = linkStatus !== "unlinked";

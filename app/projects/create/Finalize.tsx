@@ -11,28 +11,13 @@ import { FinalizeSummary, type FinalizeState } from "./FinalizeSummary";
 import { CoverImageUpload, DocumentsUpload } from "./FinalizeUploads";
 import { FormGroup, StepSection } from "./form-parts";
 
-// Maximum file sizes
-const MAX_COVER_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
-const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024; // 10MB
-const MAX_DOCUMENTS_COUNT = 5;
-
-// Allowed file types
-const ALLOWED_IMAGE_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/jpg",
-];
-const ALLOWED_DOCUMENT_TYPES = [
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "text/plain",
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/jpg",
-];
+import {
+  ALLOWED_DOCUMENT_TYPES,
+  ALLOWED_IMAGE_TYPES,
+  MAX_DOCUMENT_SIZE,
+  MAX_COVER_IMAGE_SIZE,
+  MAX_DOCUMENTS_COUNT,
+} from "@/lib/projects/asset-limits";
 
 interface FinalizeProps {
   state: FinalizeState;

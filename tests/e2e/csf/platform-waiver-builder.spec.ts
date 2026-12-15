@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
-import { loadCsfFeedFixture } from "./feed-fixtures";
+import { loadCsfFeedFixture, namedAdminId } from "./feed-fixtures";
 import { loginAs } from "./helpers";
 
 test("the waiver editor loads a local PDF worker only after a file is selected", async ({
@@ -9,7 +9,7 @@ test("the waiver editor loads a local PDF worker only after a file is selected",
 }) => {
   const fixture = await loadCsfFeedFixture();
   const id = randomUUID();
-  const userId = fixture.organizationAdminUserId;
+  const userId = await namedAdminId(fixture);
   const title = "Fictional waiver " + id;
   const { error } = await fixture.admin.from("project_drafts").insert({
     id,

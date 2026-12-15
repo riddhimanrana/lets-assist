@@ -16,7 +16,8 @@ import { anonymousLinkLoginHref } from "./link-routes";
  * linked_user_id). A new account that still needs verification before any
  * link is a separate notice, `accountCreatedEmail`, and keeps "unlinked".
  */
-export type LinkStatus = "unlinked" | "linked" | "verification-pending";
+export type LinkStatus =
+  "unlinked" | "linked" | "verification-pending" | "verification-unavailable";
 
 export const LINK_ACCOUNT_DESCRIPTION =
   "Link this guest profile to a Let's Assist account to keep your signups, attendance, hours and certificates in one place.";
@@ -73,6 +74,14 @@ export function LinkAccountSection({
           <AlertTitle>
             Account linked successfully! Your signups have been transferred.
           </AlertTitle>
+        </Alert>
+      ) : linkStatus === "verification-unavailable" ? (
+        <Alert variant="info">
+          <AlertTitle>Your account is linked</AlertTitle>
+          <AlertDescription>
+            We couldn’t check verification right now. You can still use this
+            signup receipt. Refresh later to check your account.
+          </AlertDescription>
         </Alert>
       ) : linkStatus === "verification-pending" ? (
         <Alert variant="info">

@@ -455,6 +455,14 @@ export async function updateProject(
       return { error: "Unauthorized" };
     }
 
+    // Asset changes need the checked upload or unlink actions. A stale form
+    // cannot replace the whole document list or inject an arbitrary URL.
+    if (
+      Object.hasOwn(updates, "cover_image_url") ||
+      Object.hasOwn(updates, "documents")
+    )
+      return { error: "Use the project file controls to change attachments." };
+
     const sanitizedUpdates: Partial<Project> = {
       ...updates,
       ...(typeof updates.description === "string"

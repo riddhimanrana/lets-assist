@@ -88,24 +88,27 @@ export default async function AnonymousSignupPage({
     notFound();
   }
 
-  let linkedAccountVerified = false;
+  let linkedAccountVerified: boolean | null = false;
   let verificationEmail: string | null = null;
   if (guest.linked_user_id) {
-    const { data, error: userError } =
-      await getAdminClient().auth.admin.getUserById(guest.linked_user_id);
-    if (userError) {
-      safeConsole.error("Error fetching linked account details:", userError);
-      throw new Error("Unable to check the linked account.");
-    }
-    linkedAccountVerified = Boolean(
-      data.user?.email_confirmed_at || data.user?.phone_confirmed_at,
-    );
-    // A guest link must never disclose another account's address.
-    if (
-      !linkedAccountVerified &&
-      data.user?.email?.toLowerCase() === guest.email.toLowerCase()
-    ) {
-      verificationEmail = guest.email;
+    try {
+      const { data, error: userError } =
+        await getAdminClient().auth.admin.getUserById(guest.linked_user_id);
+      if (userError || !data.user) throw userError;
+      linkedAccountVerified = Boolean(
+        data.user.email_confirmed_at || data.user.phone_confirmed_at,
+      );
+      // A guest link must never disclose another account's address.
+      if (
+        !linkedAccountVerified &&
+        data.user.email?.toLowerCase() === guest.email.toLowerCase()
+      )
+        verificationEmail = guest.email;
+    } catch (error) {
+      // The receipt and its cancellation rights come from the checked token.
+      // An outage must not imply that the account needs new verification.
+      safeConsole.error("Error fetching linked account details:", error);
+      linkedAccountVerified = null;
     }
   }
   const slots: SlotData[] = guest.slots

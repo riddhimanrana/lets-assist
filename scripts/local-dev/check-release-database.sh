@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the committed 740 -> 741 -> 742 -> 748 release controllers against
+# Exercise the committed 740 -> 741 -> 742 -> 748 -> 749 release controllers against
 # one newly allocated local database. No existing stack or URL is accepted.
 set -euo pipefail
 umask 077
@@ -56,7 +56,7 @@ for (const name of ["config.toml",
 NODE
 
 unset CSF_ISOLATED_BASE_PORT CSF_ISOLATED_WORK_DIR CSF_ISOLATED_RUN_ID
-unset ORGANIZATION_CUTOVER_TEST_WORKDIR HOURS_CLASSIFIER_TEST_WORKDIR RELEASE_748_TEST_WORKDIR
+unset ORGANIZATION_CUTOVER_TEST_WORKDIR HOURS_CLASSIFIER_TEST_WORKDIR REVIEWED_FORWARD_TEST_WORKDIR
 (
   cd "$fixture"
   export CSF_ISOLATED_WORK_DIR="$stack" CSF_ISOLATED_RUN_ID="$run"
@@ -66,4 +66,4 @@ unset ORGANIZATION_CUTOVER_TEST_WORKDIR HOURS_CLASSIFIER_TEST_WORKDIR RELEASE_74
 )
 ORGANIZATION_CUTOVER_TEST_WORKDIR="$stack" node --test scripts/production/organization-cutover-db-postgres.test.mjs
 HOURS_CLASSIFIER_TEST_WORKDIR="$stack" node --test scripts/production/hours-classifier-postgres.test.mjs
-RELEASE_748_TEST_WORKDIR="$stack" node --test scripts/production/release-748-postgres.test.mjs
+REVIEWED_FORWARD_TEST_WORKDIR="$stack" node --test scripts/production/reviewed-forward-postgres.test.mjs

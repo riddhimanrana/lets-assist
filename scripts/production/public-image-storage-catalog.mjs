@@ -25,11 +25,19 @@ ${publicImageHooks}
 THEN 1 ELSE 0 END AS csf_target_schema_verified;`;
 }
 
-export function publicImageStorageCatalog(catalog) {
+export function publicImageStorageCatalog(
+  catalog,
+  { linkedAssets = false } = {},
+) {
+  // 749 swaps the two project UPDATE policies for SELECT on a current
+  // organizer's own uploads. Never accept either policy set on the other ledger.
+  const policyDigest = linkedAssets
+    ? "96687b5965adf8d824d5c37706cc4c2e"
+    : "20e8c7d6bee8e6de48c1cab4343e12fe";
   return `SELECT CASE WHEN (${catalog.replace(/;\s*$/u, "")}) = 1
 ${publicImageHooks}
 AND (SELECT count(*)=21 AND pg_catalog.md5(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(c)
-  ORDER BY policy_name COLLATE "C")::text)='20e8c7d6bee8e6de48c1cab4343e12fe'
+  ORDER BY policy_name COLLATE "C")::text)='${policyDigest}'
   FROM app_private.storage_object_policy_contract c)
 AND NOT EXISTS (SELECT 1 FROM app_private.storage_object_policy_contract_violations())
 THEN 1 ELSE 0 END AS csf_target_schema_verified;`;

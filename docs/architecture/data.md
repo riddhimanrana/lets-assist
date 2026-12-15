@@ -101,7 +101,35 @@ Imports retain immutable source identity, range/tab provenance, mapping versions
 
 These constraints describe source shape without recording identities. Source rows and account-link evidence remain private, server-only data.
 
+## Project files
+
+The creation and edit actions recheck the signed-in user, completed MFA
+and current organizer authority. Cover and document object keys include
+the project, filename, type and bytes in their identity. The server checks
+the exact bucket URL and Storage metadata for each new link, limits the
+combined document list to five files and 10 MiB and compares the previous
+value on write. It can merge independent additions after a conflict. A
+stale cover change or removal must be refreshed.
+
+Only a current organizer can locate their own canonical uploads through
+Storage RLS. The two buckets still serve public links. Links copied to a
+clone count as references. An ordinary edit must confirm the exact saved
+detach before requesting deletion of an object belonging to that project.
+The database also rejects deletion while any reference survives. A pending
+whole-project deletion can remove its own claimed object after rechecking
+the actor and the operation. Other references always protect the file.
+
+A detached object may remain publicly available, including when a different
+organizer uploaded it or a storage response is lost. Report that distinction
+in the editor. Do not infer deletion from an empty Storage result.
+
 ## Waiver publication
+
+Both staged creation and editing validate the source PDF and compare the
+previous source path, URL and definition when attaching it. A retry can
+reuse a matching current source after checking its bytes. Unconfirmed
+uploads go through the same reference-checked cleanup queue as superseded
+sources. Changing a waiver never authorizes direct deletion of signed evidence.
 
 RLS on `public.projects` is column blind, so an organizer holds a direct
 UPDATE on their own project row. Staging a waiver project in application code

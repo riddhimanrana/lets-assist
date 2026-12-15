@@ -480,3 +480,14 @@ describe("recurring-series cancellation integration", () => {
     },
   );
 });
+
+test("the generic update cannot bypass project file authorization or replace a stale document list", async () => {
+  for (const change of [
+    { documents: [] },
+    { cover_image_url: "https://fixture.invalid/file.png" },
+  ]) {
+    expect(await updateProject(parentId, change)).toHaveProperty("error");
+  }
+  expect(projectUpdates).toHaveLength(0);
+  expect(rpcCalls).toHaveLength(0);
+});

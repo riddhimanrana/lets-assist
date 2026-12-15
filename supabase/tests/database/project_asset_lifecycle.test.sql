@@ -9,7 +9,7 @@ BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 
-SELECT extensions.plan(73);
+SELECT extensions.plan(78);
 
 -- Newer Storage versions refuse direct catalog deletes unless this is set.
 -- The deletes below stand in for the Storage API removing an object.
@@ -685,13 +685,52 @@ SELECT extensions.lives_ok(
   'the claimed file is removed for the newly authorized actor'
 );
 
--- An ordinary removal of an unshared file is allowed, and records that the
--- file is gone so a copy made from stale data cannot link it.
+-- Even the owning project must commit an unlink before ordinary removal.
+SELECT extensions.throws_ok(
+  $$DELETE FROM storage.objects
+    WHERE name = 'project_a8200000-0000-4000-8000-000000000009_cover_1.png'$$,
+  '23503', 'project_asset_referenced',
+  'a failed or out-of-order edit cannot delete its own live cover'
+);
+SELECT extensions.is(
+  (SELECT count(*) FROM storage.objects AS stored
+   JOIN app_private.project_asset_references AS ref
+     ON ref.bucket_id = stored.bucket_id AND ref.object_name = stored.name
+   WHERE ref.project_id = 'a8200000-0000-4000-8000-000000000009'
+     AND stored.name = 'project_a8200000-0000-4000-8000-000000000009_cover_1.png'),
+  1::bigint, 'the refused deletion keeps the object and its reference'
+);
+SELECT extensions.lives_ok(
+  $$UPDATE public.projects SET cover_image_url = NULL
+    WHERE id = 'a8200000-0000-4000-8000-000000000009'$$,
+  'the owning project can detach its cover before removal'
+);
+SET LOCAL request.jwt.claims =
+  '{"sub":"a8000000-0000-4000-8000-000000000002","role":"authenticated"}';
+SET LOCAL ROLE authenticated;
+SELECT extensions.is(
+  (SELECT count(*) FROM storage.objects
+   WHERE name = 'project_a8200000-0000-4000-8000-000000000009_cover_1.png'),
+  0::bigint, 'another account cannot enumerate the organizer upload'
+);
+SET LOCAL request.jwt.claims =
+  '{"sub":"a8000000-0000-4000-8000-000000000001","role":"authenticated"}';
+SELECT extensions.is(
+  (SELECT count(*) FROM storage.objects
+   WHERE name = 'project_a8200000-0000-4000-8000-000000000009_cover_1.png'),
+  1::bigint, 'the current organizer can locate their own uploaded cover'
+);
+SELECT extensions.is_empty(
+  $$UPDATE storage.objects SET metadata = '{"changed":true}'
+    WHERE name = 'project_a8200000-0000-4000-8000-000000000009_cover_1.png'
+    RETURNING id$$, 'locating an upload never enables overwriting the object'
+);
 SELECT extensions.lives_ok(
   $$DELETE FROM storage.objects
     WHERE name = 'project_a8200000-0000-4000-8000-000000000009_cover_1.png'$$,
-  'an organizer can still remove a file only its own project links'
+  'an organizer can still remove an unlinked, unshared file'
 );
+RESET ROLE;
 SELECT extensions.is(
   (SELECT state || ':' || coalesce(claim_operation_id::text, 'unclaimed')
    FROM app_private.project_asset_objects
@@ -705,16 +744,11 @@ SELECT extensions.throws_ok(
     )
     SELECT 'a8200000-0000-4000-8000-00000000000b', source.creator_id,
       'Stale clone', 'Local', 'Synthetic', 'oneTime', 'manual', source.schedule, true,
-      source.cover_image_url
+      'https://synthetic-platform.example.test/storage/v1/object/public/project-images/project_a8200000-0000-4000-8000-000000000009_cover_1.png'
     FROM public.projects AS source
     WHERE source.id = 'a8200000-0000-4000-8000-000000000009'$$,
   '23514', 'project_asset_unavailable',
   'a clone made from stale data cannot link a file that was removed'
-);
-SELECT extensions.lives_ok(
-  $$UPDATE public.projects SET cover_image_url = NULL
-    WHERE id = 'a8200000-0000-4000-8000-000000000009'$$,
-  'the owning project can still clear its link to the removed file'
 );
 SET LOCAL request.jwt.claims =
   '{"sub":"a8000000-0000-4000-8000-000000000001","role":"authenticated"}';

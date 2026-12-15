@@ -47,9 +47,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const [db] = useState(() => createClient());
   const [badge, setBadge] = useState({ owner: userId, count: 0 });
   const [refreshTrigger, setRefreshTrigger] = useState(0);
-  const session = useRef<{ owner: string; refresh: () => void } | null>(null);
+  const session = useRef<{
+    owner: string;
+    refresh: () => void;
+    invalidateCount: () => void;
+  } | null>(null);
   const unreadCount = badge.owner === userId ? badge.count : 0;
-  const setUnreadCount = useCallback<Dispatch<SetStateAction<number>>>(
+  const updateBadge = useCallback<Dispatch<SetStateAction<number>>>(
     (value) => {
       setBadge((previous) => {
         if (previous.owner !== userId) return previous;
@@ -59,6 +63,15 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       });
     },
     [userId],
+  );
+  const setUnreadCount = useCallback<Dispatch<SetStateAction<number>>>(
+    (value) => {
+      // A count requested before this optimistic write cannot replace it.
+      if (session.current && session.current.owner === userId)
+        session.current.invalidateCount();
+      updateBadge(value);
+    },
+    [userId, updateBadge],
   );
   const refresh = useCallback(() => {
     const active = session.current;
@@ -72,7 +85,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     const current = startNotificationSession({
       userId,
       db,
-      onCount: setUnreadCount,
+      onCount: updateBadge,
       onRefresh: () => setRefreshTrigger((value) => value + 1),
       onFailure: () => safeConsole.warn("Error refreshing notifications:"),
       onToasts(notices) {
@@ -126,14 +139,18 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         }
       },
     });
-    session.current = { owner: userId, refresh: current.refresh };
+    session.current = {
+      owner: userId,
+      refresh: current.refresh,
+      invalidateCount: current.invalidateCount,
+    };
     return () => {
       session.current = null;
       current.close();
       for (const key of activeToasts) toast.dismiss(key);
       activeToasts.clear();
     };
-  }, [db, userId, router, setUnreadCount]);
+  }, [db, userId, router, updateBadge]);
 
   const value = useMemo(
     () => ({ unreadCount, setUnreadCount, refreshTrigger, refresh }),

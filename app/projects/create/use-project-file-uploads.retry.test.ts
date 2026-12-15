@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import * as React from "react";
 
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
+const COVER_URL = `https://storage.example.test/object/public/project-images/project_${PROJECT_ID}_cover_fixture.png`;
 const OWNER = { id: "22222222-2222-4222-8222-222222222222" };
 const STRANGER = { id: "33333333-3333-4333-8333-333333333333" };
 const PDF = "application/pdf";
@@ -58,9 +59,7 @@ function jsonbEqual(left: unknown, right: unknown): boolean {
 
 function serverClient() {
   return {
-    auth: {
-      getUser: async () => ({ data: { user: actor }, error: null }),
-    },
+    storage: browserClient().storage,
     from(table: string) {
       let payload: Record<string, unknown> | null = null;
       let filterError: { code: string; message: string } | null = null;
@@ -178,6 +177,22 @@ function browserClient() {
           objects.set(key, await file.text());
           return { data: { path }, error: null };
         },
+        info: async (path: string) => ({
+          data: {
+            name: path,
+            metadata: {
+              size: Buffer.byteLength(
+                objects.get(bucket + "/" + path) ?? "0123456789",
+              ),
+              mimetype: path.endsWith(".png")
+                ? "image/png"
+                : path.endsWith(".txt")
+                  ? "text/plain"
+                  : PDF,
+            },
+          },
+          error: null,
+        }),
         getPublicUrl: (path: string) => ({
           data: {
             publicUrl: `https://storage.example.test/object/public/${bucket}/${path}`,
@@ -216,6 +231,9 @@ mock.module("react", () => ({
 mock.module("sonner", () => ({ toast: { error: () => {} } }));
 mock.module("@/lib/safe-console", () => ({
   safeConsole: { error: () => {}, warn: () => {}, log: () => {} },
+}));
+mock.module("@/lib/supabase/auth-helpers", () => ({
+  getAuthUser: async () => ({ user: actor, error: null }),
 }));
 mock.module("@/lib/supabase/server", () => ({
   createClient: async () => serverClient(),
@@ -614,7 +632,7 @@ describe("two link requests that read the same documents", () => {
     writesToHold = 2;
 
     const slow = linkProjectUploadedAssets(PROJECT_ID, {
-      coverImageUrl: "https://storage.example.test/cover.png",
+      coverImageUrl: COVER_URL,
       documents: [uploaded("slow.pdf")],
     });
     await writesHeld(1);
@@ -628,9 +646,7 @@ describe("two link requests that read the same documents", () => {
     heldWrites[0]();
     expect(await slow).toEqual({ success: true });
 
-    expect(project.cover_image_url).toBe(
-      "https://storage.example.test/cover.png",
-    );
+    expect(project.cover_image_url).toBe(COVER_URL);
     expect(attachedNames()).toEqual(["earlier.pdf", "fast.pdf", "slow.pdf"]);
   });
 
@@ -639,7 +655,7 @@ describe("two link requests that read the same documents", () => {
     writesToHold = 1;
 
     const cover = linkProjectUploadedAssets(PROJECT_ID, {
-      coverImageUrl: "https://storage.example.test/cover.png",
+      coverImageUrl: COVER_URL,
     });
     await writesHeld(1);
     expect(
@@ -651,9 +667,7 @@ describe("two link requests that read the same documents", () => {
     heldWrites[0]();
     expect(await cover).toEqual({ success: true });
 
-    expect(project.cover_image_url).toBe(
-      "https://storage.example.test/cover.png",
-    );
+    expect(project.cover_image_url).toBe(COVER_URL);
     expect(attachedNames()).toEqual(["earlier.pdf", "guide.pdf"]);
     // The cover write is not tied to the documents, so it lands first time.
     expect(writes).toHaveLength(2);
@@ -671,7 +685,7 @@ describe("two link requests that read the same documents", () => {
     };
 
     const result = await linkProjectUploadedAssets(PROJECT_ID, {
-      coverImageUrl: "https://storage.example.test/cover.png",
+      coverImageUrl: COVER_URL,
       documents: [uploaded("mine.pdf")],
     });
 
@@ -702,7 +716,7 @@ describe("the link action keeps its checks", () => {
 
     actor = null;
     const signedOut = await linkProjectUploadedAssets(PROJECT_ID, {
-      coverImageUrl: "https://storage.example.test/cover.png",
+      coverImageUrl: COVER_URL,
     });
     expect(signedOut).toEqual({
       error: "You must be logged in to upload files.",

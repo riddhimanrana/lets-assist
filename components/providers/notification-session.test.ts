@@ -177,3 +177,19 @@ test("only the winning tab gets a receipt and empty or excessive batches make no
   const receipts = await Promise.all([claim([id]), claim([id])]);
   expect(receipts.flat().map((item) => item.id)).toEqual([id]);
 });
+
+test("a pending badge read cannot override an optimistic read receipt", async () => {
+  const { pending, options } = fixture();
+  const session = startNotificationSession(options);
+  try {
+    session.invalidateCount();
+    pending.resolve();
+    await Bun.sleep(5);
+    expect(options.onCount).not.toHaveBeenCalled();
+    session.refresh();
+    await Bun.sleep(160);
+    expect(options.onCount.mock.calls).toEqual([[3]]);
+  } finally {
+    session.close();
+  }
+});

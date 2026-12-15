@@ -11,7 +11,12 @@ import {
 import { historicalReleaseTestFixture } from "./historical-release-test-fixture.mjs";
 import { classifierReceipt } from "./hours-classifier-catalog.mjs";
 import { migrationDigests } from "./migration-digests.mjs";
-import { release748Head, release748Receipt } from "./release-748.mjs";
+import {
+  release748Head,
+  release748Receipt,
+  release749Head,
+  release749Receipt,
+} from "./reviewed-forward-releases.mjs";
 
 const fixture = historicalReleaseTestFixture(release748Head);
 after(fixture.dispose);
@@ -102,7 +107,8 @@ test("an unapproved prefix, noncanonical source, or changed byte is rejected", (
 });
 
 function provider({
-  initial = prefix,
+  target = { prefix, versions, query },
+  initial = target.prefix,
   lost = false,
   rollback = false,
   worker = false,
@@ -118,7 +124,9 @@ function provider({
       reads.push(sql);
       if (sql.startsWith("SELECT version::text"))
         result = ledger.map((version) => ({ version }));
-      else if (sql.includes("DO $release_748_check$")) {
+      else if (
+        sql.includes("DO $release_" + target.versions.length + "_check$")
+      ) {
         assert.ok(sql.startsWith("BEGIN READ ONLY;"));
         assert.ok(sql.includes("SET LOCAL search_path = public, extensions;"));
         assert.ok(sql.includes(classifierReceipt));
@@ -128,7 +136,13 @@ function provider({
           sql.replace(/'(?:''|[^'])*'/gu, ""),
           /(?:^|;)\s*(?:INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|GRANT|REVOKE|TRUNCATE)\b/imu,
         );
-        result = [{ valid: bad !== "742" }];
+        result = [
+          {
+            valid:
+              bad !== "742" &&
+              !(bad === "748" && sql.includes(release748Receipt)),
+          },
+        ];
       } else if (sql.includes("csf_target_schema_verified"))
         result = [{ csf_target_schema_verified: bad === "catalog" ? 0 : 1 }];
       else
@@ -136,14 +150,15 @@ function provider({
           {
             valid:
               !(worker && sql.includes("csf_release_worker_controls")) &&
+              !(bad === "749" && sql.includes(release749Receipt)) &&
               !(bad === "748" && sql.includes(release748Receipt)) &&
               !(bad === "742" && sql.includes(classifierReceipt)),
           },
         ];
     } else {
       writes++;
-      assert.equal(sql, query);
-      if (!rollback) ledger = versions;
+      assert.equal(sql, target.query);
+      if (!rollback) ledger = target.versions;
       if (lost) throw new Error("synthetic lost response");
       result = [];
     }
@@ -216,3 +231,92 @@ for (const bad of ["catalog", "742", "748"]) {
     },
   );
 }
+
+const assets = historicalReleaseTestFixture(release749Head);
+after(assets.dispose);
+const upgrade = { ...config, cwd: assets.cwd };
+const target = prepareMigration(assets.cwd);
+
+test("749 pins the guard and both sides of the project storage policy change", () => {
+  assert.deepEqual(target.prefix, versions);
+  assert.deepEqual(target.versions, [...versions, "20261215100108"]);
+  assert.equal(
+    target.query.match(/INSERT INTO supabase_migrations\.schema_migrations/gu)
+      ?.length,
+    1,
+  );
+  assert.equal(target.query.match(/^DO \$release_749_check\$/gmu)?.length, 2);
+  assert.ok(target.preflight.includes(release748Receipt));
+  assert.ok(!target.preflight.includes(release749Receipt));
+  assert.ok(target.query.includes(release749Receipt));
+  const before = "20e8c7d6bee8e6de48c1cab4343e12fe";
+  const after = "96687b5965adf8d824d5c37706cc4c2e";
+  assert.ok(
+    target.preflight.includes(before) && !target.preflight.includes(after),
+  );
+  const postcondition = target.query.slice(
+    target.query.lastIndexOf("DO $release_749_check$"),
+  );
+  assert.ok(postcondition.includes(after) && !postcondition.includes(before));
+  const ddl = target.query.indexOf(
+    "CREATE OR REPLACE FUNCTION app_private.guard_project_asset_object_delete()",
+  );
+  assert.ok(ddl > target.query.indexOf(release748Receipt));
+  assert.ok(ddl < target.query.indexOf(release749Receipt));
+  for (const version of [versions[0], release748Head, release749Head])
+    assert.throws(
+      () =>
+        prepareMigration(assets.cwd, (name, ...args) =>
+          name.includes("/" + version + "_")
+            ? "SELECT 1;"
+            : readFileSync(name, ...args),
+        ),
+      /reviewed bytes/u,
+    );
+  assert.throws(() => prepareMigration(assets.cwd, readFileSync, prefix));
+  assert.throws(() =>
+    prepareMigration(assets.cwd, readFileSync, versions.slice(0, -1)),
+  );
+  assert.throws(() =>
+    acceptedCatalogQuery("", [...target.versions, "20991231235959"]),
+  );
+});
+
+test("749 refuses incomplete predecessors and active workers without attempting a write", async () => {
+  for (const options of [
+    { initial: prefix },
+    { bad: "742" },
+    { bad: "748" },
+    { worker: true },
+  ]) {
+    const db = provider({ target, ...options });
+    await assert.rejects(applyForwardMigrations(upgrade, db.fetcher));
+    assert.equal(db.writes(), 0);
+  }
+});
+
+test("749 checks the ledger after a lost response and never reissues a write", async () => {
+  const db = provider({ target, lost: true });
+  const result = await applyForwardMigrations(upgrade, db.fetcher);
+  assert.deepEqual(result.applied, [release749Head]);
+  assert.equal(result.responseLost, true);
+  assert.deepEqual(
+    (await applyForwardMigrations(upgrade, db.fetcher)).applied,
+    [],
+  );
+  assert.equal(db.writes(), 1);
+  const aborted = provider({ target, lost: true, rollback: true });
+  await assert.rejects(
+    applyForwardMigrations(upgrade, aborted.fetcher),
+    /reconciliation/u,
+  );
+  assert.equal(aborted.writes(), 1);
+});
+
+test("the app still needs all three release receipts and the exact 749 catalog", async () => {
+  for (const bad of ["742", "748", "749", "catalog"]) {
+    const db = provider({ target, initial: target.versions, bad });
+    await assert.rejects(verifySchema(upgrade, db.fetcher), /receipt|catalog/u);
+    assert.equal(db.writes(), 0);
+  }
+});

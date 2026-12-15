@@ -72,10 +72,10 @@ describe("waiver source actions", () => {
       [
         remove,
         "WAIVER_SOURCE_REMOVE_LOCKED_MESSAGE",
-        "enqueue_superseded_waiver_source",
+        "queueIfUnlinked(previousPath)",
       ],
     ] as const) {
-      const authorized = flow.indexOf("canCurrentUserManageProject(projectId)");
+      const authorized = flow.indexOf("readManagedWaiver(supabase, projectId)");
       const locked = flow.indexOf("isWaiverSourceLocked(");
       const storage = flow.indexOf(storageStep);
 
@@ -85,7 +85,7 @@ describe("waiver source actions", () => {
       expect(flow).toContain(message);
     }
     expect(remove).not.toContain(".storage");
-    expect(remove.indexOf("enqueue_superseded_waiver_source")).toBeGreaterThan(
+    expect(remove.indexOf("queueIfUnlinked(previousPath)")).toBeGreaterThan(
       remove.indexOf(".update("),
     );
   });

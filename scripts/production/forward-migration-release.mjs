@@ -1,4 +1,4 @@
-import { approved748Tail, release748Guard } from "./release-748.mjs";
+import { reviewedForwardRelease } from "./reviewed-forward-releases.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { applicationRequestWritesOpenQuery } from "./request-write-fence.mjs";
@@ -39,9 +39,9 @@ const ledgerQuery =
 
 export function prepareMigration(cwd, read = readFileSync, appliedVersions) {
   const versions = expectedVersions(cwd);
-  const release748 = approved748Tail(cwd, versions, read);
+  const release = reviewedForwardRelease(cwd, versions, read);
   const selected =
-    release748 ??
+    release?.tail ??
     [approvedMigrations, pointsFirstApprovedMigrations].find(
       (migrations) =>
         JSON.stringify(versions.slice(-migrations.length)) ===
@@ -60,8 +60,8 @@ export function prepareMigration(cwd, read = readFileSync, appliedVersions) {
     prefix.map((version) => ({ version })),
     versions.slice(0, prefix.length),
   );
-  const before = release748 ? release748Guard(prefix) : "";
-  const after = release748 ? release748Guard(versions) : "";
+  const before = release ? release.guard(prefix) : "";
+  const after = release ? release.guard(versions) : "";
   const statements = selected.map(([name, hash]) => {
     const sql = read(
       resolve(cwd, "supabase/migrations", `${name}.sql`),
@@ -79,10 +79,10 @@ export function prepareMigration(cwd, read = readFileSync, appliedVersions) {
   });
   const query = `BEGIN;
 SET LOCAL lock_timeout = '5s';
-${release748 ? "SET LOCAL search_path = public, extensions;\nSET LOCAL standard_conforming_strings = on;" : ""}
+${release ? "SET LOCAL search_path = public, extensions;\nSET LOCAL standard_conforming_strings = on;" : ""}
 SET LOCAL statement_timeout = '60s';
 SELECT pg_catalog.pg_advisory_xact_lock(592042, 1);
-${release748 ? "SELECT pg_catalog.pg_advisory_xact_lock_shared(592043, 1);" : ""}
+${release ? "SELECT pg_catalog.pg_advisory_xact_lock_shared(592043, 1);" : ""}
 LOCK TABLE supabase_migrations.schema_migrations IN EXCLUSIVE MODE;
 LOCK TABLE app_private.csf_release_worker_controls IN SHARE MODE;
 ${prefix.includes("20260914033117") ? "LOCK TABLE plugin_data.csf_publication_notification_deliveries IN SHARE MODE;" : ""}

@@ -34,8 +34,15 @@ export function useNotificationInbox({
       return;
     }
     const current = createNotificationInbox(
-      (after, signal) =>
-        notificationPage(client, owner, after, signal, window.location.origin),
+      (after, signal, limit) =>
+        notificationPage(
+          client,
+          owner,
+          after,
+          signal,
+          window.location.origin,
+          limit,
+        ),
       (result) => setState({ ...result, owner }),
     );
     inbox.current = current;
@@ -44,7 +51,14 @@ export function useNotificationInbox({
       inbox.current = null;
       current.close();
     };
-  }, [owner, client, refreshTrigger]);
+  }, [owner, client]);
+  const lastRefresh = useRef(refreshTrigger);
+  useEffect(() => {
+    if (lastRefresh.current !== refreshTrigger) {
+      lastRefresh.current = refreshTrigger;
+      void inbox.current?.refresh();
+    }
+  }, [refreshTrigger]);
   const current = owner && state?.owner === owner ? state : undefined;
   return {
     rows: current?.rows ?? [],

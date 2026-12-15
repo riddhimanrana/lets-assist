@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { getActiveUnpublishedSessions } from "./creator-dashboard-sessions";
-import { getSignupStatuses } from "./user-dashboard-status";
+import { hasUnmatchedSignup, getSignupStatuses } from "./user-dashboard-status";
 import {
   guestSlotTiming,
   type SlotData,
 } from "@/app/anonymous/[id]/_components/signup-schedule";
+import { buildScheduleReadIndex } from "@/lib/projects/schedule-read-index";
 import { getAttendanceScheduleWindow } from "@/lib/attendance/schedule";
 import type { Project, Signup } from "@/types";
 
@@ -98,4 +99,41 @@ test("the organizer uses the same publication key as the multi-day award", () =>
       now,
     ),
   ).toEqual([]);
+});
+
+test("an ambiguous legacy date warns the volunteer without awarding the wrong session", () => {
+  const day = {
+    date: "2030-07-11",
+    slots: [
+      { name: "Cleanup", startTime: "13:00", endTime: "14:00", volunteers: 3 },
+    ],
+  };
+  const repeated: Project = {
+    ...project,
+    event_type: "multiDay",
+    schedule: { multiDay: [day, day] },
+  };
+  const index = buildScheduleReadIndex(repeated);
+  const signups = [
+    { id: "s", schedule_id: "2030-07-11-0", status: "approved" } as Signup,
+  ];
+  expect(hasUnmatchedSignup(signups, index)).toBe(true);
+  expect(
+    getSignupStatuses(
+      signups,
+      repeated,
+      new Date("2030-07-11T20:00:00Z"),
+      {},
+      index,
+    ),
+  ).toEqual([]);
+  expect(
+    hasUnmatchedSignup(
+      [{ ...signups[0], schedule_id: "2030-07-11-0-0" }],
+      index,
+    ),
+  ).toBe(false);
+  expect(
+    hasUnmatchedSignup([{ ...signups[0], status: "rejected" }], index),
+  ).toBe(false);
 });

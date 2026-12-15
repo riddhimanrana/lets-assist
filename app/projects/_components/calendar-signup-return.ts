@@ -39,3 +39,16 @@ export function readCalendarSignupReturn(
     return null;
   }
 }
+
+// A cancelled or failed callback is terminal too. It must never leave a
+// signup behind for an unrelated successful calendar connection to open.
+export function takeCalendarSignupReturn(
+  params: URLSearchParams,
+  storage: Pick<Storage, "getItem" | "removeItem">,
+) {
+  const failed = params.has("error");
+  if (!failed && params.get("success") !== "connected") return null;
+  const saved = storage.getItem("signupModalState");
+  if (saved !== null) storage.removeItem("signupModalState");
+  return failed ? null : saved;
+}

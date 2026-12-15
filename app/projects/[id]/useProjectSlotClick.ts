@@ -6,7 +6,10 @@ import { toast } from "sonner";
 import type { Project, ProjectStatus } from "@/types";
 import { copyToClipboard, isMobileDevice } from "@/lib/utils";
 import { isSlotAvailable } from "@/utils/project";
-import { readCalendarSignupReturn } from "../_components/calendar-signup-return";
+import {
+  readCalendarSignupReturn,
+  takeCalendarSignupReturn,
+} from "../_components/calendar-signup-return";
 import type {
   AnonymousSlotOption,
   ProjectViewer,
@@ -278,11 +281,9 @@ export function useReopenSignupAfterOAuth({
   useEffect(() => {
     if (!userId) return;
     const url = new URL(window.location.href);
-    if (url.searchParams.get("success") !== "connected") return;
     try {
-      const saved = sessionStorage.getItem("signupModalState");
+      const saved = takeCalendarSignupReturn(url.searchParams, sessionStorage);
       if (!saved) return;
-      sessionStorage.removeItem("signupModalState");
       const scheduleId = readCalendarSignupReturn(saved, {
         projectId,
         userId,

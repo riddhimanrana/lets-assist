@@ -11,29 +11,7 @@ export const TITLE_LIMIT = 125;
 export const LOCATION_LIMIT = 200;
 export const DESCRIPTION_LIMIT = 2000;
 
-// Constants for file validations
-export const MAX_COVER_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
-export const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024; // 10MB
-export const MAX_DOCUMENTS_COUNT = 5;
-export const MAX_WAIVER_PDF_SIZE = 10 * 1024 * 1024; // 10MB
-
-// Allowed file types
-export const ALLOWED_IMAGE_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/jpg",
-];
-export const ALLOWED_DOCUMENT_TYPES = [
-  "application/pdf",
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/jpg",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "text/plain",
-];
+export const MAX_WAIVER_PDF_SIZE = 10 * 1024 * 1024;
 
 export const formSchema = z.object({
   title: z

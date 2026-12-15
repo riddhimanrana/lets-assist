@@ -19,6 +19,17 @@ import {
 } from "@/lib/projects/volunteer-attendance-duration";
 import { getSlotDetails } from "@/utils/project";
 
+export function hasUnmatchedSignup(
+  signups: Signup[],
+  index: Map<string, string | null>,
+) {
+  return signups.some(
+    (signup) =>
+      isActiveProjectSignupStatus(signup.status) &&
+      !index.get(signup.schedule_id),
+  );
+}
+
 function formatRemainingTime(minutes: number) {
   if (minutes <= 0) return "Session ended";
   const hours = Math.floor(minutes / 60);
@@ -65,8 +76,8 @@ export function getSignupStatuses(
   project: Project,
   now: Date,
   certMap: Record<string, VolunteerCertificate>,
+  index = buildScheduleReadIndex(project),
 ) {
-  const index = buildScheduleReadIndex(project);
   const sessions = new Map(
     listAttendanceSessions(project).map((session) => [
       session.scheduleId,

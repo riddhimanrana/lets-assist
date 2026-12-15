@@ -9,15 +9,16 @@ import {
   recordedMigration,
 } from "./hours-classifier-catalog.mjs";
 import { ledgerDigest } from "./final-schema-manifest.mjs";
-import { adminQueuesLedger } from "./organization-access-catalog.mjs";
+import {
+  adminQueuesLedger,
+  linkedAssetsLedger,
+} from "./organization-access-catalog.mjs";
 import { postCutoverDigests } from "./post-cutover-digests.mjs";
 import { applicationRequestWritesOpenQuery } from "./request-write-fence.mjs";
 
 // An approval is an exact source tree and two exact catalog states. A new
 // checksum appended by ci:pins cannot authorize a new target or partial apply.
-const sourceSha256 =
-  "9bfdd800f591c6411361e13f2a4fbba721108b6c651928d3e8107a6e381adf4a";
-const files = [
+const files748 = [
   "20261209195215_organization_event_outreach.sql",
   "20261213223000_hold_outside_schedule_hours_sessions.sql",
   "20261214095124_organization_billing_sandbox.sql",
@@ -25,14 +26,42 @@ const files = [
   "20261214102151_protect_hours_and_trusted_member_transitions.sql",
   "20261214103631_atomic_moderation_enforcement.sql",
 ];
+const files749 = ["20261215100108_protect_linked_project_assets.sql"];
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
-export const release748Receipt = files
-  .map((name) => recordedMigration(name, postCutoverDigests[name]))
-  .join("\nAND ");
-export const release748Head = files.at(-1).slice(0, 14);
+const receiptFor = (files) =>
+  files
+    .map((name) => recordedMigration(name, postCutoverDigests[name]))
+    .join("\nAND ");
 
-export function approved748Tail(cwd, versions, read) {
-  if (ledgerDigest(versions) !== adminQueuesLedger) return null;
+export const release748Head = files748.at(-1).slice(0, 14);
+export const release748Receipt = receiptFor(files748);
+export const release749Head = files749.at(-1).slice(0, 14);
+export const release749Receipt = receiptFor(files749);
+
+const releases = [
+  {
+    number: 748,
+    files: files748,
+    target: adminQueuesLedger,
+    predecessor: classifierLedger,
+    sourceSha256:
+      "9bfdd800f591c6411361e13f2a4fbba721108b6c651928d3e8107a6e381adf4a",
+  },
+  {
+    number: 749,
+    files: files749,
+    target: linkedAssetsLedger,
+    predecessor: adminQueuesLedger,
+    sourceSha256:
+      "7cf946bda942615c84fe2100c59052f8d2b8c8042df8e6b3326869f01dbb6205",
+  },
+];
+
+export function reviewedForwardRelease(cwd, versions, read) {
+  const digest = ledgerDigest(versions);
+  const release = releases.find((item) => item.target === digest);
+  if (!release) return null;
+  const { files, sourceSha256, predecessor, number } = release;
   const directory = resolve(cwd, "supabase/migrations");
   const names = readdirSync(directory)
     .filter((name) => name.endsWith(".sql"))
@@ -43,33 +72,39 @@ export function approved748Tail(cwd, versions, read) {
   ]);
   if (
     sha256(JSON.stringify(hashes)) !== sourceSha256 ||
-    ledgerDigest(versions.slice(0, -files.length)) !== classifierLedger
+    ledgerDigest(versions.slice(0, -files.length)) !== predecessor
   )
     throw new ReleaseCheckError(
-      "The complete 748 migration source differs from the reviewed bytes.",
+      "The complete " +
+        number +
+        " migration source differs from the reviewed bytes.",
     );
-  return files.map((name) => [name.slice(0, -4), postCutoverDigests[name]]);
+  return {
+    tail: files.map((name) => [name.slice(0, -4), postCutoverDigests[name]]),
+    guard: (ledger) => releaseGuard(release, ledger),
+  };
 }
 
 // Execute under the same locks and in the same transaction as the DDL. A
 // catalog mismatch must roll back both the DDL and its migration receipts.
-export function release748Guard(versions) {
+function releaseGuard({ target, predecessor, number }, versions) {
   const digest = ledgerDigest(versions);
-  if (digest !== classifierLedger && digest !== adminQueuesLedger)
+  if (digest !== predecessor && digest !== target)
     throw new ReleaseCheckError(
-      "Release 748 requires the complete 742 or 748 ledger.",
+      "Release " + number + " requires its exact predecessor or target ledger.",
     );
   const catalog = acceptedCatalogQuery("", versions).trim().replace(/;$/u, "");
-  return `DO $release_748_check$ BEGIN
+  return `DO $release_${number}_check$ BEGIN
     IF (
       (SELECT array_agg(version::text ORDER BY version COLLATE "C") FROM supabase_migrations.schema_migrations)
         = ARRAY[${versions.map((version) => `'${version}'`).join(",")}]::text[]
       AND (${catalog}) = 1
       AND (${applicationRequestWritesOpenQuery})
       AND ${classifierReceipt}
-      ${digest === adminQueuesLedger ? `AND ${release748Receipt}` : ""}
+      ${versions.includes(release748Head) ? `AND ${release748Receipt}` : ""}
+      ${versions.includes(release749Head) ? `AND ${release749Receipt}` : ""}
     ) IS DISTINCT FROM TRUE THEN
       RAISE EXCEPTION 'Release ledger, catalog or migration receipt differs';
     END IF;
-  END $release_748_check$;`;
+  END $release_${number}_check$;`;
 }

@@ -248,8 +248,8 @@ the previously served app can issue queries the new grants reject. See the
 An evidence override does not waive this ordering requirement. Already-applied
 changes can still be reconciled without another mutation.
 
-`Apply accepted forward migrations` accepts the exact reviewed release in
-`scripts/production/release-748.mjs` and the historical suffixes listed in
+`Apply accepted forward migrations` accepts the exact reviewed releases in
+`scripts/production/reviewed-forward-releases.mjs` and the historical suffixes listed in
 `scripts/production/forward-migration-allowlist.mjs`. It accepts
 explicit release and hosted-acceptance SHAs, verifies their identical trees and
 successful checks, and uses the Production environment's existing management
@@ -263,6 +263,32 @@ commit imports, or enable workers. It does not replace the recovery workflow
 for other schema changes. After its catalog checks pass, use the app-only
 workflow with the already accepted application SHA. Controller-only changes
 do not require another Development application deployment.
+
+#### Linked project files (748 → 749)
+
+1. Confirm the release tree and private gitlink match accepted hosted
+   Development, full release CI has passed and the previous app is recorded.
+   Require the complete 748 catalog, the classifier and six 748 SQL receipts,
+   open request writes, disabled CSF controls and idle publication leases.
+   Record the worker settings. Reconcile differences through the audited
+   worker workflow before migrating.
+2. Use **Apply accepted forward migrations** on `main` with the release SHA,
+   hosted Development SHA and `apply-forward-migrations:<release SHA>`.
+   The controller rehearses 748 read-only, locks and rechecks it, then applies
+   one migration in a single transaction. It checks the file guard and exact
+   21-policy Storage contract before commit. A lost receipt requires ledger,
+   SQL and catalog reconciliation. An already complete 749 needs no write.
+3. Confirm 749 and run **Deploy accepted Production app** with those same
+   SHAs and `deploy-app-only:<release SHA>`. Check the alias, smoke results
+   and deployment identity. Restore only workers previously enabled, using
+   their audited controls. Keep notification and billing settings unchanged.
+
+An app rollback leaves 749 in place. The previous app uploads new objects
+without overwriting an existing key. Its early removal request can be
+refused while the project still links the file. A later detach can leave
+an accessible original. Use the corrected editor after promotion and
+investigate unconfirmed removals by project identity. Never delete an object
+by filename alone or run bulk cleanup as part of deployment.
 
 #### Admin and hours release (742 → 748)
 

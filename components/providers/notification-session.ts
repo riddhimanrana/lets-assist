@@ -132,6 +132,9 @@ export function startNotificationSession({
     });
   void count();
   return {
+    invalidateCount() {
+      revision++;
+    },
     refresh,
     close() {
       controller.abort();

@@ -29,7 +29,7 @@ the two plugin browser checks with a caller-supplied fixture password.
 To rehearse the release controllers, run `bun run check:release-db` with Docker,
 the pinned Supabase CLI and `psql` available. This optional check creates an
 unseeded, isolated 740 database from the committed migration prefix, exercises
-the 741, 742 and 748 transactions in order, then removes its own stack. It
+the 741, 742, 748 and 749 transactions in order, then removes its own stack. It
 accepts no database URL, existing work directory or command arguments.
 Port 33613 is the default app port. Use `CSF_ISOLATED_APP_PORT` if occupied.
 The ordinary integration check tests a clean replay of the entire ledger.
