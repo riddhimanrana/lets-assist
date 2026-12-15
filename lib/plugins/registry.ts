@@ -2,8 +2,9 @@ import type { OrganizationPluginDefinition } from "@/types";
 
 import { createPluginRegistry, createPluginPackages } from "./registry-core";
 import type { EmbeddedPluginPackage } from "./sdk/adapters/embedded";
-export { createPluginRegistry } from "./registry-core";
 import { privatePlugins } from "./private/registry";
+
+export { createPluginRegistry } from "./registry-core";
 
 const pluginDefinitions: OrganizationPluginDefinition[] = [
   // Custom / Monetized plugins loaded securely via private submodules/folders:

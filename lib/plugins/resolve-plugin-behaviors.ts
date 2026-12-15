@@ -8,7 +8,6 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveOrganizationMembershipRole } from "@/lib/organization/active-membership";
 import type {
-  AnonymousProfileExperienceBehavior,
   OrganizationPluginAccessRole,
   OrganizationPluginBehaviorHook,
   OrganizationPluginBehaviorHookResultMap,
@@ -131,35 +130,4 @@ export async function resolveOrganizationPluginBehaviorHook<
   }
 
   return results;
-}
-
-export function mergeAnonymousProfileExperienceBehaviors(
-  behaviors: AnonymousProfileExperienceBehavior[],
-): AnonymousProfileExperienceBehavior | null {
-  if (behaviors.length === 0) {
-    return null;
-  }
-
-  return behaviors.reduce<AnonymousProfileExperienceBehavior>(
-    (acc, behavior) => {
-      return {
-        bannerMessage: behavior.bannerMessage ?? acc.bannerMessage,
-        hideLinkingSection:
-          behavior.hideLinkingSection === true
-            ? true
-            : (acc.hideLinkingSection ?? false),
-        disableSlotCancellation:
-          behavior.disableSlotCancellation === true
-            ? true
-            : (acc.disableSlotCancellation ?? false),
-        cancellationDisabledReason:
-          behavior.cancellationDisabledReason ?? acc.cancellationDisabledReason,
-        primaryActions: [
-          ...(acc.primaryActions ?? []),
-          ...(behavior.primaryActions ?? []),
-        ],
-      };
-    },
-    {},
-  );
 }

@@ -6,9 +6,11 @@ import {
   getProjectRemainingSpots,
 } from "@/lib/projects/availability";
 import type { Project } from "@/types";
-import { getSlotCapacities } from "@/utils/project";
+import { readProjectCapacity } from "./project-capacity";
+import { buildScheduleReadIndex } from "./schedule-read-index";
+type Client = Parameters<typeof readProjectCapacity>[1];
 
-const PROJECT_ID = "fictional-project";
+const PROJECT_ID = "22222222-2222-4222-8222-222222222222";
 
 const project = {
   id: PROJECT_ID,
@@ -39,30 +41,61 @@ type Filter = { column: string; values: readonly string[] };
  */
 function createSignupClient(rows: typeof signups) {
   const requested: Filter[] = [];
-  const query = {
-    select: () => query,
-    eq: (column: string, value: string) => {
-      requested.push({ column, values: [value] });
-      return query;
+  const items = rows.map((row, i) => ({
+    ...row,
+    id: String(i + 1).padStart(6, "0"),
+  }));
+  let pages = 0;
+  const client = {
+    from(table: string) {
+      expect(table).toBe("project_signups");
+      let filtered = items;
+      let take = 0;
+      return {
+        select(columns: string) {
+          expect(columns).toBe("id,schedule_id,status");
+          return this;
+        },
+        eq(column: string, value: string) {
+          filtered = filtered.filter(
+            (row) => row[column as keyof typeof row] === value,
+          );
+          return this;
+        },
+        in(column: string, values: string[]) {
+          requested.push({ column, values });
+          filtered = filtered.filter((row) =>
+            values.includes(row[column as keyof typeof row]),
+          );
+          return this;
+        },
+        order(column: string) {
+          expect(column).toBe("id");
+          return this;
+        },
+        gt(column: string, value: string) {
+          expect(column).toBe("id");
+          filtered = filtered.filter((row) => row.id > value);
+          return this;
+        },
+        limit(n: number) {
+          take = n;
+          return this;
+        },
+        then(done: (response: unknown) => unknown) {
+          pages++;
+          return Promise.resolve(
+            done({
+              data: filtered.slice(0, take),
+              count: pages === 1 ? filtered.length : null,
+              error: null,
+            }),
+          );
+        },
+      };
     },
-    in: (column: string, values: readonly string[]) => {
-      requested.push({ column, values });
-      return query;
-    },
-    then: (resolve: (result: { data: typeof signups; error: null }) => void) =>
-      resolve({
-        data: rows.filter((row) =>
-          requested.every(({ column, values }) =>
-            values.includes(String(row[column as keyof typeof row])),
-          ),
-        ),
-        error: null,
-      }),
-  };
-  const client = { from: () => query } as unknown as Parameters<
-    typeof getSlotCapacities
-  >[1];
-  return { client, requested };
+  } as unknown as Client;
+  return { client, requested, pages: () => pages };
 }
 
 describe("remaining capacity", () => {
@@ -103,7 +136,9 @@ describe("remaining capacity", () => {
       },
     ];
     const { client } = createSignupClient(rows);
-    expect(await getSlotCapacities(multiDay, client, PROJECT_ID)).toEqual({
+    expect(
+      (await readProjectCapacity(multiDay, client, false)).remaining,
+    ).toEqual({
       "2030-03-14-0-0": 5,
     });
   });
@@ -120,7 +155,8 @@ describe("remaining capacity", () => {
     const { client, requested } = createSignupClient(signups);
 
     const cardRemaining = getProjectRemainingSpots({ ...project, signups });
-    const pageRemaining = await getSlotCapacities(project, client, PROJECT_ID);
+    const pageRemaining = (await readProjectCapacity(project, client, false))
+      .remaining;
 
     expect(cardRemaining).toBe(22);
     expect(pageRemaining).toEqual({ oneTime: 22 });
@@ -130,23 +166,75 @@ describe("remaining capacity", () => {
     );
   });
 
-  it("still agrees when the database returns rows the filter should have dropped", async () => {
-    const unfiltered = {
-      from: () => {
-        const query = {
-          select: () => query,
-          eq: () => query,
-          in: () => query,
-          then: (resolve: (result: unknown) => void) =>
-            resolve({ data: signups, error: null }),
-        };
-        return query;
-      },
-    } as unknown as Parameters<typeof getSlotCapacities>[1];
-
-    expect(await getSlotCapacities(project, unfiltered, PROJECT_ID)).toEqual({
-      oneTime: 22,
+  it("rolls up attendance beyond the REST row ceiling without serializing other signups", async () => {
+    const rows = Array.from({ length: 1205 }, (_, i) => signups[i % 3]);
+    const { client, pages } = createSignupClient(rows);
+    const result = await readProjectCapacity(
+      { ...project, visibility: "public" },
+      client,
+      true,
+    );
+    expect(pages()).toBe(3);
+    expect(result).toEqual({
+      remaining: { oneTime: 0 },
+      attended: { oneTime: 401 },
     });
+  });
+
+  it("public capacity uses only the aggregate and an incomplete receipt fails closed", async () => {
+    const visible = { ...project, visibility: "public" as const };
+    const db = (rows: unknown) =>
+      ({
+        rpc: async (name: string, args: unknown) => {
+          expect(name).toBe("project_occupancy_for_visible_projects");
+          expect(args).toEqual({
+            p_project_ids: [PROJECT_ID],
+            p_viewer_id: null,
+            p_organization_id: null,
+          });
+          return { data: rows, error: null };
+        },
+      }) as unknown as Client;
+    expect(
+      await readProjectCapacity(
+        visible,
+        db([
+          {
+            project_id: PROJECT_ID,
+            slots_filled: 14,
+            slots_filled_by_schedule: { default: 11, oneTime: 2, removed: 1 },
+          },
+        ]),
+        false,
+      ),
+    ).toEqual({
+      remaining: { oneTime: 12 },
+      attended: {},
+    });
+    await expect(readProjectCapacity(visible, db([]), false)).rejects.toThrow(
+      "unavailable",
+    );
+  });
+
+  it("ambiguous date aliases and positional role names do not double-count places", () => {
+    const days = Array.from({ length: 2 }, () => ({
+      date: "2030-03-14",
+      slots: [{ volunteers: 8 }],
+    }));
+    const idx = buildScheduleReadIndex({
+      event_type: "multiDay",
+      schedule: { multiDay: days },
+    } as Project);
+    expect(idx.get("2030-03-14-0")).toBeNull();
+    expect(idx.get("day-0-slot-0")).toBe("2030-03-14-0-0");
+    const names = buildScheduleReadIndex({
+      event_type: "sameDayMultiArea",
+      schedule: {
+        sameDayMultiArea: { roles: [{ name: "first" }, { name: "role-0" }] },
+      },
+    } as Project);
+    expect(names.get("role-0")).toBe("role-0");
+    expect(names.get("role-1")).toBe("role-0");
   });
 });
 

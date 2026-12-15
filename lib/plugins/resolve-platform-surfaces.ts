@@ -156,21 +156,30 @@ async function loadActiveMemberships(
   return memberships;
 }
 
-/**
- * Every plugin the viewer is entitled to see on at least one of `surfaces`.
- * Preference-agnostic on purpose: the account setting needs the full list so a
- * hidden plugin can be switched back on.
- */
-async function loadEligiblePlatformPlugins(input: {
+// Membership, install compatibility and preferences are shared. A link to
+// the organization is independent of its feed implementation and role.
+function servesSurface(
+  { plugin, membership }: EligiblePlatformPlugin,
+  surface: PlatformPluginSurface,
+) {
+  const access = plugin.manifest.platformSurfaces?.[surface];
+  return Boolean(
+    access &&
+    hasOrganizationPluginRoleAccess(membership.role, access) &&
+    SURFACE_IMPLEMENTATIONS[surface](plugin),
+  );
+}
+
+async function loadPlatformInstalls(input: {
   supabase: Awaited<ReturnType<typeof createClient>>;
   userId: string;
-  surfaces: readonly PlatformPluginSurface[];
+  includeLogo: boolean;
 }): Promise<EligiblePlatformPlugin[]> {
   const { supabase } = input;
   const memberships = await loadActiveMemberships(
     supabase,
     input.userId,
-    input.surfaces.length === 1 && input.surfaces[0] === "platform.home.feed",
+    input.includeLogo,
   );
   if (memberships.length === 0) return [];
 
@@ -201,15 +210,6 @@ async function loadEligiblePlatformPlugins(input: {
     const plugin = getPlatformPlugin(install.plugin_key);
     if (!plugin || !compatibleInstallVersion(install)) continue;
 
-    const servesASurface = input.surfaces.some((surface) => {
-      const surfaceAccess = plugin.manifest.platformSurfaces?.[surface];
-      if (!surfaceAccess) return false;
-      if (!hasOrganizationPluginRoleAccess(membership.role, surfaceAccess))
-        return false;
-      return SURFACE_IMPLEMENTATIONS[surface](plugin);
-    });
-    if (!servesASurface) continue;
-
     eligible.push({
       plugin,
       membership,
@@ -233,10 +233,10 @@ const visiblePlugins = cache(
       platformPluginKeys().every((key) => isPluginHidden(preferences, key))
     )
       return [];
-    const eligible = await loadEligiblePlatformPlugins({
+    const eligible = await loadPlatformInstalls({
       supabase,
       userId,
-      surfaces: [surface],
+      includeLogo: surface === "platform.home.feed",
     });
     return eligible.filter(
       ({ plugin }) => !isPluginHidden(preferences, plugin.manifest.key),
@@ -250,6 +250,10 @@ export async function homeOrganizationLinks(userId: string, pluginKey: string) {
   return entries.flatMap(({ plugin, membership }) =>
     plugin.manifest.key === pluginKey &&
     plugin.manifest.organizationExperience &&
+    hasOrganizationPluginRoleAccess(
+      membership.role,
+      plugin.manifest.minimumRole ?? "member",
+    ) &&
     membership.organization
       ? [membership.organization]
       : [],
@@ -262,18 +266,20 @@ async function loadPlatformSurfaceContributions(input: {
   limit: number;
 }): Promise<PlatformPluginContribution[]> {
   const eligible = await visiblePlugins(input.userId, input.surface);
-  return eligible.map(({ plugin, membership, configuration }) => ({
-    plugin,
-    context: {
-      organizationId: membership.organizationId,
-      organizationName: membership.organizationName,
-      organizationSlug: membership.organizationSlug,
-      userId: input.userId,
-      viewerRole: membership.role,
-      pluginConfiguration: configuration,
-      limit: input.limit,
-    },
-  }));
+  return eligible
+    .filter((entry) => servesSurface(entry, input.surface))
+    .map(({ plugin, membership, configuration }) => ({
+      plugin,
+      context: {
+        organizationId: membership.organizationId,
+        organizationName: membership.organizationName,
+        organizationSlug: membership.organizationSlug,
+        userId: input.userId,
+        viewerRole: membership.role,
+        pluginConfiguration: configuration,
+        limit: input.limit,
+      },
+    }));
 }
 
 /**
@@ -287,17 +293,20 @@ export async function listPlatformPluginSources(
   if (!userId) return [];
 
   const supabase = await createClient();
-  const eligible = await loadEligiblePlatformPlugins({
+  const eligible = await loadPlatformInstalls({
     supabase,
     userId,
-    surfaces: PLATFORM_SURFACES,
+    includeLogo: false,
   });
 
   const sources = new Map<
     string,
     PlatformPluginSource & { orgs: Set<string> }
   >();
-  for (const { plugin, membership } of eligible) {
+  for (const entry of eligible) {
+    if (!PLATFORM_SURFACES.some((surface) => servesSurface(entry, surface)))
+      continue;
+    const { plugin, membership } = entry;
     const key = plugin.manifest.key;
     const existing = sources.get(key);
     if (existing) {

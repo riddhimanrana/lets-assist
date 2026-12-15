@@ -4,10 +4,13 @@ import { safeConsole } from "@/lib/safe-console";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import type { Project, ProjectStatus } from "@/types";
-import type { AuthUser } from "@/lib/supabase/types";
 import { copyToClipboard, isMobileDevice } from "@/lib/utils";
 import { isSlotAvailable } from "@/utils/project";
-import type { AnonymousSlotOption } from "./project-details-types";
+import { readCalendarSignupReturn } from "../_components/calendar-signup-return";
+import type {
+  AnonymousSlotOption,
+  ProjectViewer,
+} from "./project-details-types";
 import { logSignupClientDebug } from "./signup-client-debug";
 
 /**
@@ -36,7 +39,7 @@ export function useProjectSlotClick({
   handleSignUp,
 }: {
   project: Project;
-  user: AuthUser | null;
+  user: ProjectViewer | null;
   isCreator: boolean;
   calculatedStatus: ProjectStatus;
   hasSignedUp: Record<string, boolean>;
@@ -261,48 +264,44 @@ export function useProjectShare(project: Project) {
 /** Reopens the signup confirmation after a calendar OAuth round trip. */
 export function useReopenSignupAfterOAuth({
   projectId,
-  user,
+  userId,
+  remainingSlots,
   setPendingScheduleId,
   setShowSignupConfirmation,
 }: {
   projectId: string;
-  user: AuthUser | null;
+  userId: string | undefined;
+  remainingSlots: Record<string, number>;
   setPendingScheduleId: (scheduleId: string) => void;
   setShowSignupConfirmation: (open: boolean) => void;
 }) {
-  // Handle reopening signup modal after OAuth
   useEffect(() => {
-    const modalState = sessionStorage.getItem("signupModalState");
-
-    // Also check URL params for OAuth callback
-    const urlParams = new URLSearchParams(window.location.search);
-    const oauthSuccess = urlParams.get("success");
-
-    if (modalState) {
-      try {
-        const { projectId, scheduleId, returnToModal } = JSON.parse(modalState);
-
-        // Only reopen if it's for this project and we should return to modal
-        if (returnToModal && projectId === projectId && user) {
-          // Clear the state
-          sessionStorage.removeItem("signupModalState");
-
-          // If returning from OAuth, set the just connected flag
-          if (oauthSuccess === "connected") {
-            sessionStorage.setItem("calendarJustConnected", "true");
-
-            // Clean URL
-            window.history.replaceState({}, "", `/projects/${projectId}`);
-          }
-
-          // Reopen the signup modal
-          setPendingScheduleId(scheduleId);
-          setShowSignupConfirmation(true);
-        }
-      } catch (error) {
-        safeConsole.error("Error parsing modal state:", error);
-        sessionStorage.removeItem("signupModalState");
-      }
+    if (!userId) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("success") !== "connected") return;
+    try {
+      const saved = sessionStorage.getItem("signupModalState");
+      if (!saved) return;
+      sessionStorage.removeItem("signupModalState");
+      const scheduleId = readCalendarSignupReturn(saved, {
+        projectId,
+        userId,
+        remainingSlots,
+      });
+      if (!scheduleId) return;
+      sessionStorage.setItem("calendarJustConnected", "true");
+      url.searchParams.delete("success");
+      window.history.replaceState(window.history.state, "", url);
+      setPendingScheduleId(scheduleId);
+      setShowSignupConfirmation(true);
+    } catch (error) {
+      safeConsole.error("Error parsing modal state:", error);
     }
-  }, [projectId, user]);
+  }, [
+    projectId,
+    userId,
+    remainingSlots,
+    setPendingScheduleId,
+    setShowSignupConfirmation,
+  ]);
 }

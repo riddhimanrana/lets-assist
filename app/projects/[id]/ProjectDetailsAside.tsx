@@ -111,43 +111,45 @@ export function ProjectDetailsAside({
           </section>
         )}
 
-        <section>
-          <AsideHeading>Project coordinator</AsideHeading>
-          <ProfileHoverCard
-            username={creator?.username || ""}
-            fullName={creator?.full_name || "Anonymous"}
-            avatarUrl={creator?.avatar_url || undefined}
-            createdAt={creator?.created_at || undefined}
-          >
-            <Link
-              href={`/profile/${creator?.username || ""}`}
-              className="flex min-h-9 items-center gap-3"
+        {creator?.username && (
+          <section>
+            <AsideHeading>Project coordinator</AsideHeading>
+            <ProfileHoverCard
+              username={creator?.username || ""}
+              fullName={creator?.full_name || "Anonymous"}
+              avatarUrl={creator?.avatar_url || undefined}
+              createdAt={creator?.created_at || undefined}
             >
-              <Avatar className="size-9">
-                {creator?.avatar_url ? (
-                  <AvatarImage
-                    src={creator.avatar_url}
-                    alt={creator?.full_name || "Creator"}
-                  />
-                ) : null}
-                <AvatarFallback className="bg-muted">
-                  <NoAvatar
-                    fullName={creator?.full_name}
-                    className="text-sm font-medium"
-                  />
-                </AvatarFallback>
-              </Avatar>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">
-                  {creator?.full_name || "Anonymous"}
-                </p>
-                <p className="text-muted-foreground truncate text-sm">
-                  @{creator?.username || "user"}
-                </p>
-              </div>
-            </Link>
-          </ProfileHoverCard>
-        </section>
+              <Link
+                href={`/profile/${creator?.username || ""}`}
+                className="flex min-h-9 items-center gap-3"
+              >
+                <Avatar className="size-9">
+                  {creator?.avatar_url ? (
+                    <AvatarImage
+                      src={creator.avatar_url}
+                      alt={creator?.full_name || "Creator"}
+                    />
+                  ) : null}
+                  <AvatarFallback className="bg-muted">
+                    <NoAvatar
+                      fullName={creator?.full_name}
+                      className="text-sm font-medium"
+                    />
+                  </AvatarFallback>
+                </Avatar>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">
+                    {creator?.full_name || "Anonymous"}
+                  </p>
+                  <p className="text-muted-foreground truncate text-sm">
+                    @{creator?.username || "user"}
+                  </p>
+                </div>
+              </Link>
+            </ProfileHoverCard>
+          </section>
+        )}
 
         {project.organization && (
           <section className="grid gap-3">
@@ -200,7 +202,7 @@ export function ProjectDetailsAside({
             <Button
               variant="outline"
               onClick={() => {
-                window.location.href = `mailto:${creator.email}?subject=Regarding project: ${project.title}`;
+                window.location.href = `mailto:${encodeURIComponent(creator.email ?? "").replace("%40", "@")}?subject=${encodeURIComponent("Regarding project: " + project.title)}`;
                 toast.success("Opening email client");
               }}
             >

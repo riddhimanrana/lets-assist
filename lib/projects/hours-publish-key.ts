@@ -55,11 +55,9 @@ export function getPublishStateKey(
   return scheduleId;
 }
 
-export function getScheduleIdAliases(
+export function scheduleAliasGroups(
   project: Pick<Project, "event_type" | "schedule">,
-  scheduleId: string,
-): string[] {
-  if (!scheduleId.trim() || scheduleId.length > 200) return [];
+): string[][] {
   const groups: string[][] = [];
   if (project.event_type === "oneTime" && project.schedule?.oneTime) {
     groups.push(["oneTime", "0", "default"]);
@@ -89,6 +87,15 @@ export function getScheduleIdAliases(
       if (role?.name) groups.push([role.name, `role-${index}`]);
     }
   }
+  return groups;
+}
+
+export function getScheduleIdAliases(
+  project: Pick<Project, "event_type" | "schedule">,
+  scheduleId: string,
+): string[] {
+  if (!scheduleId.trim() || scheduleId.length > 200) return [];
+  const groups = scheduleAliasGroups(project);
   const aliases = groups.find((group) => group.includes(scheduleId));
   if (!aliases) return [];
   const key = getPublishStateKey(project, scheduleId);

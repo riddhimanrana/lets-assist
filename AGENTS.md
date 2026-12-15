@@ -42,6 +42,7 @@ Read [local environments](docs/development/environments.md) before running datab
 - `bun run db:validate` — non-mutating migration file validation. Use `db:test:redesign` for an owned isolated replay.
 - `bun run db:test:redesign` — isolated schema/plugin gate with a focused browser smoke.
 - `bun run check:integration` — one isolated replay with all platform browser tests and verified teardown.
+- `bun run check:release-db` — optional local rehearsal of the release controllers on a disposable historical database.
 - `bun run csf:test:workflows` / `bun run csf:test:e2e` — CSF database workflows and browser journeys.
 - `bun run plugin:submodules:init` / `bun run plugin:submodules:check:strict` — initialize and validate the private gitlink.
 - `bun run check` — local Development pull request checks, including uncommitted code. Use `--list` to inspect the plan.

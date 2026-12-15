@@ -3,28 +3,35 @@ import type { VolunteerGoalsData } from "@/types";
 import { formatCertificateDate } from "@/lib/certificates/project-dates";
 import type { DashboardCertificate } from "./dashboard-data";
 
+function goalFields(value: unknown) {
+  const row =
+    typeof value === "object" && value && !Array.isArray(value) ? value : {};
+  const hours = "hours_goal" in row ? row.hours_goal : null;
+  const events = "events_goal" in row ? row.events_goal : null;
+  return {
+    hours_goal:
+      typeof hours === "number" && Number.isFinite(hours) && hours >= 0
+        ? hours
+        : null,
+    events_goal:
+      typeof events === "number" && Number.isSafeInteger(events) && events >= 0
+        ? events
+        : null,
+  };
+}
+
 export function readGoals(
   value: unknown,
 ): VolunteerGoalsData | null | undefined {
   if (value === null) return null;
-  if (
-    typeof value !== "object" ||
-    !value ||
-    !("hours_goal" in value) ||
-    !("events_goal" in value)
-  )
-    return;
-  const { hours_goal, events_goal } = value;
-  if (
-    typeof hours_goal !== "number" ||
-    !Number.isFinite(hours_goal) ||
-    hours_goal < 0 ||
-    typeof events_goal !== "number" ||
-    !Number.isSafeInteger(events_goal) ||
-    events_goal < 0
-  )
-    return;
+  const { hours_goal, events_goal } = goalFields(value);
+  if (hours_goal === null || events_goal === null) return;
   return { hours_goal, events_goal };
+}
+
+export function repairGoals(value: unknown): VolunteerGoalsData {
+  const { hours_goal, events_goal } = goalFields(value);
+  return { hours_goal: hours_goal ?? 0, events_goal: events_goal ?? 0 };
 }
 
 // Anchor choices to the academic year even in January. The separate summer

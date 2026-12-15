@@ -9,12 +9,13 @@ export type Notification = {
   type: string;
   severity: NotificationSeverity;
   read: boolean;
-  created_at: string;
+  created_at: string | null;
   action_url?: string | null;
   data?: Record<string, unknown> | null;
 };
 
-export function formatTimeAgo(dateString: string) {
+export function formatTimeAgo(dateString: string | null) {
+  if (!dateString) return "Date unavailable";
   try {
     const date = new Date(dateString);
     const formatted = formatDistanceToNow(date, { addSuffix: true });

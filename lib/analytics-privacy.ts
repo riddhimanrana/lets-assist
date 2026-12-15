@@ -113,29 +113,40 @@ export function sanitizeAnalyticsEvent(
   };
 }
 
-export const ANALYTICS_PRIVACY_CONFIG = {
-  defaults: "2026-01-30",
-  autocapture: false,
-  capture_pageview: "history_change",
-  capture_pageleave: false,
-  capture_exceptions: false,
-  capture_performance: false,
-  capture_heatmaps: false,
-  capture_dead_clicks: false,
-  rageclick: false,
-  disable_session_recording: true,
-  enable_recording_console_log: false,
-  disable_surveys: true,
-  disable_product_tours: true,
-  disable_external_dependency_loading: true,
-  advanced_disable_flags: true,
-  person_profiles: "never",
-  persistence: "memory",
-  save_referrer: false,
-  save_campaign_params: false,
-  mask_all_text: true,
-  mask_all_element_attributes: true,
-  respect_dnt: true,
-  ip: false,
-  before_send: sanitizeAnalyticsEvent,
-} satisfies Partial<PostHogConfig>;
+// The SDK refuses to queue an event whose capture token was removed. Keep
+// only the public project token supplied at initialization. Never accept a
+// URL token, user property or another project's destination.
+export function analyticsPrivacyConfig(projectToken: string) {
+  return {
+    defaults: "2026-01-30",
+    autocapture: false,
+    capture_pageview: "history_change",
+    capture_pageleave: false,
+    capture_exceptions: false,
+    capture_performance: false,
+    capture_heatmaps: false,
+    capture_dead_clicks: false,
+    rageclick: false,
+    disable_session_recording: true,
+    enable_recording_console_log: false,
+    disable_surveys: true,
+    disable_product_tours: true,
+    disable_external_dependency_loading: true,
+    advanced_disable_flags: true,
+    person_profiles: "never",
+    persistence: "memory",
+    save_referrer: false,
+    save_campaign_params: false,
+    mask_all_text: true,
+    mask_all_element_attributes: true,
+    respect_dnt: true,
+    ip: false,
+    before_send(event: CaptureResult | null) {
+      if (!projectToken || event?.properties?.token !== projectToken)
+        return null;
+      const safe = sanitizeAnalyticsEvent(event);
+      if (safe) safe.properties.token = projectToken;
+      return safe;
+    },
+  } satisfies Partial<PostHogConfig>;
+}

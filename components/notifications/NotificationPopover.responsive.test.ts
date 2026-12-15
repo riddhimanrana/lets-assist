@@ -154,8 +154,10 @@ describe("single-instance mounting", () => {
     expect(source).not.toContain("if (!mounted) {\n    return (");
   });
 
-  test("stops the inactive instance from querying notifications", () => {
-    expect(source).toContain("enabled: !!user?.id && isActiveSurface,");
+  test("only an open, active inbox receives a query owner", () => {
+    expect(source).toContain(
+      "owner: open && isActiveSurface ? user?.id : undefined,",
+    );
     expect(source).not.toContain("enabled: !!user?.id,");
   });
 

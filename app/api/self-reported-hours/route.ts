@@ -98,7 +98,11 @@ export async function POST(request: Request) {
         Date.parse(row.event_end) !== Date.parse(parsed.eventEnd)
       ) {
         return NextResponse.json(
-          { error: "This submission key was already used for another entry." },
+          {
+            code: "submission_conflict",
+            error:
+              "This submission key was already used. Check All hours before adding another entry.",
+          },
           { status: 409 },
         );
       }

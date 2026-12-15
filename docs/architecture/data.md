@@ -32,6 +32,20 @@ the audit; any later use of historical values needs its own provenance review.
 
 The database counts pending, approved, and attended signup rows before returning a compact project summary, so the Data API row limit cannot truncate occupancy. Empty schedule IDs contribute to the total but not the schedule map. Callers validate every result and treat missing projects or errors as unavailable. The aggregate is informational; signup capacity transactions remain authoritative.
 
+Project details use the same aggregate for published public projects. Only
+after the application checks project access, managers and views outside the
+public projection use a server-side keyset read of active signup IDs, schedule
+IDs and statuses. Verify completeness against the initial count. Return only
+slot totals to the viewer and attendance totals to managers. Ambiguous aliases
+stay unmatched. A failed read offers a retry instead of showing open spots.
+
+Only the coordinator can see a private coordinator profile on a project.
+For public profiles, contact email is restricted to the coordinator, managers
+and signed-in volunteers with their own signup for that project, including an
+applicant contacting the coordinator about a rejection. A profile ID alone
+never grants access to contact details. Guest receipts use the receipt token
+for the related signup data and a separate visibility check for project data.
+
 ## Project schedule health
 
 Publishing a project requires a complete schedule accepted by the existing status-window validator. The publication trigger checks new published rows and changes to the schedule, event type, timezone, or publication state. An unrelated edit to a legacy invalid row stays available. Drafts can remain incomplete.

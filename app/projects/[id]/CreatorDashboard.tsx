@@ -49,10 +49,7 @@ import {
   getProjectStartDateTime,
 } from "@/utils/project";
 import { deleteProject } from "./actions";
-import {
-  getActiveUnpublishedSessions,
-  type CreatorDashboardSignupSummary,
-} from "./creator-dashboard-sessions";
+import { getActiveUnpublishedSessions } from "./creator-dashboard-sessions";
 import { CreatorDashboardNotices } from "./CreatorDashboardNotices";
 import ProjectInstructionsModal from "./ProjectInstructionsModalWrapper";
 import {
@@ -65,7 +62,7 @@ import { useCreatorDashboardActions } from "./useCreatorDashboardActions";
 
 interface Props {
   project: Project;
-  allSignups?: CreatorDashboardSignupSummary[];
+  attendanceBySchedule?: Record<string, number>;
   canSyncProjectCalendar?: boolean;
 }
 
@@ -91,7 +88,7 @@ function ToolTooltip({
 
 export default function CreatorDashboard({
   project,
-  allSignups = [],
+  attendanceBySchedule = {},
   canSyncProjectCalendar: calendarPermission = true,
 }: Props) {
   const canSyncProjectCalendar =
@@ -219,8 +216,8 @@ export default function CreatorDashboard({
             : "Scheduled";
 
   const activeUnpublishedSessionsInEditingWindow = useMemo(
-    () => getActiveUnpublishedSessions(project, allSignups, now),
-    [project, now, project.published, allSignups],
+    () => getActiveUnpublishedSessions(project, attendanceBySchedule, now),
+    [project, now, project.published, attendanceBySchedule],
   );
   const hasActiveUnpublishedSessions =
     activeUnpublishedSessionsInEditingWindow.length > 0;

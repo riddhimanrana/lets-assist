@@ -5,8 +5,9 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { AdminLoadError, AdminPage } from "./components/AdminPage";
 import { OverviewTab } from "./components/OverviewTab";
 import { ProjectScheduleHealth } from "./components/ProjectScheduleHealth";
-import { getProjectScheduleHealth } from "./server/project-schedule-health";
-import { getLandingDemoModeForAdmin } from "./server/landing-demo-mode";
+import { readProjectScheduleHealth } from "./server/project-schedule-health-read";
+import { readLandingDemoMode } from "@/lib/home/landing-demo-mode";
+import { OverviewRefresh } from "./components/OverviewRefresh";
 import { LandingDemoControl } from "./components/LandingDemoControl";
 import { readAdminQueueSnapshot } from "./server/queue-snapshot";
 
@@ -21,13 +22,20 @@ export default async function AdminOverviewPage() {
 
   const [queues, scheduleHealth, landingDemoMode] = await Promise.all([
     readAdminQueueSnapshot(userId),
-    getProjectScheduleHealth(),
-    getLandingDemoModeForAdmin(),
+    readProjectScheduleHealth(userId),
+    readLandingDemoMode(),
   ]);
+  const version = randomUUID();
+  const refreshControl = (
+    <OverviewRefresh
+      version={version}
+      readAt={queues.data ? new Date().toISOString() : null}
+    />
+  );
   // Refresh even when the new authoritative value equals an older snapshot.
   const landingControl = (
     <LandingDemoControl
-      readVersion={randomUUID()}
+      readVersion={version}
       enabled={landingDemoMode.enabled}
     />
   );
@@ -35,7 +43,7 @@ export default async function AdminOverviewPage() {
   if (!queues.data) {
     return (
       <AdminPage>
-        <PageHeader title="Admin overview" />
+        <PageHeader title="Admin overview" meta={refreshControl} />
         {landingControl}
         <AdminLoadError
           title="Error loading admin data"
@@ -47,7 +55,11 @@ export default async function AdminOverviewPage() {
   }
   return (
     <>
-      <OverviewTab snapshot={queues.data} afterHeader={landingControl} />
+      <OverviewTab
+        snapshot={queues.data}
+        afterHeader={landingControl}
+        refreshControl={refreshControl}
+      />
       <div className="mx-auto w-full max-w-screen-2xl px-4 pb-8 sm:px-6">
         <ProjectScheduleHealth result={scheduleHealth} />
       </div>

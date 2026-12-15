@@ -55,14 +55,17 @@ function SlotStateLabel({
         <HoverCardContent className="grid w-80 gap-3 p-3">
           <p className="text-sm">
             Your signup for this slot has been rejected by the project
-            coordinator. Please contact them directly if you have questions.
+            coordinator.
+            {creatorEmail
+              ? " Contact them directly if you have questions."
+              : ""}
           </p>
           {creatorEmail && (
             <Button
               variant="outline"
               className="w-full"
               onClick={() => {
-                window.location.href = `mailto:${creatorEmail}?subject=Regarding rejected signup for: ${projectTitle}`;
+                window.location.href = `mailto:${encodeURIComponent(creatorEmail).replace("%40", "@")}?subject=${encodeURIComponent("Regarding rejected signup for: " + projectTitle)}`;
               }}
             >
               <Mail data-icon="inline-start" aria-hidden="true" />

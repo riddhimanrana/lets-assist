@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CaptureResult } from "posthog-js";
 import {
-  ANALYTICS_PRIVACY_CONFIG,
+  analyticsPrivacyConfig,
   publicAnalyticsUrl,
   sanitizeAnalyticsEvent,
   shouldInitializeAnalytics,
@@ -162,11 +162,11 @@ describe("analytics privacy boundary", () => {
 
   test("uses the sanitizing callback and prevents remote config from restoring broad capture", () => {
     expect(
-      ANALYTICS_PRIVACY_CONFIG.before_send(
+      analyticsPrivacyConfig("phc_fixture").before_send(
         event("https://lets-assist.com/account"),
       ),
     ).toBeNull();
-    expect(ANALYTICS_PRIVACY_CONFIG).toMatchObject({
+    expect(analyticsPrivacyConfig("phc_fixture")).toMatchObject({
       autocapture: false,
       disable_session_recording: true,
       enable_recording_console_log: false,
@@ -177,4 +177,28 @@ describe("analytics privacy boundary", () => {
       respect_dnt: true,
     });
   });
+});
+
+test("the SDK keeps only the matching public project token on sanitized pageviews", () => {
+  const config = analyticsPrivacyConfig("phc_fixture");
+  const eligible = event("https://lets-assist.com/help?token=secret-fixture", {
+    token: "phc_fixture",
+    private: "secret-fixture",
+  });
+  const result = config.before_send(eligible);
+  expect(result?.properties.token).toBe("phc_fixture");
+  expect(result?.properties.$current_url).toBe("https://lets-assist.com/help");
+  expect(JSON.stringify(result)).not.toContain("secret-fixture");
+  expect(
+    config.before_send(
+      event("https://lets-assist.com/home", { token: "phc_other" }),
+    ),
+  ).toBeNull();
+  expect(config.before_send(event("https://lets-assist.com/home"))).toBeNull();
+  expect(
+    config.before_send(
+      event("https://lets-assist.com/admin", { token: "phc_fixture" }),
+    ),
+  ).toBeNull();
+  expect(config.before_send(null)).toBeNull();
 });

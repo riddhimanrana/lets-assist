@@ -17,7 +17,7 @@ import { PdfPage } from "./pdf-viewer/PdfPage";
 import {
   releasePdfLoadingTask,
   waitForPdfWorkerRelease,
-} from "./pdf-viewer/pdf-task-lifecycle";
+} from "@/lib/waiver/pdf-task-lifecycle";
 import type { CustomPlacement, PdfViewerValueLayer } from "./pdf-viewer/types";
 export type { CustomPlacement, PdfViewerValueLayer } from "./pdf-viewer/types";
 

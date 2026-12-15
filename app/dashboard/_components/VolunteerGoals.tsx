@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatHoursDuration } from "@/lib/format/hours";
 import { ProgressCircle } from "./ProgressCircle";
-import { createClient } from "@/lib/supabase/client";
+import { saveVolunteerGoal } from "../goal-actions";
 import { toast } from "sonner";
 import { Check, CheckCircle, Pencil, X } from "lucide-react";
 import { DateRange } from "@daypicker/react";
@@ -23,13 +23,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { VolunteerGoalsData } from "@/types";
+import type { GoalSnapshot } from "./goal-snapshot";
 
 interface GoalsProps {
   userId: string;
   totalHours: number;
   totalEvents: number;
-  initialGoals: VolunteerGoalsData | null;
+  initialGoals: GoalSnapshot;
   certificates: readonly DashboardCertificate[];
 }
 
@@ -42,7 +42,7 @@ export function VolunteerGoals({
 }: GoalsProps) {
   const router = useRouter();
   const [stored, setStored] = useState(initialGoals);
-  const goals = stored ?? { hours_goal: 0, events_goal: 0 };
+  const goals = stored?.values ?? { hours_goal: 0, events_goal: 0 };
   const saveInProgress = useRef(false);
   const [saving, setSaving] = useState(false);
 
@@ -85,49 +85,52 @@ export function VolunteerGoals({
     if (period !== "custom") setCustomDateRange(undefined);
   };
 
-  async function saveGoal(type: "hours" | "events") {
+  async function saveGoal(type: "hours" | "events" | "repair") {
     if (saveInProgress.current) return;
-    const value = Number(type === "hours" ? tempHoursGoal : tempEventsGoal);
-    if (!Number.isSafeInteger(value) || value < 0) {
+    const text = type === "hours" ? tempHoursGoal : tempEventsGoal;
+    const value = Number(text);
+    if (
+      type !== "repair" &&
+      (!text.trim() || !Number.isSafeInteger(value) || value < 0)
+    ) {
       toast.error("Use a non-negative whole number.");
       return;
     }
-    const next = {
-      ...goals,
-      [type === "hours" ? "hours_goal" : "events_goal"]: value,
-    };
     saveInProgress.current = true;
     setSaving(true);
     try {
-      // A second tab may have edited the other goal. Compare the saved JSON
-      // before replacing it and require a returned row before claiming success.
-      const query = createClient()
-        .from("profiles")
-        .update({ volunteer_goals: next })
-        .eq("id", userId);
-      const checked =
-        stored === null
-          ? query.is("volunteer_goals", null)
-          : query.eq("volunteer_goals", JSON.stringify(stored));
-      const { data, error } = await checked.select("id").maybeSingle();
-      if (error) throw error;
-      if (!data || data.id !== userId) {
-        toast.error("Could not confirm the update. Reloading your goals.");
+      const result = await saveVolunteerGoal({
+        userId,
+        revision: stored?.revision ?? null,
+        change: type === "repair" ? { type } : { type, value },
+      });
+      if (result.status === "conflict") {
+        toast.error(
+          "Your goals changed elsewhere. Reloading the latest values.",
+        );
         router.refresh();
         return;
       }
-      setStored(next);
-      cancelEditing(type);
+      if (result.status !== "saved") {
+        toast.error(
+          result.status === "unauthorized"
+            ? "Please sign in again to edit goals."
+            : "Could not confirm the update. Please retry.",
+        );
+        return;
+      }
+      setStored(result.snapshot);
+      if (type !== "repair") cancelEditing(type);
       toast.success(
-        type === "hours" ? "Hours goal updated" : "Projects goal updated",
+        type === "repair"
+          ? "Goals repaired"
+          : type === "hours"
+            ? "Hours goal updated"
+            : "Projects goal updated",
       );
     } catch (error) {
-      safeConsole.error(
-        "Application diagnostic from app/dashboard/_components/VolunteerGoals",
-        "Error saving goal",
-        error,
-      );
-      toast.error("Failed to update your goal");
+      safeConsole.error("Could not confirm the goal update", error);
+      toast.error("Could not confirm the update. Please retry.");
     } finally {
       saveInProgress.current = false;
       setSaving(false);
@@ -153,6 +156,27 @@ export function VolunteerGoals({
       setEditingEvents(false);
     }
   };
+
+  if (stored?.values === null) {
+    return (
+      <Alert>
+        <AlertTitle>Some saved goals need repair</AlertTitle>
+        <AlertDescription>
+          <p>
+            Keep valid targets and reset missing or invalid targets to zero.
+            Your recorded hours and projects stay the same.
+          </p>
+          <Button
+            variant="outline"
+            disabled={saving}
+            onClick={() => saveGoal("repair")}
+          >
+            {saving ? "Repairing…" : "Repair goals"}
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
 
   return (
     <div className="grid gap-4">
@@ -296,7 +320,7 @@ function GoalRow({
               variant="ghost"
               size="icon"
               disabled={saving}
-              aria-label="Save goal"
+              aria-label={`Save ${title.toLowerCase()}`}
               onClick={onSave}
             >
               <Check aria-hidden="true" />
@@ -305,7 +329,7 @@ function GoalRow({
               variant="ghost"
               size="icon"
               disabled={saving}
-              aria-label="Cancel"
+              aria-label={`Cancel editing ${title.toLowerCase()}`}
               onClick={onCancel}
             >
               <X aria-hidden="true" />
@@ -316,6 +340,7 @@ function GoalRow({
             disabled={saving}
             variant="ghost"
             className="-ml-2 w-fit"
+            aria-label={`${hasGoal ? "Edit" : "Set"} ${title.toLowerCase()}`}
             onClick={onEdit}
           >
             <Pencil data-icon="inline-start" aria-hidden="true" />

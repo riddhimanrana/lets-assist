@@ -32,7 +32,6 @@ mock.module("./actions", () => ({
 }));
 mock.module("@/app/projects/[id]/actions", () => ({
   cancelSignup: unexpected,
-  getAnonymousWaiverSignatureMeta: unexpected,
   getWaiverDownloadUrl: unexpected,
 }));
 mock.module("@/components/icons/animated", () => ({
@@ -78,12 +77,9 @@ const guest = (id: string, linked: boolean): Props =>
     },
     isProjectCancelled: false,
     slots: [{ project_signup_id: `slot-${id}` }],
-    linkedUserId: linked ? "user-1" : null,
-    linkedAccountEmail: linked ? `${id}@example.test` : null,
+    hasLinkedAccount: linked,
+    verificationEmail: null,
     linkedAccountVerified: linked,
-    certificateIds: {},
-    anonymousPluginCards: [],
-    anonymousPluginBehavior: null,
   }) as unknown as Props;
 
 async function switchGuests(useKey: boolean) {

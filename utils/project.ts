@@ -11,19 +11,9 @@ import {
   isWithinInterval,
 } from "date-fns";
 import { TZDate } from "@date-fns/tz";
-import {
-  ACTIVE_PROJECT_SIGNUP_STATUSES,
-  summarizeProjectOccupancy,
-} from "@/lib/projects/availability";
 import { canManageProjectAccess } from "@/lib/projects/management-access";
-import { buildScheduleReadIndex } from "@/lib/projects/schedule-read-index";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 const shouldLogProjectDebug = process.env.NODE_ENV === "development";
-
-type SupabaseFromClient = {
-  from: SupabaseClient["from"];
-};
 
 type MultiDaySlotLike = {
   name?: string;
@@ -488,89 +478,6 @@ export const formatStatusText = (status: string): string => {
   if (!status) return "Unknown";
   return status.charAt(0).toUpperCase() + status.slice(1).replace("-", " ");
 };
-
-// Function to get remaining slots for each schedule ID
-export async function getSlotCapacities(
-  project: Project,
-  supabase: SupabaseFromClient,
-  projectId: string,
-): Promise<Record<string, number>> {
-  const capacities: Record<string, number> = {};
-  const scheduleIds: string[] = [];
-  const normalizeCapacity = (value: unknown): number => {
-    const numeric = typeof value === "number" ? value : Number(value);
-    return Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : 0;
-  };
-
-  // Collect all schedule IDs and initial capacities
-  if (project.event_type === "oneTime" && project.schedule.oneTime) {
-    scheduleIds.push("oneTime");
-    capacities["oneTime"] = normalizeCapacity(
-      project.schedule.oneTime.volunteers,
-    );
-  } else if (project.event_type === "multiDay" && project.schedule.multiDay) {
-    project.schedule.multiDay.forEach((day, dayIndex) => {
-      day.slots.forEach((slot, slotIndex) => {
-        const scheduleId = `${day.date}-${dayIndex}-${slotIndex}`;
-        scheduleIds.push(scheduleId);
-        capacities[scheduleId] = normalizeCapacity(slot.volunteers);
-      });
-    });
-  } else if (
-    project.event_type === "sameDayMultiArea" &&
-    project.schedule.sameDayMultiArea
-  ) {
-    project.schedule.sameDayMultiArea.roles.forEach((role) => {
-      scheduleIds.push(role.name);
-      capacities[role.name] = normalizeCapacity(role.volunteers);
-    });
-  }
-
-  if (scheduleIds.length === 0) {
-    return {}; // No schedules found
-  }
-
-  const scheduleReadIndex = buildScheduleReadIndex(project);
-  const readableScheduleIds = [...scheduleReadIndex.keys()].filter(
-    (id) => scheduleReadIndex.get(id) !== null,
-  );
-
-  // Count the sign-ups that hold a spot. The status list is shared with the
-  // project cards so the two can never disagree about what "taken" means.
-  const { data: signups, error } = (await supabase
-    .from("project_signups")
-    .select("schedule_id, status")
-    .eq("project_id", projectId)
-    .in("schedule_id", readableScheduleIds)
-    .in("status", [...ACTIVE_PROJECT_SIGNUP_STATUSES])) as {
-    data: { schedule_id: string; status: string }[] | null;
-    error: { message: string } | null;
-  };
-
-  if (error) {
-    safeConsole.error("Error fetching signup counts:", error);
-    // Return initial capacities as a fallback, maybe log the error
-    return capacities;
-  }
-
-  const signupCounts = summarizeProjectOccupancy(
-    (signups ?? []).map((signup) => ({
-      project_id: projectId,
-      schedule_id: scheduleReadIndex.get(signup.schedule_id) ?? null,
-      status: signup.status,
-    })),
-  ).slotsFilledBySchedule;
-
-  // Calculate remaining slots
-  const remainingSlots: Record<string, number> = {};
-  for (const scheduleId in capacities) {
-    const totalCapacity = capacities[scheduleId];
-    const filledSlots = signupCounts[scheduleId] || 0;
-    remainingSlots[scheduleId] = Math.max(0, totalCapacity - filledSlots);
-  }
-
-  return remainingSlots;
-}
 
 export function getSlotDetails(
   project: Pick<Project, "schedule" | "event_type">,

@@ -3,7 +3,6 @@ import { safeConsole } from "@/lib/safe-console";
 
 import { useState, useEffect, useMemo } from "react";
 import { Project, Signup } from "@/types";
-import { AuthUser } from "@/lib/supabase/types";
 import {
   matchVolunteerCertificate,
   type VolunteerCertificate,
@@ -44,15 +43,10 @@ import {
 
 interface Props {
   project: Project;
-  user: AuthUser;
   signups: Signup[]; // Array of user's approved signups for this project
 }
 
-export default function UserDashboard({
-  project,
-  user: _user,
-  signups,
-}: Props) {
+export default function UserDashboard({ project, signups }: Props) {
   const [now, setNow] = useState(new Date());
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
   const [selectedScheduleForScan, setSelectedScheduleForScan] = useState<

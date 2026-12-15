@@ -3,6 +3,9 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 let isAdmin = true;
+let adminChecks = 0;
+let scheduleActors: string[] = [];
+let modeReads = 0;
 let reads = 0;
 let reportResult: { data?: Record<string, number>; error?: string };
 let moderationResult: { data?: Record<string, number>; error?: string };
@@ -15,10 +18,19 @@ mock.module("next/navigation", () => ({
   },
 }));
 mock.module("./actions", () => ({
-  checkSuperAdmin: async () => ({ isAdmin, userId: "fixture-admin" }),
+  checkSuperAdmin: async () => {
+    adminChecks++;
+    return { isAdmin, userId: "fixture-admin" };
+  },
 }));
-mock.module("./server/landing-demo-mode", () => ({
-  getLandingDemoModeForAdmin: async () => ({ enabled: false }),
+mock.module("./components/OverviewRefresh", () => ({
+  OverviewRefresh: () => null,
+}));
+mock.module("@/lib/home/landing-demo-mode", () => ({
+  readLandingDemoMode: async () => {
+    modeReads++;
+    return { enabled: false };
+  },
 }));
 mock.module("./components/LandingDemoControl", () => ({
   LandingDemoControl: () => <div>LANDING_DEMO_CONTROL</div>,
@@ -47,8 +59,11 @@ mock.module("./moderation/server/queue-page", () => ({
       : { data: [], hasMore: false };
   },
 }));
-mock.module("./server/project-schedule-health", () => ({
-  getProjectScheduleHealth: async () => ({ data: [] }),
+mock.module("./server/project-schedule-health-read", () => ({
+  readProjectScheduleHealth: async (actor: string) => {
+    scheduleActors.push(actor);
+    return { data: [] };
+  },
 }));
 mock.module("./components/ProjectScheduleHealth", () => ({
   ProjectScheduleHealth: () => null,
@@ -69,6 +84,9 @@ const moderation = (queue?: string | string[]) =>
 
 beforeEach(() => {
   isAdmin = true;
+  adminChecks = 0;
+  scheduleActors = [];
+  modeReads = 0;
   reads = 0;
   queueCalls.length = 0;
   queueFailure = false;
@@ -111,6 +129,8 @@ describe("admin statistics page error boundaries", () => {
       isAdmin = false;
       await expect(page()).rejects.toThrow("REDIRECT:/not-found");
       expect(reads).toBe(0);
+      expect(scheduleActors).toEqual([]);
+      expect(modeReads).toBe(0);
     });
   }
 });
@@ -118,6 +138,9 @@ describe("admin statistics page error boundaries", () => {
 test("the overview uses one bounded queue read and no detailed queues", async () => {
   await overview();
   expect(reads).toBe(1);
+  expect(adminChecks).toBe(1);
+  expect(modeReads).toBe(1);
+  expect(scheduleActors).toEqual(["fixture-admin"]);
   expect(queueCalls).toEqual([]);
 });
 

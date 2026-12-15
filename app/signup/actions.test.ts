@@ -168,6 +168,21 @@ describe("signup enumeration resistance", () => {
     expect(signUpCalls).toBe(0);
   });
 
+  test("a stale test flag cannot replace verification or claim an account was created", async () => {
+    Object.assign(process.env, {
+      NODE_ENV: "production",
+      E2E_TEST_MODE: "true",
+    });
+    const form = signupForm();
+    form.delete("turnstileToken");
+    expect(await signup(form)).toEqual({
+      error: { server: ["Complete the security check, then try again."] },
+    });
+    expect(signUpCalls).toBe(0);
+    expect(await signup(signupForm())).toMatchObject({ success: true });
+    expect(signUpCalls).toBe(1);
+  });
+
   test("shared-local signup proceeds when Turnstile is not configured", async () => {
     Object.assign(process.env, {
       NODE_ENV: "development",

@@ -192,3 +192,31 @@ test("upcoming slots use the project zone including multi-day dates and omit can
   ).toBe("2099-04-01T15:30:00.000Z");
   expect(data.upcomingSessions[0].sessionDisplayName).toContain("Apr 2, 2099");
 });
+
+test("a concurrent deletion restarts only the affected history from a fresh count", async () => {
+  tables.certificates = Array.from({ length: 501 }, (_, i) => certificate(i));
+  fail = (table, cursor) => {
+    if (table === "certificates" && cursor) tables.certificates.pop();
+    return false;
+  };
+  const data = await loadVolunteerDashboardData(viewer);
+  expect(data.uiCertificates).toHaveLength(500);
+  expect(
+    requests.filter((r) => r.table === "certificates").map((r) => r.exact),
+  ).toEqual([true, false, true]);
+  expect(requests.filter((r) => r.table !== "certificates")).toHaveLength(2);
+});
+test("a moving history can restart only once", async () => {
+  tables.certificates = Array.from({ length: 501 }, (_, i) => certificate(i));
+  fail = (table, cursor) => {
+    if (table === "certificates")
+      tables.certificates = cursor
+        ? []
+        : Array.from({ length: 501 }, (_, i) => certificate(i));
+    return false;
+  };
+  await expect(loadVolunteerDashboardData(viewer)).rejects.toThrow(
+    "complete volunteer",
+  );
+  expect(requests.filter((r) => r.table === "certificates")).toHaveLength(4);
+});

@@ -1,4 +1,6 @@
 import { expect, mock, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { PlatformSurfaceContext } from "@/types";
 
 const calls: PlatformSurfaceContext[] = [];
@@ -68,4 +70,26 @@ test("the full and lightweight registries forward the same scoped viewer and lim
     await plugin.resolvePlatformDashboardCard!(context),
   );
   expect(calls).toEqual([context, context, context, context]);
+});
+
+// The pinned private entry points currently forward the complete context
+// without branching. A sampled parity check cannot prove that a newly added
+// guard also applies to the lightweight loader. Fail the required unit gate
+// on *any* entry-point change, even a guard outside the synthetic cases.
+// Before either entry point changes behavior, share a data-only export in
+// the private repository and integrate that entry here.
+test("the server projection cannot outlive the reviewed private entry points", () => {
+  const entries = {
+    "registry.ts":
+      "47b93d7b2ff6ca8a55ea4a752eaadff4122d8bf2c22e634144e1118802c6ea73",
+    "plugins/dvhs-csf/plugin.tsx":
+      "585c43d21f434d369c7b30244ba93c9e6b93463fe33c92b0f2603ecb5fe3ae91",
+  };
+  for (const [file, digest] of Object.entries(entries)) {
+    const source = readFileSync(new URL("./private/" + file, import.meta.url));
+    expect(
+      createHash("sha256").update(source).digest("hex"),
+      "Review the private data-only contract before changing " + file,
+    ).toBe(digest);
+  }
 });

@@ -7,10 +7,7 @@ import { toast } from "sonner";
 import type { Project } from "@/types";
 import { formatBytes } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
-import {
-  detectPdfWidgets,
-  DetectedPdfField,
-} from "@/lib/waiver/pdf-field-detect";
+import type { DetectedPdfField } from "@/lib/waiver/pdf-field-detect";
 import type { WaiverDefinitionInput } from "@/components/waiver/WaiverBuilderDialog";
 import { WaiverDefinitionFull } from "@/types/waiver-definitions";
 import {
@@ -162,7 +159,7 @@ export function useEditProjectMedia(project: Project) {
     }
 
     try {
-      const arrayBuffer = await file.arrayBuffer();
+      const arrayBuffer = await file.slice(0, 5).arrayBuffer();
       const bytes = new Uint8Array(arrayBuffer);
       const header = String.fromCharCode(...bytes.slice(0, 5));
 
@@ -171,7 +168,8 @@ export function useEditProjectMedia(project: Project) {
         return null;
       }
 
-      // Use PDF.js-based widget detection
+      const { detectPdfWidgets } =
+        await import("@/lib/waiver/pdf-field-detect");
       const detectionResult = await detectPdfWidgets(file);
 
       // Store detected fields for builder
@@ -370,19 +368,20 @@ export function useEditProjectMedia(project: Project) {
     }
   };
 
+  const uploadingWaiver = useRef(false);
   const handleWaiverPdfUpload = async (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = event.target.files?.[0];
-    if (!file) return;
-
-    const validation = await validateWaiverPdf(file);
-    if (!validation) return;
-
+    if (!file || uploadingWaiver.current) return;
+    uploadingWaiver.current = true;
     setWaiverPdfUploading(true);
-    const loadingToast = toast.loading("Uploading waiver PDF...");
+    const loadingToast = toast.loading("Checking waiver PDF…");
 
     try {
+      const validation = await validateWaiverPdf(file);
+      if (!validation) return;
+      toast.loading("Uploading waiver PDF…", { id: loadingToast });
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result as string);
@@ -405,18 +404,18 @@ export function useEditProjectMedia(project: Project) {
         setWaiverBuilderOpen(true);
       }
 
-      toast.dismiss(loadingToast);
       toast.success("Waiver PDF uploaded successfully");
       router.refresh();
     } catch (error) {
       safeConsole.error("Upload waiver PDF error:", error);
-      toast.dismiss(loadingToast);
       toast.error(
         error instanceof Error && error.message
           ? error.message
           : "Failed to upload waiver PDF",
       );
     } finally {
+      toast.dismiss(loadingToast);
+      uploadingWaiver.current = false;
       setWaiverPdfUploading(false);
       if (waiverPdfInputRef.current) {
         waiverPdfInputRef.current.value = "";

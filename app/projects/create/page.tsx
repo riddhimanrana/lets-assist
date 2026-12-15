@@ -36,11 +36,12 @@ type MembershipRow = {
     | null;
 };
 
-type DraftRow = {
+type DraftPreview = {
   id: string;
   title: string | null;
-  draft_data: Partial<EventFormState> | null;
-  created_at: string;
+  location: string | null;
+  event_type: EventFormState["eventType"] | null;
+  schedule: EventFormState["schedule"] | null;
 };
 
 export const metadata: Metadata = {
@@ -61,57 +62,6 @@ export default async function CreateProjectPage({
     return redirect("https://lets-assist.com/projects/create");
   }
 
-  if (process.env.E2E_TEST_MODE === "true") {
-    const date = new Date();
-    date.setDate(date.getDate() + 2);
-    const dateStr = date.toISOString().slice(0, 10);
-
-    return (
-      <div
-        className="w-full mx-auto p-4 sm:p-8 max-w-3xl space-y-4"
-        data-testid="e2e-project-mock"
-      >
-        <h1 className="text-2xl font-bold">Create Project</h1>
-        <p className="text-muted-foreground">
-          E2E mode: project creation is mocked to avoid external dependencies.
-        </p>
-        <div className="space-y-3">
-          <label className="space-y-1 block">
-            <span className="font-medium">Project Title</span>
-            <input
-              data-testid="e2e-project-title"
-              defaultValue="E2E Project"
-              className="w-full rounded-md border px-3 py-2"
-            />
-          </label>
-          <label className="space-y-1 block">
-            <span className="font-medium">Project Location</span>
-            <input
-              data-testid="e2e-project-location"
-              defaultValue="Test Location"
-              className="w-full rounded-md border px-3 py-2"
-            />
-          </label>
-          <label className="space-y-1 block">
-            <span className="font-medium">Event Date</span>
-            <input
-              data-testid="e2e-project-date"
-              type="date"
-              defaultValue={dateStr}
-              className="w-full rounded-md border px-3 py-2"
-            />
-          </label>
-        </div>
-        <div
-          className="rounded-md border bg-muted/30 p-4"
-          data-testid="e2e-project-confirm"
-        >
-          Mock project ready to submit.
-        </div>
-      </div>
-    );
-  }
-
   const supabase = await createClient();
 
   // Authentication check on the server
@@ -122,45 +72,54 @@ export default async function CreateProjectPage({
     return redirect("/login?redirect=/projects/create");
   }
 
-  // Get user profile information including profile picture
-  const { data: userProfile } = await getProjectCreatorProfileById(user.id);
-
-  // Public visibility requires trusted status. Accept either profile sync flag
-  // or approved trusted_member application row.
-  const { data: tmApp } = await supabase
-    .from("trusted_member")
-    .select("status")
-    .or(`id.eq.${user.id},user_id.eq.${user.id}`)
-    .maybeSingle();
-
-  const canUsePublicVisibility =
-    userProfile?.trusted_member === true || tmApp?.status === true;
-
-  // Get organization ID from URL params if provided - fixed approach
   const search = await searchParams;
-  const orgIdFromUrl = search?.org || undefined;
-  const draftIdFromUrl = search?.draft || undefined;
-  const creationSessionId = projectCreationSessionId(search?.creation);
-
-  // If org ID is provided, verify permission and assign initialOrgId
-  let initialOrgId = undefined;
-
-  if (orgIdFromUrl) {
-    const { data: permission } = await supabase
+  const draftId = search.draft;
+  const creationSessionId = projectCreationSessionId(search.creation);
+  // Resolve independent reads in one wave. Only the requested draft needs
+  // form details, attachments, waiver configuration and private step data.
+  const [profile, trust, memberships, drafts, selected] = await Promise.all([
+    getProjectCreatorProfileById(user.id),
+    supabase.rpc("is_trusted_member", { p_user: user.id }),
+    supabase
       .from("organization_members")
-      .select("role")
-      .eq("organization_id", orgIdFromUrl)
+      .select(
+        "organization_id,role,organizations(name,logo_url,allowed_email_domains)",
+      )
       .eq("user_id", user.id)
       .eq("status", "active")
-      .single();
+      .in("role", ["admin", "staff"]),
+    supabase
+      .from("project_drafts")
+      .select(
+        "id,title,location:draft_data->basicInfo->>location,event_type:draft_data->>eventType,schedule:draft_data->schedule",
+      )
+      .eq("user_id", user.id)
+      .order("updated_at", { ascending: false }),
+    draftId
+      ? supabase
+          .from("project_drafts")
+          .select("id,draft_data")
+          .eq("id", draftId)
+          .eq("user_id", user.id)
+          .maybeSingle()
+      : null,
+  ]);
+  if (
+    profile.error ||
+    trust.error ||
+    memberships.error ||
+    drafts.error ||
+    selected?.error
+  )
+    throw new Error("Could not load the project editor.");
+  if (draftId && !selected?.data) notFound();
 
-    if (permission?.role === "admin" || permission?.role === "staff") {
-      initialOrgId = orgIdFromUrl;
-    }
-  }
-
-  // Preload user organizations to pass to the client
-  let orgOptions: OrganizationOption[] = [
+  const userProfile = profile.data;
+  const canUsePublicVisibility = trust.data === true;
+  const loadedDraft = selected?.data?.draft_data as
+    Partial<EventFormState> | undefined;
+  const loadedDraftId = selected?.data?.id ?? null;
+  const orgOptions: OrganizationOption[] = [
     {
       id: "personal",
       name: "Personal Project",
@@ -168,80 +127,36 @@ export default async function CreateProjectPage({
       role: "creator",
     },
   ];
-
-  const { data: memberships } = await supabase
-    .from("organization_members")
-    .select(
-      "organization_id, role, organizations(id, name, logo_url, allowed_email_domains)",
-    )
-    .eq("user_id", user.id)
-    .eq("status", "active")
-    .in("role", ["admin", "staff"]);
-
-  if (memberships && memberships.length > 0) {
-    const orgs: OrganizationOption[] = (memberships as MembershipRow[]).map(
-      (m) => {
-        const organization = Array.isArray(m.organizations)
-          ? m.organizations[0]
-          : m.organizations;
-
-        return {
-          id: m.organization_id,
-          name: organization?.name ?? "Organization",
-          logo_url: organization?.logo_url ?? null,
-          allowed_email_domains: organization?.allowed_email_domains ?? null,
-          role: m.role,
-        };
-      },
-    );
-    orgOptions = [orgOptions[0], ...orgs];
+  for (const row of (memberships.data ?? []) as MembershipRow[]) {
+    const org = Array.isArray(row.organizations)
+      ? row.organizations[0]
+      : row.organizations;
+    orgOptions.push({
+      id: row.organization_id,
+      role: row.role,
+      name: org?.name ?? "Organization",
+      logo_url: org?.logo_url ?? null,
+      allowed_email_domains: org?.allowed_email_domains ?? null,
+    });
   }
-
-  // Fetch user's drafts from project_drafts table
-  const { data: drafts } = await supabase
-    .from("project_drafts")
-    .select("*")
-    .eq("user_id", user.id)
-    .order("updated_at", { ascending: false });
-
-  // Resuming requires an explicit draft ID. New projects never consume older drafts.
-  let loadedDraft: Partial<EventFormState> | null = null;
-  let loadedDraftId: string | null = null;
-  if (draftIdFromUrl) {
-    const { data: draft } = await supabase
-      .from("project_drafts")
-      .select("*")
-      .eq("id", draftIdFromUrl)
-      .eq("user_id", user.id)
-      .single();
-
-    if (!draft) notFound();
-    loadedDraft = draft.draft_data;
-    loadedDraftId = draft.id;
-    initialOrgId = loadedDraft?.basicInfo?.organizationId || undefined;
-  }
-
-  // Fetch plugin steps if an organization is selected
+  // A saved draft takes precedence over the URL. A stale assignment must
+  // never silently publish as personal or as an unrelated organization.
+  const requestedOrg = draftId
+    ? loadedDraft?.basicInfo?.organizationId
+    : search.org;
+  const selectedOrg = orgOptions.find(
+    (org) => org.id === requestedOrg && org.id !== "personal",
+  );
+  const initialOrgId = selectedOrg?.id;
   let pluginSteps: ProjectCreateAdditionalStep[] = [];
-  if (initialOrgId) {
-    const { data: member } = await supabase
-      .from("organization_members")
-      .select("role")
-      .eq("organization_id", initialOrgId)
-      .eq("user_id", user.id)
-      .eq("status", "active")
-      .maybeSingle();
-
-    if (member) {
-      const contributions = await resolveOrganizationPluginBehaviorHook({
-        organizationId: initialOrgId,
-        hook: "project.create.additional_steps",
-        viewerRole: toOrganizationPluginAccessRole(member.role),
-        viewerUserId: user.id,
-      });
-
-      pluginSteps = contributions.flatMap((c) => c.behavior || []);
-    }
+  if (selectedOrg) {
+    const contributions = await resolveOrganizationPluginBehaviorHook({
+      organizationId: selectedOrg.id,
+      hook: "project.create.additional_steps",
+      viewerRole: toOrganizationPluginAccessRole(selectedOrg.role),
+      viewerUserId: user.id,
+    });
+    pluginSteps = contributions.flatMap((c) => c.behavior || []);
   }
 
   return (
@@ -255,20 +170,13 @@ export default async function CreateProjectPage({
         initialDraftData={loadedDraft ?? undefined}
         initialDraftId={loadedDraftId}
         pluginSteps={pluginSteps}
-        drafts={
-          (drafts as DraftRow[] | null)?.map((d) => ({
-            id: d.id,
-            title: d.title || "Untitled Draft",
-            description: d.draft_data?.basicInfo?.description || "",
-            location: d.draft_data?.basicInfo?.location || "",
-            event_type: d.draft_data?.eventType || "oneTime",
-            schedule: d.draft_data?.schedule || null,
-            cover_image_url: null,
-            created_at: d.created_at,
-            workflow_status: "draft",
-            organization: null,
-          })) || []
-        }
+        drafts={((drafts.data ?? []) as DraftPreview[]).map((d) => ({
+          id: d.id,
+          title: d.title || "Untitled Draft",
+          location: d.location || "",
+          event_type: d.event_type || "oneTime",
+          schedule: d.schedule ?? null,
+        }))}
       />
     </div>
   );

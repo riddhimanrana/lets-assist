@@ -134,6 +134,10 @@ test("project discovery counts beyond the API cap and retries an unavailable fee
         exact: true,
       }),
     ).toHaveCount(0);
+    await page.goto(`/projects/${projectId}`);
+    await expect(
+      page.getByText("795 of 2000 spots left", { exact: true }),
+    ).toBeVisible();
     expect(externalRequests).toEqual([]);
   } finally {
     const signups = await fixture.admin

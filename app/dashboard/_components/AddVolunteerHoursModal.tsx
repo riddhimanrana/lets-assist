@@ -192,6 +192,10 @@ export function AddVolunteerHoursModal({
       const data = await res.json();
 
       if (!res.ok) {
+        // Only a definitive key conflict permits a new attempt. A lost or
+        // malformed response must reuse the same key to prevent duplicates.
+        if (res.status === 409 && data?.code === "submission_conflict")
+          attempt.current = null;
         throw new Error(data.error || "Failed to add hours");
       }
 

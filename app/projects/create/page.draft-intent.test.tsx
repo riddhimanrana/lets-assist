@@ -25,11 +25,15 @@ const drafts = [
   },
 ];
 const pluginOrganizations: string[] = [];
+const projections: Array<[string, string]> = [];
+let draftError = false;
+let trusted = true;
 
 class Query {
   filters: Record<string, unknown> = {};
   constructor(private table: string) {}
-  select() {
+  select(projection: string) {
+    projections.push([this.table, projection]);
     return this;
   }
   eq(field: string, value: unknown) {
@@ -66,7 +70,10 @@ class Query {
     return [];
   }
   order() {
-    return Promise.resolve({ data: this.rows().toReversed() });
+    return Promise.resolve({
+      data: this.rows().toReversed(),
+      error: draftError ? { message: "unavailable" } : null,
+    });
   }
   single() {
     return Promise.resolve({ data: this.rows()[0] ?? null });
@@ -94,6 +101,11 @@ mock.module("./ProjectCreator", () => ({ default: () => null }));
 mock.module("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "viewer" } } }) },
+    rpc: async (name: string, args: unknown) => {
+      expect(name).toBe("is_trusted_member");
+      expect(args).toEqual({ p_user: "viewer" });
+      return { data: trusted, error: null };
+    },
     from: (table: string) => new Query(table),
   }),
 }));
@@ -135,6 +147,9 @@ async function editor(search: {
 describe("project create route draft intent", () => {
   beforeEach(() => {
     pluginOrganizations.length = 0;
+    projections.length = 0;
+    draftError = false;
+    trusted = true;
   });
 
   test("new organization project stays empty despite existing drafts", async () => {
@@ -146,6 +161,35 @@ describe("project create route draft intent", () => {
     expect(pluginOrganizations).toEqual(["org-c"]);
   });
 
+  test("each new project reads one membership list and only draft previews, even with the legacy test flag", async () => {
+    const old = process.env.E2E_TEST_MODE;
+    try {
+      process.env.E2E_TEST_MODE = "true";
+      trusted = false;
+      const result = await editor({ org: "org-c" });
+      expect(result.props.canUsePublicVisibility).toBe(false);
+      expect(
+        projections.filter(([table]) => table === "organization_members"),
+      ).toHaveLength(1);
+      const previews = projections.filter(
+        ([table]) => table === "project_drafts",
+      );
+      expect(previews).toHaveLength(1);
+      expect(previews[0][1]).not.toMatch(
+        /\*|(?:^|,)draft_data(?:,|$)|description|waiver/u,
+      );
+      expect(result.props.drafts).toHaveLength(2);
+    } finally {
+      if (old === undefined) delete process.env.E2E_TEST_MODE;
+      else process.env.E2E_TEST_MODE = old;
+    }
+  });
+  test("a draft outage does not display an empty list", async () => {
+    draftError = true;
+    await expect(editor({})).rejects.toThrow(
+      "Could not load the project editor",
+    );
+  });
   test("personal new project does not resume the latest organization draft", async () => {
     const result = await editor({});
     expect(result.props.initialDraftData).toBeUndefined();

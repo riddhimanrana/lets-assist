@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import { getCsfIsolatedSupabaseEnv } from "../../../scripts/local-dev/dv-local-env.mjs";
-import { loginAs } from "./helpers";
+import { localActors, loginAs } from "./helpers";
 
 test.use({ timezoneId: "America/Los_Angeles", locale: "en-US" });
 
@@ -97,6 +97,7 @@ test("self-reported hours reject a missing local time and preserve a DST interva
       | { success: boolean; certificate: { id: string; type: string } }
       | undefined;
     const submissionKeys: string[] = [];
+    let conflictKey: string | undefined;
     let firstId: string | undefined;
     let navigations = 0;
     page.on("request", (request) => {
@@ -118,6 +119,17 @@ test("self-reported hours reject a missing local time and preserve a DST interva
       const body = request.postDataJSON();
       if (body.title !== title || body.startTime !== "01:30") {
         await route.fallback();
+        return;
+      }
+      if (!conflictKey) {
+        conflictKey = request.headers()["idempotency-key"];
+        await route.fulfill({
+          status: 409,
+          json: {
+            code: "submission_conflict",
+            error: "This key is already in use.",
+          },
+        });
         return;
       }
       const response = await route.fetch({ maxRedirects: 0 });
@@ -146,7 +158,11 @@ test("self-reported hours reject a missing local time and preserve a DST interva
         .click();
       return next;
     };
+    expect((await submit()).status()).toBe(409);
+    expect(conflictKey).toBeTruthy();
+    expect((await matching()).count).toBe(0);
     expect((await submit()).status()).toBe(503);
+    expect(submissionKeys[0]).not.toEqual(conflictKey);
     await expect(dialog.getByLabel("Title *", { exact: true })).toHaveValue(
       title,
     );
@@ -211,5 +227,76 @@ test("self-reported hours reject a missing local time and preserve a DST interva
     const remaining = await matching();
     expect(remaining.error).toBeNull();
     expect(remaining.count).toBe(0);
+  }
+});
+
+test("goal saves preserve legacy fields, refuse stale tabs and explicitly repair invalid targets", async ({
+  page,
+}) => {
+  const local = getCsfIsolatedSupabaseEnv();
+  const db = createClient(local.url, local.serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const fixture = await db
+    .from("profiles")
+    .select("id,volunteer_goals")
+    .eq("email", localActors.member.email)
+    .single();
+  expect(fixture.error).toBeNull();
+  if (!fixture.data) throw new Error("Fictional member unavailable");
+  const { id, volunteer_goals: original } = fixture.data;
+  const set = async (value: unknown) => {
+    const result = await db
+      .from("profiles")
+      .update({ volunteer_goals: value })
+      .eq("id", id)
+      .select("id")
+      .single();
+    expect(result.error).toBeNull();
+    expect(result.data?.id).toBe(id);
+  };
+  const read = async () => {
+    const result = await db
+      .from("profiles")
+      .select("volunteer_goals")
+      .eq("id", id)
+      .single();
+    expect(result.error).toBeNull();
+    return result.data?.volunteer_goals;
+  };
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const changeHours = async (value: string) => {
+    await button("Edit hours goal").click();
+    await page.getByRole("spinbutton", { name: "Hours goal" }).fill(value);
+    await button("Save hours goal").click();
+  };
+  try {
+    await set(null);
+    await loginAs(page, "member", "/dashboard");
+    await button("Set hours goal").click();
+    await page.getByRole("spinbutton", { name: "Hours goal" }).fill("8");
+    await button("Save hours goal").click();
+    await expect(button("Edit hours goal")).toBeVisible();
+    expect(await read()).toEqual({ hours_goal: 8, events_goal: 0 });
+    const legacy = {
+      hours_goal: 6,
+      events_goal: 3,
+      legacy: { oldTag: "Fictional" },
+    };
+    await set(legacy);
+    await changeHours("14");
+    await expect(button("Edit projects goal")).toBeVisible();
+    expect(await read()).toEqual(legacy);
+    await changeHours("22");
+    await expect(button("Edit hours goal")).toBeVisible();
+    expect(await read()).toEqual({ ...legacy, hours_goal: 22 });
+    await set({ ...legacy, events_goal: "invalid" });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await button("Repair goals").click();
+    await expect(button("Set projects goal")).toBeVisible();
+    expect(await read()).toEqual({ ...legacy, events_goal: 0 });
+  } finally {
+    await set(original);
   }
 });

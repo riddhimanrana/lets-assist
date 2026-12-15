@@ -121,15 +121,23 @@ mock.module("@/services/email", () => ({
     return { outcome: emailOutcome };
   },
 }));
+let registeredHook = false;
+const eventLog: Array<{ signupId: string; inserts: number }> = [];
 mock.module("@/lib/plugins/platform-registry", () => ({
-  hasProjectHook: () => false,
-  getPlatformPlugin: () => undefined,
+  hasProjectHook: (name: string) => registeredHook && name === "onSignup",
+  getPlatformPlugin: (key: string) =>
+    key === "fixture" ? { lifecycle: { onSignup: async () => {} } } : undefined,
 }));
 mock.module("@/lib/plugins/lifecycle", () => ({
-  runPluginOnSignup: async () => {},
+  runPluginOnSignup: async (_plugin: unknown, input: { signupId: string }) => {
+    eventLog.push({
+      signupId: input.signupId,
+      inserts: signupInserts().length,
+    });
+  },
 }));
 mock.module("@/lib/plugins/resolve-org-plugins", () => ({
-  resolveOrganizationPlugins: async () => [],
+  resolveOrganizationPlugins: async () => [{ key: "fixture" }],
 }));
 mock.module("@/lib/turnstile", () => ({
   isTurnstileTokenRequired: () => false,
@@ -229,6 +237,8 @@ const deleteCalls = () =>
   );
 
 beforeEach(() => {
+  registeredHook = false;
+  eventLog.length = 0;
   tableCalls.length = 0;
   rpcCalls.length = 0;
   waiverSourceDownloads.length = 0;
@@ -331,6 +341,31 @@ describe("signUpForProject actor derivation", () => {
       tableCalls.filter((call) => call.table === "organization_members"),
     ).toHaveLength(0);
   });
+});
+
+test("a registered hook sees exactly the committed signup and is skipped on a database refusal", async () => {
+  sessionUser = SESSION;
+  registeredHook = true;
+  projectRecord = baseProject({
+    organization_id: "44444444-4444-4444-8444-444444444444",
+  });
+  tableHandlers.organization_members = () => ({
+    data: { role: "member" },
+    error: null,
+  });
+  expect(
+    (await signUpForProject(projectRecord.id as string, "oneTime")).success,
+  ).toBe(true);
+  expect(eventLog).toEqual([
+    { signupId: insertedSignup().data[0].signup_id, inserts: 1 },
+  ]);
+  rpcHandlers.insert_project_signup_with_waiver = () => ({
+    data: null,
+    error: { message: "refused" },
+  });
+  const failed = await signUpForProject(projectRecord.id as string, "oneTime");
+  expect(failed.success).toBeFalsy();
+  expect(eventLog).toHaveLength(1);
 });
 
 describe("signUpForProject waiver boundary", () => {

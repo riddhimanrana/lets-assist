@@ -164,13 +164,24 @@ describe("previous slot signup layout with current state guards", () => {
     const html = renderToStaticMarkup(
       <ProjectDetailsAside
         project={project}
-        creator={null}
+        creator={{
+          id: project.creator_id,
+          username: "fictional-coordinator",
+          full_name: "Fictional Coordinator",
+          avatar_url: null,
+          created_at: null,
+          trusted_member: false,
+          profile_visibility: "public",
+          email: null,
+        }}
         eagerImage={false}
         onPreviewImage={() => {}}
       />,
     );
     expect(html).toContain("<h2>Project details</h2>");
     expect(html).toContain("Project coordinator");
+    expect(html).toContain('href="/profile/fictional-coordinator"');
+    expect(html).not.toContain("Contact information");
     expect(html).toContain("Sign-up requirements");
     expect(html).toContain("Account required");
     expect(html).toContain("Manual check-in");
@@ -200,6 +211,8 @@ describe("previous slot signup layout with current state guards", () => {
       .find((part) => part.includes("Organization</h3>"));
     expect(section).toContain('href="/organization/fictional-volunteers"');
     expect(section).toContain("Fictional volunteers");
-    expect(section).not.toContain("Project coordinator");
+    expect(html).not.toContain("Project coordinator");
+    expect(html).not.toContain('href="/profile/');
+    expect(html).not.toContain("Contact information");
   });
 });

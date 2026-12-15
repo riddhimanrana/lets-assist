@@ -7,19 +7,25 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 export const budgetsKiB = {
-  "/(landing)/page": 740,
-  "/login/page": 565,
-  "/home/page": 610,
-  "/dashboard/page": 600,
-  "/projects/[id]/page": 680,
-  "/projects/[id]/edit/page": 1010,
-  "/projects/[id]/signups/page": 560,
-  "/projects/[id]/attendance/page": 550,
-  "/projects/[id]/hours/page": 595,
-  "/attend/[projectId]/page": 575,
-  "/profile/[username]/page": 540,
-  "/admin/page": 525,
-  "/admin/moderation/page": 525,
+  "/(landing)/page": 655,
+  "/login/page": 490,
+  "/home/page": 535,
+  "/dashboard/page": 515,
+  "/projects/[id]/page": 600,
+  "/projects/[id]/edit/page": 600,
+  "/projects/create/page": 1030,
+  "/projects/page": 540,
+  "/anonymous/[id]/page": 525,
+  "/organization/[id]/page": 1020,
+  "/organization/[id]/settings/page": 590,
+  "/admin/plugins/page": 990,
+  "/projects/[id]/signups/page": 470,
+  "/projects/[id]/attendance/page": 465,
+  "/projects/[id]/hours/page": 510,
+  "/attend/[projectId]/page": 495,
+  "/profile/[username]/page": 455,
+  "/admin/page": 440,
+  "/admin/moderation/page": 435,
 };
 
 function entryFiles(route, source) {

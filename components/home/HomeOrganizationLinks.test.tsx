@@ -2,7 +2,23 @@ import { beforeEach, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 mock.module("server-only", () => ({}));
+// React installs a request cache only in a server render. Supply that seam
+// here so real consumers can start in parallel, just as under Suspense.
+let renderCache = new Map<string, unknown>();
+const react = await import("react");
+mock.module("react", () => ({
+  ...react,
+  cache: (fn: (...args: unknown[]) => unknown) => {
+    const id = crypto.randomUUID();
+    return (...args: unknown[]) => {
+      const key = JSON.stringify([id, ...args]);
+      if (!renderCache.has(key)) renderCache.set(key, fn(...args));
+      return renderCache.get(key);
+    };
+  },
+}));
 let source = "local";
+let expectLogoProjection = true;
 let queryError = false;
 let isMember = true;
 let useSlug = true;
@@ -12,6 +28,9 @@ let hiddenPluginKeys: string[] = [];
 let accessibleOrganizationIds = ["local-org"];
 let accessiblePluginKey = "dvhs-csf";
 let extraOrganization = false;
+let wantsStaffFeed = false;
+let wantsStaffLinks = false;
+const feedResolver = mock(async () => []);
 const calls: Array<{ source: string; field: string; value: string }> = [];
 
 function client(label: string) {
@@ -21,7 +40,9 @@ function client(label: string) {
       return {
         select(columns: string) {
           expect(columns).toBe(
-            "organization_id, role, organization:organizations(id, name, username, logo_url)",
+            expectLogoProjection
+              ? "organization_id, role, organization:organizations(id, name, username, logo_url)"
+              : "organization_id, role, organization:organizations(id, name, username)",
           );
           const query = {
             eq(field: string, value: string) {
@@ -112,9 +133,12 @@ mock.module("@/lib/plugins/platform-registry", () => ({
           manifest: {
             key,
             organizationExperience: {},
-            platformSurfaces: { "platform.home.feed": "member" },
+            minimumRole: wantsStaffLinks ? "staff" : "member",
+            platformSurfaces: {
+              "platform.home.feed": wantsStaffFeed ? "staff" : "member",
+            },
           },
-          resolvePlatformFeedItems: async () => [],
+          resolvePlatformFeedItems: feedResolver,
         }
       : undefined,
 }));
@@ -133,6 +157,11 @@ mock.module("@/lib/supabase/preview-source", () => ({
 const { HomeOrganizationLinks } = await import("./HomeOrganizationLinks");
 
 beforeEach(() => {
+  renderCache.clear();
+  wantsStaffFeed = false;
+  wantsStaffLinks = false;
+  feedResolver.mockClear();
+  expectLogoProjection = true;
   source = "local";
   queryError = false;
   isMember = true;
@@ -236,4 +265,43 @@ test("organization without a logo or slug retains accessible direct navigation",
   expect(html).toContain('href="/organization/local-org"');
   expect(html).toContain("Open local chapter");
   expect(html).not.toContain("chapter-logo.png");
+});
+
+const { resolvePlatformFeedItems, resolvePlatformDashboardCards } =
+  await import("@/lib/plugins/resolve-platform-surfaces");
+test("feed and shortcuts share access reads within one render and never between viewers or surfaces", async () => {
+  const [links] = await Promise.all([
+    renderLinks(),
+    resolvePlatformFeedItems("local-member"),
+  ]);
+  expect(links).toContain("local chapter");
+  expect(loadPluginDisplayPreferences).toHaveBeenCalledTimes(1);
+  expect(accessibleInstalls).toHaveBeenCalledTimes(1);
+  isMember = false;
+  await resolvePlatformFeedItems("another-member");
+  expectLogoProjection = false;
+  await resolvePlatformDashboardCards("local-member");
+  expectLogoProjection = true;
+  expect(loadPluginDisplayPreferences).toHaveBeenCalledTimes(3);
+  expect(
+    calls.filter((c) => c.field === "user_id").map((c) => c.value),
+  ).toEqual(["local-member", "another-member", "local-member"]);
+  renderCache = new Map();
+  expect(await renderLinks()).toBe("");
+  expect(loadPluginDisplayPreferences).toHaveBeenCalledTimes(4);
+  expect(accessibleInstalls).toHaveBeenCalledTimes(1);
+});
+
+test("organization navigation and the feed independently enforce their own roles", async () => {
+  wantsStaffFeed = true;
+  expect(await renderLinks()).toContain("local chapter");
+  await resolvePlatformFeedItems("local-member");
+  expect(feedResolver).not.toHaveBeenCalled();
+  expect(accessibleInstalls).toHaveBeenCalledTimes(1);
+  renderCache.clear();
+  wantsStaffFeed = false;
+  wantsStaffLinks = true;
+  expect(await renderLinks()).toBe("");
+  await resolvePlatformFeedItems("local-member");
+  expect(feedResolver).toHaveBeenCalledTimes(1);
 });

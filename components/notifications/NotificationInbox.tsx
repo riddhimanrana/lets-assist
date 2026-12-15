@@ -113,6 +113,14 @@ export function NotificationInbox({
               />
             ))}
             {hasMore ? <SkeletonRow ref={loadMoreRef} /> : null}
+            {hasError ? (
+              <li className="grid justify-items-start gap-2 p-4" role="status">
+                <span>Couldn’t load more notifications.</span>
+                <Button variant="outline" size="sm" onClick={onRetry}>
+                  Try again
+                </Button>
+              </li>
+            ) : null}
           </ul>
         ) : hasError ? (
           <div className="flex flex-col items-start gap-3 p-4">
@@ -178,7 +186,7 @@ function NotificationRow({
             {notification.title}
           </button>
           <time
-            dateTime={notification.created_at}
+            dateTime={notification.created_at ?? undefined}
             className="shrink-0 text-xs text-muted-foreground tabular-nums"
           >
             {formatTimeAgo(notification.created_at)}

@@ -183,12 +183,20 @@ export async function createBasicProject(
       .eq("creator_id", user.id)
       .gte("created_at", twentyFourHoursAgo);
 
-    if (countError) {
+    if (
+      countError ||
+      projectsCount === null ||
+      !Number.isSafeInteger(projectsCount) ||
+      projectsCount < 0
+    ) {
       safeConsole.error("Error counting projects for rate limit:", countError);
-      // Decide if you want to block creation or allow if count fails. For now, allowing.
+      return {
+        error:
+          "Unable to verify the project creation limit. Try again shortly.",
+      };
     }
 
-    if (projectsCount !== null && projectsCount >= 50) {
+    if (projectsCount >= 50) {
       return {
         error:
           "You have created too many projects recently. Please try again in 24 hours.",

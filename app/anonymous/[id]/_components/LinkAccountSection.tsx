@@ -54,7 +54,7 @@ export function LinkAccountSection({
   onLinkedPendingVerification: (email: string) => void;
   onAccountCreatedPendingVerification?: (email: string) => void;
 }) {
-  const pendingEmail = verificationPendingEmail ?? email;
+  const pendingEmail = verificationPendingEmail;
 
   return (
     <SettingsSection
@@ -79,27 +79,36 @@ export function LinkAccountSection({
           <AlertTitle>Verify your new account</AlertTitle>
           <AlertDescription className="grid gap-3 [&_p:not(:last-child)]:mb-0">
             <p>
-              Your volunteer profile is linked. We sent a verification email to{" "}
-              <span className="text-foreground font-medium wrap-break-word">
-                {pendingEmail}
-              </span>
-              .
+              Your volunteer profile is linked.{" "}
+              {pendingEmail ? (
+                <>
+                  Check{" "}
+                  <span className="text-foreground font-medium wrap-break-word">
+                    {pendingEmail}
+                  </span>{" "}
+                  for a verification message.
+                </>
+              ) : (
+                "Check the email address on your linked account for a verification message."
+              )}
             </p>
             <p>
               After verifying, sign in to access your volunteer dashboard,
               approvals, hours, and certificates.
             </p>
-            <Link
-              href={`/signup/success?email=${encodeURIComponent(pendingEmail)}`}
-              className={cn(
-                buttonVariants({
-                  variant: "outline",
-                  className: "justify-self-start no-underline!",
-                }),
-              )}
-            >
-              Manage verification email
-            </Link>
+            {pendingEmail && (
+              <Link
+                href={`/signup/success?email=${encodeURIComponent(pendingEmail)}`}
+                className={cn(
+                  buttonVariants({
+                    variant: "outline",
+                    className: "justify-self-start no-underline!",
+                  }),
+                )}
+              >
+                Manage verification email
+              </Link>
+            )}
           </AlertDescription>
         </Alert>
       ) : (

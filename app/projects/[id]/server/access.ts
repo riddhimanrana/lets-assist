@@ -5,14 +5,12 @@ import { safeConsole } from "@/lib/safe-console";
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
-import { isProjectVisible } from "@/utils/project";
+import { isRetryableSupabaseAuthError } from "@/lib/supabase/auth-errors";
+import { readProjectMembership, readProjectViewer } from "./project-viewer";
 import { type Project } from "@/types";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { getProjectCreatorProfileById } from "@/lib/profile/public";
-import {
-  ACTIVE_ORGANIZATION_MEMBER_STATUS,
-  activeOrganizationRole,
-} from "@/lib/projects/management-access";
+import { getPublicProfileById } from "@/lib/profile/public";
+import { activeOrganizationRole } from "@/lib/projects/management-access";
 import { isMissingWaiverDisableEsignatureColumnError } from "./shared";
 import { canUserManageProject } from "./access-helpers";
 
@@ -125,8 +123,9 @@ export async function getProject(projectId: string) {
   "use server";
   const supabase = await createClient();
 
-  // Get the current user if logged in using getClaims() for better performance
-  const { user } = await getAuthUser();
+  const { user, error: authError } = await readProjectViewer();
+  if (isRetryableSupabaseAuthError(authError))
+    return { error: "Failed to fetch project" };
 
   // Fetch the project
   const { data: project, error } = (await supabase
@@ -183,23 +182,16 @@ export async function getProject(projectId: string) {
       // The creator reads their own project whatever their membership is now,
       // matching the database read policy.
       if (project.creator_id !== user.id) {
-        // Only an active membership counts. A failed read grants nothing.
-        const { data: userOrgs, error: userOrgsError } = (await supabase
-          .from("organization_members")
-          .select("organization_id, role")
-          .eq("user_id", user.id)
-          .eq("status", ACTIVE_ORGANIZATION_MEMBER_STATUS)) as {
-          data: { organization_id: string; role: string }[] | null;
-          error: { message: string } | null;
-        };
-
-        // Check if user is a member of the project's organization
-        const hasAccess =
-          !userOrgsError && isProjectVisible(project, user.id, userOrgs || []);
-
-        if (!hasAccess) {
+        if (!project.organization_id)
           return { error: "unauthorized", project: null };
-        }
+        const { data: membership, error: membershipError } =
+          await readProjectMembership(user.id, project.organization_id);
+        if (membershipError) return { error: "Failed to fetch project" };
+        if (
+          membership?.organization_id !== project.organization_id ||
+          !activeOrganizationRole(membership)
+        )
+          return { error: "unauthorized", project: null };
       }
     }
   }
@@ -209,14 +201,16 @@ export async function getProject(projectId: string) {
 
 export async function getCreatorProfile(userId: string) {
   "use server";
-  const { data: profile, error } = await getProjectCreatorProfileById(userId);
+  // A user ID alone proves no project relationship. Coordinator contact
+  // details are resolved only by the authorized project page.
+  const { data: profile, error } = await getPublicProfileById(userId);
 
   if (error) {
     safeConsole.error("Error fetching creator profile:", error);
     return { error: "Failed to fetch creator profile" };
   }
 
-  return { profile };
+  return { profile: profile ? { ...profile, email: null } : null };
 }
 
 // Get project-specific waiver or fall back to global waiver definition

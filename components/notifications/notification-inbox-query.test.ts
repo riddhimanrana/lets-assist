@@ -1,0 +1,156 @@
+import { expect, mock, test } from "bun:test";
+import { createClient } from "@supabase/supabase-js";
+import {
+  createNotificationInbox,
+  notificationPage,
+} from "./notification-inbox-query";
+import type { Notification } from "./notification-format";
+
+const origin = "https://lets-assist.com";
+const time = "2026-12-15T08:09:01.009877+00:00";
+const row = (index: number): Notification => ({
+  id: "34000000-0000-4000-9000-" + String(1000 - index).padStart(12, "0"),
+  created_at: time,
+  type: "general",
+  read: false,
+  severity: "info",
+  title: "Fixture " + index,
+  body: "Fictional",
+  action_url: index === 1 ? "//outside.invalid" : "/dashboard",
+});
+
+function fixture() {
+  const reads: URL[] = [];
+  const db = createClient("https://fixture.invalid", "test", {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+      detectSessionInUrl: false,
+    },
+    global: {
+      fetch: Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+          expect(new Headers(init?.headers).get("prefer") ?? "").not.toContain(
+            "count=exact",
+          );
+          reads.push(url);
+          return Response.json(
+            Array.from({ length: reads.length === 1 ? 11 : 1 }, (_, i) =>
+              row(i + (reads.length - 1) * 10),
+            ),
+          );
+        },
+        { preconnect: () => {} },
+      ),
+    },
+  });
+  return { reads, db };
+}
+
+test("the inbox needs no exact counts and preserves microsecond and id ordering across pages", async () => {
+  const { reads, db } = fixture();
+  const { signal } = new AbortController();
+  const first = await notificationPage(db, "viewer", undefined, signal, origin);
+  expect(first.more).toBe(true);
+  expect(first.rows).toHaveLength(10);
+  expect(first.rows[1].action_url).toBeNull();
+  expect(first.rows[0].action_url).toBe("/dashboard");
+  const next = await notificationPage(
+    db,
+    "viewer",
+    first.rows[9],
+    signal,
+    origin,
+  );
+  expect(next.more).toBe(false);
+  expect(next.rows[0].id).toBe(row(10).id);
+  for (const url of reads) {
+    expect(url.searchParams.get("select")).not.toContain("*");
+    expect(url.searchParams.get("order")).toBe(
+      "created_at.desc.nullslast,id.desc",
+    );
+    expect(url.searchParams.get("user_id")).toBe("eq.viewer");
+    expect(url.searchParams.get("limit")).toBe("11");
+  }
+  expect(reads[1].searchParams.get("or")).toBe(
+    `(created_at.lt.${time},and(created_at.eq.${time},id.lt.${row(9).id}),created_at.is.null)`,
+  );
+});
+test("null dates have a stable last page and invalid input cannot alter the filter", async () => {
+  const { reads, db } = fixture();
+  const { signal } = new AbortController();
+  await notificationPage(
+    db,
+    "owner",
+    { ...row(1), created_at: null },
+    signal,
+    origin,
+  );
+  expect(reads[0].searchParams.get("or")).toBe(
+    `(and(created_at.is.null,id.lt.${row(1).id}))`,
+  );
+  await expect(
+    notificationPage(db, "owner", { ...row(1), id: "bad,id" }, signal, origin),
+  ).rejects.toThrow("Invalid");
+  await expect(
+    notificationPage(
+      db,
+      "owner",
+      { ...row(1), created_at: "bad,date" },
+      signal,
+      origin,
+    ),
+  ).rejects.toThrow("Invalid");
+  await expect(
+    notificationPage(db, "", undefined, signal, origin),
+  ).rejects.toThrow("Sign in");
+  expect(reads).toHaveLength(1);
+});
+test("closing an inbox cancels late rows and suppresses concurrent requests", async () => {
+  const deferred = Promise.withResolvers<{
+    rows: Notification[];
+    more: boolean;
+  }>();
+  let signal: AbortSignal | undefined;
+  const query = mock(async (_: unknown, s: AbortSignal) => {
+    signal = s;
+    return deferred.promise;
+  });
+  const publish = mock(() => {});
+  const inbox = createNotificationInbox(query, publish);
+  expect(query).not.toHaveBeenCalled();
+  const pending = inbox.next();
+  await inbox.next();
+  expect(query).toHaveBeenCalledTimes(1);
+  inbox.close();
+  expect(signal?.aborted).toBe(true);
+  deferred.resolve({ rows: [row(1)], more: false });
+  await pending;
+  await inbox.next();
+  expect(publish).toHaveBeenCalledTimes(1);
+  expect(query).toHaveBeenCalledTimes(1);
+});
+test("a failed continuation retains existing rows and retries the same cursor without duplication", async () => {
+  const cursors: Array<string | undefined> = [];
+  const states: Array<{ rows: Notification[]; error: boolean }> = [];
+  const inbox = createNotificationInbox(
+    async (cursor) => {
+      cursors.push(cursor?.id);
+      if (cursors.length === 2) throw new Error("offline");
+      return cursor
+        ? { rows: [row(1), row(2)], more: false }
+        : { rows: [row(1)], more: true };
+    },
+    (s) => states.push(s),
+  );
+  await inbox.next();
+  await inbox.next();
+  expect(states.at(-1)?.error).toBe(true);
+  expect(states.at(-1)?.rows).toEqual([row(1)]);
+  await inbox.next();
+  await inbox.next();
+  expect(cursors).toEqual([undefined, row(1).id, row(1).id]);
+  expect(states.at(-1)?.rows).toEqual([row(1), row(2)]);
+  expect(states.at(-1)?.error).toBe(false);
+});

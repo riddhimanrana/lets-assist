@@ -5,6 +5,7 @@ import {
   adoptEmbeddedPlugin,
   type EmbeddedPluginPackage,
 } from "./sdk/adapters/embedded";
+
 export function createPluginRegistry(
   definitions: OrganizationPluginDefinition[],
   allowList: Set<string> | null,

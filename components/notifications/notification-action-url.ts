@@ -13,7 +13,8 @@ export function resolveNotificationAction(
   actionUrl: string | null | undefined,
   currentOrigin: string,
 ): NotificationActionTarget | null {
-  const value = actionUrl?.trim();
+  if (typeof actionUrl !== "string") return null;
+  const value = actionUrl.trim();
   if (!value) return null;
   // Control characters and backslashes are how a "path" turns into a host.
   if (
@@ -38,6 +39,12 @@ export function resolveNotificationAction(
     return null;
   }
 
+  if (
+    parsed.username ||
+    parsed.password ||
+    !["http:", "https:"].includes(parsed.protocol)
+  )
+    return null;
   if (parsed.origin === currentOrigin) {
     const href = `${parsed.pathname}${parsed.search}${parsed.hash}`;
     // The normalised path must itself be a plain site path.
@@ -45,7 +52,7 @@ export function resolveNotificationAction(
     return { kind: "internal", href };
   }
   if (isRelative) return null;
-  if (parsed.protocol === "https:" && !parsed.username && !parsed.password) {
+  if (parsed.protocol === "https:") {
     return { kind: "external", href: parsed.toString() };
   }
   return null;

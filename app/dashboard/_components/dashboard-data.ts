@@ -4,6 +4,7 @@ import { tz } from "@date-fns/tz";
 import { certificateExportType } from "@/lib/certificates/csv";
 import { certificateHours } from "@/lib/projects/certificate-duration";
 import { safeConsole } from "@/lib/safe-console";
+import { readKeysetRows } from "@/lib/supabase/read-keyset";
 import { createClient } from "@/lib/supabase/server";
 import { withRetryableSupabaseQuery } from "@/lib/supabase/retry-query";
 import type { AuthUser } from "@/lib/supabase/types";
@@ -14,39 +15,9 @@ import {
   parseScheduleDateTime,
 } from "@/utils/project";
 import { dashboardOrganizationLogos } from "./dashboard-identity";
-import { readGoals } from "./goal-progress";
+import { goalSnapshot } from "./goal-snapshot";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
-
-// A second page is uncommon, but the Data API's default row ceiling must not
-// silently cap lifetime hours or exports. Read in primary key order, then sort
-// for display. Stop at the initial count even if the account keeps growing.
-type Page<T> = {
-  data: T[] | null;
-  count: number | null;
-  error: { code?: string; message?: string } | null;
-};
-async function readOwnedRows<T extends { id: string }>(
-  read: (after: string | null) => PromiseLike<Page<T>>,
-): Promise<T[] | null> {
-  const rows: T[] = [];
-  let total: number | null = null;
-  let after: string | null = null;
-  do {
-    const result = await withRetryableSupabaseQuery(() => read(after));
-    const batch = result.data;
-    if (result.error || !batch) return null;
-    total ??= result.count;
-    if (total === null || (batch.length === 0 && rows.length < total))
-      return null;
-    for (const row of batch) {
-      if (!row.id || (after !== null && row.id <= after)) return null;
-      after = row.id;
-      rows.push(row);
-    }
-  } while (rows.length < total);
-  return rows.length === total ? rows : null;
-}
 
 const certificateColumns = `
   id, project_title, creator_name, is_certified, type, event_start, event_end,
@@ -96,7 +67,7 @@ type Signup = {
   projects: SignupProject | SignupProject[] | null;
 };
 function loadCertificates(db: Client, userId: string) {
-  return readOwnedRows<Certificate>((after) => {
+  return readKeysetRows<Certificate>((after) => {
     const query = db
       .from("certificates")
       .select(certificateColumns, after ? {} : { count: "exact" })
@@ -108,7 +79,7 @@ function loadCertificates(db: Client, userId: string) {
 }
 
 function loadSignups(db: Client, userId: string) {
-  return readOwnedRows<Signup>((after) => {
+  return readKeysetRows<Signup>((after) => {
     const query = db
       .from("project_signups")
       .select(
@@ -312,7 +283,7 @@ export async function loadVolunteerDashboardData(user: AuthUser) {
       avatarUrl:
         typeof identity?.avatar_url === "string" ? identity.avatar_url : null,
     },
-    goals: identity ? readGoals(identity.volunteer_goals) : undefined,
+    goals: identity ? goalSnapshot(identity.volunteer_goals) : undefined,
     upcomingSessions: upcoming(signups ?? [], now),
     sessionsUnavailable: !signups,
     user: { id: user.id, email: user.email },

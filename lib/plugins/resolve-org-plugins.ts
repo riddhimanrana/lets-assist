@@ -3,7 +3,6 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import { getPlatformPlugin } from "@/lib/plugins/platform-registry";
 import { compatibleInstallVersion } from "./install-contract";
 import {
-  isEntitlementActive,
   loadAccessibleOrganizationPluginAccess,
   type PluginAccessFailureMode,
 } from "@/lib/plugins/organization-plugin-access";
@@ -34,8 +33,6 @@ export function hasOrganizationPluginAccess(
   if (!userRole) return false;
   return rolePriority[userRole] >= rolePriority[minimumRole];
 }
-
-export { isEntitlementActive };
 
 export async function resolveOrganizationPluginExperiences(
   organizationIds: string[],

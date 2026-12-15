@@ -1,10 +1,22 @@
 import { format, addDays, parseISO } from "date-fns";
 import { formatTimeTo12Hour } from "@/lib/utils";
-import { Project } from "@/types";
+import type { Project } from "@/types";
 import {
   getMultiDaySlotByScheduleId,
   getMultiDaySlotDisplayName,
 } from "@/utils/project";
+
+export type ReceiptProject = Pick<
+  Project,
+  | "id"
+  | "title"
+  | "status"
+  | "event_type"
+  | "schedule"
+  | "published"
+  | "project_timezone"
+  | "waiver_required"
+>;
 
 // Slot data from the server
 export interface SlotData {
@@ -13,10 +25,14 @@ export interface SlotData {
   schedule_id: string;
   check_in_time: string | null;
   check_out_time: string | null;
+  waiverSignature?: { signed_at: string | null } | null;
+  certificateId?: string;
+  published: boolean;
+  endsAt: number | null;
 }
 
 // Helper function to format schedule slot
-export const formatScheduleSlot = (project: Project, slotId: string) => {
+export const formatScheduleSlot = (project: ReceiptProject, slotId: string) => {
   if (!project) return slotId;
 
   const buildTimeDisplay = (
@@ -95,7 +111,7 @@ export const formatScheduleSlot = (project: Project, slotId: string) => {
 };
 
 // Calculate project end date
-const getProjectEndDate = (project: Project): Date | null => {
+const getProjectEndDate = (project: ReceiptProject): Date | null => {
   try {
     if (project.event_type === "oneTime" && project.schedule.oneTime) {
       const dateStr = project.schedule.oneTime.date;
@@ -125,37 +141,29 @@ const getProjectEndDate = (project: Project): Date | null => {
   }
 };
 
-export const getAutoDeletionDate = (project: Project): Date | null => {
+export const getAutoDeletionDate = (project: ReceiptProject): Date | null => {
   const projectEndDate = getProjectEndDate(project);
   return projectEndDate ? addDays(projectEndDate, 30) : null;
 };
 
-// Get slot timing info
-export const getSlotTiming = (project: Project, scheduleId: string) => {
-  let sessionDate = "";
-  let endTime = "";
-
-  if (project.event_type === "oneTime" && project.schedule.oneTime) {
-    sessionDate = project.schedule.oneTime.date;
-    endTime = project.schedule.oneTime.endTime;
-  } else if (project.event_type === "multiDay" && project.schedule.multiDay) {
-    const slotData = getMultiDaySlotByScheduleId(project, scheduleId);
-    if (slotData) {
-      sessionDate = slotData.day.date;
-      endTime = slotData.slot.endTime;
-    }
-  } else if (
-    project.event_type === "sameDayMultiArea" &&
-    project.schedule.sameDayMultiArea
-  ) {
-    const role = project.schedule.sameDayMultiArea.roles.find(
-      (r) => r.name === scheduleId,
-    );
-    if (role) {
-      sessionDate = project.schedule.sameDayMultiArea.date;
-      endTime = role.endTime;
-    }
-  }
-
-  return { sessionDate, endTime };
-};
+// The server resolves the project-local session once. A guest's device
+// timezone cannot change whether a session has ended or been published.
+export function guestSlotTiming(slot: SlotData, now: number) {
+  const endsAt = slot.endsAt;
+  const isProjectOver = endsAt != null && now >= endsAt;
+  const hoursLeft = isProjectOver
+    ? Math.max(0, 48 - Math.floor((now - endsAt) / 3600000))
+    : 0;
+  const checkedIn = slot.check_in_time ? Date.parse(slot.check_in_time) : NaN;
+  const percent =
+    endsAt != null && Number.isFinite(checkedIn) && endsAt > checkedIn
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            Math.round((100 * (now - checkedIn)) / (endsAt - checkedIn)),
+          ),
+        )
+      : 0;
+  return { isProjectOver, hoursLeft, percent };
+}

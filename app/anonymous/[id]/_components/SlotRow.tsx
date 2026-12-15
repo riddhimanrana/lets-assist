@@ -1,33 +1,22 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import {
-  differenceInHours,
-  differenceInSeconds,
-  format,
-  isAfter,
-  parseISO,
-} from "date-fns";
-
+import { format } from "date-fns";
+import { tz } from "@date-fns/tz";
 import { TimezoneBadge } from "@/components/shared/TimezoneBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
-import { Project } from "@/types";
 
 import {
   formatScheduleSlot,
-  getSlotTiming,
+  guestSlotTiming,
   type SlotData,
+  type ReceiptProject,
 } from "./signup-schedule";
 import { cn } from "@/lib/utils";
-
-export type WaiverSignatureMeta = {
-  signature_type: string;
-  signed_at?: string | null;
-};
 
 function SignupStatusBadge({ status }: { status: string }) {
   switch (status) {
@@ -50,6 +39,7 @@ function SignupStatusBadge({ status }: { status: string }) {
 
 /** One line of the signup receipt: the slot, its status, and what follows from it. */
 export function SlotRow({
+  now,
   slot,
   project,
   isProjectCancelled,
@@ -59,72 +49,33 @@ export function SlotRow({
   onCancel,
   onViewWaiver,
 }: {
+  now: number;
   slot: SlotData;
-  project: Project;
+  project: ReceiptProject;
   isProjectCancelled: boolean;
   isConfirmed: boolean;
-  waiverSignature: WaiverSignatureMeta | null | undefined;
+  waiverSignature: SlotData["waiverSignature"];
   certificateId?: string;
   onCancel: () => void;
   onViewWaiver: () => void | Promise<void>;
 }) {
   const [waiverLoading, setWaiverLoading] = useState(false);
-  const { sessionDate, endTime } = getSlotTiming(project, slot.schedule_id);
-
-  const areHoursPublished = useMemo(() => {
-    return project.published && project.published[slot.schedule_id] === true;
-  }, [project.published, slot.schedule_id]);
-
-  const isProjectOver = useMemo(() => {
-    if (!sessionDate || !endTime) return false;
-    try {
-      const endDt = parseISO(`${sessionDate}T${endTime}`);
-      return !isNaN(endDt.getTime()) && isAfter(new Date(), endDt);
-    } catch {
-      return false;
-    }
-  }, [sessionDate, endTime]);
-
-  const isInPostEventWindow = useMemo(() => {
-    if (!endTime || !sessionDate) return false;
-    try {
-      const endDt = parseISO(`${sessionDate}T${endTime}`);
-      if (isNaN(endDt.getTime())) return false;
-      const hoursSinceEnd = differenceInHours(new Date(), endDt);
-      return (
-        isAfter(new Date(), endDt) && hoursSinceEnd >= 0 && hoursSinceEnd < 48
-      );
-    } catch {
-      return false;
-    }
-  }, [sessionDate, endTime]);
-
+  const { isProjectOver, hoursLeft, percent } = guestSlotTiming(slot, now);
+  const areHoursPublished = slot.published;
+  const isInPostEventWindow = hoursLeft > 0;
   const isMissedEvent =
     slot.status === "approved" &&
     !slot.check_in_time &&
     isProjectOver &&
     !areHoursPublished;
 
-  // Progress calculation for attended slots
-  let percent = 0;
-  let checkInTimeFormatted = "";
-  if (slot.status === "attended" && slot.check_in_time) {
-    try {
-      const checkIn = new Date(slot.check_in_time);
-      checkInTimeFormatted = format(checkIn, "h:mm a");
-      const endDt = parseISO(`${sessionDate}T${endTime}`);
-      if (!isNaN(endDt.getTime()) && !isNaN(checkIn.getTime())) {
-        const totalSec = Math.max(1, differenceInSeconds(endDt, checkIn));
-        const elapsedSec = Math.min(
-          totalSec,
-          differenceInSeconds(new Date(), checkIn),
-        );
-        percent = Math.round((elapsedSec / totalSec) * 100);
-      }
-    } catch {
-      /* ignore */
-    }
-  }
+  const checkedIn = slot.check_in_time ? Date.parse(slot.check_in_time) : NaN;
+  const checkInTimeFormatted =
+    Number.isFinite(checkedIn) && slot.endsAt != null
+      ? format(checkedIn, "h:mm a", {
+          in: tz(project.project_timezone || "America/Los_Angeles"),
+        })
+      : "";
 
   const canCancel =
     (isConfirmed || slot.status === "pending") &&
@@ -135,7 +86,7 @@ export function SlotRow({
   const showProcessing =
     slot.status === "attended" && isInPostEventWindow && !areHoursPublished;
   const showProgress =
-    slot.status === "attended" && slot.check_in_time && !areHoursPublished;
+    slot.status === "attended" && !!checkInTimeFormatted && !areHoursPublished;
   const showWaiver = project.waiver_required && waiverSignature;
 
   return (
@@ -168,13 +119,8 @@ export function SlotRow({
 
       {showProcessing && (
         <p className="text-warning text-sm">
-          Hours being processed (
-          {48 -
-            differenceInHours(
-              new Date(),
-              parseISO(`${sessionDate}T${endTime}`),
-            )}{" "}
-          hours remaining)
+          Hours being processed ({hoursLeft}{" "}
+          {hoursLeft === 1 ? "hour" : "hours"} remaining)
         </p>
       )}
 
@@ -212,8 +158,11 @@ export function SlotRow({
                 className="px-1"
                 onClick={async () => {
                   setWaiverLoading(true);
-                  await onViewWaiver();
-                  setWaiverLoading(false);
+                  try {
+                    await onViewWaiver();
+                  } finally {
+                    setWaiverLoading(false);
+                  }
                 }}
                 disabled={waiverLoading}
               >

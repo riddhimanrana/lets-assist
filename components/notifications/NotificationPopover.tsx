@@ -1,7 +1,7 @@
 "use client";
 import { safeConsole } from "@/lib/safe-console";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect } from "react";
 import * as VisuallyHidden from "@radix-ui/react-visually-hidden";
 import { useRouter } from "next/navigation";
 import { useInView } from "react-intersection-observer";
@@ -23,10 +23,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useMediaQuery } from "@/hooks/use-media-query";
-import {
-  useInfiniteQuery,
-  type SupabaseQueryHandler,
-} from "@/hooks/use-infinite-query";
+import { useNotificationInbox } from "./use-notification-inbox";
 import { useAuth } from "@/hooks/useAuth";
 import { createClient } from "@/lib/supabase/client";
 
@@ -92,7 +89,12 @@ export function NotificationPopover({
   const [activeNotification, setActiveNotification] =
     useState<Notification | null>(null);
 
-  const { unreadCount, setUnreadCount, refreshTrigger } = useNotification();
+  const {
+    unreadCount,
+    setUnreadCount,
+    refreshTrigger,
+    refresh: requestRefresh,
+  } = useNotification();
 
   // Use useState to keep supabase client stable across renders for data manipulation
   const [supabase] = useState(() => createClient());
@@ -109,96 +111,26 @@ export function NotificationPopover({
   });
   const isActiveSurface = isActiveNotificationSurface(surface);
 
-  const notificationsQueryHandler = useCallback<
-    SupabaseQueryHandler<"notifications">
-  >(
-    (query) => {
-      // Should not happen if enabled={!!user?.id}, but safe guard
-      if (!user?.id) return query;
-      return query
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false });
-    },
-    [user?.id],
-  );
-
-  const {
-    data: notifications,
-    isLoading: initialLoading,
-    isFetching: fetching,
-    hasMore,
-    fetchNextPage,
-    refresh,
-    error: queryError,
-  } = useInfiniteQuery<Notification, "notifications">({
-    tableName: "notifications",
-    columns: "*",
-    pageSize: 10,
-    trailingQuery: notificationsQueryHandler,
-    // The instance that does not own the active viewport never renders, so it
-    // must not fetch notifications either.
-    enabled: !!user?.id && isActiveSurface,
-    client: supabase, // Pass the authenticated client
-  });
-
-  useEffect(() => {
-    if (queryError) {
-      safeConsole.error(
-        "NotificationPopover: Error fetching notifications",
-        queryError,
-      );
-    }
-  }, [queryError]);
-
-  const { ref: loadMoreRef, inView } = useInView();
-
-  useEffect(() => {
-    if (inView && hasMore && !fetching) {
-      fetchNextPage();
-    }
-  }, [inView, hasMore, fetching, fetchNextPage]);
-
-  // Deduplicate notifications
-  const uniqueNotifications = useMemo(() => {
-    const seen = new Set();
-    return notifications.filter((n) => {
-      const duplicate = seen.has(n.id);
-      seen.add(n.id);
-      return !duplicate;
+  const { rows, isLoading, hasMore, fetching, hasError, fetchNextPage } =
+    useNotificationInbox({
+      client: supabase,
+      owner: open && isActiveSurface ? user?.id : undefined,
+      refreshTrigger,
     });
-  }, [notifications]);
-
+  const { ref: loadMoreRef, inView } = useInView();
+  useEffect(() => {
+    if (inView && hasMore && !fetching) fetchNextPage();
+  }, [inView, hasMore, fetching, fetchNextPage]);
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Sync infinite query with context refresh trigger
-  useEffect(() => {
-    if (refreshTrigger > 0) {
-      refresh();
-    }
-  }, [refreshTrigger, refresh]);
-
-  // Reading is explicit: a row is marked when it is opened, and the header
-  // action clears the rest. Opening the inbox alone leaves unread rows unread.
-  // After a failed write the server still holds the unread rows, so read the
-  // true count back instead of trusting the local arithmetic.
-  const reconcileUnreadCount = async () => {
-    if (!user?.id) return;
-    const { count, error } = await supabase
-      .from("notifications")
-      .select("*", { count: "exact", head: true })
-      .eq("user_id", user.id)
-      .eq("read", false);
-    if (error) throw error;
-    if (count !== null) setUnreadCount(count);
-  };
-
+  // Manual writes and their realtime echoes share a single reconciliation.
   const markAllAsRead = async () => {
     if (!user?.id) return;
     const userId = user.id;
     const previousCount = unreadCount;
-    await writeReadStateOptimistically({
+    const saved = await writeReadStateOptimistically({
       apply: () => setUnreadCount(0),
       write: () =>
         supabase
@@ -207,28 +139,36 @@ export function NotificationPopover({
           .eq("user_id", userId)
           .eq("read", false),
       rollback: () => setUnreadCount(previousCount),
-      reconcile: reconcileUnreadCount,
+
+      reconcile: requestRefresh,
       onError: (error) =>
         safeConsole.error("Error marking all notifications as read:", error),
     });
     // Rows keep their unread dot until the server says otherwise, so the
     // refetch shows them read on success and still unread on failure.
-    refresh();
+    if (saved) requestRefresh();
   };
 
   async function markAsRead(id: string) {
-    await writeReadStateOptimistically({
+    if (!user?.id) return;
+    const userId = user.id;
+    const saved = await writeReadStateOptimistically({
       // The realtime UPDATE re-reads the true count; this keeps the bell honest
       // in the meantime.
       apply: () => setUnreadCount((count) => Math.max(0, count - 1)),
       write: () =>
-        supabase.from("notifications").update({ read: true }).eq("id", id),
+        supabase
+          .from("notifications")
+          .update({ read: true })
+          .eq("id", id)
+          .eq("user_id", userId),
       rollback: () => setUnreadCount((count) => count + 1),
-      reconcile: reconcileUnreadCount,
+
+      reconcile: requestRefresh,
       onError: (error) =>
         safeConsole.error("Error marking notification as read:", error),
     });
-    refresh();
+    if (saved) requestRefresh();
   }
 
   async function handleNotificationClick(notification: Notification) {
@@ -325,13 +265,13 @@ export function NotificationPopover({
 
   const renderInbox = (fill: boolean) => (
     <NotificationInbox
-      notifications={uniqueNotifications}
+      notifications={rows}
       unreadCount={unreadCount}
-      isLoading={initialLoading}
-      hasError={Boolean(queryError)}
+      isLoading={isLoading}
+      hasError={hasError}
       hasMore={hasMore}
       loadMoreRef={loadMoreRef}
-      onRetry={refresh}
+      onRetry={fetchNextPage}
       onMarkAllRead={markAllAsRead}
       onOpenSettings={() => {
         setOpen(false);

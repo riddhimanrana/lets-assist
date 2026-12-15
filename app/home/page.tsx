@@ -1,6 +1,7 @@
 import { safeConsole } from "@/lib/safe-console";
 import React, { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { isRetryableSupabaseAuthError } from "@/lib/supabase/auth-errors";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { redirect } from "next/navigation";
 import { EmailVerificationToast } from "@/components/auth/EmailVerificationToast";
@@ -33,6 +34,8 @@ export default async function Home({ searchParams }: HomePageProps) {
 
   // Get the current user using getClaims() for better performance
   const { user, error: userError } = await getAuthUser();
+  if (isRetryableSupabaseAuthError(userError))
+    throw new Error("Account verification is temporarily unavailable.");
   if (userError || !user) {
     redirect("/login?redirect=/home");
   }

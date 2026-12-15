@@ -216,7 +216,6 @@ function RealProjectDemoWindow({ demoDateAnchor }: { demoDateAnchor: string }) {
             initialCanManageProject={false}
             initialUser={null}
             userSignupsData={[]}
-            allSignups={[]}
             demoMode
             demoPublicAttendees={[]}
           />

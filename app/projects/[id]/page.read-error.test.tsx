@@ -14,7 +14,12 @@ const project = {
   schedule: {},
   can_be_managed_by_staff: false,
 };
-const creator = { id: "creator", full_name: "Fictional Organizer" };
+const creator = {
+  id: "creator",
+  full_name: "Fictional Organizer",
+  profile_visibility: "public",
+  email: "coordinator@example.test",
+};
 
 const state: {
   project: Props;
@@ -50,11 +55,17 @@ mock.module("./actions", () => ({
     state.projectReads.push(id);
     return state.project;
   },
-  getCreatorProfile: async (id: string) => {
-    state.profileReads.push(id);
-    return state.profile;
-  },
 }));
+const actual = await import("@/lib/profile/public");
+mock.module("@/lib/profile/public", () => {
+  return {
+    ...actual,
+    getProjectCreatorProfileById: async (id: string) => {
+      state.profileReads.push(id);
+      return { data: state.profile.profile, error: state.profile.error };
+    },
+  };
+});
 mock.module("./ProjectClient", () => ({
   default: (props: Props) => {
     state.clients.push(props);
@@ -99,10 +110,12 @@ mock.module("@/lib/supabase/auth-helpers", () => ({
     return { user: null };
   },
 }));
-mock.module("@/utils/project", () => ({
-  getSlotCapacities: async () => {
+let capacityFailure = false;
+mock.module("@/lib/projects/project-capacity", () => ({
+  readProjectCapacity: async () => {
     state.downstream.push("slot-capacities");
-    return {};
+    if (capacityFailure) throw new Error("availability");
+    return { remaining: {}, attended: {} };
   },
 }));
 mock.module("@/lib/projects/volunteer-attendance-intervals", () => ({
@@ -141,6 +154,7 @@ describe("project page read errors", () => {
     state.profileReads = [];
     state.downstream = [];
     state.clients = [];
+    capacityFailure = false;
     state.unauthorized = [];
   });
 
@@ -194,6 +208,16 @@ describe("project page read errors", () => {
     expect(state.downstream).toEqual([]);
   });
 
+  test("unavailable counts cannot turn into a fully open project", async () => {
+    capacityFailure = true;
+    expect(await render()).toContain("We couldn");
+    expect(state.clients).toHaveLength(0);
+  });
+  test("a private coordinator stays private without hiding a visible project", async () => {
+    state.profile = { profile: { ...creator, profile_visibility: "private" } };
+    expect(await render()).toContain("project-client");
+    expect(state.clients[0].creator).toBeNull();
+  });
   test("a loaded project still reaches the project view", async () => {
     const html = await render();
 
@@ -203,7 +227,7 @@ describe("project page read errors", () => {
     expect(state.clients[0]).toEqual(
       expect.objectContaining({
         project,
-        creator,
+        creator: { ...creator, email: null },
         initialUser: null,
         initialIsCreator: false,
         initialCanManageProject: false,
