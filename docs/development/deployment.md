@@ -423,15 +423,16 @@ a second check:
 - `main` never builds from a Git push. The protected Production workflow owns
   the one schema-first application release.
 - `development` builds when the final commit subject contains
-  `[deploy-development]`, or when GitHub merge-commits a branch named
-  `codex/csf-integration-*`.
+  `[deploy-development]`, the default GitHub merge message includes a PR
+  title starting with `[deploy-development] `, or GitHub merges a branch
+  named `codex/csf-integration-*` with its default message.
 - Ordinary `development` commits and feature branches skip dependency install
   and application build.
 
-Put `[deploy-development]` in the final commit subject for either a squash or
-rebase merge. A marker in the body or pull request title alone is not
-sufficient. A merge commit from `codex/csf-integration-*` needs no extra marker. The hosted
-CSF acceptance workflow uses the same rule, so one
+GitHub's default merge message places the PR title on the third line, after
+a blank line. The selector ignores markers elsewhere in the body. For
+squash, rebase or custom merge messages, put `[deploy-development]` in the
+final commit subject. Hosted acceptance uses the same rule, so one
 Development build and one acceptance run cover the exact release SHA. Manual
 acceptance dispatches may check a SHA that already has a successful Vercel
 status. They do not create another deployment.

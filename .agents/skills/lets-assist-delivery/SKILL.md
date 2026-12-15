@@ -19,7 +19,7 @@ Keep only `development` and `main` long term. Check `git status --short --branch
 
 1. Reproduce the issue and run focused tests while editing. Run `bun run check` before integration. Use `--list` to inspect the plan and `--serial` for constrained machines. Inspect failed steps in `.artifacts/ci-preflight/`. Fix failures on the same pull request.
 2. Use `bun run check:integration` for the full isolated database and browser gate on the integrated candidate. It generates a fixture password and verifies teardown. For release controller work, `bun run check:release-db` rehearses the historical transitions on a separate disposable local database. Follow [testing](../../../docs/development/testing.md) and keep raw artifacts local.
-3. If hosted acceptance is needed, include `[deploy-development]` in the PR title and merged commit subject. Verify the required checks on the latest revision before merging. Wait for the actual merge before cleanup.
+3. For hosted acceptance, prefix the PR title with `[deploy-development] ` and preserve GitHub's default merge message. For squash, rebase or custom merge messages, put the marker in the final commit subject. Verify the required checks on the latest revision before merging. Wait for the actual merge before cleanup.
 4. Fast-forward the integrated checkout, verify the gitlink and run `bun run branches:finish`. It refreshes both origins, prunes only merged local branches that are unpublished and unused, then reports remaining exceptions. Inspect any retained branch or worktree before acting. Never force deletion to silence a check. For one repository, use `bun run branches:prune` with optional `--private`.
 
 ## Release
