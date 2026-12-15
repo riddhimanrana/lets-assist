@@ -11,15 +11,34 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-// Import Scanner and necessary types
-import {
-  Scanner,
-  IDetectedBarcode,
-  boundingBox,
-} from "@yudiel/react-qr-scanner";
+import dynamic from "next/dynamic";
+import type { IDetectedBarcode } from "@yudiel/react-qr-scanner";
 import { toast } from "sonner";
 import { AlertCircle, ScanLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
+
+const Scanner = dynamic(
+  async () => {
+    const { Scanner: Camera, boundingBox } =
+      await import("@yudiel/react-qr-scanner");
+    return function CheckInCamera(props: React.ComponentProps<typeof Camera>) {
+      return (
+        <Camera {...props} components={{ tracker: boundingBox, torch: true }} />
+      );
+    };
+  },
+  {
+    ssr: false,
+    loading: () => (
+      <span
+        role="status"
+        className="absolute inset-0 grid place-items-center text-sm"
+      >
+        Loading scanner…
+      </span>
+    ),
+  },
+);
 
 interface QRCodeScannerModalProps {
   isOpen: boolean;
@@ -164,10 +183,6 @@ export function QRCodeScannerModal({
                 formats={["qr_code"]}
                 paused={isPaused}
                 sound={false}
-                components={{
-                  tracker: boundingBox,
-                  torch: true,
-                }}
                 styles={{
                   container: { width: "100%", height: "100%", paddingTop: "0" },
                   video: { width: "100%", height: "100%", objectFit: "cover" },

@@ -105,7 +105,10 @@ discovery returned the files in. Shard sizes differ by at most one file.
 A shard changes which files run and nothing else. A file in a named group still
 runs with that group's arguments. An ordinary file still runs in the shared
 batch with the `server-only` preload. A file that calls `mock.module` still gets
-its own Bun process.
+its own Bun process. Independent mock and DOM tests run on up to four workers
+per shard, using half the available CPUs by default. Set
+`LETS_ASSIST_TEST_WORKERS=1` to run them sequentially. Named safety groups,
+filesystem harnesses and ordinary batches retain their existing order.
 
 - `bun run test --shard=2/3` runs the second third of the full suite.
 - `bun run test:affected <base-sha> --shard=1/2` runs half of the affected set.
@@ -146,7 +149,7 @@ and exits non-zero if any step failed.
 
 - `--base <sha-or-ref>` sets the base for the affected-test step. The default is
   the merge base with `origin/development`. Nothing is fetched.
-- `--serial` runs the lanes one after another.
+- `--serial` runs the lanes one after another and uses one isolated test worker.
 - `--list` prints the plan without running it.
 
 Local selection includes committed changes, staged files, edits and non-ignored
@@ -253,8 +256,15 @@ own source/fixture review is ready. Do not loosen its network or mutation guards
 For feedback delivery, use the required full candidate gate with
 `layout_audit=false`; keep the incomplete visual audit explicitly unaccepted.
 
-After the coherent candidate lands, dispatch one full `Code quality` run on that
-exact integrated SHA. Reuse its immutable successful `full-quality` and
+After integration, open the authorized `development` → `main` release PR.
+It runs full `Code quality` automatically on the exact integrated SHA.
+The build includes `bun run perf:routes`, which checks estimated compressed
+entry JavaScript for 19 routes against the pinned Next.js build manifests.
+To reproduce a failure, run `bun run build` and then `bun run perf:routes`.
+Inspect new dependencies and lazy boundaries before raising a budget. Route
+size estimates exclude later interactions and cannot measure page speed.
+
+Reuse immutable successful `full-quality` and
 `db-replay-validation` identities only for the same source tree and reviewed
 ledger/gitlink. New behavior, migration bytes, dependency changes or a failure
 that affects those gates invalidate reuse. Preserve Production preflight,

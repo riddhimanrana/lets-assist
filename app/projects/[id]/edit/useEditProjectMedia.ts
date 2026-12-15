@@ -7,27 +7,29 @@ import { toast } from "sonner";
 import type { Project } from "@/types";
 import { formatBytes } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
-import {
-  detectPdfWidgets,
-  DetectedPdfField,
-} from "@/lib/waiver/pdf-field-detect";
+import type { DetectedPdfField } from "@/lib/waiver/pdf-field-detect";
 import type { WaiverDefinitionInput } from "@/components/waiver/WaiverBuilderDialog";
 import { WaiverDefinitionFull } from "@/types/waiver-definitions";
 import {
   getWaiverDefinition,
   removeProjectWaiverPdf,
   saveWaiverDefinition,
-  updateProject,
   uploadProjectWaiverPdf,
 } from "../actions";
 import {
   ALLOWED_DOCUMENT_TYPES,
   ALLOWED_IMAGE_TYPES,
   MAX_COVER_IMAGE_SIZE,
-  MAX_DOCUMENTS_COUNT,
-  MAX_DOCUMENT_SIZE,
-  MAX_WAIVER_PDF_SIZE,
-} from "./edit-project-form";
+} from "@/lib/projects/asset-limits";
+import {
+  storeProjectFile,
+  storeProjectDocuments,
+} from "@/lib/projects/asset-upload";
+import {
+  linkProjectUploadedAssets,
+  removeProjectAsset,
+} from "../../create/server/assets";
+import { MAX_WAIVER_PDF_SIZE } from "./edit-project-form";
 
 /**
  * Uploads that save immediately, outside the main form: the cover image,
@@ -41,7 +43,11 @@ export function useEditProjectMedia(project: Project) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewDocName, setPreviewDocName] = useState<string>("Document");
   const [previewDocType, setPreviewDocType] = useState<string>("");
-  const [totalDocumentsSize, setTotalDocumentsSize] = useState<number>(0);
+  const totalDocumentsSize = (project.documents ?? []).reduce(
+    (sum, doc) => sum + (doc.size || 0),
+    0,
+  );
+  const busy = useRef({ cover: false, document: false });
   const [waiverPdfUploading, setWaiverPdfUploading] = useState(false);
   const [waiverPdfError, setWaiverPdfError] = useState<string | null>(null);
   const [waiverPdfValidation, setWaiverPdfValidation] = useState<{
@@ -102,15 +108,6 @@ export function useEditProjectMedia(project: Project) {
     }
   };
 
-  // Calculate total documents size
-  useEffect(() => {
-    const totalSize = (project.documents || []).reduce(
-      (sum, doc) => sum + (doc.size || 0),
-      0,
-    );
-    setTotalDocumentsSize(totalSize);
-  }, [project.documents]);
-
   // Media & Documents handlers
   const validateImage = (file: File): boolean => {
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
@@ -121,26 +118,6 @@ export function useEditProjectMedia(project: Project) {
       toast.error(
         `Image too large. Maximum size is ${formatBytes(MAX_COVER_IMAGE_SIZE)}`,
       );
-      return false;
-    }
-    return true;
-  };
-
-  const validateDocument = (file: File): boolean => {
-    if (!ALLOWED_DOCUMENT_TYPES.includes(file.type)) {
-      toast.error("Invalid file type");
-      return false;
-    }
-    const currentTotalSize = (project.documents || []).reduce(
-      (sum, doc) => sum + (doc.size || 0),
-      0,
-    );
-    if (currentTotalSize + file.size > MAX_DOCUMENT_SIZE) {
-      toast.error("Total document size limit exceeded");
-      return false;
-    }
-    if ((project.documents || []).length >= MAX_DOCUMENTS_COUNT) {
-      toast.error("Maximum number of documents reached");
       return false;
     }
     return true;
@@ -162,7 +139,7 @@ export function useEditProjectMedia(project: Project) {
     }
 
     try {
-      const arrayBuffer = await file.arrayBuffer();
+      const arrayBuffer = await file.slice(0, 5).arrayBuffer();
       const bytes = new Uint8Array(arrayBuffer);
       const header = String.fromCharCode(...bytes.slice(0, 5));
 
@@ -171,7 +148,8 @@ export function useEditProjectMedia(project: Project) {
         return null;
       }
 
-      // Use PDF.js-based widget detection
+      const { detectPdfWidgets } =
+        await import("@/lib/waiver/pdf-field-detect");
       const detectionResult = await detectPdfWidgets(file);
 
       // Store detected fields for builder
@@ -218,171 +196,140 @@ export function useEditProjectMedia(project: Project) {
   };
 
   const handleCoverImageChange = async (
-    e: React.ChangeEvent<HTMLInputElement>,
+    event: React.ChangeEvent<HTMLInputElement>,
   ) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      if (!validateImage(file)) return;
-
-      setUploadingCoverImage(true);
-      const loadingToast = toast.loading("Uploading cover image...");
-
-      try {
-        const supabase = createClient();
-        const fileExt = file.name.split(".").pop();
-        const timestamp = Date.now();
-        const fileName = `project_${project.id}_cover_${timestamp}.${fileExt}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from("project-images")
-          .upload(fileName, file);
-
-        if (uploadError) throw uploadError;
-
-        const { data: urlData } = supabase.storage
-          .from("project-images")
-          .getPublicUrl(fileName);
-
-        const result = await updateProject(project.id, {
-          cover_image_url: urlData.publicUrl,
-        });
-
-        if (result.error) throw new Error(result.error);
-
-        toast.dismiss(loadingToast);
-        toast.success("Cover image uploaded successfully");
-        router.refresh();
-      } catch (error) {
-        safeConsole.error("Upload error:", error);
-        toast.dismiss(loadingToast);
-        toast.error("Failed to upload cover image");
-      } finally {
-        setUploadingCoverImage(false);
-      }
-    }
-  };
-
-  const removeCoverImage = async () => {
-    if (!project.cover_image_url) return;
-
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || busy.current.cover || !validateImage(file)) return;
+    busy.current.cover = true;
+    setUploadingCoverImage(true);
+    const toastId = toast.loading("Uploading cover image…");
     try {
-      const supabase = createClient();
-      const urlParts = new URL(project.cover_image_url);
-      const pathParts = urlParts.pathname.split("/");
-      const fileName = pathParts[pathParts.length - 1];
-
-      const { error: deleteError } = await supabase.storage
-        .from("project-images")
-        .remove([fileName]);
-
-      if (deleteError) safeConsole.warn("Storage delete error:", deleteError);
-
-      const result = await updateProject(project.id, {
-        cover_image_url: null,
+      const coverImageUrl = await storeProjectFile(
+        createClient(),
+        project.id,
+        "project-images",
+        file,
+      );
+      const result = await linkProjectUploadedAssets(project.id, {
+        coverImageUrl,
+        expectedCoverImageUrl: project.cover_image_url ?? null,
       });
-
-      if (result.error) throw new Error(result.error);
-
-      toast.success("Cover image removed");
+      if ("error" in result) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Cover image saved");
+    } catch {
+      toast.error(
+        "Could not confirm the cover image. Check the project before retrying.",
+      );
+    } finally {
+      toast.dismiss(toastId);
+      busy.current.cover = false;
+      setUploadingCoverImage(false);
       router.refresh();
-    } catch (error) {
-      safeConsole.error("Delete error:", error);
-      toast.error("Failed to remove cover image");
     }
   };
 
   const handleDocumentUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>,
+    event: React.ChangeEvent<HTMLInputElement>,
   ) => {
-    if (!e.target.files || e.target.files.length === 0) return;
-
-    const files = Array.from(e.target.files);
-    const totalFiles = (project.documents || []).length + files.length;
-
-    if (totalFiles > MAX_DOCUMENTS_COUNT) {
-      toast.error(`Maximum ${MAX_DOCUMENTS_COUNT} documents allowed`);
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (!files.length || busy.current.document) return;
+    if (
+      files.some(
+        (file) =>
+          !ALLOWED_DOCUMENT_TYPES.includes(file.type) ||
+          !file.size ||
+          file.name.length > 255,
+      )
+    ) {
+      toast.error("Choose supported, non-empty files with shorter names.");
       return;
     }
-
-    const currentTotalSize = (project.documents || []).reduce(
-      (sum, doc) => sum + (doc.size || 0),
-      0,
-    );
-    const newFilesTotalSize = files.reduce((sum, file) => sum + file.size, 0);
-
-    if (currentTotalSize + newFilesTotalSize > MAX_DOCUMENT_SIZE) {
-      toast.error("Total document size limit exceeded");
-      return;
-    }
-
+    busy.current.document = true;
     setUploadingDocuments(true);
-    const loadingToast = toast.loading(
-      `Uploading ${files.length} document(s)...`,
-    );
-
+    const toastId = toast.loading("Uploading documents…");
     try {
-      const supabase = createClient();
-      const uploadedDocs = [];
-
-      for (const file of files) {
-        if (!validateDocument(file)) continue;
-
-        const fileExt = file.name.split(".").pop();
-        const timestamp = Date.now();
-        const random = Math.random().toString(36).substring(2, 8);
-        const fileName = `project_${project.id}_doc_${timestamp}_${random}.${fileExt}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from("project-documents")
-          .upload(fileName, file);
-
-        if (uploadError) throw uploadError;
-
-        const { data: urlData } = supabase.storage
-          .from("project-documents")
-          .getPublicUrl(fileName);
-
-        uploadedDocs.push({
-          name: file.name,
-          originalName: file.name,
-          url: urlData.publicUrl,
-          type: file.type,
-          size: file.size,
-        });
+      const stored = await storeProjectDocuments(
+        createClient(),
+        project.id,
+        files,
+        project.documents ?? [],
+      );
+      if (!stored.documents) {
+        toast.error(stored.error);
+        return;
       }
-
-      const updatedDocs = [...(project.documents || []), ...uploadedDocs];
-      const result = await updateProject(project.id, {
-        documents: updatedDocs,
+      const result = await linkProjectUploadedAssets(project.id, {
+        documents: stored.documents,
       });
-
-      if (result.error) throw new Error(result.error);
-
-      toast.dismiss(loadingToast);
-      toast.success(`${uploadedDocs.length} document(s) uploaded successfully`);
-      router.refresh();
-    } catch (error) {
-      safeConsole.error("Upload error:", error);
-      toast.dismiss(loadingToast);
-      toast.error("Failed to upload documents");
+      if ("error" in result) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Project documents saved");
+    } catch {
+      toast.error(
+        "Could not confirm the documents. You can retry the same files.",
+      );
     } finally {
+      toast.dismiss(toastId);
+      busy.current.document = false;
       setUploadingDocuments(false);
+      router.refresh();
     }
   };
 
+  async function detach(kind: "document" | "cover", url?: string | null) {
+    if (!url || busy.current[kind]) return;
+    const pending =
+      kind === "document" ? setUploadingDocuments : setUploadingCoverImage;
+    busy.current[kind] = true;
+    pending(true);
+    try {
+      const result = await removeProjectAsset(project.id, kind, url);
+      if ("error" in result) {
+        toast.error(result.error);
+        return;
+      }
+      if (result.removedFromStorage)
+        toast.success(
+          kind === "cover" ? "Cover image removed" : "Document removed",
+        );
+      else
+        toast.info(
+          "Removed from this project. The file may still be available at its original link.",
+        );
+    } catch {
+      toast.error(
+        "Could not confirm file removal. Check the project before retrying.",
+      );
+    } finally {
+      busy.current[kind] = false;
+      pending(false);
+      router.refresh();
+    }
+  }
+  const removeCoverImage = () => detach("cover", project.cover_image_url);
+  const handleDeleteDocument = (url: string) => detach("document", url);
+
+  const uploadingWaiver = useRef(false);
   const handleWaiverPdfUpload = async (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = event.target.files?.[0];
-    if (!file) return;
-
-    const validation = await validateWaiverPdf(file);
-    if (!validation) return;
-
+    if (!file || uploadingWaiver.current) return;
+    uploadingWaiver.current = true;
     setWaiverPdfUploading(true);
-    const loadingToast = toast.loading("Uploading waiver PDF...");
+    const loadingToast = toast.loading("Checking waiver PDF…");
 
     try {
+      const validation = await validateWaiverPdf(file);
+      if (!validation) return;
+      toast.loading("Uploading waiver PDF…", { id: loadingToast });
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result as string);
@@ -405,18 +352,18 @@ export function useEditProjectMedia(project: Project) {
         setWaiverBuilderOpen(true);
       }
 
-      toast.dismiss(loadingToast);
       toast.success("Waiver PDF uploaded successfully");
       router.refresh();
     } catch (error) {
       safeConsole.error("Upload waiver PDF error:", error);
-      toast.dismiss(loadingToast);
       toast.error(
         error instanceof Error && error.message
           ? error.message
           : "Failed to upload waiver PDF",
       );
     } finally {
+      toast.dismiss(loadingToast);
+      uploadingWaiver.current = false;
       setWaiverPdfUploading(false);
       if (waiverPdfInputRef.current) {
         waiverPdfInputRef.current.value = "";
@@ -452,36 +399,6 @@ export function useEditProjectMedia(project: Project) {
       );
     } finally {
       setWaiverPdfUploading(false);
-    }
-  };
-
-  const handleDeleteDocument = async (docUrl: string) => {
-    try {
-      const supabase = createClient();
-      const urlParts = new URL(docUrl);
-      const pathParts = urlParts.pathname.split("/");
-      const fileName = pathParts[pathParts.length - 1];
-
-      const { error: storageError } = await supabase.storage
-        .from("project-documents")
-        .remove([fileName]);
-
-      if (storageError) safeConsole.warn("Storage delete error:", storageError);
-
-      const updatedDocs = (project.documents || []).filter(
-        (doc) => doc.url !== docUrl,
-      );
-      const result = await updateProject(project.id, {
-        documents: updatedDocs,
-      });
-
-      if (result.error) throw new Error(result.error);
-
-      toast.success("Document deleted");
-      router.refresh();
-    } catch (error) {
-      safeConsole.error("Delete error:", error);
-      toast.error("Failed to delete document");
     }
   };
 

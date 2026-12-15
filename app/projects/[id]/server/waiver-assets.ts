@@ -12,46 +12,79 @@ import {
   WAIVER_SOURCE_REPLACE_LOCKED_MESSAGE,
   isWaiverSourceLocked,
 } from "@/lib/waiver/source-replacement-policy";
-import { canCurrentUserManageProject } from "./access";
+import { createHash, randomUUID } from "node:crypto";
+import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { canUserManageProject } from "./access-helpers";
 import {
   MAX_WAIVER_UPLOAD_BYTES,
   WAIVER_UPLOAD_BUCKET,
   parseDataUrl,
 } from "./shared";
 
+const sourceColumns = [
+  "waiver_pdf_storage_path",
+  "waiver_pdf_url",
+  "waiver_definition_id",
+] as const;
+async function readManagedWaiver(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  projectId: string,
+) {
+  const { user, error, requiresMfa } = await getAuthUser({
+    sensitive: true,
+    checkMfa: true,
+  });
+  if (error || !user || requiresMfa) return null;
+  const { data: project, error: readError } = await supabase
+    .from("projects")
+    .select(
+      "id,creator_id,organization_id,can_be_managed_by_staff,waiver_pdf_storage_path,waiver_pdf_url,waiver_definition_id,workflow_status,waiver_required",
+    )
+    .eq("id", projectId)
+    .maybeSingle();
+  if (
+    readError ||
+    project?.id !== projectId ||
+    !(await canUserManageProject(supabase, project, user.id))
+  )
+    return null;
+  return project;
+}
+
+async function queueIfUnlinked(path: string) {
+  try {
+    const { error } = await getAdminClient().rpc(
+      "enqueue_superseded_waiver_source",
+      { p_object_path: path },
+    );
+    if (error) safeConsole.error("Waiver PDF cleanup was not confirmed.");
+  } catch {
+    safeConsole.error("Waiver PDF cleanup was not confirmed.");
+  }
+}
+
 // Upload project waiver PDF
 export async function uploadProjectWaiverPdf(
   projectId: string,
   pdfDataUrl: string,
-  fileName: string,
+  _fileName: string,
 ) {
   "use server";
   try {
     const supabase = await createClient();
 
-    // Check if user has permission
-    const isAllowed = await canCurrentUserManageProject(projectId);
-    if (!isAllowed) {
+    const currentProject = await readManagedWaiver(supabase, projectId);
+    if (!currentProject)
       return { error: "You don't have permission to modify this project" };
-    }
-
-    // The database refuses this write on a published, waiver-required project.
-    // Say so before any file is stored, instead of failing after the upload.
-    const { data: currentProject, error: currentProjectError } = await supabase
-      .from("projects")
-      .select("workflow_status, waiver_required")
-      .eq("id", projectId)
-      .maybeSingle();
-
-    if (currentProjectError || !currentProject) {
-      return { error: "Project not found" };
-    }
-
     if (isWaiverSourceLocked(currentProject)) {
       return { error: WAIVER_SOURCE_REPLACE_LOCKED_MESSAGE };
     }
 
-    const serviceSupabase = getAdminClient();
+    if (
+      typeof pdfDataUrl !== "string" ||
+      pdfDataUrl.length > 4 * Math.ceil(MAX_WAIVER_UPLOAD_BYTES / 3) + 64
+    )
+      return { error: "Choose a valid PDF no larger than 10MB." };
 
     // Parse and validate the PDF data URL
     const parsed = parseDataUrl(pdfDataUrl);
@@ -81,44 +114,93 @@ export async function uploadProjectWaiverPdf(
           "The waiver PDF could not be read. Choose a valid PDF and try again.",
       };
 
-    // Generate storage path
-    const storagePath = `project_waivers/${projectId}/${Date.now()}_${fileName.replace(/[^a-zA-Z0-9.-]/g, "_")}`;
-
-    // Upload to storage
-    const { error: uploadError } = await serviceSupabase.storage
-      .from(WAIVER_UPLOAD_BUCKET)
-      .upload(storagePath, parsed.buffer, {
-        contentType: "application/pdf",
-        cacheControl: "3600",
-        upsert: false,
-      });
-
-    if (uploadError) {
-      safeConsole.error("Error uploading waiver PDF:", uploadError);
-      return { error: "Failed to upload waiver PDF" };
+    // Never put a supplied filename in a public URL. The random component
+    // keeps a replaced or queued source out of future attachments. For a
+    // retry, only a byte-for-byte match of the current project source counts.
+    const digest = createHash("sha256")
+      .update(projectId)
+      .update(parsed.buffer)
+      .digest("hex")
+      .slice(0, 32);
+    const directory = "project_waivers/" + projectId + "/";
+    const suffix = "_" + digest + ".pdf";
+    const bucket = supabase.storage.from(WAIVER_UPLOAD_BUCKET);
+    const prior: string | null = currentProject.waiver_pdf_storage_path;
+    if (
+      prior?.startsWith(directory) &&
+      prior.endsWith(suffix) &&
+      /^[a-f0-9-]{36}_[a-f0-9]{32}\.pdf$/u.test(
+        prior.slice(directory.length),
+      ) &&
+      currentProject.waiver_pdf_url ===
+        bucket.getPublicUrl(prior).data.publicUrl
+    ) {
+      const { data, error } = await getAdminClient()
+        .storage.from(WAIVER_UPLOAD_BUCKET)
+        .download(prior);
+      if (
+        error ||
+        !data ||
+        data.size !== parsed.size ||
+        !parsed.buffer.equals(Buffer.from(await data.arrayBuffer()))
+      )
+        return {
+          error:
+            "The saved waiver could not be confirmed. Refresh and try again.",
+        };
+      return {
+        success: true,
+        waiverPdfUrl: currentProject.waiver_pdf_url,
+        waiverPdfStoragePath: prior,
+      };
     }
-
-    // Get the public URL
-    const { data: urlData } = serviceSupabase.storage
-      .from(WAIVER_UPLOAD_BUCKET)
-      .getPublicUrl(storagePath);
-
-    // Update project with waiver PDF info
-    const { error: updateError } = await supabase
-      .from("projects")
-      .update({
-        waiver_pdf_url: urlData.publicUrl,
-        waiver_pdf_storage_path: storagePath,
-      })
-      .eq("id", projectId);
-
-    if (updateError) {
-      safeConsole.error("Error updating project with waiver PDF:", updateError);
-      // Clean up uploaded file
-      await serviceSupabase.storage
-        .from(WAIVER_UPLOAD_BUCKET)
-        .remove([storagePath]);
-      return { error: "Failed to save waiver PDF to project" };
+    const storagePath = directory + randomUUID() + suffix;
+    const { data: urlData } = bucket.getPublicUrl(storagePath);
+    let confirmed = false;
+    try {
+      // The signed-in client enforces the current organizer's upload policy.
+      const { error: uploadError } = await bucket.upload(
+        storagePath,
+        parsed.buffer,
+        {
+          contentType: "application/pdf",
+          cacheControl: "3600",
+          upsert: false,
+        },
+      );
+      if (uploadError) return { error: "Failed to upload waiver PDF" };
+      let write = supabase
+        .from("projects")
+        .update({
+          waiver_pdf_url: urlData.publicUrl,
+          waiver_pdf_storage_path: storagePath,
+        })
+        .eq("id", projectId);
+      for (const column of sourceColumns) {
+        const expected = currentProject[column] ?? null;
+        write =
+          expected === null
+            ? write.is(column, null)
+            : write.eq(column, expected);
+      }
+      const { data, error } = await write
+        .select("id,waiver_pdf_storage_path,waiver_pdf_url")
+        .maybeSingle();
+      if (
+        error ||
+        data?.id !== projectId ||
+        data.waiver_pdf_storage_path !== storagePath ||
+        data.waiver_pdf_url !== urlData.publicUrl
+      )
+        return {
+          error:
+            "Could not confirm the waiver PDF. Refresh the project and try again.",
+        };
+      confirmed = true;
+    } finally {
+      // Even a reported failure may have committed. Only the existing
+      // reference-checked queue may dispose of an unconfirmed upload.
+      if (!confirmed) await queueIfUnlinked(storagePath);
     }
 
     revalidatePath(`/projects/${projectId}`);
@@ -141,24 +223,9 @@ export async function removeProjectWaiverPdf(projectId: string) {
   try {
     const supabase = await createClient();
 
-    // Check if user has permission
-    const isAllowed = await canCurrentUserManageProject(projectId);
-    if (!isAllowed) {
+    const project = await readManagedWaiver(supabase, projectId);
+    if (!project)
       return { error: "You don't have permission to modify this project" };
-    }
-
-    // Get the current waiver snapshot. The detach below only applies to it.
-    const { data: project, error: fetchError } = await supabase
-      .from("projects")
-      .select(
-        "waiver_pdf_storage_path, waiver_pdf_url, waiver_definition_id, workflow_status, waiver_required",
-      )
-      .eq("id", projectId)
-      .maybeSingle();
-
-    if (fetchError || !project) {
-      return { error: "Project not found" };
-    }
 
     // The database refuses this write on a published, waiver-required project.
     // Refuse here first, with a sentence that says why.
@@ -178,11 +245,7 @@ export async function removeProjectWaiverPdf(projectId: string) {
       waiver_definition_id: null,
     });
     detach = detach.eq("id", projectId);
-    for (const column of [
-      "waiver_pdf_storage_path",
-      "waiver_pdf_url",
-      "waiver_definition_id",
-    ] as const) {
+    for (const column of sourceColumns) {
       const expected = project[column] ?? null;
       detach =
         expected === null
@@ -197,7 +260,7 @@ export async function removeProjectWaiverPdf(projectId: string) {
       safeConsole.error("Error removing waiver PDF from project:", updateError);
       return { error: "Failed to remove waiver PDF" };
     }
-    if (!detached) {
+    if (detached?.id !== projectId) {
       return {
         error:
           "The waiver PDF changed while it was being removed. Reload the page and try again.",
@@ -211,25 +274,7 @@ export async function removeProjectWaiverPdf(projectId: string) {
     // The same holds when the call itself throws, for example on a transport
     // fault: the detach is committed and the database already queued the
     // object in that transaction.
-    if (previousPath) {
-      try {
-        const { error: queueError } = await getAdminClient().rpc(
-          "enqueue_superseded_waiver_source",
-          { p_object_path: previousPath },
-        );
-        if (queueError) {
-          safeConsole.error(
-            "Failed to queue detached waiver PDF for cleanup:",
-            queueError,
-          );
-        }
-      } catch (queueError) {
-        safeConsole.error(
-          "Failed to queue detached waiver PDF for cleanup:",
-          queueError,
-        );
-      }
-    }
+    if (previousPath) await queueIfUnlinked(previousPath);
 
     revalidatePath(`/projects/${projectId}`);
     revalidatePath(`/projects/${projectId}/edit`);

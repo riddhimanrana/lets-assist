@@ -173,6 +173,7 @@ async function runLane(steps, results, nextIndex) {
 
 async function main() {
   const options = preflightArguments(process.argv.slice(2));
+  if (options.serial) process.env.LETS_ASSIST_TEST_WORKERS = "1";
   const baseSha = resolveBase(options.base);
   const plan = pullRequestPlan(readFileSync(workflowPath, "utf8"), { baseSha });
   const { setup, lanes } = scheduleSteps(plan.steps);

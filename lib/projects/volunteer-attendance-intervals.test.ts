@@ -121,7 +121,8 @@ test("page hydrates only its signed-in user's RLS-approved signups and matches e
   ).text();
   expect(page).toContain('.eq("project_id", project.id)');
   expect(page).toContain('.eq("user_id", user.id)');
-  expect(page).toContain("} else if (relevantSignups) {");
+  expect(page).toContain("if (relevantSignups.length) {");
+  expect(page).toContain('row.status !== "rejected"');
   expect(page).toContain("relevantSignups.map((signup) => signup.id)");
   expect(page).toContain("attendance_intervals: null");
   expect(dashboard).toContain('.eq("project_id", project.id)');

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { CSF_ORGANIZATION_PATH, loginAs } from "./helpers";
+import { CSF_ORGANIZATION_PATH, loginForAdminNavigation } from "./helpers";
 
 const primaryTabs = ["Home", "Classes", "Applications"] as const;
 const utilityTabs = [
@@ -16,7 +16,7 @@ const utilityTabs = [
 
 test.describe("admin visible-action matrix", () => {
   test.beforeEach(async ({ page }) => {
-    await loginAs(page, "admin");
+    await loginForAdminNavigation(page);
   });
 
   test("primary navigation exposes canonical enabled actions", async ({

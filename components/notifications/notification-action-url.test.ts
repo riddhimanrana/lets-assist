@@ -41,6 +41,8 @@ describe("resolveNotificationAction", () => {
     "https://lets-assist.com//evil.example/path",
     "https://lets-assist.com/.//evil.example",
     "https://user:pass@example.org/a",
+    "https://user:pass@lets-assist.com/a",
+    "blob:https://lets-assist.com/fixture",
     "https://lets-assist.com.evil.example/a".replace("https:", "http:"),
   ])("refuses %p", (value) => {
     expect(resolveNotificationAction(value, origin)).toBeNull();

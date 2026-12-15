@@ -43,12 +43,38 @@ const WIDTHS: Record<string, Omit<MediaState, "mounted">> = {
 
 const surfacesFor = (
   input: MediaState,
+  session: { ownerId: string | undefined; viewerId: string } = {
+    viewerId: "viewer",
+    ownerId: "viewer",
+  },
 ): Record<NotificationViewport, NotificationSurface> => ({
-  mobile: resolveNotificationSurface({ ...input, viewport: "mobile" }),
-  desktop: resolveNotificationSurface({ ...input, viewport: "desktop" }),
+  mobile: resolveNotificationSurface({
+    ...session,
+    ...input,
+    viewport: "mobile",
+  }),
+  desktop: resolveNotificationSurface({
+    ...session,
+    ...input,
+    viewport: "desktop",
+  }),
 });
 
 describe("resolveNotificationSurface", () => {
+  test("hides both inboxes until the session belongs to the displayed account", () => {
+    for (const width of Object.values(WIDTHS)) {
+      for (const ownerId of [undefined, "", "previous"]) {
+        const surfaces = surfacesFor(
+          { mounted: true, ...width },
+          { viewerId: "current", ownerId },
+        );
+        expect(surfaces).toEqual({
+          mobile: "placeholder",
+          desktop: "placeholder",
+        });
+      }
+    }
+  });
   test("gives phone width exactly one drawer and no desktop popover", () => {
     expect(surfacesFor({ mounted: true, ...WIDTHS["390px phone"] })).toEqual({
       mobile: "drawer",
@@ -154,23 +180,19 @@ describe("single-instance mounting", () => {
     expect(source).not.toContain("if (!mounted) {\n    return (");
   });
 
-  test("stops the inactive instance from querying notifications", () => {
-    expect(source).toContain("enabled: !!user?.id && isActiveSurface,");
+  test("only an open, active inbox receives a query owner", () => {
+    expect(source).toContain(
+      "owner: open && isActiveSurface ? viewerId : undefined,",
+    );
     expect(source).not.toContain("enabled: !!user?.id,");
   });
 
   test("requires an explicit viewport contract from the parent", () => {
-    expect(normalizedSource).toContain(
-      "export function NotificationPopover({ viewport, }: { viewport: NotificationViewport; })",
-    );
-    expect(normalizedNavbarSource).toContain(
-      '<NotificationPopover key={user.id} viewport="desktop" />',
-    );
-    expect(normalizedNavbarSource).toContain(
-      '<NotificationPopover key={user.id} viewport="mobile" />',
-    );
-    // No instance may be mounted without declaring its container.
-    expect(navbarSource).not.toContain("<NotificationPopover key={user.id} />");
+    for (const viewport of VIEWPORTS) {
+      expect(normalizedNavbarSource).toContain(
+        `<NotificationPopover key={user.id} viewerId={user.id} viewport="${viewport}" />`,
+      );
+    }
   });
 
   test("keeps both responsive containers in the existing breakpoint vocabulary", () => {

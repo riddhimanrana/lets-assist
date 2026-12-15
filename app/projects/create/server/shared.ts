@@ -3,32 +3,6 @@ import "server-only";
 import { sanitizeRichTextHtml } from "@/lib/security/html.server";
 import type { EventFormState } from "@/hooks/use-event-form";
 
-export const MAX_COVER_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
-export const ALLOWED_IMAGE_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/jpg",
-];
-export const ALLOWED_DOCUMENT_TYPES = [
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "text/plain",
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/jpg",
-];
-
-export type UploadedProjectDocument = {
-  name: string;
-  originalName: string;
-  type: string;
-  size: number;
-  url: string;
-};
-
 export function sanitizeDraftData(
   projectData: Partial<EventFormState>,
 ): Partial<EventFormState> {

@@ -1,7 +1,8 @@
 import type { Organization, Project, Signup } from "@/types";
-import type { AuthUser } from "@/lib/supabase/types";
 import type { ProjectCreatorProfileRecord } from "@/lib/profile/public";
 import type { SlotAttendee } from "@/components/projects/SlotAttendeesDropdown";
+
+export type ProjectViewer = { id: string };
 
 export interface SlotData {
   remainingSlots: Record<string, number>;
@@ -26,11 +27,9 @@ export interface ProjectDetailsProps {
   initialSlotData: SlotData;
   initialIsCreator: boolean;
   initialCanManageProject: boolean;
-  initialUser: AuthUser | null;
+  initialUser: ProjectViewer | null;
   userSignupsData: Signup[];
-  allSignups?: Array<
-    Pick<Signup, "id" | "schedule_id" | "status" | "check_in_time">
-  >;
+  attendanceBySchedule?: Record<string, number>;
   demoMode?: boolean;
   demoPublicAttendees?: SlotAttendee[];
 }

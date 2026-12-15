@@ -125,14 +125,6 @@ export async function signup(formData: FormData): Promise<SignupActionResult> {
     };
   }
 
-  if (process.env.E2E_TEST_MODE === "true") {
-    return {
-      success: true,
-      email: validatedFields.data.email,
-      message: "E2E test signup stubbed success",
-    };
-  }
-
   const captchaToken = validatedFields.data.turnstileToken?.trim();
   if (!captchaToken && isTurnstileTokenRequired()) {
     return {

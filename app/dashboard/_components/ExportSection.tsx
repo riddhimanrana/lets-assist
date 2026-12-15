@@ -14,7 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DateRangePicker } from "@/components/ui/date-range-picker";
+import {
+  DateRangePicker,
+  formatDateRangeLabel,
+} from "@/components/ui/date-range-picker";
 import {
   Table,
   TableBody,
@@ -29,23 +32,18 @@ import { toast } from "sonner";
 
 interface ExportSectionProps {
   userEmail: string;
-  verifiedCount?: number;
-  unverifiedCount?: number;
-  totalCertificates?: number;
   certificatesData?: CertificateRecord[];
 }
 
 export function ExportSection({
   userEmail,
-  verifiedCount: _verifiedCount = 0,
-  unverifiedCount: _unverifiedCount = 0,
-  totalCertificates: _totalCertificates = 0,
   certificatesData = [],
 }: ExportSectionProps) {
   const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
 
   const [includeVerified, setIncludeVerified] = useState(true);
   const [includeUnverified, setIncludeUnverified] = useState(true);
+  const [previewLimit, setPreviewLimit] = useState(25);
   const [isExporting, setIsExporting] = useState(false);
   const exportIcon = useAnimatedIcon();
 
@@ -56,37 +54,21 @@ export function ExportSection({
     );
   }, [certificatesData, userEmail]);
 
-  // Calculate actual counts from processed data
-  const actualVerifiedCount = allExportData.filter(
-    (item) => item.isVerified,
-  ).length;
-  const actualUnverifiedCount = allExportData.filter(
-    (item) => !item.isVerified,
-  ).length;
+  const actualVerifiedCount = useMemo(
+    () => allExportData.reduce((n, row) => n + Number(row.isVerified), 0),
+    [allExportData],
+  );
+  const actualUnverifiedCount = allExportData.length - actualVerifiedCount;
 
-  // Filter data based on date range and type selection
   const filteredData = useMemo(() => {
-    // If no date range is selected, show all data
-    if (!dateRange?.from || !dateRange?.to) {
-      return allExportData.filter((item) => {
-        const typeIncluded =
-          (item.isVerified && includeVerified) ||
-          (!item.isVerified && includeUnverified);
-        return typeIncluded;
-      });
-    }
-
-    return allExportData.filter((item) => {
-      // Picker values are calendar labels; parsing the export day as UTC moves
-      // it to the previous day for a Pacific viewer.
-      const inDateRange =
-        item.date >= format(dateRange.from!, "yyyy-MM-dd") &&
-        item.date <= format(dateRange.to!, "yyyy-MM-dd");
-      const typeIncluded =
-        (item.isVerified && includeVerified) ||
-        (!item.isVerified && includeUnverified);
-      return inDateRange && typeIncluded;
-    });
+    // Use the same project-local calendar label as the exported CSV.
+    const from = dateRange?.from && format(dateRange.from, "yyyy-MM-dd");
+    const to = dateRange?.to && format(dateRange.to, "yyyy-MM-dd");
+    return allExportData.filter(
+      (item) =>
+        (item.isVerified ? includeVerified : includeUnverified) &&
+        (!from || !to || (item.date >= from && item.date <= to)),
+    );
   }, [allExportData, dateRange, includeVerified, includeUnverified]);
 
   const handleExport = async () => {
@@ -177,7 +159,10 @@ export function ExportSection({
       >
         <DateRangePicker
           value={dateRange}
-          onChange={setDateRange}
+          onChange={(value) => {
+            setDateRange(value);
+            setPreviewLimit(25);
+          }}
           className="w-full"
           showQuickSelect={true}
         />
@@ -191,7 +176,10 @@ export function ExportSection({
           <Checkbox
             id="verified"
             checked={includeVerified}
-            onCheckedChange={(checked) => setIncludeVerified(!!checked)}
+            onCheckedChange={(checked) => {
+              setIncludeVerified(!!checked);
+              setPreviewLimit(25);
+            }}
           />
           <Label htmlFor="verified" className="flex items-center gap-2">
             Verified hours
@@ -203,7 +191,10 @@ export function ExportSection({
           <Checkbox
             id="unverified"
             checked={includeUnverified}
-            onCheckedChange={(checked) => setIncludeUnverified(!!checked)}
+            onCheckedChange={(checked) => {
+              setIncludeUnverified(!!checked);
+              setPreviewLimit(25);
+            }}
           />
           <Label htmlFor="unverified" className="flex items-center gap-2">
             Self-reported hours
@@ -216,11 +207,11 @@ export function ExportSection({
         title="Export preview"
         description={
           <>
-            Preview of data that will be exported ({filteredData.length}{" "}
-            entries)
-            {!dateRange?.from || !dateRange?.to
-              ? " - All time data"
-              : ` - ${dateRange.from ? format(dateRange.from, "MMM d") : ""} to ${dateRange.to ? format(new Date(dateRange.to.getTime() - 24 * 60 * 60 * 1000), "MMM d") : ""}`}
+            Showing {Math.min(previewLimit, filteredData.length)} of{" "}
+            {filteredData.length} selected entries
+            {dateRange?.from && dateRange.to
+              ? " · " + formatDateRangeLabel(dateRange)
+              : " · All time"}
           </>
         }
         footerHint={`${filteredData.length} entries selected for CSV export`}
@@ -254,7 +245,7 @@ export function ExportSection({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredData.map((item) => (
+                {filteredData.slice(0, previewLimit).map((item) => (
                   <TableRow key={item.id}>
                     <TableCell className="font-mono text-xs">
                       {item.id}
@@ -274,6 +265,15 @@ export function ExportSection({
                 ))}
               </TableBody>
             </Table>
+            {filteredData.length > previewLimit && (
+              <Button
+                variant="outline"
+                className="m-2"
+                onClick={() => setPreviewLimit((n) => n + 25)}
+              >
+                Show {Math.min(25, filteredData.length - previewLimit)} more
+              </Button>
+            )}
           </div>
         ) : (
           <p className="text-muted-foreground py-8 text-center">

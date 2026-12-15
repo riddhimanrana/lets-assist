@@ -1,16 +1,17 @@
 "use client";
 import { safeConsole } from "@/lib/safe-console";
 
-import { certificateHours } from "@/lib/projects/certificate-duration";
+import { customPeriod, goalPeriods, periodProgress } from "./goal-progress";
+import type { DashboardCertificate } from "./dashboard-data";
+import { useRouter } from "next/navigation";
 
-import { useState, useEffect } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { formatHoursDuration } from "@/lib/format/hours";
 import { ProgressCircle } from "./ProgressCircle";
-import { createClient } from "@/lib/supabase/client";
+import { saveVolunteerGoal } from "../goal-actions";
 import { toast } from "sonner";
 import { Check, CheckCircle, Pencil, X } from "lucide-react";
 import { DateRange } from "@daypicker/react";
@@ -22,113 +23,54 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-// Import the type for the goals data
-import { VolunteerGoalsData } from "@/types";
-import { withRetryableSupabaseQuery } from "@/lib/supabase/retry-query";
+import type { GoalSnapshot } from "./goal-snapshot";
 
 interface GoalsProps {
   userId: string;
-  totalHours: number; // This is received as decimal hours
+  totalHours: number;
   totalEvents: number;
+  initialGoals: GoalSnapshot;
+  certificates: readonly DashboardCertificate[];
 }
-
-// Use the imported type
-interface Goals extends VolunteerGoalsData {}
-
-// Define semester periods
-const getSemesterPeriods = () => {
-  const currentYear = new Date().getFullYear();
-  const currentMonth = new Date().getMonth();
-
-  // Determine current semester
-  let currentSemester = "";
-  if (currentMonth >= 7 && currentMonth <= 11) {
-    // Aug-Dec
-    currentSemester = "fall";
-  } else if (currentMonth >= 0 && currentMonth <= 4) {
-    // Jan-May
-    currentSemester = "spring";
-  } else {
-    // May-Aug
-    currentSemester = "summer";
-  }
-
-  return {
-    "current-year": {
-      label: `Academic Year ${currentYear}`,
-      from: new Date(currentYear, 7, 1), // August 1st
-      to: new Date(currentYear + 1, 6, 31), // July 31st next year
-    },
-    "fall-semester": {
-      label: `Fall ${currentSemester === "fall" ? currentYear : currentYear - 1}`,
-      from: new Date(
-        currentSemester === "fall" ? currentYear : currentYear - 1,
-        7,
-        1,
-      ), // August 1st
-      to: new Date(
-        currentSemester === "fall" ? currentYear : currentYear - 1,
-        11,
-        31,
-      ), // December 31st
-    },
-    "spring-semester": {
-      label: `Spring ${currentSemester === "spring" ? currentYear : currentYear + 1}`,
-      from: new Date(
-        currentSemester === "spring" ? currentYear : currentYear + 1,
-        0,
-        1,
-      ), // January 1st
-      to: new Date(
-        currentSemester === "spring" ? currentYear : currentYear + 1,
-        4,
-        31,
-      ), // May 31st
-    },
-    "summer-semester": {
-      label: `Summer ${currentSemester === "summer" ? currentYear : currentYear + 1}`,
-      from: new Date(
-        currentSemester === "summer" ? currentYear : currentYear + 1,
-        5,
-        1,
-      ), // June 1st
-      to: new Date(
-        currentSemester === "summer" ? currentYear : currentYear + 1,
-        7,
-        31,
-      ), // August 31st
-    },
-    lifetime: {
-      label: "Lifetime",
-      from: undefined,
-      to: undefined,
-    },
-  };
-};
 
 export function VolunteerGoals({
   userId,
   totalHours,
   totalEvents,
+  initialGoals,
+  certificates,
 }: GoalsProps) {
-  const [goals, setGoals] = useState<Goals>({
-    hours_goal: 0,
-    events_goal: 0,
-  });
+  const router = useRouter();
+  const [stored, setStored] = useState(initialGoals);
+  const goals = stored?.values ?? { hours_goal: 0, events_goal: 0 };
+  const saveInProgress = useRef(false);
+  const [saving, setSaving] = useState(false);
 
   const [editingHours, setEditingHours] = useState(false);
   const [editingEvents, setEditingEvents] = useState(false);
   const [tempHoursGoal, setTempHoursGoal] = useState("");
   const [tempEventsGoal, setTempEventsGoal] = useState("");
-  const [loading, setLoading] = useState(true);
 
-  // Date range state
-  const [selectedPeriod, setSelectedPeriod] = useState<string>("lifetime");
+  const periods = useMemo(() => goalPeriods(new Date()), []);
+  type GoalPeriod = keyof typeof periods;
+  const [selectedPeriod, setSelectedPeriod] = useState<GoalPeriod>("lifetime");
   const [customDateRange, setCustomDateRange] = useState<
     DateRange | undefined
   >();
-  const [filteredHours, setFilteredHours] = useState(totalHours);
-  const [filteredEvents, setFilteredEvents] = useState(totalEvents);
+  const period = periods[selectedPeriod];
+  const range =
+    selectedPeriod === "custom"
+      ? customPeriod(customDateRange)
+      : "from" in period
+        ? period
+        : null;
+  const { hours: filteredHours, events: filteredEvents } = useMemo(
+    () =>
+      range
+        ? periodProgress(certificates, range)
+        : { hours: totalHours, events: totalEvents },
+    [certificates, range, totalHours, totalEvents],
+  );
 
   // Calculate percentages using filtered data
   const hoursPercentage =
@@ -140,202 +82,63 @@ export function VolunteerGoals({
       ? Math.min(100, (filteredEvents / goals.events_goal) * 100)
       : 0;
 
-  // Function to filter data based on selected period
-  const filterDataByPeriod = async (period: string, dateRange?: DateRange) => {
+  const handlePeriodChange = (next: GoalPeriod | null) => {
+    if (!next) return;
+    setSelectedPeriod(next);
+    if (next !== "custom") setCustomDateRange(undefined);
+  };
+
+  async function saveGoal(type: "hours" | "events" | "repair") {
+    if (saveInProgress.current) return;
+    const text = type === "hours" ? tempHoursGoal : tempEventsGoal;
+    const value = Number(text);
+    if (
+      type !== "repair" &&
+      (!text.trim() || !Number.isSafeInteger(value) || value < 0)
+    ) {
+      toast.error("Use a non-negative whole number.");
+      return;
+    }
+    saveInProgress.current = true;
+    setSaving(true);
     try {
-      const supabase = createClient();
-      let startDate: Date | undefined;
-      let endDate: Date | undefined;
-
-      if (period === "custom" && dateRange) {
-        startDate = dateRange.from;
-        endDate = dateRange.to;
-      } else if (period !== "lifetime") {
-        const periods = getSemesterPeriods();
-        const selectedPeriodData = periods[period as keyof typeof periods];
-        startDate = selectedPeriodData.from;
-        endDate = selectedPeriodData.to;
-      }
-
-      // If lifetime is selected, use all data
-      if (period === "lifetime") {
-        setFilteredHours(totalHours);
-        setFilteredEvents(totalEvents);
-        return;
-      }
-
-      // Fetch filtered certificates based on date range
-      let query = supabase
-        .from("certificates")
-        .select("event_start, event_end, credited_minutes")
-        .eq("user_id", userId);
-
-      if (startDate) {
-        query = query.gte("event_start", startDate.toISOString());
-      }
-      if (endDate) {
-        query = query.lte("event_end", endDate.toISOString());
-      }
-
-      const certificatesResult = await withRetryableSupabaseQuery(() => query);
-      const { data: certificates, error } = certificatesResult as {
-        data:
-          | {
-              event_start: string;
-              event_end: string;
-              credited_minutes?: number | null;
-            }[]
-          | null;
-        error: { message?: string } | null;
-      };
-
-      if (error) {
-        safeConsole.error("Error filtering certificates:", error);
-        return;
-      }
-
-      // Calculate filtered hours
-      let totalFilteredHours = 0;
-      if (certificates) {
-        certificates.forEach((cert) => {
-          const start = new Date(cert.event_start);
-          const end = new Date(cert.event_end);
-          const duration = (end.getTime() - start.getTime()) / (1000 * 60 * 60); // Convert to hours
-          totalFilteredHours += certificateHours(cert, () => duration);
-        });
-      }
-
-      setFilteredHours(totalFilteredHours);
-      setFilteredEvents(certificates?.length || 0);
-    } catch (error) {
-      safeConsole.error("Error filtering data:", error);
-      toast.error("Failed to filter data by date range");
-    }
-  };
-
-  // Handle period selection
-  const handlePeriodChange = (period: string | null) => {
-    if (!period) return;
-    setSelectedPeriod(period);
-    if (period !== "custom") {
-      setCustomDateRange(undefined);
-      filterDataByPeriod(period);
-    }
-  };
-
-  // Handle custom date range change
-  const handleDateRangeChange = (dateRange: DateRange | undefined) => {
-    setCustomDateRange(dateRange);
-    if (dateRange && dateRange.from && dateRange.to) {
-      filterDataByPeriod("custom", dateRange);
-    }
-  };
-
-  useEffect(() => {
-    async function fetchGoals() {
-      try {
-        const supabase = createClient();
-
-        // Fetch the volunteer_goals JSONB field from the profiles table
-        const profileResult = await withRetryableSupabaseQuery(() =>
-          supabase
-            .from("profiles")
-            .select("volunteer_goals") // Select the JSONB column
-            .eq("id", userId)
-            .maybeSingle(),
+      const result = await saveVolunteerGoal({
+        userId,
+        revision: stored?.revision ?? null,
+        change: type === "repair" ? { type } : { type, value },
+      });
+      if (result.status === "conflict") {
+        toast.error(
+          "Your goals changed elsewhere. Reloading the latest values.",
         );
-
-        const { data: profileData, error } = profileResult as {
-          data: { volunteer_goals: VolunteerGoalsData | null } | null;
-          error: { message?: string } | null;
-        };
-
-        if (error) {
-          safeConsole.error("Error fetching profile goals:", error);
-          toast.error("Failed to load your volunteering goals");
-        }
-
-        // Parse the JSONB data or use defaults
-        if (profileData?.volunteer_goals) {
-          // Type assertion to ensure data matches VolunteerGoalsData
-          const goalsData = profileData.volunteer_goals as VolunteerGoalsData;
-          setGoals({
-            hours_goal: goalsData.hours_goal || 0,
-            events_goal: goalsData.events_goal || 0,
-          });
-        } else {
-          // If volunteer_goals is null or undefined, set default goals
-          setGoals({ hours_goal: 0, events_goal: 0 });
-        }
-      } catch (error) {
-        safeConsole.error("Error in fetchGoals:", error);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    if (userId) {
-      fetchGoals();
-    }
-  }, [userId]);
-
-  const saveGoal = async (type: "hours" | "events") => {
-    try {
-      const supabase = createClient();
-
-      // Parse the temporary input values
-      const newHoursGoal =
-        type === "hours" ? parseInt(tempHoursGoal) || 0 : goals.hours_goal;
-
-      const newEventsGoal =
-        type === "events" ? parseInt(tempEventsGoal) || 0 : goals.events_goal;
-
-      // Validate the input (no negative numbers)
-      if (
-        (type === "hours" && newHoursGoal < 0) ||
-        (type === "events" && newEventsGoal < 0)
-      ) {
-        toast.error("Goals cannot be negative numbers");
+        router.refresh();
         return;
       }
-
-      // Construct the JSONB object to update
-      const updatedGoalsData: VolunteerGoalsData = {
-        hours_goal: newHoursGoal,
-        events_goal: newEventsGoal,
-      };
-
-      // Update the volunteer_goals column in the profiles table
-      const { error } = (await supabase
-        .from("profiles")
-        .update({ volunteer_goals: updatedGoalsData }) // Update the JSONB column
-        .eq("id", userId)) as { error: { message?: string } | null }; // Filter by user ID
-
-      if (error) {
-        throw error;
+      if (result.status !== "saved") {
+        toast.error(
+          result.status === "unauthorized"
+            ? "Please sign in again to edit goals."
+            : "Could not confirm the update. Please retry.",
+        );
+        return;
       }
-
-      // Update the local state
-      setGoals(updatedGoalsData);
-
-      // Exit editing mode
-      if (type === "hours") {
-        setEditingHours(false);
-      } else {
-        setEditingEvents(false);
-      }
+      setStored(result.snapshot);
+      if (type !== "repair") cancelEditing(type);
       toast.success(
-        `${type.charAt(0).toUpperCase() + type.slice(1)} goal updated`,
+        type === "repair"
+          ? "Goals repaired"
+          : type === "hours"
+            ? "Hours goal updated"
+            : "Projects goal updated",
       );
     } catch (error) {
-      safeConsole.error(
-        "Application diagnostic from app/dashboard/_components/VolunteerGoals",
-        `Error saving ${type} goal:`,
-        error,
-      );
-      toast.error(`Failed to update your ${type} goal`);
+      safeConsole.error("Could not confirm the goal update", error);
+      toast.error("Could not confirm the update. Please retry.");
+    } finally {
+      saveInProgress.current = false;
+      setSaving(false);
     }
-  };
+  }
 
   // Handle start editing
   const startEditing = (type: "hours" | "events") => {
@@ -357,14 +160,24 @@ export function VolunteerGoals({
     }
   };
 
-  if (loading) {
+  if (stored?.values === null) {
     return (
-      <div className="grid gap-4" aria-busy="true">
-        <span className="sr-only">Loading your goals...</span>
-        <Skeleton className="h-9 w-full" />
-        <Skeleton className="h-16 w-full" />
-        <Skeleton className="h-16 w-full" />
-      </div>
+      <Alert>
+        <AlertTitle>Some saved goals need repair</AlertTitle>
+        <AlertDescription>
+          <p>
+            Keep valid targets and reset missing or invalid targets to zero.
+            Your recorded hours and projects stay the same.
+          </p>
+          <Button
+            variant="outline"
+            disabled={saving}
+            onClick={() => saveGoal("repair")}
+          >
+            {saving ? "Repairing…" : "Repair goals"}
+          </Button>
+        </AlertDescription>
+      </Alert>
     );
   }
 
@@ -373,32 +186,26 @@ export function VolunteerGoals({
       <div className="grid gap-2">
         <p className="text-sm font-medium">Goal period</p>
 
-        <Select value={selectedPeriod} onValueChange={handlePeriodChange}>
+        <Select<GoalPeriod>
+          value={selectedPeriod}
+          onValueChange={handlePeriodChange}
+        >
           <SelectTrigger className="w-full" aria-label="Goal period">
-            <SelectValue placeholder="Select time period">
-              {selectedPeriod === "custom"
-                ? "Custom date range"
-                : getSemesterPeriods()[
-                    selectedPeriod as keyof ReturnType<
-                      typeof getSemesterPeriods
-                    >
-                  ]?.label || "Select time period"}
-            </SelectValue>
+            <SelectValue>{period.label}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {Object.entries(getSemesterPeriods()).map(([key, period]) => (
+            {Object.entries(periods).map(([key, option]) => (
               <SelectItem key={key} value={key}>
-                {period.label}
+                {option.label}
               </SelectItem>
             ))}
-            <SelectItem value="custom">Custom date range</SelectItem>
           </SelectContent>
         </Select>
 
         {selectedPeriod === "custom" && (
           <DateRangePicker
             value={customDateRange}
-            onChange={handleDateRangeChange}
+            onChange={setCustomDateRange}
             placeholder="Select custom date range"
             showQuickSelect={true}
           />
@@ -406,13 +213,16 @@ export function VolunteerGoals({
 
         {selectedPeriod !== "lifetime" && (
           <p className="text-muted-foreground text-xs">
-            Showing progress for selected period only
+            {range
+              ? "Verified hours and projects in this period"
+              : "Select both dates. Showing lifetime progress."}
           </p>
         )}
       </div>
 
       <div className="divide-y border-t">
         <GoalRow
+          saving={saving}
           title="Hours goal"
           summary={
             goals.hours_goal > 0
@@ -430,6 +240,7 @@ export function VolunteerGoals({
           onCancel={() => cancelEditing("hours")}
         />
         <GoalRow
+          saving={saving}
           title="Projects goal"
           summary={
             goals.events_goal > 0
@@ -463,6 +274,7 @@ export function VolunteerGoals({
 
 /** One goal: its progress on the left edge, the ring on the right, edited in place. */
 function GoalRow({
+  saving,
   title,
   summary,
   hasGoal,
@@ -474,6 +286,7 @@ function GoalRow({
   onSave,
   onCancel,
 }: {
+  saving: boolean;
   title: string;
   summary: string;
   hasGoal: boolean;
@@ -494,6 +307,7 @@ function GoalRow({
         {editing ? (
           <div className="flex items-center gap-1">
             <Input
+              disabled={saving}
               type="number"
               min="0"
               aria-label={title}
@@ -505,7 +319,8 @@ function GoalRow({
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Save goal"
+              disabled={saving}
+              aria-label={`Save ${title.toLowerCase()}`}
               onClick={onSave}
             >
               <Check aria-hidden="true" />
@@ -513,14 +328,21 @@ function GoalRow({
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Cancel"
+              disabled={saving}
+              aria-label={`Cancel editing ${title.toLowerCase()}`}
               onClick={onCancel}
             >
               <X aria-hidden="true" />
             </Button>
           </div>
         ) : (
-          <Button variant="ghost" className="-ml-2 w-fit" onClick={onEdit}>
+          <Button
+            disabled={saving}
+            variant="ghost"
+            className="-ml-2 w-fit"
+            aria-label={`${hasGoal ? "Edit" : "Set"} ${title.toLowerCase()}`}
+            onClick={onEdit}
+          >
             <Pencil data-icon="inline-start" aria-hidden="true" />
             {hasGoal ? "Edit goal" : "Set goal"}
           </Button>

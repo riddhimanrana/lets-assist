@@ -12,6 +12,7 @@ for (const client of [false, true]) {
       import { createElement } from "react";
       import { renderToStaticMarkup } from "react-dom/server";
       ${client ? 'mock.module("@/hooks/useHydrated", () => ({ useHydrated: () => true }));' : ""}
+      mock.module("next/navigation",()=>({useRouter:()=>({refresh(){}})}));
       const { AddVolunteerHoursModal } = await import(${JSON.stringify(`${import.meta.dir}/AddVolunteerHoursModal.tsx`)});
       process.stdout.write(renderToStaticMarkup(createElement(AddVolunteerHoursModal)));
     `,

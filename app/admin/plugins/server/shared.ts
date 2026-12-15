@@ -81,25 +81,11 @@ export type PluginInstallRuntimeSummary = {
   installed_version: string | null;
   desired_version: string | null;
   update_policy: "manual" | "security_only";
-  application_enabled: boolean;
+  application_enabled: boolean | null;
   application_environment: "development" | "production" | null;
   application_version: string | null;
   deployment_healthy: boolean | null;
   deployment_id: string | null;
-};
-
-export type PluginAccessControlRow = {
-  organization_id: string;
-  plugin_key: string;
-  enabled: boolean;
-  installed_version: string | null;
-  install_created_at: string | null;
-  entitlement_id: string | null;
-  entitlement_status: "active" | "inactive" | null;
-  entitlement_starts_at: string | null;
-  entitlement_ends_at: string | null;
-  entitlement_is_forced: boolean | null;
-  entitlement_updated_at: string | null;
 };
 
 export type PluginCatalogBaseRow = {
@@ -156,6 +142,7 @@ export type ForceInstallEntitlementCompensation =
     };
 
 export type PluginControlPlaneData = {
+  unauthorized?: true;
   plugins: PluginCatalogControlRow[];
   entitlements: PluginEntitlementRow[];
   dataBoundaries: PluginDataBoundaryRow[];

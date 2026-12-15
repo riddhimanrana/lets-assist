@@ -4,14 +4,13 @@ import { safeConsole } from "@/lib/safe-console";
 
 import * as React from "react";
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 
 import { logout } from "@/app/logout/actions";
-import { DonateDialog } from "@/components/feedback/DonateDialog";
-import { FeedbackDialog } from "@/components/feedback/FeedbackDialog";
 import { NotificationPopover } from "@/components/notifications/NotificationPopover";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,6 +23,15 @@ import { DesktopPrimaryNavigation } from "./navbar/DesktopPrimaryNavigation";
 import { MobileNavigation } from "./navbar/MobileNavigation";
 import { NavbarThemeMenu } from "./navbar/NavbarThemeMenu";
 import { useDevPreviewSource } from "./navbar/useDevPreviewSource";
+
+const DonateDialog = dynamic(() =>
+  import("@/components/feedback/DonateDialog").then((mod) => mod.DonateDialog),
+);
+const FeedbackDialog = dynamic(() =>
+  import("@/components/feedback/FeedbackDialog").then(
+    (mod) => mod.FeedbackDialog,
+  ),
+);
 
 export default function Navbar() {
   // Use centralized auth hook instead of manual state management
@@ -78,7 +86,10 @@ export default function Navbar() {
     ? `/profile/${profileUsername}`
     : "/account/profile";
 
-  const [showDonateDialog, setShowDonateDialog] = useState(false);
+  // Preserve the dialog through its close animation after the first open.
+  const [showDonateDialog, setShowDonateDialog] = useState<boolean | null>(
+    null,
+  );
   const [showFeedbackDialog, setShowFeedbackDialog] = useState(false);
   const {
     source: devPreviewSource,
@@ -166,7 +177,11 @@ export default function Navbar() {
               <Skeleton className="size-9 rounded-full" />
             ) : user ? (
               <>
-                <NotificationPopover key={user.id} viewport="desktop" />
+                <NotificationPopover
+                  key={user.id}
+                  viewerId={user.id}
+                  viewport="desktop"
+                />
                 <AccountMenu account={account} />
               </>
             ) : (
@@ -184,7 +199,13 @@ export default function Navbar() {
             {isAuthLoading ? (
               <Skeleton className="size-9 rounded-full" />
             ) : (
-              user && <NotificationPopover key={user.id} viewport="mobile" />
+              user && (
+                <NotificationPopover
+                  key={user.id}
+                  viewerId={user.id}
+                  viewport="mobile"
+                />
+              )
             )}
             <MobileNavigation
               open={isSheetOpen}
@@ -197,10 +218,12 @@ export default function Navbar() {
           </div>
         </nav>
       </header>
-      <DonateDialog
-        open={showDonateDialog}
-        onOpenChange={setShowDonateDialog}
-      />
+      {showDonateDialog !== null && (
+        <DonateDialog
+          open={showDonateDialog}
+          onOpenChange={setShowDonateDialog}
+        />
+      )}
       {showFeedbackDialog && (
         <FeedbackDialog onOpenChangeAction={setShowFeedbackDialog} />
       )}

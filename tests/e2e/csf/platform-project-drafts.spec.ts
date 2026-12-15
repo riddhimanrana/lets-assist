@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { loadCsfFeedFixture, type CsfFeedFixture } from "./feed-fixtures";
 import {
-  localActors,
+  loadCsfFeedFixture,
+  namedAdminId,
+  type CsfFeedFixture,
+} from "./feed-fixtures";
+import {
   loginAs,
   watchBrowserFailures,
   expectNoBrowserFailures,
@@ -40,14 +43,7 @@ async function readDraft(id: string) {
 
 test.beforeAll(async () => {
   fixture = await loadCsfFeedFixture();
-  const { data, error } = await fixture.admin
-    .from("profiles")
-    .select("id")
-    .eq("email", localActors.admin.email)
-    .single();
-  if (error || !data)
-    throw new Error("The named local admin profile is missing.");
-  ownerId = data.id;
+  ownerId = await namedAdminId(fixture);
 });
 
 test.beforeEach(async () => {

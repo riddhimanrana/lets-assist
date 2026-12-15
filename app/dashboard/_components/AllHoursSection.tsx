@@ -2,7 +2,8 @@
 
 import { certificateHours } from "@/lib/projects/certificate-duration";
 
-import React, { useState } from "react";
+import React, { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   Card,
   CardAction,
@@ -62,9 +63,7 @@ interface Certificate {
   volunteer_email: string | null;
   organization_name: string | null;
   project_id: string | null;
-  schedule_id: string | null;
   issued_at: string;
-  signup_id: string | null;
   volunteer_name: string | null;
   project_location: string | null;
   projects?: {
@@ -87,189 +86,174 @@ function calculateDecimalHours(
   return diffMs / (1000 * 60 * 60); // Convert milliseconds to hours
 }
 
+function CertificateItem({
+  cert,
+  deletingId,
+  onDelete,
+}: {
+  cert: Certificate;
+  deletingId: string | null;
+  onDelete: (cert: Certificate) => void;
+}) {
+  const isSelfReported = cert.type === "self-reported";
+  const durationHours = certificateHours(cert, () =>
+    calculateDecimalHours(cert.event_start, cert.event_end),
+  );
+  const formattedDuration = formatHoursDuration(durationHours);
+
+  return (
+    <div className="flex flex-col items-start justify-between gap-3 py-3 sm:flex-row sm:items-center sm:gap-4">
+      <div className="grid min-w-0 flex-1 gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 font-medium">{cert.project_title}</span>
+          <Badge variant={isSelfReported ? "outline" : "secondary"}>
+            {isSelfReported ? "Self-reported" : "Platform"}
+          </Badge>
+          {!isSelfReported && cert.is_certified && (
+            <Badge>
+              <Award aria-hidden="true" /> Official org
+            </Badge>
+          )}
+        </div>
+        <p className="text-muted-foreground truncate text-sm">
+          {cert.organization_name || cert.creator_name || "Unknown organizer"}
+        </p>
+        <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <div className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1">
+              <Calendar className="size-3" aria-hidden="true" />
+              {formatCertificateDate(
+                cert.event_start,
+                cert.projects?.project_timezone || cert.event_timezone,
+                "display",
+              )}
+            </span>
+            <TimezoneBadge
+              timezone={certificateTimezone(
+                cert.projects?.project_timezone || cert.event_timezone,
+              )}
+              date={cert.event_start}
+            />
+          </div>
+          {formattedDuration !== "0h" && (
+            <span className="flex items-center gap-1">
+              <Clock className="size-3" aria-hidden="true" />{" "}
+              {formattedDuration}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="flex w-full shrink-0 gap-2 sm:w-auto">
+        <Button asChild variant="outline" className="flex-1 sm:flex-initial">
+          <Link
+            prefetch={false}
+            href={`/certificates/${cert.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <TicketCheck data-icon="inline-start" aria-hidden="true" />
+            <span className="hidden sm:inline">View</span>
+            <span className="sm:hidden">Certificate</span>
+          </Link>
+        </Button>
+        {isSelfReported && (
+          <Button
+            variant="destructive-ghost"
+            size="icon"
+            aria-label={`Delete ${cert.project_title}`}
+            onClick={() => onDelete(cert)}
+            disabled={deletingId !== null}
+          >
+            {deletingId === cert.id ? (
+              <Loader2
+                className="motion-safe:animate-spin"
+                aria-hidden="true"
+              />
+            ) : (
+              <Trash2 aria-hidden="true" />
+            )}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+const PAGE_SIZE = 25;
+function CertificateList({
+  rows,
+  deletingId,
+  onDelete,
+}: {
+  rows: Certificate[];
+  deletingId: string | null;
+  onDelete: (cert: Certificate) => void;
+}) {
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const entries = (
+    <div className="divide-y *:first:pt-0 *:last:pb-0">
+      {rows.slice(0, limit).map((cert) => (
+        <CertificateItem
+          key={cert.id}
+          cert={cert}
+          deletingId={deletingId}
+          onDelete={onDelete}
+        />
+      ))}
+    </div>
+  );
+  if (rows.length <= 3) return entries;
+  return (
+    <ScrollArea className="h-96 pr-4">
+      {entries}
+      {rows.length > limit && (
+        <Button
+          variant="outline"
+          className="mt-3 w-full"
+          onClick={() => setLimit((n) => n + PAGE_SIZE)}
+        >
+          Show {Math.min(PAGE_SIZE, rows.length - limit)} more (
+          {rows.length - limit} remaining)
+        </Button>
+      )}
+    </ScrollArea>
+  );
+}
+
 export function AllHoursSection({ certificates }: AllHoursSectionProps) {
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingTitle, setDeletingTitle] = useState<string | null>(null);
-
-  // Separate platform and self-reported certificates (default to platform for backward compatibility)
+  const [pending, setPending] = useState<Certificate | null>(null);
   const verifiedCertificates = certificates.filter(
-    (cert) => (cert.type || "platform") === "platform",
+    (cert) => cert.type !== "self-reported",
   );
-  const [selfReportedCertificates, setSelfReportedCertificates] = useState(
-    certificates.filter((cert) => cert.type === "self-reported"),
+  const selfReportedCertificates = certificates.filter(
+    (cert) => cert.type === "self-reported",
   );
-
-  const totalVerified = verifiedCertificates.length;
-  const totalSelfReported = selfReportedCertificates.length;
-
-  const handleDeleteSelfReported = async (id: string) => {
-    setDeletingId(id);
+  const handleDeleteSelfReported = async (certificate: Certificate) => {
+    if (deletingId || refreshing) return;
+    setDeletingId(certificate.id);
     try {
-      const res = await fetch(`/api/self-reported-hours/${id}`, {
-        method: "DELETE",
-      });
-
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Failed to delete hours");
-      }
-
-      // Remove from local state
-      setSelfReportedCertificates((prev) =>
-        prev.filter((cert) => cert.id !== id),
+      const response = await fetch(
+        `/api/self-reported-hours/${certificate.id}`,
+        { method: "DELETE" },
       );
-
+      const result = await response.json();
+      if (!response.ok || result?.success !== true)
+        throw new Error(result?.error || "Could not confirm the deletion.");
+      startRefresh(() => router.refresh());
       toast.success("Self-reported hours deleted", {
-        description: `${deletingTitle} has been removed.`,
+        description: `${certificate.project_title} has been removed.`,
       });
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Please try again";
       toast.error("Failed to delete hours", {
-        description: message,
+        description:
+          error instanceof Error ? error.message : "Please try again.",
       });
     } finally {
       setDeletingId(null);
-      setConfirmDeleteId(null);
-      setDeletingTitle(null);
+      setPending(null);
     }
-  };
-
-  const CertificateItem = ({
-    cert,
-    isSelfReported = false,
-  }: {
-    cert: Certificate;
-    isSelfReported?: boolean;
-  }) => {
-    const durationHours = certificateHours(cert, () =>
-      calculateDecimalHours(cert.event_start, cert.event_end),
-    );
-    const formattedDuration = formatHoursDuration(durationHours);
-
-    return (
-      <>
-        <div className="flex flex-col items-start justify-between gap-3 py-3 sm:flex-row sm:items-center sm:gap-4">
-          <div className="grid min-w-0 flex-1 gap-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 font-medium">{cert.project_title}</span>
-              <Badge variant={isSelfReported ? "outline" : "secondary"}>
-                {isSelfReported ? "Self-reported" : "Platform"}
-              </Badge>
-              {!isSelfReported && cert.is_certified && (
-                <Badge>
-                  <Award aria-hidden="true" /> Official org
-                </Badge>
-              )}
-            </div>
-            <p className="text-muted-foreground truncate text-sm">
-              {cert.organization_name ||
-                cert.creator_name ||
-                "Unknown organizer"}
-            </p>
-            <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-              <div className="flex items-center gap-1.5">
-                <span className="flex items-center gap-1">
-                  <Calendar className="size-3" aria-hidden="true" />
-                  {formatCertificateDate(
-                    cert.event_start,
-                    cert.projects?.project_timezone || cert.event_timezone,
-                    "display",
-                  )}
-                </span>
-                <TimezoneBadge
-                  timezone={certificateTimezone(
-                    cert.projects?.project_timezone || cert.event_timezone,
-                  )}
-                  date={cert.event_start}
-                />
-              </div>
-              {formattedDuration !== "0h" && (
-                <span className="flex items-center gap-1">
-                  <Clock className="size-3" aria-hidden="true" />{" "}
-                  {formattedDuration}
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="flex w-full shrink-0 gap-2 sm:w-auto">
-            <Button
-              asChild
-              variant="outline"
-              className="flex-1 sm:flex-initial"
-            >
-              <Link
-                href={`/certificates/${cert.id}`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <TicketCheck data-icon="inline-start" aria-hidden="true" />
-                <span className="hidden sm:inline">View</span>
-                <span className="sm:hidden">Certificate</span>
-              </Link>
-            </Button>
-            {isSelfReported && (
-              <Button
-                variant="destructive-ghost"
-                size="icon"
-                aria-label={`Delete ${cert.project_title}`}
-                onClick={() => {
-                  setConfirmDeleteId(cert.id);
-                  setDeletingTitle(cert.project_title);
-                }}
-                disabled={deletingId === cert.id}
-              >
-                {deletingId === cert.id ? (
-                  <Loader2 className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <Trash2 aria-hidden="true" />
-                )}
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {/* Delete Confirmation Dialog */}
-        {confirmDeleteId === cert.id && isSelfReported && (
-          <AlertDialog
-            open={confirmDeleteId === cert.id}
-            onOpenChange={(open) => !open && setConfirmDeleteId(null)}
-          >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Delete self-reported hours?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This will permanently delete &quot;{cert.project_title}&quot;
-                  and its associated certificate. This action cannot be undone.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction
-                  variant="destructive"
-                  onClick={() => handleDeleteSelfReported(cert.id)}
-                  disabled={deletingId === cert.id}
-                >
-                  {deletingId === cert.id ? (
-                    <>
-                      <Loader2
-                        data-icon="inline-start"
-                        className="animate-spin"
-                        aria-hidden="true"
-                      />
-                      Deleting...
-                    </>
-                  ) : (
-                    "Delete"
-                  )}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
-      </>
-    );
   };
 
   return (
@@ -281,26 +265,16 @@ export function AllHoursSection({ certificates }: AllHoursSectionProps) {
             Hours from Let&apos;s Assist platform projects and organizations
           </CardDescription>
           <CardAction>
-            <Badge variant="secondary">{totalVerified}</Badge>
+            <Badge variant="secondary">{verifiedCertificates.length}</Badge>
           </CardAction>
         </CardHeader>
         <CardContent>
           {verifiedCertificates.length > 0 ? (
-            verifiedCertificates.length <= 3 ? (
-              <div className="divide-y *:first:pt-0 *:last:pb-0">
-                {verifiedCertificates.map((cert) => (
-                  <CertificateItem key={cert.id} cert={cert} />
-                ))}
-              </div>
-            ) : (
-              <ScrollArea className="h-96 pr-4">
-                <div className="divide-y *:first:pt-0 *:last:pb-0">
-                  {verifiedCertificates.map((cert) => (
-                    <CertificateItem key={cert.id} cert={cert} />
-                  ))}
-                </div>
-              </ScrollArea>
-            )
+            <CertificateList
+              rows={verifiedCertificates}
+              deletingId={deletingId}
+              onDelete={setPending}
+            />
           ) : (
             <Empty className="p-6">
               <EmptyHeader>
@@ -326,26 +300,16 @@ export function AllHoursSection({ certificates }: AllHoursSectionProps) {
             Assist
           </CardDescription>
           <CardAction>
-            <Badge variant="secondary">{totalSelfReported}</Badge>
+            <Badge variant="secondary">{selfReportedCertificates.length}</Badge>
           </CardAction>
         </CardHeader>
         <CardContent>
           {selfReportedCertificates.length > 0 ? (
-            selfReportedCertificates.length <= 3 ? (
-              <div className="divide-y *:first:pt-0 *:last:pb-0">
-                {selfReportedCertificates.map((cert) => (
-                  <CertificateItem key={cert.id} cert={cert} isSelfReported />
-                ))}
-              </div>
-            ) : (
-              <ScrollArea className="h-96 pr-4">
-                <div className="divide-y *:first:pt-0 *:last:pb-0">
-                  {selfReportedCertificates.map((cert) => (
-                    <CertificateItem key={cert.id} cert={cert} isSelfReported />
-                  ))}
-                </div>
-              </ScrollArea>
-            )
+            <CertificateList
+              rows={selfReportedCertificates}
+              deletingId={deletingId}
+              onDelete={setPending}
+            />
           ) : (
             <Empty className="p-6">
               <EmptyHeader>
@@ -361,6 +325,32 @@ export function AllHoursSection({ certificates }: AllHoursSectionProps) {
           )}
         </CardContent>
       </Card>
+      <AlertDialog
+        open={!!pending}
+        onOpenChange={(open) => {
+          if (!open) setPending(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete self-reported hours?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete &quot;{pending?.project_title}&quot;
+              and its associated certificate. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => pending && handleDeleteSelfReported(pending)}
+              disabled={!!deletingId || refreshing}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

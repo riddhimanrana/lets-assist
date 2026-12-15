@@ -3,8 +3,7 @@ import { safeConsole } from "@/lib/safe-console";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
-import Image from "next/image";
+import { format, isValid, parseISO } from "date-fns";
 import { FileText, Loader2, MoreVertical, Save } from "lucide-react";
 import { toast } from "sonner";
 
@@ -51,25 +50,16 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Item, ItemActions, ItemGroup, ItemMedia } from "@/components/ui/item";
+import { Item, ItemActions, ItemGroup } from "@/components/ui/item";
 import type { ProjectSchedule, EventType } from "@/types";
 import { deleteDraft, publishDraft } from "./actions";
 
 export interface Draft {
   id: string;
   title: string;
-  description: string;
   location: string;
   event_type: EventType;
   schedule: ProjectSchedule | null;
-  cover_image_url: string | null;
-  created_at: string;
-  workflow_status: string;
-  organization: {
-    id: string;
-    name: string;
-    logo_url: string | null;
-  } | null;
 }
 
 /**
@@ -204,12 +194,16 @@ export default function DraftsSidebar({
     router.push(`/projects/create?draft=${draftId}`);
   };
 
+  const formatDraftDate = (value: string) => {
+    const date = parseISO(value);
+    return isValid(date) ? format(date, "MMM d") : "Incomplete";
+  };
   const getSchedulePreview = (draft: Draft) => {
     const schedule = draft.schedule;
     if (!schedule) return "No schedule";
 
     if (draft.event_type === "oneTime" && schedule.oneTime?.date) {
-      return format(new Date(schedule.oneTime.date), "MMM d");
+      return formatDraftDate(schedule.oneTime.date);
     }
     if (draft.event_type === "multiDay") {
       const days = schedule.multiDay?.length ?? 0;
@@ -219,24 +213,13 @@ export default function DraftsSidebar({
       draft.event_type === "sameDayMultiArea" &&
       schedule.sameDayMultiArea?.date
     ) {
-      return format(new Date(schedule.sameDayMultiArea.date), "MMM d");
+      return formatDraftDate(schedule.sameDayMultiArea.date);
     }
     return "Incomplete";
   };
 
   const renderDraft = (draft: Draft) => (
     <Item key={draft.id} variant="outline" size="sm" className="flex-nowrap">
-      {draft.cover_image_url ? (
-        <ItemMedia variant="image">
-          <Image
-            src={draft.cover_image_url}
-            alt=""
-            width={40}
-            height={40}
-            sizes="40px"
-          />
-        </ItemMedia>
-      ) : null}
       <button
         type="button"
         onClick={() => handleContinue(draft.id)}
@@ -249,11 +232,6 @@ export default function DraftsSidebar({
           {getSchedulePreview(draft)}
           {draft.location ? ` · ${draft.location}` : ""}
         </span>
-        {draft.organization && (
-          <span className="text-muted-foreground truncate text-sm">
-            {draft.organization.name}
-          </span>
-        )}
       </button>
       <ItemActions>
         <DropdownMenu>

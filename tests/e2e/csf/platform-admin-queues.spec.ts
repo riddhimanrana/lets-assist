@@ -11,12 +11,15 @@ import {
 } from "./helpers";
 
 async function expectBounded(page: Page) {
-  const overflow = await page
-    .locator("#" + PAGE_CONTENT_ID)
-    .evaluate((node) => ({
-      content: node.scrollWidth - node.clientWidth,
-      document: document.documentElement.scrollWidth - innerWidth,
-    }));
+  // A streamed navigation can briefly include both the fallback and the
+  // incoming layout. Require one visible skip target before measuring it.
+  const content = page.locator("#" + PAGE_CONTENT_ID);
+  await expect(content).toHaveCount(1);
+  await expect(content).toBeVisible();
+  const overflow = await content.evaluate((node) => ({
+    content: node.scrollWidth - node.clientWidth,
+    document: document.documentElement.scrollWidth - innerWidth,
+  }));
   expect(overflow.content).toBeLessThanOrEqual(1);
   expect(overflow.document).toBeLessThanOrEqual(1);
 }
@@ -32,13 +35,14 @@ test("admin overview links to the intended queues on small and large screens", a
   });
   const id = randomUUID();
   const fixture = "Synthetic review " + id.slice(0, 8);
+  const prior = "Earlier review " + id.slice(0, 8);
   // A full page plus one record proves both keyboard transitions. The
   // critical report remains the first visible item on the overview.
   const fixtures = Array.from({ length: 51 }, (_, index) => ({
     id: index === 0 ? id : randomUUID(),
     content_type: "project",
     content_id: IDS.publicProject,
-    reason: index === 0 ? fixture : "Synthetic pagination " + index,
+    reason: index === 0 ? prior : "Synthetic pagination " + index,
     priority: index === 0 ? "critical" : "low",
     description: "Fictional queue description",
     status: "under_review",
@@ -53,6 +57,25 @@ test("admin overview links to the intended queues on small and large screens", a
     await expect(
       page.getByRole("heading", { name: "Admin overview", exact: true }),
     ).toBeVisible();
+    const olderLink = page.getByRole("link", { name: new RegExp(prior) });
+    await expect(olderLink).toBeVisible();
+    const refreshed = await client
+      .from("content_reports")
+      .update({ reason: fixture })
+      .eq("id", id)
+      .eq("reason", prior)
+      .select("id")
+      .single();
+    expect(refreshed.error).toBeNull();
+    const refresh = page.getByRole("button", {
+      name: "Refresh overview",
+      exact: true,
+    });
+    await refresh.focus();
+    await page.keyboard.press("Enter");
+    await expect(olderLink).toHaveCount(0);
+    await expect(refresh).toBeFocused();
+    await expect(page.getByText(/Queues loaded at/u)).toBeVisible();
     const link = page.getByRole("link", { name: new RegExp(fixture) });
     await expect(link).toBeVisible();
     await expect(page.getByText("Fictional queue description")).toHaveCount(0);
@@ -93,8 +116,13 @@ test("admin overview links to the intended queues on small and large screens", a
     await expect(page.getByText(fixture, { exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.goto("/admin");
+    const flagsLink = page.getByRole("link", {
+      name: "View flags",
+      exact: true,
+    });
+    await expect(flagsLink).toBeVisible();
     await expectBounded(page);
-    await page.getByRole("link", { name: "View flags", exact: true }).click();
+    await flagsLink.click();
     await expect(page.getByRole("tab", { name: /^Flags \(/ })).toHaveAttribute(
       "aria-selected",
       "true",

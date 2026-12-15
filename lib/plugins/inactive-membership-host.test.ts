@@ -64,7 +64,7 @@ mock.module("@/lib/plugins/organization-plugin-access", () => ({
     },
   ],
 }));
-mock.module("@/lib/plugins/registry", () => ({
+const definitions = {
   getRegisteredPlugin: () => ({
     manifest: {
       key: "private-plugin",
@@ -86,6 +86,10 @@ mock.module("@/lib/plugins/registry", () => ({
       return [];
     },
   }),
+};
+mock.module("@/lib/plugins/registry", () => definitions);
+mock.module("@/lib/plugins/platform-registry", () => ({
+  getPlatformPlugin: definitions.getRegisteredPlugin,
 }));
 
 const { resolveOrganizationPlugins } = await import("./resolve-org-plugins");
@@ -130,15 +134,18 @@ describe("inactive organization membership plugin host denial", () => {
         status: "inactive",
       };
 
-      const contributions = await resolveOrganizationPluginBehaviorHook({
-        organizationId: "org-1",
-        hook: "organization.tabs",
-        viewerRole: role,
-        viewerUserId: "user-1",
-        useAdminClient: true,
-      } as Parameters<typeof resolveOrganizationPluginBehaviorHook>[0] & {
-        viewerUserId: string;
-      });
+      const contributions = await resolveOrganizationPluginBehaviorHook(
+        {
+          organizationId: "org-1",
+          hook: "organization.tabs",
+          viewerRole: role,
+          viewerUserId: "user-1",
+          useAdminClient: true,
+        },
+        () => {
+          throw new Error("Inactive viewers must not reach the registry");
+        },
+      );
 
       expect(contributions).toEqual([]);
       expect(behaviorCalls).toBe(0);

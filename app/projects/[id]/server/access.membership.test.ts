@@ -7,6 +7,7 @@ const CREATOR_ID = "fictional-creator";
 const ORGANIZATION_ID = "fictional-organization";
 
 let viewer: { id: string } | null = { id: VIEWER_ID };
+let authError: { status: number } | null = null;
 let project: Row | null = null;
 let memberships: Row[] = [];
 let membershipReadError: { message: string } | null = null;
@@ -14,7 +15,7 @@ let membershipFilters: unknown[][][] = [];
 
 mock.module("server-only", () => ({}));
 mock.module("@/lib/supabase/auth-helpers", () => ({
-  getAuthUser: async () => ({ user: viewer, error: null }),
+  getAuthUser: async () => ({ user: viewer, error: authError }),
 }));
 mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => {
@@ -100,6 +101,7 @@ async function readOutcome(): Promise<unknown> {
 
 beforeEach(() => {
   viewer = { id: VIEWER_ID };
+  authError = null;
   project = organizationProject();
   memberships = [];
   membershipReadError = null;
@@ -123,7 +125,7 @@ describe("organization-only project reads require an active membership", () => {
     });
   }
 
-  test("the membership read is limited to the viewer's active rows", async () => {
+  test("the membership read is limited to the viewer's active row for this organization", async () => {
     memberships = [membership("member", "active")];
 
     await getProject("fictional-project");
@@ -131,6 +133,7 @@ describe("organization-only project reads require an active membership", () => {
     expect(membershipFilters).toEqual([
       [
         ["user_id", VIEWER_ID],
+        ["organization_id", ORGANIZATION_ID],
         ["status", "active"],
       ],
     ]);
@@ -146,11 +149,23 @@ describe("organization-only project reads require an active membership", () => {
     expect(await getProject("fictional-project")).toEqual(UNAUTHORIZED);
   });
 
-  test("a failed membership read grants nothing", async () => {
+  test("a failed membership read grants nothing and allows retry", async () => {
     memberships = [membership("admin", "active")];
     membershipReadError = { message: "synthetic outage" };
 
-    expect(await getProject("fictional-project")).toEqual(UNAUTHORIZED);
+    expect(await getProject("fictional-project")).toEqual({
+      error: "Failed to fetch project",
+    });
+  });
+
+  test("a verification outage cannot change a signed-in viewer to guest access", async () => {
+    authError = { status: 503 };
+    viewer = null;
+    project = organizationProject({ visibility: "public" });
+    expect(await getProject("fictional-project")).toEqual({
+      error: "Failed to fetch project",
+    });
+    expect(membershipFilters).toEqual([]);
   });
 
   test("a signed-out visitor does not read the project", async () => {

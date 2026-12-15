@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 mock.module("server-only", () => ({}));
 mock.module("next/cache", () => ({ revalidatePath: () => {} }));
-mock.module("@/lib/plugins/registry", () => ({
-  getPluginRegistry: () => ({ get: () => null }),
+mock.module("@/lib/plugins/platform-registry", () => ({
+  hasProjectHook: () => false,
+  getPlatformPlugin: () => undefined,
 }));
 mock.module("@/lib/plugins/lifecycle", () => ({
   runProjectCreate: async () => {},

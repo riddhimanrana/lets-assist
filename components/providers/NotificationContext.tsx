@@ -1,40 +1,32 @@
 "use client";
-import { safeConsole } from "@/lib/safe-console";
 
-import React, {
+import {
   createContext,
   useContext,
   useEffect,
   useState,
   useRef,
   useCallback,
+  useMemo,
+  type Dispatch,
+  type SetStateAction,
+  type ReactNode,
 } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import type { RealtimeChannel } from "@supabase/supabase-js";
-import { toast } from "sonner";
-import { createNotificationRefreshScheduler } from "./notification-refresh";
-
-// Types
-type NotificationSeverity = "info" | "warning" | "success";
-
-export type NotificationRecord = {
-  id: string;
-  title: string;
-  body: string;
-  severity: NotificationSeverity;
-  read: boolean;
-  created_at: string;
-  action_url?: string | null;
-  data?: Record<string, unknown> | null;
-  displayed?: boolean; // For tracking toasts
-};
+import { resolveNotificationAction } from "@/components/notifications/notification-action-url";
+import { safeConsole } from "@/lib/safe-console";
+import { startNotificationSession } from "./notification-session";
 
 interface NotificationContextType {
+  ownerId: string | undefined;
   unreadCount: number;
-  setUnreadCount: React.Dispatch<React.SetStateAction<number>>; // Allow manual updates (e.g. optimistic read)
-  refreshTrigger: number; // Increment to signal list refresh
-  refresh: () => void;
+  setUnreadCount: Dispatch<SetStateAction<number>>;
+  refreshTrigger: number;
+  readChanges?: ReadonlyMap<string, boolean>;
+  refresh: (readIds?: readonly string[]) => void;
 }
 
 const NotificationContext = createContext<NotificationContextType | undefined>(
@@ -43,251 +35,150 @@ const NotificationContext = createContext<NotificationContextType | undefined>(
 
 export function useNotification() {
   const context = useContext(NotificationContext);
-  if (context === undefined) {
+  if (!context)
     throw new Error(
       "useNotification must be used within a NotificationProvider",
     );
-  }
   return context;
 }
 
-// Displayed set to prevent duplicate toasts
-const displayedNotifications = new Set<string>();
-
-export function NotificationProvider({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export function NotificationProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [refreshTrigger, setRefreshTrigger] = useState(0);
-
-  // Stable singleton client
-  const [supabase] = useState(() => createClient());
-
-  const channelRef = useRef<RealtimeChannel | null>(null);
-  const mountedRef = useRef(false);
-
-  // Manual refresh trigger
-  const refresh = useCallback(() => {
-    setRefreshTrigger((prev) => prev + 1);
-  }, []);
-
-  // Display Toast Logic (Moved from NotificationListener)
-  const displayNotificationToast = useCallback(
-    async (notification: NotificationRecord) => {
-      // Remove strict deduplication or make it time-based if needed.
-      // For now, we trust the realtime event is unique per insert.
-      if (displayedNotifications.has(notification.id)) {
-        safeConsole.log(
-          "[NotificationContext] Notification already displayed:",
-          notification.id,
-        );
-        return;
-      }
-
-      safeConsole.log(
-        "[NotificationContext] Displaying toast:",
-        notification.title,
-        notification,
-      );
-      displayedNotifications.add(notification.id);
-
-      const toastMethod =
-        notification.severity === "warning"
-          ? toast.warning
-          : notification.severity === "success"
-            ? toast.success
-            : toast.info;
-
-      const actionUrl = notification.action_url;
-      const action = actionUrl
-        ? {
-            label: "View",
-            onClick: () => {
-              // Clean navigation
-              window.location.href = actionUrl;
-            },
-          }
-        : undefined;
-
-      toastMethod(notification.title, {
-        description: notification.body,
-        action,
-        duration: 5000,
+  const userId = user?.id;
+  const router = useRouter();
+  const [db] = useState(() => createClient());
+  const [badge, setBadge] = useState({ owner: userId, count: 0 });
+  const [inbox, setInbox] = useState({
+    version: 0,
+    owner: userId,
+    changes: new Map<string, boolean>() as ReadonlyMap<string, boolean>,
+  });
+  const session = useRef<{
+    owner: string;
+    refresh: (readIds?: readonly string[]) => void;
+    invalidateCount: () => void;
+  } | null>(null);
+  const unreadCount = badge.owner === userId ? badge.count : 0;
+  const updateBadge = useCallback<Dispatch<SetStateAction<number>>>(
+    (value) => {
+      setBadge((previous) => {
+        if (previous.owner !== userId) return previous;
+        const count =
+          typeof value === "function" ? value(previous.count) : value;
+        return { owner: userId, count: Math.max(0, count) };
       });
-
-      // Mark as displayed in DB so we don't show it again on reload (if persisted)
-      // This is done in the background
-      try {
-        await supabase
-          .from("notifications")
-          .update({ displayed: true })
-          .eq("id", notification.id);
-      } catch (error) {
-        safeConsole.error("Error marking notification as displayed:", error);
-      }
     },
-    [supabase],
+    [userId],
+  );
+  const setUnreadCount = useCallback<Dispatch<SetStateAction<number>>>(
+    (value) => {
+      // A count requested before this optimistic write cannot replace it.
+      if (session.current && session.current.owner === userId)
+        session.current.invalidateCount();
+      updateBadge(value);
+    },
+    [userId, updateBadge],
+  );
+  const refresh = useCallback(
+    (ids?: readonly string[]) => {
+      const active = session.current;
+      if (active && active.owner === userId) active.refresh(ids);
+    },
+    [userId],
   );
 
-  // Initial Fetch of Unread Count
   useEffect(() => {
-    if (!user?.id) {
-      setUnreadCount(0);
-      return;
-    }
-
-    const fetchUnreadCount = async () => {
-      try {
-        const { count, error } = await supabase
-          .from("notifications")
-          .select("*", { count: "exact", head: true })
-          .eq("user_id", user.id)
-          .eq("read", false);
-
-        if (error) throw error;
-        setUnreadCount(count ?? 0);
-      } catch (error) {
-        safeConsole.error("Error fetching unread count:", error);
-      }
-    };
-
-    fetchUnreadCount();
-  }, [user?.id, supabase]);
-
-  // Realtime Subscription
-  useEffect(() => {
-    mountedRef.current = true;
-    if (!user?.id) {
-      // Cleanup if user logs out
-      if (channelRef.current) {
-        supabase.removeChannel(channelRef.current);
-        channelRef.current = null;
-      }
-      return;
-    }
-
-    // Prevents duplicate subscriptions if already connected to this user's channel
-    // However, if user changes, we need to resubscribe.
-    // The channel name includes user ID, so it's unique per user.
-    const channelName = `global-notifications:${user.id}`;
-
-    // If we already have a channel for this user, do nothing (stability check)
-    // Note: channelRef.current.topic would be `realtime:${channelName}` usually
-    if (channelRef.current) {
-      // Check if it's the same topic
-      // If logic needed to verify active, we could check state.
-      // For now, simpler to cleanup old and start new if userId changed or strict mode re-run.
-      supabase.removeChannel(channelRef.current);
-    }
-
-    safeConsole.log(
-      "[NotificationContext] Subscribing to channel:",
-      channelName,
-    );
-
-    let cancelled = false;
-    const refreshScheduler = createNotificationRefreshScheduler(async () => {
-      refresh();
-      try {
-        const { count, error } = await supabase
-          .from("notifications")
-          .select("*", { count: "exact", head: true })
-          .eq("user_id", user.id)
-          .eq("read", false);
-        if (cancelled) return;
-        if (error) throw error;
-        if (count !== null) setUnreadCount(count);
-      } catch (error) {
-        if (!cancelled)
-          safeConsole.error("Error refreshing notifications:", error);
-      }
-    });
-
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "notifications",
-          filter: `user_id=eq.${user.id}`, // RLS Filter
-        },
-        async (payload: { new: NotificationRecord }) => {
-          if (cancelled || !mountedRef.current) return;
-          safeConsole.log("[NotificationContext] INSERT received");
-
-          // 1. Increment Unread Count
-          setUnreadCount((prev) => prev + 1);
-
-          // Realtime sends one event per row, including bulk updates.
-          refreshScheduler.schedule();
-
-          // 3. Show Toast
-          const newNotification = payload.new as NotificationRecord;
-          if (newNotification) {
-            await displayNotificationToast(newNotification);
-          }
-        },
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "notifications",
-          filter: `user_id=eq.${user.id}`,
-        },
-        () => {
-          if (cancelled || !mountedRef.current) return;
-          safeConsole.log("[NotificationContext] UPDATE received");
-          refreshScheduler.schedule();
-        },
-      )
-      .subscribe((status: string, err?: Error) => {
-        if (status === "CHANNEL_ERROR") {
-          if (process.env.NODE_ENV !== "development") {
-            if (err) {
-              safeConsole.error(
-                "[NotificationContext] Subscription Error:",
-                err,
+    setBadge({ owner: userId, count: 0 });
+    if (!userId) return;
+    const activeToasts = new Set<string | number>();
+    const current = startNotificationSession({
+      userId,
+      db,
+      onCount: updateBadge,
+      onRefresh: (changes) =>
+        setInbox((previous) => ({
+          version: previous.version + 1,
+          owner: userId,
+          changes,
+        })),
+      onFailure: () => safeConsole.warn("Error refreshing notifications:"),
+      onToasts(notices) {
+        const grouped = notices.length > 3;
+        for (const item of grouped ? notices.slice(0, 1) : notices) {
+          const display = grouped
+            ? toast.info
+            : item.severity === "warning"
+              ? toast.warning
+              : item.severity === "success"
+                ? toast.success
+                : toast.info;
+          const target = grouped
+            ? null
+            : resolveNotificationAction(
+                item.action_url,
+                window.location.origin,
               );
-            } else {
-              safeConsole.warn(
-                "[NotificationContext] Subscription Error: Unknown error",
-              );
-            }
-          }
-          // Optional: Retry logic?
-        } else {
-          safeConsole.log(
-            "Application diagnostic from components/providers/NotificationContext",
-            `[NotificationContext] Status: ${status}`,
+          const key = "notification-" + item.id;
+          const release = () => {
+            activeToasts.delete(key);
+          };
+          activeToasts.add(key);
+          display(
+            grouped ? `${notices.length} new notifications` : item.title,
+            {
+              id: key,
+              description: grouped
+                ? "Open your inbox to view them."
+                : item.body,
+              action: target
+                ? {
+                    label: "View",
+                    onClick: () => {
+                      if (session.current?.owner !== userId) return;
+                      if (target.kind === "internal") router.push(target.href);
+                      else
+                        window.open(
+                          target.href,
+                          "_blank",
+                          "noopener,noreferrer",
+                        );
+                    },
+                  }
+                : undefined,
+              duration: 5000,
+              onDismiss: release,
+              onAutoClose: release,
+            },
           );
         }
-      });
-
-    channelRef.current = channel;
-
-    return () => {
-      cancelled = true;
-      refreshScheduler.dispose();
-      mountedRef.current = false;
-      if (channelRef.current) {
-        safeConsole.log("[NotificationContext] Cleaning up channel");
-        supabase.removeChannel(channelRef.current);
-        channelRef.current = null;
-      }
+      },
+    });
+    session.current = {
+      owner: userId,
+      refresh: current.refresh,
+      invalidateCount: current.invalidateCount,
     };
-  }, [user?.id, supabase, refresh, displayNotificationToast]);
+    return () => {
+      session.current = null;
+      current.close();
+      for (const key of activeToasts) toast.dismiss(key);
+      activeToasts.clear();
+    };
+  }, [db, userId, router, updateBadge]);
 
+  const value = useMemo(
+    () => ({
+      ownerId: userId,
+      unreadCount,
+      setUnreadCount,
+      refreshTrigger: inbox.version,
+      readChanges: inbox.owner === userId ? inbox.changes : undefined,
+      refresh,
+    }),
+    [unreadCount, setUnreadCount, inbox, userId, refresh],
+  );
   return (
-    <NotificationContext.Provider
-      value={{ unreadCount, setUnreadCount, refreshTrigger, refresh }}
-    >
+    <NotificationContext.Provider value={value}>
       {children}
     </NotificationContext.Provider>
   );

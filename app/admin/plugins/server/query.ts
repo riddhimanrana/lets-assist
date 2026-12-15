@@ -3,6 +3,8 @@
 import { isArchivedPlugin } from "@/lib/plugins/archived-plugins";
 import "server-only";
 
+import { mapWithConcurrency } from "@/lib/async/map-with-concurrency";
+import { readKeysetRows } from "@/lib/supabase/read-keyset";
 import { getAdminClient } from "@/lib/supabase/admin";
 import {
   coalescePluginVersion,
@@ -15,7 +17,6 @@ import { checkSuperAdmin } from "@/app/admin/actions";
 import {
   isMissingPluginSchemaError,
   type EntitlementBaseRow,
-  type PluginAccessControlRow,
   type PluginCatalogBaseRow,
   type PluginCatalogControlRow,
   type PluginControlPlaneData,
@@ -41,265 +42,178 @@ type ApplicationRuntimeFlagRow = {
   metadata: Record<string, unknown> | null;
 };
 
+type Service = ReturnType<typeof getAdminClient>;
+type Boundary = Omit<
+  PluginDataBoundaryRow,
+  "organization_name" | "organization_slug"
+>;
+
+// The consolidated access view also includes installs without an entitlement.
+// Page just the entitlements by their unique ID. Other lists use their own PK.
+async function inventory<T>(
+  service: Service,
+  table:
+    | "organizations"
+    | "organization_plugin_access"
+    | "organization_plugin_entitlements"
+    | "organization_plugin_installs"
+    | "organization_plugin_data_boundaries"
+    | "organization_plugin_feature_flags",
+  columns: string,
+) {
+  const key = table === "organization_plugin_access" ? "entitlement_id" : "id";
+  let missing = false;
+  const rows = await readKeysetRows<T & { id: string }>(async (after) => {
+    const query = service
+      .from(table)
+      .select(columns, after ? {} : { count: "exact" })
+      .order(key)
+      .limit(500);
+    if (key === "entitlement_id") query.not(key, "is", null);
+    if (table === "organization_plugin_feature_flags")
+      query.eq("flag_key", "application-runtime");
+    if (after) query.gt(key, after);
+    const result = await query.returns<(T & { id: string })[]>();
+    missing = isMissingPluginSchemaError(result.error);
+    return result;
+  });
+  return { rows, missing };
+}
+
+async function listEntitlements(service: Service) {
+  const access = await inventory<EntitlementBaseRow>(
+    service,
+    "organization_plugin_access",
+    "id:entitlement_id,organization_id,plugin_key,status:entitlement_status,starts_at:entitlement_starts_at,ends_at:entitlement_ends_at,is_forced:entitlement_is_forced,updated_at:entitlement_updated_at",
+  );
+  if (!access.missing) return access.rows;
+  const fallback = await inventory<EntitlementBaseRow>(
+    service,
+    "organization_plugin_entitlements",
+    "id,organization_id,plugin_key,status,starts_at,ends_at,is_forced,updated_at",
+  );
+  return fallback.rows;
+}
+
+function unavailable(error: string): PluginControlPlaneData {
+  return {
+    plugins: [],
+    entitlements: [],
+    dataBoundaries: [],
+    organizations: [],
+    runtimeProfiles: [],
+    installRuntimes: [],
+    error,
+  };
+}
+
 export async function getPluginControlPlaneData(): Promise<PluginControlPlaneData> {
   "use server";
   const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
-    return {
-      plugins: [],
-      entitlements: [],
-      dataBoundaries: [],
-      organizations: [],
-      runtimeProfiles: [],
-      installRuntimes: [],
-      error: "Unauthorized",
-    };
-  }
-
-  const service = getAdminClient();
-  let runtimeContractWarning: string | undefined;
-
+  if (!isAdmin) return { ...unavailable("Unauthorized"), unauthorized: true };
   try {
-    await syncRegisteredPluginRuntimeContracts();
-  } catch (error) {
-    runtimeContractWarning =
-      error instanceof Error
-        ? error.message
-        : "Failed to sync plugin runtime contracts.";
+    return await readControlPlane(getAdminClient());
+  } catch {
+    return unavailable("Could not load plugin controls. Try again.");
   }
+}
 
+async function readControlPlane(
+  service: Service,
+): Promise<PluginControlPlaneData> {
   const [
     pluginsResult,
-    organizationsResult,
-    accessResult,
-    boundariesResult,
-    installsResult,
-    runtimeFlagsResult,
+    { rows: organizations },
+    access,
+    boundaries,
+    { rows: installs },
+    { rows: runtimeFlags },
   ] = await Promise.all([
     service
       .from("plugins")
       .select(
         "key, name, description, visibility, is_active, latest_version, force_update_version, code_repository, code_reference, private_codebase, updated_at",
+        { count: "exact" },
       )
-      .order("name", { ascending: true }),
-    service
-      .from("organizations")
-      .select("id, name, username")
-      .order("name", { ascending: true }),
-    service
-      .from("organization_plugin_access")
-      .select(
-        "organization_id, plugin_key, enabled, installed_version, install_created_at, entitlement_id, entitlement_status, entitlement_starts_at, entitlement_ends_at, entitlement_is_forced, entitlement_updated_at",
-      ),
-    service
-      .from("organization_plugin_data_boundaries")
-      .select(
-        "id, organization_id, plugin_key, boundary_status, data_schema, data_prefix, isolation_mode, direct_client_access, updated_at",
-      )
-      .order("updated_at", { ascending: false }),
-    service
-      .from("organization_plugin_installs")
-      .select(
-        "organization_id, plugin_key, enabled, installed_version, desired_version, update_policy",
-      ),
-    service
-      .from("organization_plugin_feature_flags")
-      .select("organization_id, plugin_key, enabled, metadata")
-      .eq("flag_key", "application-runtime"),
+      .order("name")
+      .returns<PluginCatalogBaseRow[]>(),
+    inventory<PluginOrganizationOption>(
+      service,
+      "organizations",
+      "id,name,username",
+    ),
+    listEntitlements(service),
+    inventory<Boundary>(
+      service,
+      "organization_plugin_data_boundaries",
+      "id,organization_id,plugin_key,boundary_status,data_schema,data_prefix,isolation_mode,direct_client_access,updated_at",
+    ),
+    inventory<PluginInstallRow>(
+      service,
+      "organization_plugin_installs",
+      "id,organization_id,plugin_key,enabled,installed_version,desired_version,update_policy",
+    ),
+    inventory<ApplicationRuntimeFlagRow>(
+      service,
+      "organization_plugin_feature_flags",
+      "id,organization_id,plugin_key,enabled,metadata",
+    ),
   ]);
+  const catalog = pluginsResult.data;
+  if (pluginsResult.error || !catalog || pluginsResult.count !== catalog.length)
+    return unavailable("Could not confirm the full plugin catalog.");
+  if (!organizations) return unavailable("Could not load all organizations.");
+  if (!access) return unavailable("Could not load all plugin entitlements.");
+  if (!installs) return unavailable("Could not load all plugin installs.");
+  if (!boundaries.rows && !boundaries.missing)
+    return unavailable("Could not load all plugin data boundaries.");
 
-  const isAccessViewMissing = isMissingPluginSchemaError(accessResult.error);
-  const isBoundariesTableMissing = isMissingPluginSchemaError(
-    boundariesResult.error,
+  const warnings: string[] = [];
+  if (boundaries.missing)
+    warnings.push("Plugin data boundaries are unavailable.");
+  if (!runtimeFlags)
+    warnings.push("Application runtime selections could not be loaded.");
+
+  organizations.sort(
+    (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
   );
-
-  if (pluginsResult.error) {
-    return {
-      plugins: [],
-      entitlements: [],
-      dataBoundaries: [],
-      organizations: [],
-      runtimeProfiles: [],
-      installRuntimes: [],
-      error: `Failed to load plugin catalog: ${pluginsResult.error.message}`,
-    };
-  }
-
-  if (organizationsResult.error) {
-    return {
-      plugins: [],
-      entitlements: [],
-      dataBoundaries: [],
-      organizations: [],
-      runtimeProfiles: [],
-      installRuntimes: [],
-      error: `Failed to load organizations: ${organizationsResult.error.message}`,
-    };
-  }
-
-  const organizations = (organizationsResult.data ??
-    []) as PluginOrganizationOption[];
   const organizationNameById = new Map(
     organizations.map((organization) => [organization.id, organization]),
   );
-
   const installsByPlugin = new Map<string, PluginInstallRow[]>();
-  let entitlements: PluginEntitlementRow[] = [];
-
-  if (installsResult.error) {
-    return {
-      plugins: [],
-      entitlements: [],
-      dataBoundaries: [],
-      organizations,
-      runtimeProfiles: [],
-      installRuntimes: [],
-      error: `Failed to load plugin installs: ${installsResult.error.message}`,
-    };
-  }
-
-  const installs = (installsResult.data ?? []) as PluginInstallRow[];
   for (const install of installs) {
-    if (!installsByPlugin.has(install.plugin_key)) {
+    if (!installsByPlugin.has(install.plugin_key))
       installsByPlugin.set(install.plugin_key, []);
-    }
     installsByPlugin.get(install.plugin_key)?.push(install);
   }
-
-  if (isAccessViewMissing) {
-    const entitlementsResult = await service
-      .from("organization_plugin_entitlements")
-      .select(
-        "id, organization_id, plugin_key, status, starts_at, ends_at, is_forced, updated_at",
+  function withOrganization<
+    T extends { organization_id: string; updated_at: string; id: string },
+  >(rows: T[]) {
+    return rows
+      .sort(
+        (a, b) =>
+          b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id),
       )
-      .order("updated_at", { ascending: false });
-
-    if (isMissingPluginSchemaError(entitlementsResult.error)) {
-      return {
-        plugins: [],
-        entitlements: [],
-        dataBoundaries: [],
-        organizations,
-        runtimeProfiles: [],
-        installRuntimes: [],
-        warning:
-          "Plugin control tables/columns are not fully initialized. Run local Supabase reset to apply latest migrations.",
-      };
-    }
-
-    if (entitlementsResult.error) {
-      return {
-        plugins: [],
-        entitlements: [],
-        dataBoundaries: [],
-        organizations: [],
-        runtimeProfiles: [],
-        installRuntimes: [],
-        error: `Failed to load entitlements: ${entitlementsResult.error.message}`,
-      };
-    }
-
-    entitlements = (
-      (entitlementsResult.data ?? []) as EntitlementBaseRow[]
-    ).map((entitlement) => {
-      const organization = organizationNameById.get(
-        entitlement.organization_id,
-      );
-
-      return {
-        id: entitlement.id,
-        organization_id: entitlement.organization_id,
-        organization_name: organization?.name ?? "Unknown organization",
-        organization_slug: organization?.username ?? null,
-        plugin_key: entitlement.plugin_key,
-        status: entitlement.status,
-        starts_at: entitlement.starts_at,
-        ends_at: entitlement.ends_at,
-        is_forced: entitlement.is_forced,
-        updated_at: entitlement.updated_at,
-      } satisfies PluginEntitlementRow;
-    });
-  } else {
-    if (accessResult.error) {
-      return {
-        plugins: [],
-        entitlements: [],
-        dataBoundaries: [],
-        organizations: [],
-        runtimeProfiles: [],
-        installRuntimes: [],
-        error: `Failed to load consolidated plugin access: ${accessResult.error.message}`,
-      };
-    }
-
-    const accessRows = (accessResult.data ?? []) as PluginAccessControlRow[];
-    const entitlementById = new Map<string, PluginEntitlementRow>();
-
-    for (const access of accessRows) {
-      if (
-        access.entitlement_id &&
-        !entitlementById.has(access.entitlement_id)
-      ) {
-        const organization = organizationNameById.get(access.organization_id);
-
-        entitlementById.set(access.entitlement_id, {
-          id: access.entitlement_id,
-          organization_id: access.organization_id,
+      .map((row) => {
+        const organization = organizationNameById.get(row.organization_id);
+        return {
+          ...row,
           organization_name: organization?.name ?? "Unknown organization",
           organization_slug: organization?.username ?? null,
-          plugin_key: access.plugin_key,
-          status: (access.entitlement_status ?? "inactive") as
-            "active" | "inactive",
-          starts_at: access.entitlement_starts_at,
-          ends_at: access.entitlement_ends_at,
-          is_forced: access.entitlement_is_forced ?? false,
-          updated_at:
-            access.entitlement_updated_at ?? new Date(0).toISOString(),
-        });
-      }
-    }
-
-    entitlements = Array.from(entitlementById.values()).sort((a, b) =>
-      b.updated_at.localeCompare(a.updated_at),
-    );
+        };
+      });
   }
 
-  let dataBoundaries: PluginDataBoundaryRow[] = [];
-  if (isBoundariesTableMissing) {
-    runtimeContractWarning = [
-      runtimeContractWarning,
-      "Plugin data boundary table is not initialized. Run local Supabase reset to apply latest migrations.",
-    ]
-      .filter(Boolean)
-      .join(" ");
-  } else if (boundariesResult.error) {
-    return {
-      plugins: [],
-      entitlements: [],
-      dataBoundaries: [],
-      organizations: [],
-      runtimeProfiles: [],
-      installRuntimes: [],
-      error: `Failed to load plugin data boundaries: ${boundariesResult.error.message}`,
-    };
-  } else {
-    dataBoundaries = (
-      (boundariesResult.data ?? []) as Omit<
-        PluginDataBoundaryRow,
-        "organization_name" | "organization_slug"
-      >[]
-    ).map((boundary) => {
-      const organization = organizationNameById.get(boundary.organization_id);
+  const entitlements: PluginEntitlementRow[] = withOrganization(access);
+  const dataBoundaries: PluginDataBoundaryRow[] = withOrganization(
+    boundaries.rows ?? [],
+  );
+  const contractSync = syncRegisteredPluginRuntimeContracts(catalog).then(
+    () => true,
+    () => false,
+  );
 
-      return {
-        ...boundary,
-        organization_name: organization?.name ?? "Unknown organization",
-        organization_slug: organization?.username ?? null,
-      } satisfies PluginDataBoundaryRow;
-    });
-  }
-
-  const plugins = ((pluginsResult.data ?? []) as PluginCatalogBaseRow[])
+  const plugins = catalog
     .filter((plugin) => !isArchivedPlugin(plugin.key))
     .map((plugin) => {
       const pluginInstalls = installsByPlugin.get(plugin.key) ?? [];
@@ -338,19 +252,8 @@ export async function getPluginControlPlaneData(): Promise<PluginControlPlaneDat
       project_id: release.buildArtifact?.projectId ?? null,
     }));
 
-  if (runtimeFlagsResult.error) {
-    runtimeContractWarning = [
-      runtimeContractWarning,
-      "Application runtime selections could not be loaded.",
-    ]
-      .filter(Boolean)
-      .join(" ");
-  }
-  const runtimeFlags = runtimeFlagsResult.error
-    ? []
-    : ((runtimeFlagsResult.data ?? []) as ApplicationRuntimeFlagRow[]);
   const runtimeFlagByInstall = new Map(
-    runtimeFlags.map((flag) => [
+    (runtimeFlags ?? []).map((flag) => [
       `${flag.organization_id}:${flag.plugin_key}`,
       flag,
     ]),
@@ -364,11 +267,15 @@ export async function getPluginControlPlaneData(): Promise<PluginControlPlaneDat
 
   const statusByInstall = new Map<string, ApplicationRuntimeStatus>();
   if (applicationEnvironment) {
-    const statusRows = await Promise.all(
-      installs
-        .filter((install) => applicationPluginKeys.has(install.plugin_key))
-        .map(async (install) => {
-          const { data: status, error } = await service.rpc(
+    const statusRows = await mapWithConcurrency(
+      installs.filter((install) =>
+        applicationPluginKeys.has(install.plugin_key),
+      ),
+      4,
+      async (install) => {
+        const key = `${install.organization_id}:${install.plugin_key}`;
+        try {
+          const { data, error } = await service.rpc(
             "get_plugin_application_runtime_admin_status",
             {
               p_organization_id: install.organization_id,
@@ -377,21 +284,18 @@ export async function getPluginControlPlaneData(): Promise<PluginControlPlaneDat
             },
           );
           return {
-            key: `${install.organization_id}:${install.plugin_key}`,
-            status:
-              error || !status ? null : (status as ApplicationRuntimeStatus),
+            key,
+            status: error || !data ? null : (data as ApplicationRuntimeStatus),
           };
-        }),
+        } catch {
+          return { key, status: null };
+        }
+      },
     );
-    const failedStatusCount = statusRows.filter((row) => !row.status).length;
-    if (failedStatusCount > 0) {
-      runtimeContractWarning = [
-        runtimeContractWarning,
+    if (statusRows.some((row) => !row.status))
+      warnings.push(
         "Some application deployment health checks could not be loaded.",
-      ]
-        .filter(Boolean)
-        .join(" ");
-    }
+      );
     for (const row of statusRows) {
       if (row.status) statusByInstall.set(row.key, row.status);
     }
@@ -418,7 +322,9 @@ export async function getPluginControlPlaneData(): Promise<PluginControlPlaneDat
         desired_version: install.desired_version,
         update_policy: install.update_policy,
         application_enabled:
-          status?.applicationEnabled ?? flag?.enabled ?? false,
+          status?.applicationEnabled ??
+          flag?.enabled ??
+          (runtimeFlags ? false : null),
         application_environment:
           status && applicationEnvironment
             ? applicationEnvironment
@@ -439,6 +345,10 @@ export async function getPluginControlPlaneData(): Promise<PluginControlPlaneDat
     },
   );
 
+  if (!(await contractSync))
+    warnings.push(
+      "Could not verify or sync plugin contracts. Check the catalog and published versions.",
+    );
   return {
     plugins,
     entitlements,
@@ -446,6 +356,6 @@ export async function getPluginControlPlaneData(): Promise<PluginControlPlaneDat
     organizations,
     runtimeProfiles,
     installRuntimes,
-    warning: runtimeContractWarning,
+    warning: warnings.join(" ") || undefined,
   };
 }

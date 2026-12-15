@@ -42,7 +42,7 @@ Core Let&apos;s Assist application code in this repository is open-source under 
 - Private plugin code is distributed as private packages/references and loaded into the runtime intentionally.
 - Platform admins control rollout from `/admin/plugins` (catalog, entitlement, and force-update execution).
 - Plugin rollout control is admin-dashboard driven (no environment-variable allowlist toggles).
-- Runtime extension surfaces are available for deep org customization, including `organization.overview.cards` and `anonymous.profile.cards`.
+- Organization pages render installed extensions such as `organization.overview.cards`. Guest receipts do not load plugin code or send guest details to extension hooks.
 - Per-person targeting is configured from `/admin/plugins` via install configuration JSON (`organization_plugin_installs.configuration.targeting`).
 - Organization admins control local install/update state from `/organization/[org]/settings`.
 

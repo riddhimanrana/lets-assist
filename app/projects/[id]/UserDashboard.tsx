@@ -3,7 +3,6 @@ import { safeConsole } from "@/lib/safe-console";
 
 import { useState, useEffect, useMemo } from "react";
 import { Project, Signup } from "@/types";
-import { AuthUser } from "@/lib/supabase/types";
 import {
   matchVolunteerCertificate,
   type VolunteerCertificate,
@@ -36,7 +35,8 @@ import {
   CarouselNext,
   CarouselPrevious,
 } from "@/components/ui/carousel";
-import { getSignupStatuses } from "./user-dashboard-status";
+import { buildScheduleReadIndex } from "@/lib/projects/schedule-read-index";
+import { getSignupStatuses, hasUnmatchedSignup } from "./user-dashboard-status";
 import {
   UserSignupStatusCard,
   signupStatusHasCard,
@@ -44,15 +44,10 @@ import {
 
 interface Props {
   project: Project;
-  user: AuthUser;
   signups: Signup[]; // Array of user's approved signups for this project
 }
 
-export default function UserDashboard({
-  project,
-  user: _user,
-  signups,
-}: Props) {
+export default function UserDashboard({ project, signups }: Props) {
   const [now, setNow] = useState(new Date());
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
   const [selectedScheduleForScan, setSelectedScheduleForScan] = useState<
@@ -215,9 +210,19 @@ export default function UserDashboard({
   }, [isProjectCompleted, attendedFeedbackSignupId, project.id]);
   // --- END feedback ---
 
+  const index = useMemo(() => buildScheduleReadIndex(project), [project]);
+  const unmatched = hasUnmatchedSignup(signups, index) ? (
+    <Alert variant="warning">
+      <AlertTitle>One of your signups needs a schedule check</AlertTitle>
+      <AlertDescription>
+        We couldn’t match your signup to a current session. Please contact the
+        project coordinator before signing up again.
+      </AlertDescription>
+    </Alert>
+  ) : null;
   const signupStatuses = useMemo(
-    () => getSignupStatuses(signups, project, now, certMap),
-    [signups, project, now, certMap],
+    () => getSignupStatuses(signups, project, now, certMap, index),
+    [signups, project, now, certMap, index],
   );
 
   const hideReminder = isSignupOnly && isProjectStartingSoon;
@@ -299,11 +304,12 @@ export default function UserDashboard({
 
   if (visibleStatuses.length === 0) {
     // Render general alerts and feedback even if no specific signup cards show
-    if (!feedbackPrompt && !renderGeneralSignupOnlyAlert()) {
+    if (!unmatched && !feedbackPrompt && !renderGeneralSignupOnlyAlert()) {
       return null;
     }
     return (
       <div className="mb-6 grid gap-4">
+        {unmatched}
         {renderGeneralSignupOnlyAlert()}
         {feedbackPrompt}
       </div>
@@ -324,6 +330,7 @@ export default function UserDashboard({
 
   return (
     <section className="mb-6 grid gap-4" aria-label="Your signup">
+      {unmatched}
       {renderGeneralSignupOnlyAlert()}
 
       {feedbackPrompt}

@@ -107,10 +107,14 @@ test("registered signup commits its row and its waiver in one transaction", () =
   assert.ok(insertStart > prepareStart);
   assert.match(registeredFlow, /\{\s*waiver: waiverRecord,\s*\}/u);
 
-  const hooksStart = orchestration.indexOf(
-    "if (project.organization_id && createdSignupId)",
+  const hooksStart = orchestration.search(
+    /if\s*\(\s*project\.organization_id\s*&&\s*createdSignupId\s*&&\s*hasProjectHook\("onSignup"\)\s*\)/u,
   );
-  assert.ok(hooksStart > orchestration.indexOf("registerAnonymousSignup"));
+  const anonymousFinish = orchestration.indexOf(
+    "createdSignupId = anonymousResult.createdSignupId",
+  );
+  assert.ok(anonymousFinish > 0 && hooksStart > anonymousFinish);
+  assert.ok(orchestration.indexOf("await runPluginOnSignup(") > hooksStart);
 });
 
 test("multi-slot waiver reuse copies evidence instead of sharing cleanup paths", () => {

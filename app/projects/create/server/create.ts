@@ -9,6 +9,10 @@ import { revalidatePath } from "next/cache";
 import { sanitizeRichTextHtml } from "@/lib/security/html.server";
 import { getWaiverConfigurationError } from "@/lib/projects/waiver-validation";
 import { resolveOrganizationPlugins } from "@/lib/plugins/resolve-org-plugins";
+import {
+  getPlatformPlugin,
+  hasProjectHook,
+} from "@/lib/plugins/platform-registry";
 import { runProjectCreate } from "@/lib/plugins/lifecycle";
 import { OrganizationWithRole } from "@/types/plugin";
 import { getAdminClient } from "@/lib/supabase/admin";
@@ -179,12 +183,20 @@ export async function createBasicProject(
       .eq("creator_id", user.id)
       .gte("created_at", twentyFourHoursAgo);
 
-    if (countError) {
+    if (
+      countError ||
+      projectsCount === null ||
+      !Number.isSafeInteger(projectsCount) ||
+      projectsCount < 0
+    ) {
       safeConsole.error("Error counting projects for rate limit:", countError);
-      // Decide if you want to block creation or allow if count fails. For now, allowing.
+      return {
+        error:
+          "Unable to verify the project creation limit. Try again shortly.",
+      };
     }
 
-    if (projectsCount !== null && projectsCount >= 50) {
+    if (projectsCount >= 50) {
       return {
         error:
           "You have created too many projects recently. Please try again in 24 hours.",
@@ -374,8 +386,8 @@ export async function createBasicProject(
       };
     }
 
-    // Handle plugin hooks after project creation
-    if (organizationId) {
+    // Resolve viewer and install data only for a registered event handler.
+    if (organizationId && hasProjectHook("onProjectCreate")) {
       const admin = getAdminClient();
       const { data: organization } = await admin
         .from("organizations")
@@ -404,9 +416,7 @@ export async function createBasicProject(
 
         for (const resolved of plugins) {
           if (!resolved.enabled) continue;
-          const plugin = (
-            await import("@/lib/plugins/registry")
-          ).getRegisteredPlugin(resolved.key);
+          const plugin = getPlatformPlugin(resolved.key);
           if (plugin && plugin.lifecycle?.onProjectCreate) {
             await runProjectCreate(plugin, {
               organization: {

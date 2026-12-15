@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { getProjectCalendarDate } from "@/lib/projects/recurrence-occurrence-dates";
-import { landingDemoDate, landingDemoSaturday } from "./landing-demo-dates";
+import { landingDemoDate } from "./landing-demo-dates";
 
 test("the failed CI instant has one project-calendar anchor across the DST change", () => {
   const anchor = getProjectCalendarDate(
@@ -26,12 +26,6 @@ test("calendar shifts preserve leap days and month/year boundaries", () => {
   expect(landingDemoDate("2028-02-28", 2)).toBe("2028-03-01");
   expect(landingDemoDate("2026-12-31", 1)).toBe("2027-01-01");
   expect(landingDemoDate("2026-03-01", 31)).toBe("2026-04-01");
-});
-
-test("the legacy Saturday preview formats a stable calendar date", () => {
-  const date = landingDemoSaturday("2026-10-12");
-  expect(date.toISOString()).toBe("2026-11-14T12:00:00.000Z");
-  expect(date.getUTCDay()).toBe(6);
 });
 
 test("invalid anchors and offsets cannot become silent normalized dates", () => {

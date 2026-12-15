@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { loadCsfFeedFixture } from "./feed-fixtures";
-import { loginAs } from "./helpers";
+import { localActors, loginAs } from "./helpers";
 
 test("project discovery counts beyond the API cap and retries an unavailable feed without inventing capacity", async ({
   page,
@@ -134,6 +134,57 @@ test("project discovery counts beyond the API cap and retries an unavailable fee
         exact: true,
       }),
     ).toHaveCount(0);
+    await page.goto(`/projects/${projectId}`);
+    await expect(
+      page.getByText("795 of 2000 spots left", { exact: true }),
+    ).toBeVisible();
+    const contact = page.getByRole("link", {
+      name: "Contact project coordinator",
+      exact: true,
+    });
+    await expect(contact).toHaveCount(0);
+
+    // A rejected signup grants contact access without occupying a spot.
+    const member = await fixture.admin
+      .from("profiles")
+      .select("id")
+      .eq("email", localActors.member.email)
+      .single();
+    expect(member.error).toBeNull();
+    const rejected = await fixture.admin.from("project_signups").insert({
+      project_id: projectId,
+      user_id: member.data!.id,
+      schedule_id: "oneTime",
+      status: "rejected",
+    });
+    expect(rejected.error).toBeNull();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      page.getByText("795 of 2000 spots left", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Rejected", exact: true }),
+    ).toBeDisabled();
+    const slotContact = page.getByRole("link", {
+      name: "Contact project coordinator about rejected signup",
+    });
+    for (const [link, prefix] of [
+      [contact, "Regarding project"],
+      [slotContact, "Regarding rejected signup for"],
+    ] as const) {
+      await expect(link).toBeVisible();
+      const href = new URL((await link.getAttribute("href"))!);
+      expect(href.protocol).toBe("mailto:");
+      expect([...href.searchParams]).toEqual([
+        ["subject", `${prefix}: ${title}`],
+      ]);
+      await link.focus();
+      await expect(link).toBeFocused();
+      const box = await link.boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+    }
     expect(externalRequests).toEqual([]);
   } finally {
     const signups = await fixture.admin

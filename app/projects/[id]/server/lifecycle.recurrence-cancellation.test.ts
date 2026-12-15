@@ -5,8 +5,9 @@ mock.module("next/cache", () => ({ revalidatePath: () => undefined }));
 mock.module("@/lib/security/html.server", () => ({
   sanitizeRichTextHtml: (value: string) => value,
 }));
-mock.module("@/lib/plugins/registry", () => ({
-  getPluginRegistry: () => ({ get: () => null }),
+mock.module("@/lib/plugins/platform-registry", () => ({
+  hasProjectHook: () => false,
+  getPlatformPlugin: () => undefined,
 }));
 mock.module("@/lib/plugins/lifecycle", () => ({
   runProjectCreate: async () => undefined,
@@ -478,4 +479,15 @@ describe("recurring-series cancellation integration", () => {
       expect(parentRecurrenceRule).not.toBeNull();
     },
   );
+});
+
+test("the generic update cannot bypass project file authorization or replace a stale document list", async () => {
+  for (const change of [
+    { documents: [] },
+    { cover_image_url: "https://fixture.invalid/file.png" },
+  ]) {
+    expect(await updateProject(parentId, change)).toHaveProperty("error");
+  }
+  expect(projectUpdates).toHaveLength(0);
+  expect(rpcCalls).toHaveLength(0);
 });

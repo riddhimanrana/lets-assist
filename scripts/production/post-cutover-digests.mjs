@@ -13,4 +13,6 @@ export const postCutoverDigests = {
     "eacf5658088627a9a4175dd438ef0be6425f37795a565f9a3382b8a6bebe7547",
   "20261214103631_atomic_moderation_enforcement.sql":
     "33e59fae89cc584fc8c058e12c0d4cae4c8e0349ca7bd564b5f16eadb2f2b2f9",
+  "20261215100108_protect_linked_project_assets.sql":
+    "d837fcbd5ff3f9d23702086975912dd9aa022e747ba535f2672044795f76872e",
 };

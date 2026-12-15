@@ -35,7 +35,9 @@ export const PLUGIN_SOURCE_HASHES = Object.freeze({
   "lib/plugins/application-environment.ts":
     "604d44711e8ed5a08bee3631871842a564e9bb939923747ff72e0264a0924a7c",
   "lib/plugins/registry.ts":
-    "4ce1028f0f540d3d00ad4cbdddd75a4e031c479275afa707266e6f072dd7d1fd",
+    "3b68704ef096156462cad00b904c8e259a65d1a880ad426758e8bee22f320833",
+  "lib/plugins/registry-core.ts":
+    "a2cec79d3c0d5fe58c7180aebd8103e2add546531837b7ada6ef97f9f20dcde7",
   "lib/plugins/sdk-adoption.ts":
     "3bc56c56fa075b53f639f2aa61d90f9d3d3134ec3bcc278070d3dbfa99082d96",
   "lib/plugins/sdk/adapters/embedded.ts":
@@ -47,7 +49,9 @@ export const PLUGIN_SOURCE_HASHES = Object.freeze({
     // runtime-status read sources remain unchanged and independently pinned.
     "2d8287fb9f4e3e1f62a3803d75cd2e7ce82a6dc327d598e65a2c5c03963cf01d",
   "lib/plugins/organization-plugin-settings.ts":
-    "78c3b8983aaa531dff483e408a6879260194fe0871d9d9a5230c0264aa0d2c9a",
+    "7bfb94c51d028a83e8e62863d8ca1967df255596cad0e8ecb75fef9e48d54e90",
+  "lib/plugins/organization-plugin-access.ts":
+    "21dee53402596a01cfe5fc9ad701955cf8b7a5332d99018bd01fbb9b74314680",
   "lib/plugins/plugin-uninstall-impact.ts":
     "6b4482dd8d5604cc2329f6b3e7b220180f41c25f1637a54e4e2a6629fc016812",
   "lib/plugins/plugin-data-deletion-readiness.ts":

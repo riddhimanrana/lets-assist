@@ -14,6 +14,8 @@ let attemptLookups: (Record<string, unknown> | null)[] = [];
 let attemptLookupCount = 0;
 /** Error the projects insert reports, if any. */
 let insertError: unknown = null;
+let recentCount: number | null = 0;
+let recentError: unknown = null;
 /** Whether the staged-row update still finds a draft to write to. */
 let stagedUpdateMatches = true;
 let stagedUpdateError: unknown = null;
@@ -96,7 +98,7 @@ function makeClient() {
           return { data: nextAttemptLookup(), error: null };
         }
 
-        return { data: [], error: null, count: 0 };
+        return { data: [], error: recentError, count: recentCount };
       }
 
       return { data: null, error: null };
@@ -131,8 +133,9 @@ mock.module("next/cache", () => ({ revalidatePath: () => {} }));
 mock.module("@/lib/security/html.server", () => ({
   sanitizeRichTextHtml: (value: string) => value,
 }));
-mock.module("@/lib/plugins/registry", () => ({
-  getRegisteredPlugin: () => null,
+mock.module("@/lib/plugins/platform-registry", () => ({
+  hasProjectHook: () => false,
+  getPlatformPlugin: () => null,
 }));
 mock.module("@/lib/plugins/lifecycle", () => ({
   runProjectCreate: async () => {},
@@ -185,6 +188,8 @@ beforeEach(() => {
   attemptLookups = [];
   attemptLookupCount = 0;
   insertError = null;
+  recentCount = 0;
+  recentError = null;
   stagedUpdateMatches = true;
   stagedUpdateError = null;
   membership = null;
@@ -204,6 +209,32 @@ const STAGED_DRAFT = {
 };
 
 describe("staged waiver project creation is retry safe", () => {
+  test("a missing or failed quota read cannot authorize an insert", async () => {
+    recentError = { code: "temporary" };
+    const create = () =>
+      createBasicProject(
+        waiverProject({ creationIdempotencyKey: ATTEMPT_KEY }),
+      );
+    expect(await create()).toMatchObject({
+      error: expect.stringContaining("verify the project creation limit"),
+    });
+    recentError = null;
+    recentCount = null;
+    expect(await create()).toMatchObject({
+      error: expect.stringContaining("verify the project creation limit"),
+    });
+    recentCount = 50;
+    expect(await create()).toMatchObject({
+      error: expect.stringContaining("too many projects"),
+    });
+    expect(projectInsertPayloads()).toHaveLength(0);
+    attemptLookups[attemptLookupCount] = STAGED_DRAFT;
+    expect(await create()).toMatchObject({
+      success: true,
+      id: EXISTING_PROJECT_ID,
+    });
+  });
+
   test("a first attempt stages the project unpublished and stores its key", async () => {
     const result = await createBasicProject(
       waiverProject({ creationIdempotencyKey: ATTEMPT_KEY }),

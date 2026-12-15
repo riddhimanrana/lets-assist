@@ -30,11 +30,24 @@ export const adminQueuesLedger =
 const adminQueuesManifestSha256 =
   "365b5b0c4abf4c10df1c0f469222080a5282c23d627cce86ed660986a4ac1217";
 
+export const linkedAssetsLedger =
+  "adca0437afa6f2211f869f02f2280c78e62f06300f305b50f9c0f5783002e73a";
+const linkedAssetsManifestSha256 =
+  "72fd8be1ec3a00ab71629299c73e1b781fa2ae20b80149b25ce1c94976f9088b";
+
+function manifestHash(manifest) {
+  return createHash("sha256")
+    .update(JSON.stringify(manifest, null, 2) + "\n")
+    .digest("hex");
+}
+
 function reviewedCatalog(manifest, versions) {
   let catalog = finalSchemaCatalog(manifest, versions);
   catalog = csfSubmissionDeletionCatalog(catalog);
   catalog = accountDeletionStorageCatalog(catalog);
-  catalog = publicImageStorageCatalog(catalog);
+  catalog = publicImageStorageCatalog(catalog, {
+    linkedAssets: manifest.ledger === linkedAssetsLedger,
+  });
   catalog = pausedSpeechDebateCatalog(catalog);
   catalog = publishedEmbedded732Catalog(catalog);
   catalog = projectStatusCronCatalog(catalog);
@@ -44,9 +57,14 @@ function reviewedCatalog(manifest, versions) {
 
 export function organizationAccessCatalog(versions) {
   const ledger = ledgerDigest(versions);
-  if (ledger === outreachHoursHoldLedger || ledger === adminQueuesLedger) {
-    const predecessor =
-      ledger === adminQueuesLedger ? versions.slice(0, -4) : versions;
+  const assets = ledger === linkedAssetsLedger;
+  if (assets && ledgerDigest(versions.slice(0, -1)) !== adminQueuesLedger)
+    throw new Error("The asset guard requires the reviewed 748 predecessor.");
+  const hasAdmin = ledger === adminQueuesLedger || assets;
+  if (ledger === outreachHoursHoldLedger || hasAdmin) {
+    const predecessor = hasAdmin
+      ? versions.slice(0, assets ? -5 : -4)
+      : versions;
     if (ledgerDigest(predecessor) !== outreachHoursHoldLedger)
       throw new Error(
         "The admin queue predecessor differs from the reviewed 744 ledger.",
@@ -66,11 +84,11 @@ export function organizationAccessCatalog(versions) {
         "Outreach and hours hold catalog bytes are not reviewed.",
       );
     const manifest = JSON.parse(bytes);
-    if (ledger === adminQueuesLedger) {
+    if (hasAdmin) {
       // Billing and admin add service-only objects. Migration 747 also
       // replaces the legacy claim entry point with a compatibility wrapper.
       // Verify the full result against a separately captured clean replay.
-      manifest.ledger = ledger;
+      manifest.ledger = adminQueuesLedger;
       const changes = JSON.parse(
         readFileSync(
           new URL("./final-schema-748-changes.json", import.meta.url),
@@ -91,12 +109,24 @@ export function organizationAccessCatalog(versions) {
       manifest.objects = [...byIdentity.values()].sort((a, b) =>
         a.identity < b.identity ? -1 : a.identity > b.identity ? 1 : 0,
       );
-      const digest = createHash("sha256")
-        .update(JSON.stringify(manifest, null, 2) + "\n")
-        .digest("hex");
-      if (digest !== adminQueuesManifestSha256)
+      if (manifestHash(manifest) !== adminQueuesManifestSha256)
         throw new Error(
           "The complete 748 catalog differs from the reviewed manifest.",
+        );
+    }
+    if (assets) {
+      const guard = manifest.objects.find(
+        (item) =>
+          item.identity ===
+          "function:app_private.guard_project_asset_object_delete()",
+      );
+      if (guard?.digest !== "0a6b9971226e7f80d496342b1ad6e7a3")
+        throw new Error("The existing project asset guard is unrecognized.");
+      guard.digest = "b3f10c14d7e821c35950ef5f02675ebc";
+      manifest.ledger = linkedAssetsLedger;
+      if (manifestHash(manifest) !== linkedAssetsManifestSha256)
+        throw new Error(
+          "The complete 749 catalog differs from the reviewed manifest.",
         );
     }
     return reviewedCatalog(manifest, versions);

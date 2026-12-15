@@ -1,44 +1,9 @@
 import { safeConsole } from "@/lib/safe-console";
-import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
-
-// Configure PDF.js worker
-if (typeof window !== "undefined") {
-  // Use unpkg CDN with HTTPS for reliable worker loading
-  pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/legacy/build/pdf.worker.min.mjs`;
-}
-
-let serverWorkerReadyPromise: Promise<void> | null = null;
-
-async function ensurePdfJsWorkerReady() {
-  if (typeof window !== "undefined") return;
-
-  const globalWithWorker = globalThis as typeof globalThis & {
-    pdfjsWorker?: { WorkerMessageHandler?: unknown };
-  };
-
-  if (globalWithWorker.pdfjsWorker?.WorkerMessageHandler) {
-    return;
-  }
-
-  if (!serverWorkerReadyPromise) {
-    const workerModulePath = "pdfjs-dist/legacy/build/pdf.worker.mjs";
-    serverWorkerReadyPromise = import(workerModulePath)
-      .then((workerModule) => {
-        const workerExport =
-          (workerModule as { default?: unknown }).default ?? workerModule;
-        globalWithWorker.pdfjsWorker = workerExport as {
-          WorkerMessageHandler?: unknown;
-        };
-      })
-      .catch((error) => {
-        if (process.env.NODE_ENV !== "test") {
-          safeConsole.warn("Failed to preload pdf.js worker module:", error);
-        }
-      });
-  }
-
-  await serverWorkerReadyPromise;
-}
+import {
+  loadPdfEngine,
+  closePdfTask,
+  type PDFDocumentLoadingTask,
+} from "./pdf-engine";
 
 // Type definitions for PDF.js annotation objects
 interface PdfJsAnnotation {
@@ -91,7 +56,7 @@ export async function detectPdfWidgets(
   source: File | string,
 ): Promise<PdfFieldDetectionResult> {
   const errors: string[] = [];
-  let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
+  let loadingTask: PDFDocumentLoadingTask | null = null;
 
   try {
     // Load PDF document
@@ -109,7 +74,7 @@ export async function detectPdfWidgets(
       pdfData = await response.arrayBuffer();
     }
 
-    await ensurePdfJsWorkerReady();
+    const pdfjsLib = await loadPdfEngine();
 
     const documentParams: Record<string, unknown> = {
       data: pdfData,
@@ -188,7 +153,7 @@ export async function detectPdfWidgets(
       };
     }
   } finally {
-    await loadingTask?.destroy().catch(() => undefined);
+    await closePdfTask(loadingTask);
   }
 }
 

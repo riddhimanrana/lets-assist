@@ -1,47 +1,13 @@
 import { safeConsole } from "@/lib/safe-console";
 import { collectSmallBoxes, type PdfBox } from "./checkbox-detection";
-import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
-
-// Configure PDF.js worker (same pattern as pdf-field-detect.ts)
-if (typeof window !== "undefined") {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/legacy/build/pdf.worker.min.mjs`;
-}
-
-let serverWorkerReadyPromise: Promise<void> | null = null;
+import {
+  loadPdfEngine,
+  closePdfTask,
+  type PDFDocumentLoadingTask,
+} from "./pdf-engine";
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
-}
-
-async function ensurePdfJsWorkerReady() {
-  if (typeof window !== "undefined") return;
-
-  const globalWithWorker = globalThis as typeof globalThis & {
-    pdfjsWorker?: { WorkerMessageHandler?: unknown };
-  };
-
-  if (globalWithWorker.pdfjsWorker?.WorkerMessageHandler) {
-    return;
-  }
-
-  if (!serverWorkerReadyPromise) {
-    const workerModulePath = "pdfjs-dist/legacy/build/pdf.worker.mjs";
-    serverWorkerReadyPromise = import(workerModulePath)
-      .then((workerModule) => {
-        const workerExport =
-          (workerModule as { default?: unknown }).default ?? workerModule;
-        globalWithWorker.pdfjsWorker = workerExport as {
-          WorkerMessageHandler?: unknown;
-        };
-      })
-      .catch((error) => {
-        if (process.env.NODE_ENV !== "test") {
-          safeConsole.warn("Failed to preload pdf.js worker module:", error);
-        }
-      });
-  }
-
-  await serverWorkerReadyPromise;
 }
 
 /**
@@ -84,7 +50,7 @@ export interface PdfTextExtractionResult {
 export async function extractPdfTextWithPositions(
   pdfData: Uint8Array,
 ): Promise<PdfTextExtractionResult> {
-  let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
+  let loadingTask: PDFDocumentLoadingTask | null = null;
 
   try {
     // Validate input
@@ -97,7 +63,7 @@ export async function extractPdfTextWithPositions(
       };
     }
 
-    await ensurePdfJsWorkerReady();
+    const pdfjsLib = await loadPdfEngine();
 
     // Load PDF document with low-noise options.
     // - verbosity: errors only (suppresses expected warnings in tests)
@@ -262,6 +228,6 @@ export async function extractPdfTextWithPositions(
     };
   } finally {
     // PDF.js 6 owns worker/network cleanup on the loading task.
-    await loadingTask?.destroy();
+    await closePdfTask(loadingTask);
   }
 }

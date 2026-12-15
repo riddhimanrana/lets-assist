@@ -152,9 +152,11 @@ function QueueCard({
 export function OverviewTab({
   snapshot,
   afterHeader,
+  refreshControl,
 }: {
   snapshot: AdminQueueSnapshot;
   afterHeader?: ReactNode;
+  refreshControl?: ReactNode;
 }) {
   const {
     reports,
@@ -174,6 +176,7 @@ export function OverviewTab({
     <AdminPage>
       <PageHeader
         title="Admin overview"
+        meta={refreshControl}
         description="Review applications, investigate reports and check the latest feedback."
         actions={
           <Link href={firstQueue} prefetch={false} className={buttonVariants()}>

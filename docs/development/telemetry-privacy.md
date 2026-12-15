@@ -12,6 +12,12 @@ fragments, referrers, titles, arbitrary properties and person updates are
 removed before sending. SDK-generated random identifiers and bounded viewport
 dimensions remain; analytics cannot accept an email address as a distinct ID.
 
+The SDK loads on the first eligible public navigation and respects Do Not
+Track. The only accepted transport token is the configured public analytics
+project token. User-supplied tokens and arbitrary properties are dropped.
+Removing the public token as well prevents the SDK from sending even a
+sanitized pageview.
+
 Replay, autocapture, console recording, error autocapture, surveys, tours,
 heatmaps, and automatic PostHog performance capture are disabled. Remote
 configuration cannot re-enable those features. The existing Vercel performance
@@ -19,6 +25,9 @@ integration is separate. A new event or performance payload needs a documented
 field contract and privacy tests before capture is enabled.
 
 Use `bun test lib/analytics-privacy.test.ts` for the synthetic payload contract.
+The platform browser suite runs the installed SDK with a synthetic project
+token and intercepted requests in `tests/e2e/landing/analytics-privacy.spec.ts`.
+It checks a public → private → public transition without sending analytics.
 Before release, inspect actual browser requests from the accepted build with
 synthetic emails, tokens, names and document content. Verify navigation from a
 public page to a private page and back. Do not use real student records as test

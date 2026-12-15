@@ -2,27 +2,54 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { NextRequest } from "next/server";
 
 mock.module("server-only", () => ({}));
+const reads: {
+  table: string;
+  column: string;
+  options: unknown;
+  limit: number;
+}[] = [];
+let failure = "";
+let inflight = 0;
+let maximum = 0;
+let workerReads = 0;
+const providerError = "synthetic-sensitive-provider-diagnostics";
 mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => ({
-    from: () => ({
-      select: () => ({ limit: async () => ({ error: null, count: 0 }) }),
+    from: (table: string) => ({
+      select: (column: string, options: unknown) => ({
+        limit: (limit: number) => ({
+          abortSignal: async (signal: AbortSignal) => {
+            reads.push({ table, column, options, limit });
+            maximum = Math.max(maximum, ++inflight);
+            await Promise.resolve();
+            inflight--;
+            if (signal.aborted) throw new Error(providerError);
+            return {
+              error: failure === table ? { message: providerError } : null,
+            };
+          },
+        }),
+      }),
     }),
   }),
 }));
 
 let controlsAvailable = true;
 mock.module("@/lib/cron/csf-worker-controls", () => ({
-  readCsfWorkerControls: async () => ({
-    mode: "database",
-    available: controlsAvailable,
-    workers: {
-      communications: false,
-      import_commit: false,
-      publication_notifications: false,
-      scheduled_post_publisher: false,
-      workbook_refresh: false,
-    },
-  }),
+  readCsfWorkerControls: async () => {
+    workerReads++;
+    return {
+      mode: "database",
+      available: controlsAvailable,
+      workers: {
+        communications: false,
+        import_commit: false,
+        publication_notifications: false,
+        scheduled_post_publisher: false,
+        workbook_refresh: false,
+      },
+    };
+  },
 }));
 
 const { isLocalSupabaseEndpoint } = await import("./status-utils");
@@ -51,6 +78,10 @@ function setEnvironment(values: Record<string, string | undefined>) {
 
 beforeEach(() => {
   setEnvironment(testEnvironment);
+  failure = "";
+  reads.length = 0;
+  maximum = 0;
+  workerReads = 0;
   controlsAvailable = true;
 });
 afterEach(() => setEnvironment(originalEnvironment));
@@ -144,4 +175,54 @@ describe("status endpoint local Supabase detection", () => {
     );
     expect(isLocalSupabaseEndpoint("not a URL")).toBe(false);
   });
+});
+
+const deepRequest = () => new NextRequest("http://127.0.0.1/api/status?deep=1");
+test("deep status checks each relation once with a bounded, bodyless probe and no full counts", async () => {
+  const response = await GET(deepRequest());
+  expect(response.status).toBe(200);
+  expect((await response.json()).status).toBe("operational");
+  expect(reads.map((item) => item.table)).toEqual([
+    "projects",
+    "project_signups",
+    "organization_calendar_syncs",
+    "organization_sheet_syncs",
+    "project_cancellation_jobs",
+    "waiver_signatures",
+    "certificates",
+  ]);
+  for (const item of reads) {
+    expect(item.options).toEqual({ head: true });
+    expect(item.limit).toBe(1);
+    expect(item.column).toBe(
+      item.table === "organization_calendar_syncs" ? "organization_id" : "id",
+    );
+  }
+  expect(maximum).toBe(3);
+  expect(workerReads).toBe(1);
+});
+test("provider errors stay private, deep failures degrade, connectivity failures return 503", async () => {
+  failure = "waiver_signatures";
+  const deep = await GET(deepRequest());
+  expect(deep.status).toBe(200);
+  const summary = await deep.json();
+  expect(summary.status).toBe("degraded");
+  expect(summary.checks[3].details.tableStates.waiver_signatures.state).toBe(
+    "fail",
+  );
+  expect(JSON.stringify(summary)).not.toContain(providerError);
+  reads.length = 0;
+  failure = "projects";
+  const down = await GET(deepRequest());
+  expect(down.status).toBe(503);
+  expect(await down.text()).not.toContain(providerError);
+  expect(reads).toHaveLength(1);
+});
+test("missing configuration prevents provider calls and never returns the names of missing secrets", async () => {
+  setEnvironment({ SUPABASE_SECRET_KEY: undefined });
+  const response = await GET(deepRequest());
+  expect(response.status).toBe(503);
+  expect(await response.text()).not.toContain("SUPABASE_SECRET_KEY");
+  expect(reads).toHaveLength(0);
+  expect(workerReads).toBe(0);
 });

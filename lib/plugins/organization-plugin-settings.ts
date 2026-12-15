@@ -1,5 +1,5 @@
 import { isArchivedPlugin } from "@/lib/plugins/archived-plugins";
-import { isEntitlementActive } from "@/lib/plugins/resolve-org-plugins";
+import { isEntitlementActive } from "@/lib/plugins/organization-plugin-access";
 import {
   coalescePluginVersion,
   isPluginVersionBehind,

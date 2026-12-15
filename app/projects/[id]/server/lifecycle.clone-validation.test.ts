@@ -8,8 +8,9 @@ mock.module("@/lib/security/html.server", () => ({
 mock.module("@/utils/calendar-helpers", () => ({
   removeCalendarEventForProject: async () => undefined,
 }));
-mock.module("@/lib/plugins/registry", () => ({
-  getPluginRegistry: () => ({ get: () => undefined }),
+mock.module("@/lib/plugins/platform-registry", () => ({
+  hasProjectHook: () => false,
+  getPlatformPlugin: () => undefined,
 }));
 mock.module("@/lib/plugins/lifecycle", () => ({
   runProjectCreate: async () => undefined,

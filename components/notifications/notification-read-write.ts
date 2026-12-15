@@ -10,7 +10,7 @@ export async function writeReadStateOptimistically(options: {
   apply: () => void;
   write: () => PromiseLike<{ error: unknown }>;
   rollback: () => void;
-  reconcile?: () => Promise<void>;
+  reconcile?: () => Promise<void> | void;
   onError: (error: unknown) => void;
 }): Promise<boolean> {
   options.apply();

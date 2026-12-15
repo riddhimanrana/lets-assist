@@ -1,3 +1,4 @@
+import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
 
 export type PublicProfileRecord = {
@@ -61,4 +62,17 @@ export async function getPublicProfilesByIds(ids: string[]) {
     data: (data as PublicProfileRecord[] | null) ?? [],
     error,
   };
+}
+
+// Call only after checking project visibility. A viewable project does not
+// make a private profile public. Contact details require an actual role on
+// this project. A rejected volunteer may still contact the coordinator.
+export function projectCoordinatorForViewer(
+  profile: ProjectCreatorProfileRecord,
+  viewer: { isCreator: boolean; canManageProject: boolean; hasSignup: boolean },
+): ProjectCreatorProfileRecord | null {
+  if (!viewer.isCreator && profile.profile_visibility !== "public") return null;
+  const contact =
+    viewer.isCreator || viewer.canManageProject || viewer.hasSignup;
+  return { ...profile, email: contact ? profile.email : null };
 }

@@ -1,3 +1,4 @@
+import { ReadLoadError } from "@/components/projects/ReadLoadError";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
@@ -38,10 +39,8 @@ import type { PlatformDashboardCard } from "@/types";
 import { ActivityChart } from "./ActivityChart";
 import { AddVolunteerHoursModal } from "./AddVolunteerHoursModal";
 import { AllHoursSection } from "./AllHoursSection";
-import {
-  formatTotalDuration,
-  type VolunteerDashboardData,
-} from "./dashboard-data";
+import type { VolunteerDashboardData } from "./dashboard-data";
+import { formatHoursDuration as formatTotalDuration } from "@/lib/format/hours";
 import { ExportSection } from "./ExportSection";
 import { ProgressCircle } from "./ProgressCircle";
 import { VolunteerGoals } from "./VolunteerGoals";
@@ -55,6 +54,8 @@ export function VolunteerDashboardView({
   statistics,
   selfReportedHours,
   upcomingSessions,
+  sessionsUnavailable,
+  goals,
   user,
   profileIdentity,
   uiCertificates,
@@ -84,7 +85,7 @@ export function VolunteerDashboardView({
     },
     {
       label: "Upcoming",
-      value: upcomingSessions.length,
+      value: sessionsUnavailable ? "—" : upcomingSessions.length,
       helper: (
         <Link
           href="/projects"
@@ -160,9 +161,9 @@ export function VolunteerDashboardView({
                 <CardContent>
                   {statistics.organizations.length > 0 ? (
                     <ul className="divide-y">
-                      {statistics.organizations.map((org, index) => (
+                      {statistics.organizations.map((org) => (
                         <li
-                          key={index}
+                          key={org.name}
                           className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"
                         >
                           <DashboardAvatar name={org.name} src={org.logoUrl} />
@@ -211,11 +212,18 @@ export function VolunteerDashboardView({
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <VolunteerGoals
-                    userId={user.id}
-                    totalHours={statistics.totalHours}
-                    totalEvents={statistics.totalProjects}
-                  />
+                  {goals === undefined ? (
+                    <ReadLoadError title="Volunteer goals could not be loaded" />
+                  ) : (
+                    <VolunteerGoals
+                      key={user.id + JSON.stringify(goals)}
+                      initialGoals={goals}
+                      certificates={uiCertificates}
+                      userId={user.id}
+                      totalHours={statistics.totalHours}
+                      totalEvents={statistics.totalProjects}
+                    />
+                  )}
                 </CardContent>
               </Card>
 
@@ -227,7 +235,9 @@ export function VolunteerDashboardView({
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  {upcomingSessions.length > 0 ? (
+                  {sessionsUnavailable ? (
+                    <ReadLoadError title="Upcoming sessions could not be loaded" />
+                  ) : upcomingSessions.length > 0 ? (
                     <TooltipProvider>
                       <ul className="-mr-2 max-h-80 divide-y overflow-y-auto pr-2">
                         {upcomingSessions.map((session) => (
@@ -338,15 +348,6 @@ export function VolunteerDashboardView({
           {user.email ? (
             <ExportSection
               userEmail={user.email}
-              // For the export UI, use uiCertificates where 'platform' == previously 'verified'
-              verifiedCount={
-                uiCertificates.filter((cert) => cert.type === "platform").length
-              }
-              unverifiedCount={
-                uiCertificates.filter((cert) => cert.type === "self-reported")
-                  .length
-              }
-              totalCertificates={uiCertificates.length}
               certificatesData={uiCertificates}
             />
           ) : (

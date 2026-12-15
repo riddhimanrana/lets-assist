@@ -17,6 +17,37 @@ Private changes follow a two-PR sequence:
 
 The private repository commit must be accessible to CI through its least-privilege submodule credential. See [the submodule workflow](../development/private-plugins.md).
 
+## Platform routes and the plugin console
+
+The full registry includes workspace renderers. Keep those in organization
+routes. The server-side [platform registry](../../lib/plugins/platform-registry.ts)
+uses the same manifest, SDK checks and private functions for platform
+capabilities without importing the workspace. The project editor can skip
+the membership and install reads for extra steps when no registered plugin
+contributes a step. The editor still checks the viewer's available
+organizations. A registered step goes through the same current membership,
+install, role and targeting checks as other behaviors.
+
+Run the registry parity tests on every gitlink change. They compare the
+complete set of plugin keys, the manifest, lifecycle names, project hooks and
+platform outputs. Install and erasure handlers stay in the full registry. They also pin the reviewed bindings and behavior dispatcher. If
+a private entry point adds a condition, move that logic into an export shared
+by both registries before accepting the new gitlink. Review new creation
+steps for the platform registry. Do not update a digest without checking
+which callers the new behavior affects.
+
+The plugin console checks current super-admin access before opening a
+service client. Its inventory loads organizations, entitlements, installs,
+data boundaries and runtime selections in ordered pages. Application health
+requests run at most four at a time. An unconfirmed selection stays
+unknown. Missing deployment health is reported separately from a failed check. Health observations do not change deployment selection.
+
+Contract synchronization checks the active catalog and exact published
+version before writing. It saves only missing or changed declarations.
+`synced_at` records the last write. Opening the console with an unchanged
+contract preserves it. The isolated plugin audit repeats the sync and
+requires zero writes on the second pass.
+
 ## SDK and runtime profiles
 
 The serializable SDK contract under `lib/plugins/sdk/v1` separates a plugin's

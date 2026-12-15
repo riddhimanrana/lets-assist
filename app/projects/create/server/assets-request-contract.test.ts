@@ -7,7 +7,7 @@ let row: Record<string, unknown>;
 const writes: { filter: string | null; body: Record<string, unknown> }[] = [];
 
 // Exercise the real Supabase request builder with a local fetch double.
-// It rejects every URL except this fictional row endpoint; no network runs.
+// It rejects every URL except the fictional row and object metadata endpoints; no network runs.
 const sdk = createSdkClient("https://fixture.invalid", "fictional-key", {
   auth: {
     persistSession: false,
@@ -21,6 +21,21 @@ const sdk = createSdkClient("https://fixture.invalid", "fictional-key", {
         init?: Parameters<typeof fetch>[1],
       ) => {
         const url = new URL(String(input));
+        if (
+          url.origin === "https://fixture.invalid" &&
+          url.pathname.startsWith("/storage/v1/object/info/")
+        ) {
+          const name = url.pathname.split("/").at(-1);
+          if (name?.endsWith("missing.pdf"))
+            return Response.json({ message: "missing" }, { status: 404 });
+          return Response.json({
+            name,
+            size: 12,
+            content_type: name?.endsWith(".png")
+              ? "image/png"
+              : "application/pdf",
+          });
+        }
         if (
           url.origin !== "https://fixture.invalid" ||
           url.pathname !== "/rest/v1/projects"
@@ -46,11 +61,12 @@ const sdk = createSdkClient("https://fixture.invalid", "fictional-key", {
     ),
   },
 });
+mock.module("@/lib/supabase/auth-helpers", () => ({
+  getAuthUser: async () => ({ user: { id: OWNER_ID }, error: null }),
+}));
 mock.module("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: { id: OWNER_ID } }, error: null }),
-    },
+    storage: sdk.storage,
     // Only the relation the fetch double serves. Any other name is refused
     // here, before the real builder exists for it.
     from: (table: string) => {
@@ -67,7 +83,7 @@ const document = {
   originalName: "fixture.pdf",
   type: "application/pdf",
   size: 12,
-  url: "https://fixture.invalid/fictional-document.pdf",
+  url: `https://fixture.invalid/storage/v1/object/public/project-documents/project_${PROJECT_ID}_fixture.pdf`,
 };
 beforeEach(() => {
   row = {
@@ -99,6 +115,26 @@ describe("asset linking through the real Supabase request builder", () => {
     ]);
     expect(row.documents).toEqual([existing, document]);
   });
+  test("storage must confirm a new link, its MIME type and its byte count", async () => {
+    for (const doc of [
+      { ...document, size: 1 },
+      { ...document, type: "text/plain" },
+      { ...document, url: document.url.replace("fixture.pdf", "missing.pdf") },
+    ]) {
+      expect(
+        await linkProjectUploadedAssets(PROJECT_ID, { documents: [doc] }),
+      ).toHaveProperty("error");
+    }
+    expect(
+      await linkProjectUploadedAssets(PROJECT_ID, {
+        coverImageUrl: document.url.replace(
+          "project-documents",
+          "project-images",
+        ),
+      }),
+    ).toHaveProperty("error");
+    expect(writes).toEqual([]);
+  });
   test("SQL null uses is.null while an empty array uses eq.[]", async () => {
     row.documents = null;
     expect(
@@ -117,13 +153,15 @@ describe("asset linking through the real Supabase request builder", () => {
     row.documents = [document];
     expect(
       await linkProjectUploadedAssets(PROJECT_ID, {
-        coverImageUrl: "https://fixture.invalid/cover.png",
+        coverImageUrl: `https://fixture.invalid/storage/v1/object/public/project-images/project_${PROJECT_ID}_cover.png`,
       }),
     ).toEqual({ success: true });
     expect(writes).toEqual([
       {
         filter: null,
-        body: { cover_image_url: "https://fixture.invalid/cover.png" },
+        body: {
+          cover_image_url: `https://fixture.invalid/storage/v1/object/public/project-images/project_${PROJECT_ID}_cover.png`,
+        },
       },
     ]);
     expect(row.documents).toEqual([document]);

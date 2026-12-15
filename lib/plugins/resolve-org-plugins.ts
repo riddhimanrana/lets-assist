@@ -1,17 +1,12 @@
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { getRegisteredPlugin } from "@/lib/plugins/registry";
-import { getPublishedPluginRelease } from "@/lib/plugins/published-releases";
+import { getPlatformPlugin } from "@/lib/plugins/platform-registry";
+import { compatibleInstallVersion } from "./install-contract";
 import {
-  isEntitlementActive,
   loadAccessibleOrganizationPluginAccess,
   type PluginAccessFailureMode,
 } from "@/lib/plugins/organization-plugin-access";
-import {
-  coalescePluginVersion,
-  isPluginVersionBehind,
-  isPluginVersionWithinContractRange,
-} from "@/lib/plugins/versioning";
+
 import type {
   OrganizationPluginAccessRole,
   OrganizationPluginExperience,
@@ -39,8 +34,6 @@ export function hasOrganizationPluginAccess(
   return rolePriority[userRole] >= rolePriority[minimumRole];
 }
 
-export { isEntitlementActive };
-
 export async function resolveOrganizationPluginExperiences(
   organizationIds: string[],
 ): Promise<ResolvedOrganizationPluginExperience[]> {
@@ -63,25 +56,8 @@ export async function resolveOrganizationPluginExperiences(
 
   return accessRows
     .flatMap((row) => {
-      const definition = getRegisteredPlugin(row.plugin_key);
-      const loadedRelease = getPublishedPluginRelease(
-        row.plugin_key,
-        "embedded",
-      );
-      const installedVersion = coalescePluginVersion(
-        row.installed_version,
-        loadedRelease?.version ?? null,
-      );
-      if (
-        !definition ||
-        !loadedRelease ||
-        !isPluginVersionWithinContractRange(
-          installedVersion,
-          loadedRelease.supportedInstallContracts,
-        )
-      ) {
-        return [];
-      }
+      const definition = getPlatformPlugin(row.plugin_key);
+      if (!definition || !compatibleInstallVersion(row)) return [];
       const experience = definition.manifest.organizationExperience;
       if (!experience) return [];
       return [
@@ -136,34 +112,9 @@ export async function resolveOrganizationPlugins(options: {
   const resolved: ResolvedOrganizationPlugin[] = [];
 
   for (const access of accessRows) {
-    const definition = getRegisteredPlugin(access.plugin_key);
-    const loadedRelease = getPublishedPluginRelease(
-      access.plugin_key,
-      "embedded",
-    );
-    if (!definition || !loadedRelease) {
-      continue;
-    }
-
-    const installedVersion = coalescePluginVersion(
-      access.installed_version,
-      loadedRelease.version,
-    );
-    const forceUpdateRequired =
-      Boolean(access.force_update_version) &&
-      isPluginVersionBehind(installedVersion, access.force_update_version);
-
-    if (forceUpdateRequired) {
-      continue;
-    }
-    if (
-      !isPluginVersionWithinContractRange(
-        installedVersion,
-        loadedRelease.supportedInstallContracts,
-      )
-    ) {
-      continue;
-    }
+    const definition = getPlatformPlugin(access.plugin_key);
+    const installedVersion = compatibleInstallVersion(access);
+    if (!definition || !installedVersion) continue;
 
     const minimumRole = definition.manifest.minimumRole ?? "member";
     if (
@@ -187,7 +138,7 @@ export async function resolveOrganizationPlugins(options: {
       latestVersion: access.latest_version,
       installedVersion,
       forceUpdateVersion: access.force_update_version,
-      forceUpdateRequired,
+      forceUpdateRequired: false,
     });
   }
 
