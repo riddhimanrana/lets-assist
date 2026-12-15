@@ -11,6 +11,8 @@ import {
 
 test("the school year anchors each semester, with June through August for summer", () => {
   const fall = goalPeriods(new Date(2026, 7, 1));
+  expect(fall.lifetime).toEqual({ label: "Lifetime" });
+  expect(fall.custom).toEqual({ label: "Custom date range" });
   expect(goalPeriods(new Date(2027, 0, 3))).toEqual(fall);
   expect(goalPeriods(new Date(2027, 6, 31))).toEqual(fall);
   expect(fall["current-year"]).toMatchObject({

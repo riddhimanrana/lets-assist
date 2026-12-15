@@ -9,6 +9,7 @@ import {
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
 import { Spinner } from "@/components/ui/spinner";
+import { coordinatorMailto } from "./coordinator-mailto";
 
 export interface ProjectSlotActionProps {
   projectTitle: string;
@@ -26,9 +27,6 @@ export interface ProjectSlotActionProps {
 }
 
 function SlotStateLabel({
-  projectTitle,
-  creatorEmail,
-  isCreator,
   isCancelled,
   isLoading,
   isSignedUp,
@@ -37,43 +35,12 @@ function SlotStateLabel({
   isPending,
   isFull,
 }: Omit<ProjectSlotActionProps, "isPast" | "onClick">) {
-  if (isCreator) {
-    return "You are the creator";
-  }
-
   if (isRejected) {
     return (
-      <HoverCard>
-        <HoverCardTrigger
-          render={
-            <span className="flex items-center gap-1.5">
-              <XCircle aria-hidden="true" />
-              Rejected
-            </span>
-          }
-        />
-        <HoverCardContent className="grid w-80 gap-3 p-3">
-          <p className="text-sm">
-            Your signup for this slot has been rejected by the project
-            coordinator.
-            {creatorEmail
-              ? " Contact them directly if you have questions."
-              : ""}
-          </p>
-          {creatorEmail && (
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => {
-                window.location.href = `mailto:${encodeURIComponent(creatorEmail).replace("%40", "@")}?subject=${encodeURIComponent("Regarding rejected signup for: " + projectTitle)}`;
-              }}
-            >
-              <Mail data-icon="inline-start" aria-hidden="true" />
-              Contact project coordinator
-            </Button>
-          )}
-        </HoverCardContent>
-      </HoverCard>
+      <>
+        <XCircle data-icon="inline-start" aria-hidden="true" />
+        Rejected
+      </>
     );
   }
 
@@ -171,7 +138,7 @@ export function ProjectSlotAction({
       </span>
     );
   }
-  return (
+  const signup = (
     <Button
       variant={
         state.isPending
@@ -184,7 +151,6 @@ export function ProjectSlotAction({
       }
       onClick={onClick}
       disabled={
-        state.isCreator ||
         state.isLoading ||
         state.isCancelled ||
         isPast ||
@@ -195,5 +161,26 @@ export function ProjectSlotAction({
     >
       {isPast ? "Time passed" : <SlotStateLabel {...state} />}
     </Button>
+  );
+  if (!state.isRejected || isPast) return signup;
+  const contact = coordinatorMailto(
+    state.creatorEmail,
+    `Regarding rejected signup for: ${state.projectTitle}`,
+  );
+  if (!contact) return signup;
+
+  // The disabled signup cannot be the only way to reach the contact link.
+  return (
+    <div className="grid gap-1">
+      {signup}
+      <a
+        href={contact}
+        className="text-primary inline-flex min-h-9 items-center justify-center gap-1 text-sm underline underline-offset-4"
+        aria-label="Contact project coordinator about rejected signup"
+      >
+        <Mail className="size-4" aria-hidden="true" />
+        Contact coordinator
+      </a>
+    </div>
   );
 }

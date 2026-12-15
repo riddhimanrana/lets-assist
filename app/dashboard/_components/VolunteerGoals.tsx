@@ -51,16 +51,19 @@ export function VolunteerGoals({
   const [tempHoursGoal, setTempHoursGoal] = useState("");
   const [tempEventsGoal, setTempEventsGoal] = useState("");
 
-  // Date range state
-  const [selectedPeriod, setSelectedPeriod] = useState<string>("lifetime");
+  const periods = useMemo(() => goalPeriods(new Date()), []);
+  type GoalPeriod = keyof typeof periods;
+  const [selectedPeriod, setSelectedPeriod] = useState<GoalPeriod>("lifetime");
   const [customDateRange, setCustomDateRange] = useState<
     DateRange | undefined
   >();
-  const periods = useMemo(() => goalPeriods(new Date()), []);
+  const period = periods[selectedPeriod];
   const range =
     selectedPeriod === "custom"
       ? customPeriod(customDateRange)
-      : periods[selectedPeriod as keyof typeof periods];
+      : "from" in period
+        ? period
+        : null;
   const { hours: filteredHours, events: filteredEvents } = useMemo(
     () =>
       range
@@ -79,10 +82,10 @@ export function VolunteerGoals({
       ? Math.min(100, (filteredEvents / goals.events_goal) * 100)
       : 0;
 
-  const handlePeriodChange = (period: string | null) => {
-    if (!period) return;
-    setSelectedPeriod(period);
-    if (period !== "custom") setCustomDateRange(undefined);
+  const handlePeriodChange = (next: GoalPeriod | null) => {
+    if (!next) return;
+    setSelectedPeriod(next);
+    if (next !== "custom") setCustomDateRange(undefined);
   };
 
   async function saveGoal(type: "hours" | "events" | "repair") {
@@ -183,22 +186,19 @@ export function VolunteerGoals({
       <div className="grid gap-2">
         <p className="text-sm font-medium">Goal period</p>
 
-        <Select value={selectedPeriod} onValueChange={handlePeriodChange}>
+        <Select<GoalPeriod>
+          value={selectedPeriod}
+          onValueChange={handlePeriodChange}
+        >
           <SelectTrigger className="w-full" aria-label="Goal period">
-            <SelectValue placeholder="Select time period">
-              {selectedPeriod === "custom"
-                ? "Custom date range"
-                : periods[selectedPeriod as keyof typeof periods]?.label ||
-                  "Select time period"}
-            </SelectValue>
+            <SelectValue>{period.label}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {Object.entries(periods).map(([key, period]) => (
+            {Object.entries(periods).map(([key, option]) => (
               <SelectItem key={key} value={key}>
-                {period.label}
+                {option.label}
               </SelectItem>
             ))}
-            <SelectItem value="custom">Custom date range</SelectItem>
           </SelectContent>
         </Select>
 

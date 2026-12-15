@@ -40,6 +40,7 @@ export function goalPeriods(now: Date) {
   const fall = now.getFullYear() - (now.getMonth() < 7 ? 1 : 0);
   const spring = fall + 1;
   return {
+    lifetime: { label: "Lifetime" },
     "current-year": {
       label: `Academic year ${fall}–${spring}`,
       from: `${fall}-08-01`,
@@ -60,6 +61,7 @@ export function goalPeriods(now: Date) {
       from: `${spring}-06-01`,
       to: `${spring}-08-31`,
     },
+    custom: { label: "Custom date range" },
   };
 }
 

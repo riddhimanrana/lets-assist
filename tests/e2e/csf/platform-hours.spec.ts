@@ -274,6 +274,21 @@ test("goal saves preserve legacy fields, refuse stale tabs and explicitly repair
   try {
     await set(null);
     await loginAs(page, "member", "/dashboard");
+    const period = page.getByRole("combobox", { name: "Goal period" });
+    const selected = period.locator('[data-slot="select-value"]');
+    await expect(selected).toHaveText("Lifetime");
+    await period.click();
+    await page.getByRole("option", { name: /^Fall / }).click();
+    await expect(selected).toHaveText(/^Fall \d{4}$/);
+    await expect(
+      page.getByText("Verified hours and projects in this period"),
+    ).toBeVisible();
+    await period.press("Enter");
+    await page.getByRole("option", { name: "Lifetime", exact: true }).click();
+    await expect(selected).toHaveText("Lifetime");
+    await expect(
+      page.getByText("Verified hours and projects in this period"),
+    ).toHaveCount(0);
     await button("Set hours goal").click();
     await page.getByRole("spinbutton", { name: "Hours goal" }).fill("8");
     await button("Save hours goal").click();
