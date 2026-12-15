@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
+import { verifyReleaseRaces } from "../local-dev/verify-release-races.mjs";
 import { getCsfIsolatedSupabaseEnv } from "../local-dev/dv-local-env.mjs";
 import { productionRef } from "./app-release-checks.mjs";
 import {
@@ -26,16 +27,17 @@ test(
       CSF_ISOLATED_WORK_DIR: workDir,
     });
     const u = new URL(dbUrl);
+    const env = {
+      PATH: process.env.PATH,
+      PGHOST: u.hostname,
+      PGPORT: u.port,
+      PGDATABASE: u.pathname.slice(1),
+      PGUSER: decodeURIComponent(u.username),
+      PGPASSWORD: decodeURIComponent(u.password),
+    };
     const query = (sql) =>
       execFileSync("psql", ["-XqAt", "-v", "ON_ERROR_STOP=1"], {
-        env: {
-          PATH: process.env.PATH,
-          PGHOST: u.hostname,
-          PGPORT: u.port,
-          PGDATABASE: u.pathname.slice(1),
-          PGUSER: decodeURIComponent(u.username),
-          PGPASSWORD: decodeURIComponent(u.password),
-        },
+        env,
         input: sql,
         stdio: ["pipe", "pipe", "pipe"],
         encoding: "utf8",
@@ -147,5 +149,6 @@ test(
         String(to),
       );
     }
+    await verifyReleaseRaces(env, query);
   },
 );
