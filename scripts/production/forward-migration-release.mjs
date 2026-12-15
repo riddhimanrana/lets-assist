@@ -105,6 +105,7 @@ DO $release_guard$ BEGIN
   END IF;
 END $release_guard$;
 ${before}
+${release?.ddlLimits ?? ""}
 ${statements.slice(prefix.length - minimumPrefix.length).join("\n")}
 ${after}
 COMMIT;`;

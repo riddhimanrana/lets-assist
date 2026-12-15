@@ -223,3 +223,76 @@ test("a burst during pagination reconciles the new depth once, without overlappi
   expect(calls).toEqual([10, 10, 20]);
   inbox.close();
 });
+
+test("a thousand loaded notices cost one page per refresh, preserving read receipts and the older cursor", async () => {
+  let all = Array.from({ length: 1000 }, (_, index) => row(index));
+  const calls: number[] = [];
+  let shown: Notification[] = [];
+  let more = true;
+  const inbox = createNotificationInbox(
+    async (cursor, _signal, limit) => {
+      calls.push(limit);
+      const from = cursor
+        ? all.findIndex((item) => item.id === cursor.id) + 1
+        : 0;
+      return {
+        rows: all.slice(from, from + limit),
+        more: from + limit < all.length,
+      };
+    },
+    (result) => {
+      shown = result.rows;
+      more = result.more;
+    },
+  );
+  for (let i = 0; i < 100; i++) await inbox.next();
+  expect(shown).toHaveLength(1000);
+  expect(more).toBe(false);
+  calls.length = 0;
+  const updated = row(678).id;
+  for (let turn = 0; turn < 4; turn++) {
+    all = [row(-turn - 1), ...all];
+    await inbox.refresh(new Map([[updated, true]]));
+    expect(shown.map((item) => item.id)).toEqual(
+      all.slice(0, 1000).map((item) => item.id),
+    );
+    expect(shown.find((item) => item.id === updated)?.read).toBe(true);
+    expect(more).toBe(true);
+  }
+  expect(calls).toEqual([100, 100, 100, 100]);
+  await inbox.next();
+  expect(shown.map((item) => item.id)).toEqual(all.map((item) => item.id));
+  expect(more).toBe(false);
+  inbox.close();
+});
+test("a disconnected inbox never joins two windows across a gap", async () => {
+  let all = Array.from({ length: 120 }, (_, index) => row(index));
+  let shown: Notification[] = [];
+  let more = false;
+  const inbox = createNotificationInbox(
+    async (cursor, _signal, limit) => {
+      const from = cursor
+        ? all.findIndex((item) => item.id === cursor.id) + 1
+        : 0;
+      return {
+        rows: all.slice(from, from + limit),
+        more: from + limit < all.length,
+      };
+    },
+    (result) => {
+      shown = result.rows;
+      more = result.more;
+    },
+  );
+  for (let i = 0; i < 12; i++) await inbox.next();
+  all = [
+    ...Array.from({ length: 150 }, (_, index) => row(index - 150)),
+    ...all,
+  ];
+  await inbox.refresh();
+  expect(shown).toEqual(all.slice(0, 100));
+  expect(more).toBe(true);
+  await inbox.next();
+  expect(shown).toEqual(all.slice(0, 110));
+  inbox.close();
+});

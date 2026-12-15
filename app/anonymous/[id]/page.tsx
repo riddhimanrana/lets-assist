@@ -88,26 +88,32 @@ export default async function AnonymousSignupPage({
     notFound();
   }
 
+  let hasLinkedAccount = Boolean(guest.linked_user_id);
   let linkedAccountVerified: boolean | null = false;
   let verificationEmail: string | null = null;
   if (guest.linked_user_id) {
     try {
       const { data, error: userError } =
         await getAdminClient().auth.admin.getUserById(guest.linked_user_id);
-      if (userError || !data.user) throw userError;
-      linkedAccountVerified = Boolean(
-        data.user.email_confirmed_at || data.user.phone_confirmed_at,
-      );
-      // A guest link must never disclose another account's address.
-      if (
-        !linkedAccountVerified &&
-        data.user.email?.toLowerCase() === guest.email.toLowerCase()
-      )
-        verificationEmail = guest.email;
-    } catch (error) {
+      if (userError?.code === "user_not_found" || (!userError && !data.user)) {
+        hasLinkedAccount = false;
+      } else if (userError) {
+        throw userError;
+      } else if (data.user) {
+        linkedAccountVerified = Boolean(
+          data.user.email_confirmed_at || data.user.phone_confirmed_at,
+        );
+        // A guest link must never disclose another account's address.
+        if (
+          !linkedAccountVerified &&
+          data.user.email?.toLowerCase() === guest.email.toLowerCase()
+        )
+          verificationEmail = guest.email;
+      }
+    } catch {
       // The receipt and its cancellation rights come from the checked token.
       // An outage must not imply that the account needs new verification.
-      safeConsole.error("Error fetching linked account details:", error);
+      safeConsole.error("Could not verify the linked account.");
       linkedAccountVerified = null;
     }
   }
@@ -159,7 +165,7 @@ export default async function AnonymousSignupPage({
       project={project}
       isProjectCancelled={project.status === "cancelled"}
       slots={slots}
-      hasLinkedAccount={Boolean(guest.linked_user_id)}
+      hasLinkedAccount={hasLinkedAccount}
       verificationEmail={verificationEmail}
       linkedAccountVerified={linkedAccountVerified}
     />

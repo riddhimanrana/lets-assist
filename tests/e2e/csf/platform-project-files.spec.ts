@@ -2,17 +2,17 @@ import sharp from "sharp";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { loadCsfFeedFixture, namedAdminId } from "./feed-fixtures";
-import { loginAs } from "./helpers";
+import { createClient } from "@supabase/supabase-js";
+import { PDFDocument } from "pdf-lib";
+import {
+  storeProjectFile,
+  projectAssetKey,
+} from "../../../lib/projects/asset-upload";
+import { getCsfIsolatedSupabaseEnv } from "../../../scripts/local-dev/dv-local-env.mjs";
+import { loginAs, localActors, localTestPassword } from "./helpers";
 
-test("editing files reuses an upload and removes only unreferenced objects", async ({
-  page,
-}) => {
-  const fixture = await loadCsfFeedFixture();
-  const { admin } = fixture;
-  const ownerId = await namedAdminId(fixture);
-  const id = randomUUID();
-  const copy = randomUUID();
-  const project = {
+function fileProject(id: string, ownerId: string) {
+  return {
     id,
     creator_id: ownerId,
     title: "Synthetic file test " + id,
@@ -34,6 +34,17 @@ test("editing files reuses an upload and removes only unreferenced objects", asy
     visibility: "unlisted",
     workflow_status: "published",
   };
+}
+
+test("editing files reuses an upload and removes only unreferenced objects", async ({
+  page,
+}) => {
+  const fixture = await loadCsfFeedFixture();
+  const { admin } = fixture;
+  const ownerId = await namedAdminId(fixture);
+  const id = randomUUID();
+  const copy = randomUUID();
+  const project = fileProject(id, ownerId);
   const storage = admin.storage.from("project-documents");
   const images = admin.storage.from("project-images");
   const keys = async (bucket = storage) => {
@@ -151,5 +162,108 @@ test("editing files reuses an upload and removes only unreferenced objects", asy
         expect((await bucket.remove(objects)).error).toBeNull();
       expect(await keys(bucket)).toEqual([]);
     }
+  }
+});
+
+test("an organization admin can attach a creator's identical upload without listing their files", async ({
+  page,
+}) => {
+  const { admin, organizationId } = await loadCsfFeedFixture();
+  const { url, anonKey } = getCsfIsolatedSupabaseEnv();
+  const browser = () =>
+    createClient(url, anonKey, {
+      auth: {
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        persistSession: false,
+      },
+    });
+  const creator = browser(),
+    manager = browser();
+  const password = localTestPassword();
+  const [a, b] = await Promise.all([
+    creator.auth.signInWithPassword({
+      email: localActors.member.email,
+      password,
+    }),
+    manager.auth.signInWithPassword({
+      email: localActors.admin.email,
+      password,
+    }),
+  ]);
+  if (!a.data.user || !b.data.user)
+    throw new Error("Could not sign in both synthetic managers.");
+  expect(a.data.user.id).not.toBe(b.data.user.id);
+  const id = randomUUID();
+  const bucket = "project-documents";
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  const bytes = await pdf.save();
+  const file = new File([new Uint8Array(bytes)], "Agenda.pdf", {
+    type: "application/pdf",
+  });
+  const key = await projectAssetKey(id, bucket, file);
+  const { error } = await admin.from("projects").insert({
+    ...fileProject(id, a.data.user.id),
+    organization_id: organizationId,
+  });
+  expect(error).toBeNull();
+  try {
+    // Simulate the creator losing the link request after a successful upload.
+    const expected = await storeProjectFile(creator, id, bucket, file);
+    const storage = manager.storage.from(bucket);
+    const listing = await storage.list("", { search: key });
+    expect(listing.error).toBeNull();
+    expect(listing.data).toEqual([]);
+    // The bucket is public. Resolving a known key is distinct from listing.
+    const known = await storage.info(key);
+    expect(known.error).toBeNull();
+    expect(known.data?.name).toBe(key);
+    await loginAs(page, "admin", "/projects/" + id + "/edit");
+    await page
+      .locator('input[type=file][multiple][accept*="text/plain"]')
+      .setInputFiles({
+        name: file.name,
+        mimeType: file.type,
+        buffer: Buffer.from(bytes),
+      });
+    await expect(
+      page.getByRole("button", {
+        name: "Remove Agenda.pdf from project",
+        exact: true,
+      }),
+    ).toBeVisible();
+    const { data: stored, error: readError } = await admin
+      .from("projects")
+      .select("documents")
+      .eq("id", id)
+      .single();
+    expect(readError).toBeNull();
+    expect(stored?.documents).toEqual([
+      expect.objectContaining({
+        url: expected,
+        name: file.name,
+        size: file.size,
+      }),
+    ]);
+    const objects = await admin.storage
+      .from(bucket)
+      .list("", { search: "project_" + id + "_" });
+    expect(objects.error).toBeNull();
+    expect(objects.data?.map((item) => item.name)).toEqual([key]);
+  } finally {
+    if (!page.isClosed()) await page.goto("about:blank").catch(() => {});
+    await Promise.all(
+      [creator, manager].map((client) =>
+        client.auth.signOut({ scope: "local" }),
+      ),
+    );
+    const deleted = await admin
+      .from("projects")
+      .delete()
+      .eq("id", id)
+      .eq("creator_id", a.data.user.id);
+    expect(deleted.error).toBeNull();
+    expect((await admin.storage.from(bucket).remove([key])).error).toBeNull();
   }
 });

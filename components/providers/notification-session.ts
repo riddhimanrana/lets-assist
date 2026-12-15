@@ -48,13 +48,19 @@ export function startNotificationSession({
   db: Pick<SupabaseClient, "from" | "channel" | "removeChannel">;
   userId: string;
   onCount: (count: number) => void;
-  onRefresh: () => void;
+  onRefresh: (changes: ReadonlyMap<string, boolean>) => void;
   onToasts: (notices: ToastRecord[]) => void;
   onFailure: () => void;
 }) {
   const controller = new AbortController();
   const { signal } = controller;
   const pending = new Set<string>();
+  // Retain only small, owner-checked read receipts between bursts. No
+  // notification content leaves the active surface via this handoff.
+  let changes = new Map<string, boolean>();
+  function remember(id: string, read: boolean) {
+    if (changes.size < 1000 || changes.has(id)) changes.set(id, read);
+  }
   let revision = 0;
   async function count() {
     const current = revision;
@@ -84,11 +90,14 @@ export function startNotificationSession({
     }
   }
   const scheduler = createNotificationRefreshScheduler(async () => {
-    onRefresh();
+    const batch = changes;
+    changes = new Map();
+    onRefresh(batch);
     await Promise.all([count(), showPending()]);
   });
-  const refresh = () => {
+  const refresh = (ids?: readonly string[]) => {
     if (signal.aborted) return;
+    for (const id of ids ?? []) remember(id, true);
     revision++;
     scheduler.schedule();
   };
@@ -114,7 +123,9 @@ export function startNotificationSession({
       "postgres_changes",
       { ...filter, event: "UPDATE" },
       ({ new: row }: { new: Event }) => {
-        if (row.user_id === userId) refresh();
+        if (signal.aborted || row.user_id !== userId) return;
+        if (row.id && typeof row.read === "boolean") remember(row.id, row.read);
+        refresh();
       },
     )
     .subscribe((status) => {
@@ -139,6 +150,7 @@ export function startNotificationSession({
     close() {
       controller.abort();
       pending.clear();
+      changes.clear();
       scheduler.dispose();
       void db.removeChannel(channel);
     },

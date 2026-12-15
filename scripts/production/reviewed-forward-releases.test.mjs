@@ -263,6 +263,16 @@ test("749 pins the guard and both sides of the project storage policy change", (
   );
   assert.ok(ddl > target.query.indexOf(release748Receipt));
   assert.ok(ddl < target.query.indexOf(release749Receipt));
+  for (const limit of [
+    "SET LOCAL lock_timeout = '1s';",
+    "SET LOCAL statement_timeout = '5s';",
+  ]) {
+    assert.ok(
+      target.query.indexOf(limit) > target.query.indexOf(release748Receipt),
+    );
+    assert.ok(target.query.indexOf(limit) < ddl);
+    assert.ok(!target.preflight.includes(limit));
+  }
   for (const version of [versions[0], release748Head, release749Head])
     assert.throws(
       () =>

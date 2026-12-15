@@ -3,6 +3,7 @@ import type { Notification } from "./notification-format";
 import { resolveNotificationAction } from "./notification-action-url";
 
 const pageSize = 10;
+export const refreshLimit = 100;
 type Cursor = Pick<Notification, "created_at" | "id">;
 
 // Keep microseconds intact. Converting to Date would skip notices written
@@ -29,7 +30,7 @@ export async function notificationPage(
   limit = pageSize,
 ) {
   if (!userId) throw new Error("Sign in to read notifications.");
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+  if (!Number.isInteger(limit) || limit < 1 || limit > refreshLimit)
     throw new Error("Invalid inbox window.");
   const query = db
     .from("notifications")
@@ -87,27 +88,36 @@ export function createNotificationInbox(
     loading = true;
     publish({ rows, more, loading, error: false });
     try {
-      // A realtime echo should update the unread dots without discarding
-      // earlier pages. Keep the old list mounted until the window is ready.
-      const size = refresh ? Math.max(rows.length, pageSize) : pageSize;
-      const next = refresh ? [] : [...rows];
+      // Refresh the recent window once regardless of scroll depth. Only
+      // splice a cached tail after a matching boundary. Without overlap,
+      // keep paging from the new cursor so a burst cannot create a gap.
+      const limit = refresh
+        ? Math.min(refreshLimit, Math.max(rows.length, pageSize))
+        : pageSize;
+      const page = await read(refresh ? undefined : rows.at(-1), signal, limit);
+      if (signal.aborted) return;
+      const next: Notification[] = refresh ? [] : [...rows];
       const seen = new Set(next.map((row) => row.id));
-      let remaining = size;
-      let hasMore;
-      do {
-        const page = await read(next.at(-1), signal, Math.min(100, remaining));
-        if (signal.aborted) return;
-        const count = next.length;
-        for (const row of page.rows) {
-          if (seen.has(row.id)) continue;
-          seen.add(row.id);
-          next.push(row);
+      const previousLength = next.length;
+      for (const row of page.rows) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        next.push(row);
+      }
+      if (page.more && next.length === previousLength)
+        throw new Error("Notification cursor did not advance.");
+      let hasMore = page.more;
+      if (refresh && page.more && rows.length > limit) {
+        const boundary = rows.findIndex((row) => row.id === next.at(-1)?.id);
+        if (boundary >= 0) {
+          const tail = rows
+            .slice(boundary + 1)
+            .filter((row) => !seen.has(row.id));
+          const keep = rows.length - next.length;
+          hasMore = more || tail.length > keep || boundary === rows.length - 1;
+          next.push(...tail.slice(0, keep));
         }
-        if (page.more && next.length === count)
-          throw new Error("Notification cursor did not advance.");
-        hasMore = page.more;
-        remaining -= next.length - count;
-      } while (refresh && hasMore && remaining > 0);
+      }
       rows = next;
       more = hasMore;
       retryRefresh = false;
@@ -126,7 +136,17 @@ export function createNotificationInbox(
 
   return {
     next: () => load(retryRefresh),
-    refresh: () => load(true),
+    refresh: (changes?: ReadonlyMap<string, boolean>) => {
+      if (changes?.size && !signal.aborted) {
+        rows = rows.map((item) => {
+          const read = changes.get(item.id);
+          return read === undefined || read === item.read
+            ? item
+            : { ...item, read };
+        });
+      }
+      return load(true);
+    },
     close: () => controller.abort(),
   };
 }

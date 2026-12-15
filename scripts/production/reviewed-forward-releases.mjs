@@ -80,6 +80,12 @@ export function reviewedForwardRelease(cwd, versions, read) {
         " migration source differs from the reviewed bytes.",
     );
   return {
+    // 749 changes policies on a shared provider table. Fail safely on a
+    // busy lock and bound the final scan after the predecessor was checked.
+    ddlLimits:
+      number === 749
+        ? "SET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';"
+        : "",
     tail: files.map((name) => [name.slice(0, -4), postCutoverDigests[name]]),
     guard: (ledger) => releaseGuard(release, ledger),
   };

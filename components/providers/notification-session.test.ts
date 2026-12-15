@@ -79,7 +79,7 @@ function fixture() {
     removeChannel,
   } as unknown as Pick<SupabaseClient, "from" | "channel" | "removeChannel">;
   const onCount = mock((_count: number) => {});
-  const onRefresh = mock(() => {});
+  const onRefresh = mock((_changes: ReadonlyMap<string, boolean>) => {});
   const onToasts = mock((_items: unknown[]) => {});
   const onFailure = mock(() => {});
   return {
@@ -189,6 +189,34 @@ test("a pending badge read cannot override an optimistic read receipt", async ()
     session.refresh();
     await Bun.sleep(160);
     expect(options.onCount.mock.calls).toEqual([[3]]);
+  } finally {
+    session.close();
+  }
+});
+
+test("one coalesced read batch only carries the current owner’s latest state", async () => {
+  const { emit, options, pending } = fixture();
+  const session = startNotificationSession(options);
+  try {
+    const manual = crypto.randomUUID();
+    emit("UPDATE", { user_id: owner, id, read: false });
+    emit("UPDATE", { user_id: owner, id, read: true });
+    emit("UPDATE", { user_id: other, id, read: false });
+    emit("UPDATE", { user_id: owner, id: other, displayed: true });
+    session.refresh([manual]);
+    pending.resolve();
+    await Bun.sleep(160);
+    expect(options.onRefresh.mock.calls).toEqual([
+      [
+        new Map([
+          [id, true],
+          [manual, true],
+        ]),
+      ],
+    ]);
+    session.refresh();
+    await Bun.sleep(160);
+    expect(options.onRefresh.mock.calls[1]).toEqual([new Map()]);
   } finally {
     session.close();
   }

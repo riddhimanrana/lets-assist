@@ -3,7 +3,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
-import { verifyReleaseRaces } from "../local-dev/verify-release-races.mjs";
+import {
+  verifyBusyStorage,
+  verifyProjectStorageAccess,
+  verifyReleaseRaces,
+} from "../local-dev/verify-release-races.mjs";
 import { getCsfIsolatedSupabaseEnv } from "../local-dev/dv-local-env.mjs";
 import { productionRef } from "./app-release-checks.mjs";
 import {
@@ -99,6 +103,8 @@ test(
       }
 
       if (to === 749) {
+        verifyProjectStorageAccess(query, 748);
+        await verifyBusyStorage(env, query, sql);
         const drift =
           sql.slice(0, fence) +
           'ALTER POLICY "Project managers can read own project images" ON storage.objects USING (true);\n' +
@@ -121,7 +127,15 @@ test(
         ) {
           mutations++;
           assert.equal(statement, sql);
+          const started = performance.now();
           query(statement);
+          console.log(
+            "Release " +
+              to +
+              " full local transaction including psql startup: " +
+              Math.round(performance.now() - started) +
+              " ms.",
+          );
           throw new Error("Synthetic lost commit acknowledgement");
         }
         const rows = query(statement);
@@ -137,6 +151,18 @@ test(
       const receipt = await applyForwardMigrations(config, local);
       assert.equal(receipt.responseLost, true);
       assert.equal(receipt.applied.length, to - from);
+      if (to === 749) {
+        const postcondition = sql.slice(fence, sql.lastIndexOf("COMMIT;"));
+        const elapsed = query(`BEGIN READ ONLY;
+          SET LOCAL search_path = public, extensions;
+          SET LOCAL standard_conforming_strings = on;
+          SET LOCAL statement_timeout = '5s';
+          ${postcondition}
+          SELECT round(1000*extract(epoch FROM clock_timestamp()-transaction_timestamp()));
+          ROLLBACK;`);
+        assert.match(elapsed, /^\d+$/u);
+        console.log("Isolated 749 final catalog guard: " + elapsed + " ms.");
+      }
       assert.equal(query(`SELECT ${proof}`), "t");
       assert.equal(query(`SELECT ${release748Receipt}`), "t");
       assert.deepEqual(
@@ -149,6 +175,7 @@ test(
         String(to),
       );
     }
+    verifyProjectStorageAccess(query, 749);
     await verifyReleaseRaces(env, query);
   },
 );

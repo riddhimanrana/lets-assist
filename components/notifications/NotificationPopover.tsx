@@ -93,6 +93,7 @@ export function NotificationPopover({
     unreadCount,
     setUnreadCount,
     refreshTrigger,
+    readChanges,
     refresh: requestRefresh,
   } = useNotification();
 
@@ -111,12 +112,20 @@ export function NotificationPopover({
   });
   const isActiveSurface = isActiveNotificationSurface(surface);
 
-  const { rows, isLoading, hasMore, fetching, hasError, fetchNextPage } =
-    useNotificationInbox({
-      client: supabase,
-      owner: open && isActiveSurface ? user?.id : undefined,
-      refreshTrigger,
-    });
+  const {
+    rows,
+    isLoading,
+    hasMore,
+    fetching,
+    hasError,
+    fetchNextPage,
+    hasCachedTail,
+  } = useNotificationInbox({
+    client: supabase,
+    owner: open && isActiveSurface ? user?.id : undefined,
+    refreshTrigger,
+    readChanges,
+  });
   const { ref: loadMoreRef, inView } = useInView();
   useEffect(() => {
     if (inView && hasMore && !fetching) fetchNextPage();
@@ -130,23 +139,31 @@ export function NotificationPopover({
     if (!user?.id) return;
     const userId = user.id;
     const previousCount = unreadCount;
+    let confirmed: string[] = [];
     const saved = await writeReadStateOptimistically({
       apply: () => setUnreadCount(0),
-      write: () =>
-        supabase
+      write: async () => {
+        const write = supabase
           .from("notifications")
           .update({ read: true })
           .eq("user_id", userId)
-          .eq("read", false),
+          .eq("read", false);
+        // A normal sized inbox is completely reconciled by its next read.
+        // At larger depths also reconcile only returned IDs in the cached tail.
+        if (!hasCachedTail) return await write;
+        const { data, error } = await write.select("id");
+        if (!error && data) confirmed = data.map((item) => item.id);
+        return { error };
+      },
       rollback: () => setUnreadCount(previousCount),
 
       reconcile: requestRefresh,
       onError: (error) =>
         safeConsole.error("Error marking all notifications as read:", error),
     });
-    // Rows keep their unread dot until the server says otherwise, so the
-    // refetch shows them read on success and still unread on failure.
-    if (saved) requestRefresh();
+    // Only rows present at the time of the write can be reconciled here.
+    // Later arrivals are read back from the server.
+    if (saved) requestRefresh(confirmed);
   };
 
   async function markAsRead(id: string) {
@@ -161,14 +178,16 @@ export function NotificationPopover({
           .from("notifications")
           .update({ read: true })
           .eq("id", id)
-          .eq("user_id", userId),
+          .eq("user_id", userId)
+          .select("id")
+          .single(),
       rollback: () => setUnreadCount((count) => count + 1),
 
       reconcile: requestRefresh,
       onError: (error) =>
         safeConsole.error("Error marking notification as read:", error),
     });
-    if (saved) requestRefresh();
+    if (saved) requestRefresh([id]);
   }
 
   async function handleNotificationClick(notification: Notification) {

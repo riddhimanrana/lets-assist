@@ -77,7 +77,7 @@ export function LinkAccountSection({
         </Alert>
       ) : linkStatus === "verification-unavailable" ? (
         <Alert variant="info">
-          <AlertTitle>Your account is linked</AlertTitle>
+          <AlertTitle>Account status unavailable</AlertTitle>
           <AlertDescription>
             We couldn’t check verification right now. You can still use this
             signup receipt. Refresh later to check your account.

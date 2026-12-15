@@ -31,7 +31,12 @@ the pinned Supabase CLI and `psql` available. This optional check creates an
 unseeded, isolated 740 database from the committed migration prefix, exercises
 the 741, 742, 748 and 749 transactions in order, then verifies competing
 file edits and trusted member grants with two PostgreSQL sessions. Each case
-requires evidence of real lock contention. The check removes its own stack and
+requires evidence of real lock contention. The rehearsal checks the same
+organizer's file access on 748 and 749 and compares the aggregate inventory
+before linking, after linking and after removal. The output includes the full 749
+transaction time with client startup and a separate read-only measurement
+of the final catalog check. Neither measures the hosted lock duration.
+The check removes its own stack and
 accepts no database URL, existing work directory or command arguments.
 Port 33613 is the default app port. Use `CSF_ISOLATED_APP_PORT` if occupied.
 The ordinary integration check tests a clean replay of the entire ledger.

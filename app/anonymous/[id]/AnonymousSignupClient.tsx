@@ -117,12 +117,10 @@ export default function AnonymousSignupClient({
   );
 
   useEffect(() => {
-    if (hasLinkedAccount) {
-      setLinkStatus(savedLinkStatus);
-      setVerificationPendingEmail(
-        linkedAccountVerified ? null : verificationEmail,
-      );
-    }
+    setLinkStatus(savedLinkStatus);
+    setVerificationPendingEmail(
+      hasLinkedAccount && !linkedAccountVerified ? verificationEmail : null,
+    );
   }, [
     verificationEmail,
     linkedAccountVerified,

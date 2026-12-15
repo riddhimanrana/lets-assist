@@ -24,7 +24,8 @@ interface NotificationContextType {
   unreadCount: number;
   setUnreadCount: Dispatch<SetStateAction<number>>;
   refreshTrigger: number;
-  refresh: () => void;
+  readChanges?: ReadonlyMap<string, boolean>;
+  refresh: (readIds?: readonly string[]) => void;
 }
 
 const NotificationContext = createContext<NotificationContextType | undefined>(
@@ -46,10 +47,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [db] = useState(() => createClient());
   const [badge, setBadge] = useState({ owner: userId, count: 0 });
-  const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const [inbox, setInbox] = useState({
+    version: 0,
+    owner: userId,
+    changes: new Map<string, boolean>() as ReadonlyMap<string, boolean>,
+  });
   const session = useRef<{
     owner: string;
-    refresh: () => void;
+    refresh: (readIds?: readonly string[]) => void;
     invalidateCount: () => void;
   } | null>(null);
   const unreadCount = badge.owner === userId ? badge.count : 0;
@@ -73,10 +78,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     },
     [userId, updateBadge],
   );
-  const refresh = useCallback(() => {
-    const active = session.current;
-    if (active && active.owner === userId) active.refresh();
-  }, [userId]);
+  const refresh = useCallback(
+    (ids?: readonly string[]) => {
+      const active = session.current;
+      if (active && active.owner === userId) active.refresh(ids);
+    },
+    [userId],
+  );
 
   useEffect(() => {
     setBadge({ owner: userId, count: 0 });
@@ -86,7 +94,12 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       userId,
       db,
       onCount: updateBadge,
-      onRefresh: () => setRefreshTrigger((value) => value + 1),
+      onRefresh: (changes) =>
+        setInbox((previous) => ({
+          version: previous.version + 1,
+          owner: userId,
+          changes,
+        })),
       onFailure: () => safeConsole.warn("Error refreshing notifications:"),
       onToasts(notices) {
         const grouped = notices.length > 3;
@@ -153,8 +166,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   }, [db, userId, router, updateBadge]);
 
   const value = useMemo(
-    () => ({ unreadCount, setUnreadCount, refreshTrigger, refresh }),
-    [unreadCount, setUnreadCount, refreshTrigger, refresh],
+    () => ({
+      unreadCount,
+      setUnreadCount,
+      refreshTrigger: inbox.version,
+      readChanges: inbox.owner === userId ? inbox.changes : undefined,
+      refresh,
+    }),
+    [unreadCount, setUnreadCount, inbox, userId, refresh],
   );
   return (
     <NotificationContext.Provider value={value}>

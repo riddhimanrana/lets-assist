@@ -111,9 +111,12 @@ combined document list to five files and 10 MiB and compares the previous
 value on write. It can merge independent additions after a conflict. A
 stale cover change or removal must be refreshed.
 
-Only a current organizer can locate their own canonical uploads through
-Storage RLS. The two buckets still serve public links. Links copied to a
-clone count as references. An ordinary edit must confirm the exact saved
+Storage RLS limits an organizer's listing to their own canonical uploads.
+Both buckets serve public links. A second organizer who supplies the same
+file can verify metadata at its exact public key and reuse it without
+listing or deleting the first organizer's uploads. Link authorization
+still runs on the server. Links copied to a clone count as references.
+An ordinary edit must confirm the exact saved
 detach before requesting deletion of an object belonging to that project.
 The database also rejects deletion while any reference survives. A pending
 whole-project deletion can remove its own claimed object after rechecking
@@ -122,6 +125,16 @@ the actor and the operation. Other references always protect the file.
 A detached object may remain publicly available, including when a different
 organizer uploaded it or a storage response is lost. Report that distinction
 in the editor. Do not infer deletion from an empty Storage result.
+Replacement covers and abandoned uploads may also remain. A whole-project
+deletion claims only proven candidates. An elapsed retention period alone
+cannot prove a file safe to delete. No scheduled removal is enabled here.
+
+For a size review, an operator can run the [project storage inventory](../../scripts/production/project-storage-inventory.sql)
+in an approved read-only database session. It reports counts and known
+bytes for each bucket, with a separate count of missing or invalid sizes.
+An unverified object has no matching current registration. An unlinked
+object has a current registration but no project references at that moment.
+Neither group is a deletion list. The report exposes no file keys or users.
 
 ## Waiver publication
 

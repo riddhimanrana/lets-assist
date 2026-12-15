@@ -38,12 +38,16 @@ mock.module("@/components/icons/animated", () => ({
   CompassIcon: () => null,
   useAnimatedIcon: () => ({ ref: null, triggerProps: {} }),
 }));
+const renders: string[] = [];
 mock.module("./_components/LinkAccountSection", () => ({
-  LinkAccountSection: (props: { linkStatus: string; id: string }) => (
-    <p data-link-status={props.linkStatus}>
-      {props.id}:{props.linkStatus}
-    </p>
-  ),
+  LinkAccountSection: (props: { linkStatus: string; id: string }) => {
+    renders.push(props.linkStatus);
+    return (
+      <p data-link-status={props.linkStatus}>
+        {props.id}:{props.linkStatus}
+      </p>
+    );
+  },
 }));
 mock.module("./_components/SlotRow", () => ({
   SlotRow: ({ slot }: { slot: { project_signup_id: string } }) => (
@@ -82,7 +86,7 @@ const guest = (id: string, linked: boolean): Props =>
     linkedAccountVerified: linked,
   }) as unknown as Props;
 
-async function switchGuests(useKey: boolean) {
+async function switchGuests(useKey: boolean, sameGuest = false) {
   const container = document.createElement("div");
   const root = createRoot(container as unknown as Element);
   const show = (props: Props) =>
@@ -96,22 +100,32 @@ async function switchGuests(useKey: boolean) {
       ),
     );
   await show(guest("guest-a", true));
-  await show(guest("guest-b", false));
+  renders.length = 0;
+  await show(guest(sameGuest ? "guest-a" : "guest-b", false));
   const status = (container as unknown as MinimalElement)
     .find((e) => e.hasAttribute("data-link-status"))
     ?.getAttribute("data-link-status");
   await act(() => root.unmount());
-  return status;
+  return { firstRender: renders[0], settled: status };
 }
 
 describe("guest profile identity", () => {
-  test("without an identity key, one guest's link state carries into the next", async () => {
-    // This is the hazard: same component, same position, new props.
-    expect(await switchGuests(false)).toBe("linked");
+  test("without a key the first render exposes the previous guest until effects run", async () => {
+    expect(await switchGuests(false)).toEqual({
+      firstRender: "linked",
+      settled: "unlinked",
+    });
   });
 
   test("keyed by guest ID, the next guest starts from its own state", async () => {
-    expect(await switchGuests(true)).toBe("unlinked");
+    expect(await switchGuests(true)).toEqual({
+      firstRender: "unlinked",
+      settled: "unlinked",
+    });
+  });
+
+  test("a refreshed receipt reflects the account disappearing for the same guest", async () => {
+    expect((await switchGuests(true, true)).settled).toBe("unlinked");
   });
 
   test("source-only: the server page keys the client by the guest ID", () => {

@@ -36,7 +36,7 @@ const fixture = () => ({
 });
 let guest = fixture();
 let visible = true;
-let unavailable: "error" | "throw" | null = null;
+let unavailable: "error" | "throw" | "missing" | "deleted" | null = null;
 const calls: string[] = [];
 const columns: string[] = [];
 const account = {
@@ -82,6 +82,13 @@ mock.module("@/lib/supabase/admin", () => ({
         getUserById: async (id: string) => {
           calls.push("account:" + id);
           if (unavailable === "throw") throw new Error("synthetic outage");
+          if (unavailable === "missing")
+            return { data: { user: null }, error: null };
+          if (unavailable === "deleted")
+            return {
+              data: { user: null },
+              error: { code: "user_not_found", status: 404 },
+            };
           if (unavailable === "error")
             return { data: { user: account }, error: { status: 503 } };
           return { data: { user: account }, error: null };
@@ -193,6 +200,21 @@ test("unavailable account verification keeps the token receipt usable without ex
     expect(props.linkedAccountVerified).toBeNull();
     expect(JSON.stringify(props)).not.toMatch(
       /private-id|other@example|synthetic outage/u,
+    );
+  }
+});
+
+test("a deleted or missing account never confirms an active link or exposes its identity", async () => {
+  guest.linked_user_id = "private-id";
+  for (const failure of ["missing", "deleted"] as const) {
+    unavailable = failure;
+    const props = await load();
+    expect(props.slots.length).toBeGreaterThan(0);
+    expect(props.hasLinkedAccount).toBe(false);
+    expect(props.linkedAccountVerified).toBe(false);
+    expect(props.verificationEmail).toBeNull();
+    expect(JSON.stringify(props)).not.toMatch(
+      /private-id|other@example|user_not_found/u,
     );
   }
 });
