@@ -13,6 +13,7 @@ let project: {
   organization_id: string | null;
   can_be_managed_by_staff: boolean;
 };
+let membershipStatus: string | null;
 let membershipRole: string | null;
 let feedbackReads = 0;
 
@@ -41,7 +42,7 @@ mock.module("@/lib/supabase/admin", () => ({
         table === "projects"
           ? project
           : membershipRole
-            ? { role: membershipRole }
+            ? { role: membershipRole, status: membershipStatus }
             : null,
       ),
   }),
@@ -74,6 +75,7 @@ beforeEach(() => {
     can_be_managed_by_staff: false,
   };
   membershipRole = null;
+  membershipStatus = "active";
   feedbackReads = 0;
 });
 
@@ -95,6 +97,18 @@ describe("feedback summary readers", () => {
     expect(await read()).toBe(false);
     project.can_be_managed_by_staff = true;
     expect(await read()).toBe(true);
+  });
+
+  test("a stale staff or admin role does not expose feedback", async () => {
+    project.can_be_managed_by_staff = true;
+    for (const role of ["admin", "staff"]) {
+      membershipRole = role;
+      for (const status of ["inactive", "invited", null]) {
+        membershipStatus = status;
+        expect(await read()).toBe(false);
+      }
+    }
+    expect(feedbackReads).toBe(0);
   });
 
   test("a Let's Assist administrator can read it", async () => {

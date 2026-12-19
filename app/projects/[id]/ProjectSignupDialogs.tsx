@@ -132,11 +132,13 @@ export function ProjectAnonymousSignupDialog({
   open,
   onOpenChange,
   selectedSlotCount,
+  needsEmailConfirmation,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selectedSlotCount: number;
+  needsEmailConfirmation: boolean;
   children: ReactNode;
 }) {
   return (
@@ -146,8 +148,11 @@ export function ProjectAnonymousSignupDialog({
           <DialogTitle>Quick sign up</DialogTitle>
           <DialogDescription>
             {selectedSlotCount > 1
-              ? `You selected ${selectedSlotCount} slots. Fill this once and we'll apply it to all selected slots.`
-              : "Please provide your information to sign up. You'll receive an email to confirm your spot."}
+              ? `Enter your details once for all ${selectedSlotCount} shifts. `
+              : "You can sign up without an account. "}
+            {needsEmailConfirmation
+              ? "Check your email afterward to confirm your signup."
+              : "No email confirmation is needed."}
           </DialogDescription>
         </DialogHeader>
         {children}
@@ -180,17 +185,15 @@ export function ProjectResendConfirmationDialog({
         <DialogHeader>
           <DialogTitle>Email confirmation pending</DialogTitle>
           <DialogDescription>
-            You&apos;ve already signed up for this slot but haven&apos;t
-            confirmed your email yet. Would you like us to resend the
-            confirmation email?
+            Request another confirmation link for your pending shifts. We’ll use
+            the email address on your signup.
           </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4">
           <p className="text-muted-foreground text-sm">
-            Please check your inbox (and spam folder) for the original
-            confirmation email. If you can&apos;t find it, click below to
-            receive a new one.
+            Check your spam folder first. After requesting a new link, use the
+            most recent email.
           </p>
 
           {showResendTurnstile && (

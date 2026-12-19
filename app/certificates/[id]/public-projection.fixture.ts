@@ -19,8 +19,13 @@ const record = {
   project_title: "Historical project title",
   creator_name: "Fictional Coordinator",
   creator_username: "fictional-coordinator",
-  is_certified: scenario !== "self-reported",
-  type: scenario === "self-reported" ? "self-reported" : null,
+  is_certified: true,
+  type:
+    scenario === "unknown"
+      ? "unsupported"
+      : scenario === "self-reported"
+        ? "self-reported"
+        : null,
   event_start:
     scenario === "self-reported"
       ? "2026-10-12T15:30:00Z"
@@ -94,15 +99,16 @@ visit(tree);
 assert.equal(printProps.length, 1);
 assert.deepEqual(printProps[0].data, {
   isSelfReported: scenario === "self-reported",
+  isUnknown: scenario === "unknown",
   id: record.id,
   project_title: record.project_title,
   creator_name: record.creator_name,
-  is_certified: record.is_certified,
+  is_certified: scenario === "legacy" || scenario === "canonical",
   event_start: record.event_start,
   timeZone:
     scenario === "canonical"
       ? "America/New_York"
-      : scenario === "self-reported"
+      : scenario === "self-reported" || scenario === "unknown"
         ? "Asia/Tokyo"
         : "America/Los_Angeles",
   organization_name: record.organization_name,
@@ -144,6 +150,13 @@ if (scenario === "self-reported") {
   assert.ok(rendered.includes("Oct 13, 2026"));
   assert.ok(rendered.includes("12:30 AM GMT+9"));
   assert.ok(!rendered.includes("Oct 12, 2026"));
+}
+if (scenario === "unknown" || scenario === "self-reported") {
+  assert.ok(!rendered.includes('aria-label="Verified badge"'));
+  assert.ok(!rendered.includes("official record of volunteer hours"));
+  assert.ok(
+    rendered.includes(scenario === "unknown" ? "Unverified" : "Self-reported"),
+  );
 }
 const displaySnapshot =
   scenario === "self-reported" ? record.description : record.project_id;

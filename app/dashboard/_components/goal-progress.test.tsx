@@ -89,5 +89,5 @@ test("monthly activity exposes values without hover or JavaScript", () => {
     renderToStaticMarkup(
       createElement(ActivityChart, { data: [{ month: "Jan", hours: 0 }] }),
     ),
-  ).toContain("No hours yet");
+  ).toContain("No verified hours in this period");
 });

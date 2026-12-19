@@ -26,6 +26,14 @@ export function useProjectSignupState({
   const [hasSignedUp, setHasSignedUp] = useState<Record<string, boolean>>(
     initialSlotData.userSignups,
   );
+  // Server Action revalidation may replace the capacity and the viewer's
+  // signups without remounting this route. Reconcile both in the same render.
+  const [serverSlots, setServerSlots] = useState(initialSlotData);
+  if (serverSlots !== initialSlotData) {
+    setServerSlots(initialSlotData);
+    setHasSignedUp(initialSlotData.userSignups);
+    setRemainingSlots(initialSlotData.remainingSlots);
+  }
   // The server already fetched the complete, viewer-scoped signup set and
   // resolved legacy aliases. An unpaged browser read could erase that state.
   const { rejectedSlots, attendedSlots, pendingSlots } = initialSlotData;

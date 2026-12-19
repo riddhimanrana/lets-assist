@@ -1,13 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { ChevronDown, Download, Loader2 } from "lucide-react";
+import { Download, Loader2 } from "lucide-react";
 import Image from "next/image";
 
 interface SignupConfirmationCalendarProps {
@@ -17,6 +11,7 @@ interface SignupConfirmationCalendarProps {
   connectingCalendar: boolean;
   isLoading: boolean;
   onConnect: () => void;
+  downloadDisabled?: boolean;
   onDownloadICal: () => void;
 }
 
@@ -27,6 +22,7 @@ export function SignupConfirmationCalendar({
   connectingCalendar,
   isLoading,
   onConnect,
+  downloadDisabled = false,
   onDownloadICal,
 }: SignupConfirmationCalendarProps) {
   return (
@@ -60,27 +56,6 @@ export function SignupConfirmationCalendar({
               ) : null}
             </div>
           </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 w-8 shrink-0 p-0"
-                  disabled={isLoading}
-                  aria-label="Calendar options"
-                >
-                  <ChevronDown className="size-4" aria-hidden="true" />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={onDownloadICal}>
-                <Download className="mr-2 size-4" aria-hidden="true" />
-                Download as iCal
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
       ) : (
         <Button
@@ -107,12 +82,25 @@ export function SignupConfirmationCalendar({
             <div className="flex-1 text-left">
               <div className="text-sm font-medium">Connect Google Calendar</div>
               <div className="text-muted-foreground text-xs">
-                Auto-sync events to your calendar
+                Use your connected calendar for signups
               </div>
             </div>
           </div>
         </Button>
       )}
+      <Button
+        variant="outline"
+        className="w-full"
+        onClick={onDownloadICal}
+        disabled={downloadDisabled || isLoading}
+      >
+        <Download data-icon="inline-start" aria-hidden="true" />
+        Download calendar file
+      </Button>
+      <p className="text-muted-foreground text-xs">
+        This adds a tentative event. Confirm your signup below to reserve a
+        spot.
+      </p>
     </div>
   );
 }

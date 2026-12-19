@@ -1,17 +1,17 @@
+import {
+  scheduleWindow,
+  DEFAULT_PROJECT_TIMEZONE,
+} from "@/lib/projects/schedule-time";
 import type { Project } from "@/types";
 import { getScheduleIdAliases } from "@/lib/projects/hours-publish-key";
 import {
   isStrictCalendarDate,
   isStrictClockTime,
-} from "@/lib/projects/schedule-validation";
-import {
-  getMultiDaySlotDisplayName,
-  parseScheduleDateTime,
-} from "@/utils/project";
+} from "@/lib/projects/calendar-fields";
+import { getMultiDaySlotDisplayName } from "@/utils/project";
 
 export const QR_EARLY_WINDOW_MS = 2 * 60 * 60 * 1000;
 export const QR_PREVIEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-const DEFAULT_PROJECT_TIMEZONE = "America/Los_Angeles";
 
 export type AttendanceScheduleWindow = {
   scheduleId: string;
@@ -29,7 +29,13 @@ function attendanceSlots(project: AttendanceProject) {
   if (project.event_type === "oneTime" && oneTime) {
     return [{ ...oneTime, scheduleId: "oneTime", name: "Main event" }];
   }
-  if (project.event_type === "multiDay" && multiDay) {
+  if (project.event_type === "multiDay" && Array.isArray(multiDay)) {
+    if (
+      multiDay.some(
+        (day) => !Array.isArray(day?.slots) || day.slots.some((slot) => !slot),
+      )
+    )
+      return [];
     return multiDay.flatMap((day, dayIndex) =>
       day.slots.map((slot, slotIndex) => ({
         ...slot,
@@ -39,7 +45,12 @@ function attendanceSlots(project: AttendanceProject) {
       })),
     );
   }
-  if (project.event_type === "sameDayMultiArea" && sameDayMultiArea) {
+  if (
+    project.event_type === "sameDayMultiArea" &&
+    Array.isArray(sameDayMultiArea?.roles)
+  ) {
+    if (sameDayMultiArea.roles.some((role) => typeof role?.name !== "string"))
+      return [];
     return sameDayMultiArea.roles.map((role) => ({
       ...role,
       date: sameDayMultiArea.date,
@@ -49,7 +60,9 @@ function attendanceSlots(project: AttendanceProject) {
   return [];
 }
 
-export function listAttendanceScheduleIds(project: Project): string[] {
+export function listAttendanceScheduleIds(
+  project: AttendanceProject,
+): string[] {
   return attendanceSlots(project).map((slot) => slot.scheduleId);
 }
 
@@ -69,13 +82,10 @@ function resolveSlotWindow(
     !isStrictClockTime(endTime)
   )
     return null;
-  const start = parseScheduleDateTime(date, startTime, timezone);
-  const end = parseScheduleDateTime(date, endTime, timezone);
-  if (!start || !end) return null;
-
-  const startsAt = start.getTime();
-  // The attendance service treats an equal or earlier end as an overnight slot.
-  const endsAt = end.getTime() + (end <= start ? 86400000 : 0);
+  const window = scheduleWindow(date, startTime, endTime, timezone);
+  if (!window) return null;
+  const startsAt = window.start.getTime();
+  const endsAt = window.end.getTime();
   return { scheduleId, name, date, startTime, endTime, startsAt, endsAt };
 }
 
@@ -130,7 +140,7 @@ export function getQrAvailability(
   return "upcoming";
 }
 
-export function listAttendanceSessions(project: Project) {
+export function listAttendanceSessions(project: AttendanceProject) {
   const timezone = project.project_timezone || DEFAULT_PROJECT_TIMEZONE;
   const seen = new Set<string>();
   return attendanceSlots(project).flatMap((slot) => {

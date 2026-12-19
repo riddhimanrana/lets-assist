@@ -125,6 +125,7 @@ test("continues past the API row ceiling and counts each project once", async ()
   expect(data.statistics.totalHours).toBe(500.5);
   expect(data.selfReportedHours).toBe(2);
   expect(data.statistics.totalProjects).toBe(1);
+  expect(data.statistics.organizations[0].projects).toBe(1);
   expect(
     requests
       .filter((r) => r.table === "certificates")
@@ -219,4 +220,48 @@ test("a moving history can restart only once", async () => {
     "complete volunteer",
   );
   expect(requests.filter((r) => r.table === "certificates")).toHaveLength(4);
+});
+
+test("the chart assigns verified hours to the local service month, independent of issue time", async () => {
+  const now = new Date();
+  const serviceMonth = new Date(
+    Date.UTC(now.getFullYear(), now.getMonth() - 1, 1),
+  );
+  const instant = new Date(serviceMonth.getTime() - 3_600_000).toISOString();
+  tables.certificates = [
+    {
+      ...certificate(1),
+      event_start: instant,
+      issued_at: "2000-01-01T18:00:00Z",
+      projects: { project_timezone: "Asia/Tokyo", organizations: null },
+    },
+    { ...certificate(2), type: "self-reported", event_start: instant },
+  ];
+  const data = await loadVolunteerDashboardData(viewer);
+  expect(data.statistics.recentActivity.map((item) => item.hours)).toEqual([
+    0, 0, 0, 0, 0.5, 0,
+  ]);
+});
+
+test("the dashboard never upgrades unrecognized and personal records from a stored flag", async () => {
+  tables.certificates = [
+    { ...certificate(1), type: "unexpected", is_certified: true },
+    { ...certificate(2), type: "self-reported", is_certified: true },
+    { ...certificate(3), type: "self-reported", is_certified: false },
+    { ...certificate(4), type: "verified", is_certified: true },
+  ];
+  const data = await loadVolunteerDashboardData(viewer);
+  expect(data.statistics.totalHours).toBe(0.5);
+  expect(
+    data.uiCertificates.map((row) => [
+      row.is_certified,
+      row.isUnrecognized,
+      row.canDelete,
+    ]),
+  ).toEqual([
+    [false, true, false],
+    [false, false, false],
+    [false, false, true],
+    [true, false, false],
+  ]);
 });

@@ -111,13 +111,16 @@ describe("uncommitted waiver evidence", () => {
 
 describe("signup actor derivation", () => {
   test("the actor comes from the session before any gate runs", () => {
-    const authCall = "const { user } = await getAuthUser();";
+    const authCall =
+      "const { user, signedOut } = await verifiedActionIdentity();";
     const authIndex = orchestration.indexOf(authCall);
     expect(authIndex).toBeGreaterThan(0);
     // Exactly one session read, so no later gate can re-derive a different actor.
-    expect(
-      orchestration.indexOf("getAuthUser()", authIndex + authCall.length),
-    ).toBe(-1);
+    expect(orchestration.match(/verifiedActionIdentity\(\)/gu)).toHaveLength(1);
+    expect(orchestration).not.toMatch(/getAuthUser\(|auth\.getUser\(/u);
+    expect(orchestration.slice(authIndex + authCall.length)).toMatch(
+      /^\s*if \(!user && !signedOut\)\s*return \{\s*error:/u,
+    );
     expect(orchestration).toMatch(
       /const isAnonymous = !user && hasGuestPayload;/u,
     );

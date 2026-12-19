@@ -3,8 +3,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { format, isValid, parse } from "date-fns";
-import { tz } from "@date-fns/tz";
+import { Input } from "@/components/ui/input";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { useHydrated } from "@/hooks/useHydrated";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
@@ -16,9 +20,9 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { cn, stripHtml } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -50,45 +54,23 @@ import {
   Send,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { ProjectSchedule, EventType } from "@/types";
+import type { DraftSummary as Draft } from "./library";
 import { deleteDraft, publishDraft } from "../create/actions";
-import Image from "next/image";
+const PAGE_SIZE = 12;
 
-interface Draft {
-  id: string;
-  title: string;
-  description: string;
-  location: string;
-  event_type: EventType;
-  schedule: ProjectSchedule | null;
-  cover_image_url: string | null;
-  created_at: string;
-  workflow_status: string;
-  organization: {
-    id: string;
-    name: string;
-    logo_url: string | null;
-  } | null;
-}
-
-/** One date format for every date on a draft row: "Oct 7, 2026". */
-const DRAFT_DATE_FORMAT = "MMM d, yyyy";
-
-/** A yyyy-MM-dd schedule day, read as a local day so it does not shift. */
-function formatScheduleDay(day: string) {
-  const date = parse(day, "yyyy-MM-dd", new Date());
-  return isValid(date)
-    ? format(date, DRAFT_DATE_FORMAT)
-    : "Schedule incomplete";
-}
-
-/** The rich-text description as one run of plain text. */
-function descriptionPreview(description: string) {
-  return stripHtml(
-    description.replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, "$& "),
-  )
-    .replace(/\s+/g, " ")
-    .trim();
+function LastSaved({ at }: { at: string }) {
+  const local = useHydrated();
+  const format = new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: local ? undefined : "UTC",
+  });
+  return (
+    <time dateTime={at}>
+      Saved {format.format(new Date(at))}
+      {local ? null : " UTC"}
+    </time>
+  );
 }
 
 /** A saved draft reopens in the create flow. Its id is not a project id. */
@@ -103,35 +85,46 @@ interface DraftsClientProps {
 export default function DraftsClient({
   drafts: initialDrafts,
 }: DraftsClientProps) {
+  const ready = useHydrated();
   const router = useRouter();
-  const [drafts, setDrafts] = useState(initialDrafts);
+  const [removed, setRemoved] = useState<string[]>([]);
+  const drafts = initialDrafts.filter((draft) => !removed.includes(draft.id));
+  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState("");
+  const [context, setContext] = useState("all");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState<string | null>(null);
-  const [draftToDelete, setDraftToDelete] = useState<string | null>(null);
+  const [draftToDelete, setDraftToDelete] = useState<Draft | null>(null);
   // Why a draft could not be published, by draft id. It stays on the draft
   // until the next attempt so the reason is still there after a toast would be.
   const [publishErrors, setPublishErrors] = useState<Record<string, string>>(
     {},
   );
 
-  const handleDelete = async (draftId: string) => {
+  const handleDelete = async ({ id: draftId, updatedAt }: Draft) => {
+    setDeleting(true);
+    setDeleteError(null);
     try {
-      const result = await deleteDraft(draftId);
+      const result = await deleteDraft(draftId, updatedAt);
       if (result.error) {
-        toast.error(result.error);
+        setDeleteError(result.error);
       } else {
         toast.success("Draft deleted");
-        setDrafts(drafts.filter((d) => d.id !== draftId));
+        setRemoved((current) => [...current, draftId]);
       }
     } catch {
-      toast.error("Failed to delete draft");
+      setDeleteError("Please try again.");
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const handlePublish = async (draftId: string) => {
+  const handlePublish = async ({ id: draftId, updatedAt }: Draft) => {
     setIsPublishing(draftId);
     setPublishErrors(({ [draftId]: _cleared, ...rest }) => rest);
     try {
-      const result = await publishDraft(draftId);
+      const result = await publishDraft(draftId, updatedAt);
       if ("error" in result && result.error) {
         const message = result.error;
         setPublishErrors((current) => ({ ...current, [draftId]: message }));
@@ -153,26 +146,40 @@ export default function DraftsClient({
     }
   };
 
-  const getSchedulePreview = (draft: Draft) => {
-    const schedule = draft.schedule;
-    if (!schedule) return "No schedule set";
-
-    if (draft.event_type === "oneTime" && schedule.oneTime?.date) {
-      return formatScheduleDay(schedule.oneTime.date);
-    }
-    if (draft.event_type === "multiDay") {
-      const days = schedule.multiDay?.length ?? 0;
-      if (days === 0) return "Schedule incomplete";
-      return `${days} ${days === 1 ? "day" : "days"}`;
-    }
+  const contexts = new Map(
+    drafts.map((draft) => [
+      draft.organization?.id ?? "personal",
+      draft.organization?.name ?? "Personal projects",
+    ]),
+  );
+  const activeContext = contexts.has(context) ? context : "all";
+  const terms = query.trim().toLowerCase().split(/\s+/u).filter(Boolean);
+  const matches = drafts.filter((draft) => {
     if (
-      draft.event_type === "sameDayMultiArea" &&
-      schedule.sameDayMultiArea?.date
-    ) {
-      return formatScheduleDay(schedule.sameDayMultiArea.date);
-    }
-    return "Schedule incomplete";
+      activeContext !== "all" &&
+      activeContext !== (draft.organization?.id ?? "personal")
+    )
+      return false;
+    const haystack = [
+      draft.title,
+      draft.description,
+      draft.location,
+      draft.organization?.name,
+    ]
+      .join(" ")
+      .toLowerCase();
+    return terms.every((word) => haystack.includes(word));
+  });
+  const lastPage = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+  const currentPage = Math.min(page, lastPage);
+  const start = (currentPage - 1) * PAGE_SIZE;
+  const visible = matches.slice(start, start + PAGE_SIZE);
+  const clear = () => {
+    setQuery("");
+    setContext("all");
+    setPage(1);
   };
+  const busy = !ready || !!(isPublishing || deleting);
 
   const header = (
     <PageHeader
@@ -193,7 +200,7 @@ export default function DraftsClient({
 
   if (drafts.length === 0) {
     return (
-      <div className="mx-auto grid w-full max-w-4xl gap-6 px-4 py-8 sm:px-6">
+      <div className="mx-auto grid w-full max-w-4xl grid-cols-1 gap-4 px-4 py-8 sm:px-6">
         {header}
         <Empty className="border">
           <EmptyHeader>
@@ -212,28 +219,79 @@ export default function DraftsClient({
   }
 
   return (
-    <div className="mx-auto grid w-full max-w-4xl gap-6 px-4 py-8 sm:px-6">
+    <div className="mx-auto grid w-full max-w-4xl grid-cols-1 gap-4 px-4 py-8 sm:px-6">
       {header}
 
-      <div className="grid gap-4">
-        {drafts.map((draft) => {
-          const description = descriptionPreview(draft.description);
-
+      <div className="grid min-w-0 gap-3">
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+          <Input
+            type="search"
+            readOnly={!ready}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.currentTarget.value);
+              setPage(1);
+            }}
+            aria-label="Search drafts"
+            placeholder="Search by title, place or organization"
+            className="min-w-0 flex-1"
+          />
+          {contexts.size > 1 ? (
+            <NativeSelect
+              className="w-full min-w-0 sm:w-52"
+              aria-label="Filter by organization"
+              disabled={!ready}
+              value={activeContext}
+              onChange={(event) => {
+                setContext(event.currentTarget.value);
+                setPage(1);
+              }}
+            >
+              <NativeSelectOption value="all">All projects</NativeSelectOption>
+              {[...contexts]
+                .sort((a, b) => a[1].localeCompare(b[1]))
+                .map(([id, name]) => (
+                  <NativeSelectOption key={id} value={id}>
+                    {name}
+                  </NativeSelectOption>
+                ))}
+            </NativeSelect>
+          ) : null}
+        </div>
+        <div className="text-muted-foreground flex min-h-7 flex-wrap items-center justify-between gap-2 text-sm">
+          <span role="status">
+            {matches.length
+              ? `${start + 1}–${start + visible.length} of ${matches.length} · Most recent first`
+              : "No matching drafts"}
+          </span>
+          {query || activeContext !== "all" ? (
+            <Button size="sm" variant="ghost" onClick={clear}>
+              Clear filters
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {deleteError ? (
+        <Alert role="alert" variant="destructive">
+          <AlertTitle>Couldn't delete the draft</AlertTitle>
+          <AlertDescription>{deleteError}</AlertDescription>
+        </Alert>
+      ) : null}
+      {matches.length === 0 ? (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyTitle>No drafts match these filters</EmptyTitle>
+            <EmptyDescription>
+              Try a shorter search or choose another organization.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : null}
+      <div className="grid min-w-0 grid-cols-1 gap-4">
+        {visible.map((draft) => {
           return (
             <Card key={draft.id} className="gap-3 px-4">
               <div className="flex items-start gap-4">
-                {draft.cover_image_url ? (
-                  <div className="bg-muted relative hidden h-24 w-36 shrink-0 overflow-hidden rounded-lg sm:block">
-                    <Image
-                      src={draft.cover_image_url}
-                      alt=""
-                      fill
-                      className="object-cover"
-                      sizes="144px"
-                    />
-                  </div>
-                ) : null}
-
                 {/* The single column is minmax(0, 1fr): an implicit auto
                     track grows to the unwrapped title and pushes it under
                     the actions trigger on narrow phones. */}
@@ -245,26 +303,17 @@ export default function DraftsClient({
                     <Badge variant="neutral">Draft</Badge>
                   </div>
 
-                  {draft.organization?.name ? (
-                    <div className="text-muted-foreground flex items-center gap-2 text-sm">
-                      {draft.organization.logo_url ? (
-                        <Avatar className="size-4">
-                          <AvatarImage src={draft.organization.logo_url} />
-                          <AvatarFallback>
-                            <Building2 className="size-3" aria-hidden="true" />
-                          </AvatarFallback>
-                        </Avatar>
-                      ) : (
-                        <Building2 className="size-4" aria-hidden="true" />
-                      )}
-                      {draft.organization.name}
-                    </div>
-                  ) : null}
+                  <div className="text-muted-foreground flex min-w-0 items-center gap-2 text-sm">
+                    <Building2 className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="wrap-anywhere">
+                      {draft.organization?.name ?? "Personal project"}
+                    </span>
+                  </div>
 
                   <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-sm">
                     <div className="flex items-center gap-1">
                       <Calendar className="size-4" aria-hidden="true" />
-                      {getSchedulePreview(draft)}
+                      {draft.schedule}
                     </div>
                     {draft.location && (
                       <div className="flex min-w-0 items-center gap-1">
@@ -277,22 +326,20 @@ export default function DraftsClient({
                         </span>
                       </div>
                     )}
-                    <div className="flex items-center gap-1">
+                    <div className="flex min-w-0 items-center gap-1">
                       <Clock className="size-4" aria-hidden="true" />
-                      Saved{" "}
-                      {format(new Date(draft.created_at), DRAFT_DATE_FORMAT, {
-                        in: tz("UTC"),
-                      })}
+                      <LastSaved at={draft.updatedAt} />
                     </div>
                   </div>
 
-                  <p className="text-muted-foreground line-clamp-2 text-sm">
-                    {description || "No description yet"}
+                  <p className="text-muted-foreground line-clamp-2 text-sm wrap-anywhere">
+                    {draft.description || "No description yet"}
                   </p>
                 </div>
 
                 <DropdownMenu>
                   <DropdownMenuTrigger
+                    disabled={busy}
                     aria-label={`Actions for ${draft.title || "untitled draft"}`}
                     className={cn(
                       buttonVariants({ variant: "ghost", size: "icon" }),
@@ -311,8 +358,8 @@ export default function DraftsClient({
                       Continue editing
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      onClick={() => handlePublish(draft.id)}
-                      disabled={isPublishing === draft.id}
+                      onClick={() => handlePublish(draft)}
+                      disabled={busy}
                     >
                       <Send aria-hidden="true" />
                       {isPublishing === draft.id
@@ -322,7 +369,8 @@ export default function DraftsClient({
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       variant="destructive"
-                      onClick={() => setDraftToDelete(draft.id)}
+                      disabled={busy}
+                      onClick={() => setDraftToDelete(draft)}
                     >
                       <Trash2 aria-hidden="true" />
                       Delete draft
@@ -362,8 +410,8 @@ export default function DraftsClient({
                 <Button
                   size="sm"
                   className="flex-1"
-                  onClick={() => handlePublish(draft.id)}
-                  disabled={isPublishing === draft.id}
+                  onClick={() => handlePublish(draft)}
+                  disabled={busy}
                 >
                   <Send data-icon="inline-start" aria-hidden="true" />
                   Publish
@@ -374,6 +422,32 @@ export default function DraftsClient({
         })}
       </div>
 
+      {lastPage > 1 ? (
+        <nav
+          aria-label="Draft pages"
+          className="flex flex-wrap items-center justify-between gap-2"
+        >
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!ready || currentPage === 1}
+            onClick={() => setPage(currentPage - 1)}
+          >
+            Previous
+          </Button>
+          <span className="text-muted-foreground text-sm">
+            {currentPage} of {lastPage}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!ready || currentPage === lastPage}
+            onClick={() => setPage(currentPage + 1)}
+          >
+            Next
+          </Button>
+        </nav>
+      ) : null}
       <AlertDialog
         open={!!draftToDelete}
         onOpenChange={(open) => !open && setDraftToDelete(null)}
@@ -382,8 +456,8 @@ export default function DraftsClient({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this draft?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will permanently delete the draft. This action cannot be
-              undone.
+              This will permanently delete “{draftToDelete?.title}”. This action
+              cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

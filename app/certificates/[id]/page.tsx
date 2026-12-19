@@ -1,3 +1,4 @@
+import { certificateKind } from "@/lib/certificates/kind";
 import { certificateHours } from "@/lib/projects/certificate-duration";
 import { safeConsole } from "@/lib/safe-console";
 import { Metadata } from "next";
@@ -20,7 +21,7 @@ interface CertificateData {
   project_title: string;
   creator_name: string | null;
   is_certified: boolean;
-  type?: "verified" | "self-reported" | null; // Optional for backward compatibility
+  type?: string | null;
   event_start: string; // Assuming ISO string format from Supabase
   event_end: string;
   event_timezone?: string | null;
@@ -149,8 +150,10 @@ export default async function VolunteerRecordPage({
   // Type assertion after checking for null and converting to unknown first
   const data = record as unknown as CertificateData;
 
-  // Determine if this is a self-reported certificate (default to verified for backward compatibility)
-  const isSelfReported = data.type === "self-reported";
+  const kind = certificateKind(data);
+  const isSelfReported = kind === "personal";
+  const isUnknown = kind === "unknown";
+  const certified = kind === "certified";
   const timeZone = certificateTimezone(
     data.project_timezone || data.event_timezone,
   );
@@ -164,10 +167,11 @@ export default async function VolunteerRecordPage({
 
   const certificateData: PrintCertificateData = {
     isSelfReported,
+    isUnknown,
     id: data.id,
     project_title: data.project_title,
     creator_name: data.creator_name,
-    is_certified: data.is_certified,
+    is_certified: certified,
     event_start: data.event_start,
     timeZone,
     organization_name: data.organization_name,
@@ -181,12 +185,18 @@ export default async function VolunteerRecordPage({
     <div className="mx-auto grid w-full max-w-3xl gap-6 px-4 py-8 sm:px-6">
       <PageHeader
         title={
-          isSelfReported ? "Self-reported certificate" : "Volunteer certificate"
+          isUnknown
+            ? "Unverified service record"
+            : isSelfReported
+              ? "Self-reported certificate"
+              : "Volunteer certificate"
         }
         description={
-          isSelfReported
-            ? "Self-reported volunteer activity record"
-            : "Official record of volunteer activity"
+          isUnknown
+            ? "The source of this record could not be verified."
+            : isSelfReported
+              ? "Self-reported volunteer activity record"
+              : "Official record of volunteer activity"
         }
         actions={<PrintCertificate data={certificateData} />}
       />
@@ -205,12 +215,13 @@ export default async function VolunteerRecordPage({
           event_end: data.event_end,
           timeZone,
           issued_at: data.issued_at,
-          is_certified: data.is_certified,
+          is_certified: certified,
           check_in_method: data.check_in_method,
           description: data.description,
         }}
         durationText={durationText}
         isSelfReported={isSelfReported}
+        isUnknown={isUnknown}
       />
     </div>
   );

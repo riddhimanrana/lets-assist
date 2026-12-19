@@ -5,7 +5,6 @@ import { RichTextContent } from "@/components/ui/rich-text-content";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LocationMapCard } from "@/app/projects/_components/LocationMapCard";
 import { toast } from "sonner";
-import { copyToClipboard } from "@/lib/utils";
 import { formatDateDisplay } from "@/utils/project";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -22,7 +21,10 @@ import {
   EMPTY_DEMO_ATTENDEES,
   type ProjectDetailsProps,
 } from "./project-details-types";
-import { getScheduleSlotSummary } from "./project-schedule-summary";
+import {
+  cancellationForShift,
+  getScheduleSlotSummary,
+} from "./project-schedule-summary";
 import { ProjectSlotAction } from "./ProjectSlotAction";
 import { ProjectSlotsCard } from "./ProjectSlotsCard";
 import { ProjectRosterNotice } from "./ProjectRosterNotice";
@@ -92,6 +94,8 @@ export default function ProjectDetails({
   initialUser,
   userSignupsData,
   attendanceBySchedule,
+  certificatesBySignup,
+  renderedAt,
   demoMode = false,
   demoPublicAttendees = EMPTY_DEMO_ATTENDEES,
 }: ProjectDetailsProps) {
@@ -121,7 +125,11 @@ export default function ProjectDetails({
   const [isReportDialogOpen, setIsReportDialogOpen] = useState(false);
   const [pendingScheduleId, setPendingScheduleId] = useState<string>("");
 
-  const calculatedStatus = useProjectStatusSync(project, canManageProject);
+  const { calculatedStatus, now } = useProjectStatusSync(
+    project,
+    canManageProject && !demoMode,
+    renderedAt,
+  );
   const {
     getAttendeesForSlot,
     previousScheduleAttendees,
@@ -333,10 +341,14 @@ export default function ProjectDetails({
           open={showConfirmationAlert}
           confirmationEmailAccepted={confirmationEmailAccepted}
           onOpenChange={setShowConfirmationAlert}
-          onCopyLink={() => {
-            copyToClipboard(window.location.href);
-            toast.success("Project link copied to clipboard!");
-          }}
+          onResend={
+            resend.canRequestEmail
+              ? () => {
+                  setShowConfirmationAlert(false);
+                  resend.setShowResendDialog(true);
+                }
+              : undefined
+          }
         />
 
         <ProjectDetailsHeader
@@ -349,9 +361,11 @@ export default function ProjectDetails({
           }
           hostIsOrganization={Boolean(project.organization)}
           hostVerified={Boolean(project.organization?.verified)}
-          onShare={handleShare}
+          onShare={demoMode ? undefined : handleShare}
           onReport={
-            canManageProject ? undefined : () => setIsReportDialogOpen(true)
+            demoMode || canManageProject
+              ? undefined
+              : () => setIsReportDialogOpen(true)
           }
           headingLevel={demoMode ? 2 : 1}
         />
@@ -369,6 +383,7 @@ export default function ProjectDetails({
 
         {isCreator && (
           <CreatorDashboard
+            now={now}
             project={project}
             attendanceBySchedule={attendanceBySchedule}
             canSyncProjectCalendar={isCreator}
@@ -379,7 +394,12 @@ export default function ProjectDetails({
           !isCreator &&
           userSignupsData &&
           userSignupsData.length > 0 && (
-            <UserDashboard project={project} signups={userSignupsData} />
+            <UserDashboard
+              certMap={certificatesBySignup ?? {}}
+              now={now}
+              project={project}
+              signups={userSignupsData}
+            />
           )}
         {/* Project Content */}
         <div className="grid gap-6 lg:grid-cols-5">
@@ -488,6 +508,10 @@ export default function ProjectDetails({
           }
         }}
         selectedSlotCount={selectedAnonymousScheduleIds.length}
+        needsEmailConfirmation={
+          project.verification_method !== "signup-only" ||
+          project.restrict_to_org_domains === true
+        }
       >
         <ProjectSignupForm
           onSubmit={handleAnonymousSubmit}
@@ -512,7 +536,7 @@ export default function ProjectDetails({
         />
       )}
 
-      {pendingScheduleId && user && (
+      {pendingScheduleId && user && showSignupConfirmation && (
         <SignupConfirmationModal
           userId={user.id}
           isOpen={showSignupConfirmation}
@@ -532,26 +556,26 @@ export default function ProjectDetails({
         />
       )}
 
-      {pendingScheduleId && user && (
+      {pendingScheduleId && user && showCancelConfirmation && (
         <CancelSignupModal
           isOpen={showCancelConfirmation}
           onClose={handleCloseModals}
           onSuccess={(scheduleId) => {
             setHasSignedUp((prev) => ({ ...prev, [scheduleId]: false }));
-            setRemainingSlots((prev) => ({
-              ...prev,
-              [scheduleId]: (prev[scheduleId] || 0) + 1,
-            }));
-            refetchAttendees();
+            void refetchAttendees();
+            router.refresh();
           }}
           project={{
             title: project.title,
             location: project.location,
             ...getScheduleSlotSummary(project, pendingScheduleId),
           }}
-          projectId={project.id}
+          signupId={cancellationForShift(
+            project,
+            pendingScheduleId,
+            userSignupsData,
+          )}
           scheduleId={pendingScheduleId}
-          userId={user.id}
         />
       )}
     </WaiverDefinitionLoadProvider>

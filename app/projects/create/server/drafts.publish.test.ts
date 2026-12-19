@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 type Op = { method: string; args: unknown[] };
 type Row = Record<string, unknown>;
 
+const VERSION = "2026-12-01T00:00:01.034512+00:00";
+const NEWER = "2026-12-01T00:00:01.034519+00:00";
 const OWNER_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_ID = "22222222-2222-4222-8222-222222222222";
 const DRAFT_ID = "33333333-3333-4333-8333-333333333333";
@@ -13,6 +15,7 @@ const ORG_ID = "66666666-6666-4666-8666-666666666666";
 let drafts: Row[] = [];
 let projects: Row[] = [];
 let currentUserId = OWNER_ID;
+let freshAccountReads = 0;
 let projectSequence = 0;
 
 let attemptLookupFailures = 0;
@@ -64,8 +67,9 @@ function makeClient() {
             draftDeleteFailures -= 1;
             return { error: { code: "08006", message: "synthetic outage" } };
           }
+          const removed = drafts.find((row) => matches(row, ops));
           drafts = drafts.filter((row) => !matches(row, ops));
-          return { error: null };
+          return { data: removed ?? null, error: null };
         }
         beforeDraftRead?.();
         if (draftReadFailures > 0) {
@@ -73,7 +77,9 @@ function makeClient() {
           return { data: null, error: { code: "08006", message: "outage" } };
         }
         return {
-          data: drafts.find((row) => matches(row, ops)) ?? null,
+          data: structuredClone(
+            drafts.find((row) => matches(row, ops)) ?? null,
+          ),
           error: null,
         };
       }
@@ -136,12 +142,21 @@ function makeClient() {
 
   return {
     from,
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (name: string) => ({
+      data: name === "account_deletion_pending" ? false : null,
+      error: null,
+    }),
     auth: {
-      getUser: async () => ({
-        data: { user: { id: currentUserId } },
-        error: null,
-      }),
+      getUser: async () => {
+        freshAccountReads++;
+        return { data: { user: { id: currentUserId } }, error: null };
+      },
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: { currentLevel: "aal1", nextLevel: "aal1" },
+          error: null,
+        }),
+      },
     },
   };
 }
@@ -229,7 +244,12 @@ function completeDraft(overrides: Record<string, unknown> = {}) {
 
 function saveDraft(overrides: Record<string, unknown> = {}) {
   drafts = [
-    { id: DRAFT_ID, user_id: OWNER_ID, draft_data: completeDraft(overrides) },
+    {
+      id: DRAFT_ID,
+      user_id: OWNER_ID,
+      updated_at: VERSION,
+      draft_data: completeDraft(overrides),
+    },
   ];
 }
 
@@ -252,6 +272,7 @@ beforeEach(() => {
   saveDraft();
   projects = [];
   currentUserId = OWNER_ID;
+  freshAccountReads = 0;
   projectSequence = 0;
   attemptLookupFailures = 0;
   draftReadFailures = 0;
@@ -273,6 +294,7 @@ describe("publishing a saved draft", () => {
       outreachAudiences: ["contacts", "attendees"],
     });
     const result = await publishDraft(DRAFT_ID);
+    expect(freshAccountReads).toBe(1);
     expect(result).toMatchObject({
       id: projects[0].id,
       publishedHref: `/projects/${projects[0].id}/published?org=${ORG_ID}&audience=attendees&audience=contacts`,
@@ -467,7 +489,7 @@ describe("one saved draft publishes at most one project", () => {
     expect(projects).toHaveLength(1);
   });
 
-  test("a lost draft removal keeps the draft, says so, and the retry only cleans up", async () => {
+  test("a lost removal keeps the draft, and a replay does not guess which version is safe to remove", async () => {
     draftDeleteFailures = 1;
 
     const first = await publishDraft(DRAFT_ID);
@@ -481,10 +503,32 @@ describe("one saved draft publishes at most one project", () => {
     expect(drafts).toHaveLength(1);
 
     const retry = await publishDraft(DRAFT_ID);
-    expect(retry).toEqual({ success: true, id: projects[0].id as string });
+    expect(retry).toEqual(first);
     expect(projects).toHaveLength(1);
-    expect(drafts).toHaveLength(0);
+    expect(drafts).toHaveLength(1);
     expect(pendingInserts).toBe(1);
+    expect(draftDeletes).toBe(1);
+  });
+
+  test("a stale library card cannot publish a more recent edit", async () => {
+    drafts[0].updated_at = NEWER;
+    expect(await publishDraft(DRAFT_ID, VERSION)).toMatchObject({
+      conflict: true,
+    });
+    expect(draftDeletes).toBe(0);
+    expect(projects).toHaveLength(0);
+  });
+
+  test("a change made during publication survives cleanup and later retries", async () => {
+    beforeInsert = () => {
+      drafts[0].updated_at = NEWER;
+    };
+    const first = await publishDraft(DRAFT_ID, VERSION);
+    expect(first).toMatchObject({ success: true, draftRetained: true });
+    expect(await publishDraft(DRAFT_ID, NEWER)).toEqual(first);
+    expect(drafts[0].updated_at).toBe(NEWER);
+    expect(projects).toHaveLength(1);
+    expect(draftDeletes).toBe(1);
   });
 
   test("a retry after a lost success response returns the published project", async () => {

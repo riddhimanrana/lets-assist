@@ -1,13 +1,19 @@
 import type { EventFormState } from "@/hooks/use-event-form";
 
 type DraftData = Partial<EventFormState>;
-type SaveResult = { id?: string; error?: string; autosaved?: boolean };
+type SaveResult = {
+  id?: string;
+  version?: string;
+  conflict?: boolean;
+  error?: string;
+  autosaved?: boolean;
+};
 type DeleteResult = { error?: string };
 
 type DraftActions = {
-  save: (data: DraftData, id?: string) => Promise<SaveResult>;
+  save: (data: DraftData, id?: string, version?: string) => Promise<SaveResult>;
   copy: (data: DraftData) => Promise<SaveResult>;
-  remove: (id: string) => Promise<DeleteResult>;
+  remove: (id: string, version?: string) => Promise<DeleteResult>;
 };
 
 // Serialize draft writes so publication cannot delete a draft before its first
@@ -15,8 +21,10 @@ type DraftActions = {
 export function createProjectDraftSession(
   initialId: string | undefined,
   actions: DraftActions,
+  initialVersion?: string,
 ) {
   let id = initialId;
+  let version = initialVersion;
   let published = false;
   let publishing = false;
   let pending: Promise<unknown> = Promise.resolve();
@@ -36,8 +44,11 @@ export function createProjectDraftSession(
     return enqueue(async () => {
       const result = copy
         ? await actions.copy(data)
-        : await actions.save(data, id);
-      if (!result.error && result.id) id = result.id;
+        : await actions.save(data, id, version);
+      if (!result.error && result.id) {
+        id = result.id;
+        version = result.version;
+      }
       return result;
     });
   }
@@ -45,6 +56,11 @@ export function createProjectDraftSession(
   return {
     get id() {
       return id;
+    },
+    addSourceTo(form: FormData) {
+      if (!id) return;
+      form.set("sourceDraftId", id);
+      form.set("sourceDraftVersion", version ?? "");
     },
     get publishing() {
       return publishing;
@@ -66,7 +82,7 @@ export function createProjectDraftSession(
       published = true;
       return enqueue(async () => {
         if (!id) return {};
-        const result = await actions.remove(id);
+        const result = await actions.remove(id, version);
         if (!result.error) id = undefined;
         return result;
       });

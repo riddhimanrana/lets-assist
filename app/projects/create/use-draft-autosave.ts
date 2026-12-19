@@ -39,7 +39,8 @@ export function useDraftAutosave({
   const [_lastAutosaveTime, setLastAutosaveTime] = useState<Date | null>(null);
 
   const autosaveTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const previousStateRef = useRef<string>("");
+  // Resuming a draft is a read. Do not move it to the top or stale another tab.
+  const previousStateRef = useRef<string>(initialDraftId ? stateSnapshot : "");
 
   // Autosave to database on state changes (debounced and change-based)
   useEffect(() => {
@@ -96,7 +97,7 @@ export function useDraftAutosave({
           // An unresolved failure stays visible until the next attempt or a
           // successful save. Clearing it on a timer made the action bar say
           // "Autosave on" while the latest changes were still unsaved.
-          setAutosaveStatus("error");
+          setAutosaveStatus(result.conflict ? "conflict" : "error");
           safeConsole.warn("Autosave error:", result.error);
         }
       } catch (err) {

@@ -22,7 +22,7 @@ function render(confirmationEmailAccepted: boolean) {
       open
       confirmationEmailAccepted={confirmationEmailAccepted}
       onOpenChange={() => {}}
-      onCopyLink={() => {}}
+      onResend={() => {}}
     />,
   );
 }
@@ -30,7 +30,8 @@ function render(confirmationEmailAccepted: boolean) {
 test("an accepted confirmation email explains how to finish signup", () => {
   const html = render(true);
   expect(html).toContain("Check your email");
-  expect(html).toContain("A confirmation email has been sent.");
+  expect(html).toContain("review your shifts");
+  expect(html).toContain("Request another email");
   expect(html).not.toContain("email delivery could not be confirmed");
 });
 
@@ -39,6 +40,6 @@ test("an unknown delivery outcome preserves signup without claiming email was se
   expect(html).toContain("Confirm your signup");
   expect(html).toContain("Your signup is saved");
   expect(html).toContain("email delivery could not be confirmed");
-  expect(html).toContain("request a new confirmation link");
+  expect(html).toContain("Request another email");
   expect(html).not.toContain("email has been sent");
 });

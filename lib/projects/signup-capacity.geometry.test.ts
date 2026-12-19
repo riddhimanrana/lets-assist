@@ -433,3 +433,26 @@ test("evidence added or replaced after validation cannot be mistaken for the che
   expect(result.data).toBeNull();
   expect(result.error).toBeTruthy();
 });
+
+test("reviewed confirmation binds the exact link and shifts to the waiver proof", async () => {
+  signature = { ...signature, waiver_definition: placeable() };
+  const token = "55555555-5555-4555-8555-555555555555";
+  const review = { token, projectId: PROJECT, slots: { [SIGNUP]: "oneTime" } };
+  expect(
+    (await confirmAnonymousSignupWithCapacity(GUEST, review)).data?.outcome,
+  ).toBe("confirmed");
+  expect(rpcs).toEqual([
+    {
+      name: "confirm_reviewed_guest_signup",
+      params: {
+        p_anonymous_id: GUEST,
+        p_access_token: token,
+        p_project_id: PROJECT,
+        p_reviewed_slots: review.slots,
+        p_checked_signup_ids: [SIGNUP],
+        p_checked_waiver_signup_ids: [SIGNUP],
+        p_checked_signature_ids: [signature?.id],
+      },
+    },
+  ]);
+});

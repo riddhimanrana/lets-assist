@@ -1,114 +1,66 @@
-import { safeConsole } from "@/lib/safe-console";
 import { redirect } from "next/navigation";
-import { getAdminClient } from "@/lib/supabase/admin";
+import type { Metadata } from "next";
+import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { readKeysetRows } from "@/lib/supabase/read-keyset";
+import { ReadLoadError } from "@/components/projects/ReadLoadError";
+import { PageHeader } from "@/components/layout/PageHeader";
 import { CertificatesList } from "./CertificatesList";
-import { Metadata } from "next";
-import { CircleAlert } from "lucide-react";
-import { NoticePage } from "@/components/projects/NoticePage";
-import { withRetryableSupabaseQuery } from "@/lib/supabase/retry-query";
+import type { Certificate } from "./_components/certificate-hours";
 
-type Certificate = {
-  id: string;
-  project_title: string;
-  creator_name: string | null;
-  is_certified: boolean;
-  event_start: string;
-  event_end: string;
-  event_timezone?: string | null;
-  credited_minutes?: number | null;
-  volunteer_email: string | null;
-  organization_name: string | null;
-  project_id: string | null;
-  schedule_id: string | null;
-  issued_at: string;
-  signup_id: string | null;
-  volunteer_name: string | null;
-  project_location: string | null;
-  project_timezone?: string | null;
-  projects?: {
-    project_timezone?: string;
-  };
-};
-
+type Row = Omit<Certificate, "projects"> & { project_timezone: string | null };
 export const metadata: Metadata = {
   title: "Certificates",
-  description: "View and manage your earned volunteer certificates.",
+  description: "Find, print and export your volunteer service records.",
 };
 
 export default async function CertificatesPage() {
-  // get logged-in user
-  // Check authentication using getClaims() for better performance
-  const { user, error: authError } = await getAuthUser();
-  if (authError || !user) {
-    return redirect("/login?redirect=/certificates");
-  }
-
-  const admin = getAdminClient();
-
-  const certificatesResult = await withRetryableSupabaseQuery(() =>
-    admin
+  const { user, error, requiresMfa } = await getAuthUser({
+    sensitive: true,
+    checkMfa: true,
+  });
+  if (requiresMfa) redirect("/auth/mfa?redirect=/certificates");
+  if (error || !user) redirect("/login?redirect=/certificates");
+  const db = await createClient();
+  const rows = await readKeysetRows<Row>((after) => {
+    const query = db
       .from("user_certificate_read_model")
       .select(
-        `
-      id,
-      project_title,
-      creator_name,
-      is_certified,
-      type,
-      event_start,
-      event_end,
-      event_timezone,
-      credited_minutes,
-      volunteer_email,
-      organization_name,
-      project_id,
-      schedule_id,
-      issued_at,
-      signup_id,
-      volunteer_name,
-      project_location,
-      project_timezone
-    `,
+        "id,project_title,creator_name,is_certified,type,event_start,event_end,event_timezone,credited_minutes,volunteer_email,organization_name,issued_at,volunteer_name,project_location,project_timezone,check_in_method",
+        after ? {} : { count: "exact" },
       )
       .eq("user_id", user.id)
-      .order("issued_at", { ascending: false }),
-  );
-
-  const { data: certificates, error: certError } = certificatesResult as {
-    data: Certificate[] | null;
-    error: { message?: string } | null;
-  };
-  if (certError) {
-    safeConsole.error("Error loading certificates:", certError);
-    return (
-      <NoticePage
-        icon={<CircleAlert aria-hidden="true" />}
-        tone="destructive"
-        title="Failed to load certificates."
-      />
-    );
-  }
-
-  const certificateList = (certificates || []).map((certificate) => ({
-    ...certificate,
-    projects: {
-      project_timezone: certificate.project_timezone ?? undefined,
-    },
-  }));
-
+      .order("id")
+      .limit(500);
+    return (after ? query.gt("id", after) : query).returns<Row[]>();
+  });
+  const name = user.user_metadata?.full_name;
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
-      <CertificatesList
-        certificates={certificateList}
-        user={{
-          name:
-            (user.user_metadata as { full_name?: string } | null)?.full_name ||
-            user.email?.split("@")[0] ||
-            "User",
-          email: user.email || "",
-        }}
-      />
+      {rows ? (
+        <CertificatesList
+          key={user.id}
+          certificates={rows.map(({ project_timezone, ...row }) => ({
+            ...row,
+            projects: { project_timezone },
+          }))}
+          user={{
+            name:
+              typeof name === "string" && name.trim()
+                ? name.trim()
+                : user.email?.split("@")[0] || "Volunteer",
+            email: user.email || "",
+          }}
+        />
+      ) : (
+        <div className="grid gap-6">
+          <PageHeader title="Certificates" />
+          <ReadLoadError
+            title="We couldn't load all your certificates"
+            description="Try again to see complete hours and export your records."
+          />
+        </div>
+      )}
     </div>
   );
 }

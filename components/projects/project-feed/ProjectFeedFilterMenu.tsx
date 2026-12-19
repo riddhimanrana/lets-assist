@@ -29,13 +29,13 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
 };
 
 export const DATE_SORT_LABELS = {
-  desc: "Most recent first",
-  asc: "Future dates first",
+  asc: "Soonest first",
+  desc: "Latest first",
 } as const;
 
 export const VOLUNTEER_SORT_LABELS = {
-  desc: "Most needed first",
-  asc: "Least needed first",
+  desc: "Most spots left",
+  asc: "Fewest spots left",
 } as const;
 
 /**
@@ -79,7 +79,7 @@ export function ProjectFeedFilterMenu({
           </Button>
         }
       />
-      <PopoverContent className="w-80" align="end">
+      <PopoverContent className="w-80 max-w-[calc(100vw-2rem)]" align="end">
         <PopoverHeader className="flex flex-row items-center justify-between">
           <PopoverTitle>Filters</PopoverTitle>
           {activeFilterCount > 0 && (
@@ -143,15 +143,15 @@ export function ProjectFeedFilterMenu({
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
                 <SelectItem value="no-sort">No sorting</SelectItem>
-                <SelectItem value="desc">Most recent first</SelectItem>
-                <SelectItem value="asc">Future dates first</SelectItem>
+                <SelectItem value="asc">{DATE_SORT_LABELS.asc}</SelectItem>
+                <SelectItem value="desc">{DATE_SORT_LABELS.desc}</SelectItem>
               </SelectContent>
             </Select>
           </Field>
 
           <Field>
             <FieldLabel htmlFor={`${idPrefix}-sort-volunteers`}>
-              Sort by volunteers
+              Sort by open spots
             </FieldLabel>
             <Select
               value={volunteersSort ?? "no-sort"}
@@ -178,8 +178,10 @@ export function ProjectFeedFilterMenu({
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
                 <SelectItem value="no-sort">No sorting</SelectItem>
-                <SelectItem value="desc">Most needed first</SelectItem>
-                <SelectItem value="asc">Least needed first</SelectItem>
+                <SelectItem value="desc">
+                  {VOLUNTEER_SORT_LABELS.desc}
+                </SelectItem>
+                <SelectItem value="asc">{VOLUNTEER_SORT_LABELS.asc}</SelectItem>
               </SelectContent>
             </Select>
           </Field>

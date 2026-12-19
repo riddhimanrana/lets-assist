@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import { useHydrated } from "@/hooks/useHydrated";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Check, ChevronsUpDown, Building2, User } from "lucide-react";
@@ -72,6 +73,7 @@ export default function BasicInfo({
   onLocationPointerDismiss,
   errors = {},
 }: BasicInfoProps) {
+  const ready = useHydrated();
   const [open, setOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   const [organizationOptions, _setOrganizationOptions] = useState<
@@ -278,6 +280,7 @@ export default function BasicInfo({
         >
           <Input
             id="title"
+            readOnly={!ready}
             placeholder="e.g., Santa Cruz Beach Cleanup"
             value={state.basicInfo.title ?? ""} // Ensure value is never undefined
             onChange={(e) => {

@@ -1,5 +1,7 @@
 "use client";
 
+import { useHydrated } from "@/hooks/useHydrated";
+import { MAX_DISCOVERY_SEARCH_LENGTH } from "@/lib/projects/discovery-limits";
 import { Search, X } from "lucide-react";
 
 import {
@@ -18,6 +20,7 @@ export function ProjectFeedSearchField({
 }: Pick<ProjectFeedFilterProps, "searchTerm" | "setSearchTerm"> & {
   className?: string;
 }) {
+  const ready = useHydrated();
   return (
     <InputGroup className={className}>
       <InputGroupAddon>
@@ -26,7 +29,9 @@ export function ProjectFeedSearchField({
       <InputGroupInput
         type="search"
         aria-label="Search projects"
-        placeholder="Search projects"
+        placeholder="Search projects or places"
+        maxLength={MAX_DISCOVERY_SEARCH_LENGTH}
+        readOnly={!ready}
         value={searchTerm}
         onChange={(event) => setSearchTerm(event.target.value)}
       />

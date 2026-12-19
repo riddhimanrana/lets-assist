@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Metadata } from "next";
 import ProjectCreator from "./ProjectCreator";
 import {
@@ -40,13 +41,7 @@ type MembershipRow = {
     | null;
 };
 
-type DraftPreview = {
-  id: string;
-  title: string | null;
-  location: string | null;
-  event_type: EventFormState["eventType"] | null;
-  schedule: EventFormState["schedule"] | null;
-};
+import { readRecentDrafts } from "../drafts/library";
 
 export const metadata: Metadata = {
   title: "Create Project",
@@ -92,17 +87,11 @@ export default async function CreateProjectPage({
       .eq("user_id", user.id)
       .eq("status", "active")
       .in("role", ["admin", "staff"]),
-    supabase
-      .from("project_drafts")
-      .select(
-        "id,title,location:draft_data->basicInfo->>location,event_type:draft_data->>eventType,schedule:draft_data->schedule",
-      )
-      .eq("user_id", user.id)
-      .order("updated_at", { ascending: false }),
+    readRecentDrafts(supabase, user.id),
     draftId
       ? supabase
           .from("project_drafts")
-          .select("id,draft_data")
+          .select("id,updated_at,draft_data")
           .eq("id", draftId)
           .eq("user_id", user.id)
           .maybeSingle()
@@ -112,7 +101,7 @@ export default async function CreateProjectPage({
     profile.error ||
     trust.error ||
     memberships.error ||
-    drafts.error ||
+    !drafts ||
     selected?.error
   )
     throw new Error("Could not load the project editor.");
@@ -151,6 +140,31 @@ export default async function CreateProjectPage({
   const selectedOrg = orgOptions.find(
     (org) => org.id === requestedOrg && org.id !== "personal",
   );
+  if (!draftId && requestedOrg && requestedOrg !== "personal" && !selectedOrg) {
+    return (
+      <div className="mx-auto grid max-w-xl gap-4 px-4 py-12">
+        <h1 className="text-2xl font-semibold">Choose another organization</h1>
+        <p className="text-muted-foreground">
+          To create a project for this group, you need an active staff or admin
+          role. Ask an admin for access or choose a different group.
+        </p>
+        <div className="flex flex-wrap gap-4">
+          <Link
+            className="font-medium underline underline-offset-4"
+            href="/organization"
+          >
+            Your organizations
+          </Link>
+          <Link
+            className="font-medium underline underline-offset-4"
+            href="/projects/create"
+          >
+            Start a personal project
+          </Link>
+        </div>
+      </div>
+    );
+  }
   const initialOrgId = selectedOrg?.id;
   let pluginSteps: ProjectCreateAdditionalStep[] = [];
   if (selectedOrg && hasProjectSteps()) {
@@ -176,14 +190,9 @@ export default async function CreateProjectPage({
         canUsePublicVisibility={canUsePublicVisibility}
         initialDraftData={loadedDraft ?? undefined}
         initialDraftId={loadedDraftId}
+        initialDraftVersion={selected?.data?.updated_at}
         pluginSteps={pluginSteps}
-        drafts={((drafts.data ?? []) as DraftPreview[]).map((d) => ({
-          id: d.id,
-          title: d.title || "Untitled Draft",
-          location: d.location || "",
-          event_type: d.event_type || "oneTime",
-          schedule: d.schedule ?? null,
-        }))}
+        drafts={drafts}
       />
     </div>
   );

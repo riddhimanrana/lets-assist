@@ -153,7 +153,7 @@ export function getCheckInGuide(
           },
           {
             title: "Complete your shift",
-            body: "When your volunteer time is finished, we automatically track the hours, and if you worked longer or there needs to be any changes contact the project coordinator and they can fix that.",
+            body: "Open your attendance page and choose Leave event when you finish. Confirm your departure and check the recorded time.",
           },
         ],
         topics: [
@@ -161,7 +161,7 @@ export function getCheckInGuide(
             title: "Important notes",
             bullets: [
               "QR codes become available 2 hours before your session starts",
-              "Make sure to email the project coordinator within 48 hours as that's the editing window for them to edit times",
+              "Contact the organizer promptly if either time is missing or incorrect",
               "If you have trouble scanning, ask the event coordinator for help",
             ],
           },
@@ -191,7 +191,7 @@ export function getCheckInGuide(
             title: "What to expect",
             bullets: [
               "The coordinator will verify your identity and mark your attendance",
-              "Your volunteer hours will be calculated and published after the event",
+              "The organizer can review and publish your recorded service after the shift",
               "You'll receive your certificate once hours are finalized",
             ],
           },
@@ -212,8 +212,8 @@ export function getCheckInGuide(
             body: "Follow the event coordinator's instructions and contribute your time.",
           },
           {
-            title: "Hours credited automatically",
-            body: "Your volunteer hours will be automatically credited based on the event schedule.",
+            title: "Check your hours",
+            body: "Check the published record on your dashboard and ask the organizer about any corrections.",
           },
         ],
         topics: [
@@ -278,19 +278,9 @@ export function getCreatorGuide(
 ): InstructionGuide {
   const topics: InstructionTopic[] = [
     {
-      title: "Project setup complete",
+      title: "Check the project page",
       paragraphs: [
-        "Your project is live and accepting volunteers",
-        `Event type: ${eventTypeName(eventType, true)}`,
-        `Verification: ${
-          method === "qr-code"
-            ? "QR code check-in"
-            : method === "manual"
-              ? "Manual check-in"
-              : method === "auto"
-                ? "Automatic check-in"
-                : "Sign-up only"
-        }`,
+        "Review the dates, time zone, signup limits and visibility before sharing the link.",
       ],
     },
     {
@@ -298,9 +288,11 @@ export function getCreatorGuide(
       bullets: [
         'Monitor signups from the "Manage signups" page',
         "Review volunteer information and approve/reject as needed",
-        "Download signup lists and contact information",
+        "Use the roster to check each shift and follow up with volunteers",
         ...(method === "qr-code"
-          ? ["Print QR codes 1 week before the event starts"]
+          ? [
+              "Preview QR codes up to a week before each shift. Check that you’re showing the right session.",
+            ]
           : []),
       ],
     },
@@ -312,7 +304,7 @@ export function getCreatorGuide(
       bullets: [
         "Display QR codes at the check-in location",
         "Have volunteers scan to check in when they arrive",
-        "Have them scan again when they leave",
+        "Ask volunteers to choose Leave event on their attendance page when they finish",
         'Monitor attendance from the "Manage attendance" page',
       ],
     });
@@ -320,8 +312,8 @@ export function getCreatorGuide(
     topics.push({
       title: "During the event: manual check-in",
       bullets: [
-        'Use the "Check-in volunteers" page to mark attendance',
-        "Record arrival and departure times manually",
+        "Open Manage attendance to record arrivals and departures",
+        "Check that you selected the correct shift",
         "Update volunteer status as they participate",
       ],
     });
@@ -336,33 +328,26 @@ export function getCreatorGuide(
     });
   }
 
-  if (method !== "auto") {
+  if (method !== "signup-only") {
     topics.push({
-      title: "After the event: managing volunteer hours",
+      title: "After the event",
       bullets: [
-        "Review and edit volunteer hours within 48 hours",
-        "Publish hours to generate certificates",
-        "Hours auto-publish after 48 hours if not manually published",
-        "Volunteers receive their certificates automatically",
+        "Open Manage hours to review attendance, including any missing checkouts",
+        "Resolve flagged records and check credited durations before publishing",
+        "Use the hours page to review issued certificates and correct awards",
       ],
     });
   }
-
   topics.push({
-    title: "Communication",
-    paragraphs: ["Volunteers with accounts will receive notifications for:"],
-    bullets: [
-      "Signup confirmations and rejections",
-      "Project updates and cancellations",
-      "Hour publishing and certificate availability",
+    title: "Keep volunteers informed",
+    paragraphs: [
+      "Tell volunteers where to meet, what to bring and who to contact if their plans change. Use BCC for group updates so recipients cannot see each other’s addresses.",
     ],
-    footnote: "Anonymous volunteers only receive email confirmations.",
   });
-
   return {
     label: "Creator guide",
     title: "Managing your project",
-    intro: `Here's how to effectively run your ${eventTypeName(eventType)} with ${method} verification.`,
+    intro: `Prepare for your ${eventTypeName(eventType)} and help volunteers find the right shift.`,
     topics,
   };
 }

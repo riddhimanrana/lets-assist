@@ -23,14 +23,14 @@ export function ProjectFeedDesktopFilters(props: ProjectFeedFilterProps) {
       <ProjectFeedSearchField
         searchTerm={searchTerm}
         setSearchTerm={setSearchTerm}
-        className="w-72 lg:w-80"
+        className="min-w-36 flex-1 lg:max-w-80"
       />
       <DateRangePicker
         value={dateFilter}
         onChange={setDateFilter}
         align="start"
         placeholder="Any date"
-        className="w-auto shrink-0"
+        className="w-auto min-w-0 shrink [&_button]:max-w-52 [&_button]:overflow-hidden lg:[&_button]:max-w-none"
       />
       <div className="ml-auto flex items-center gap-2">
         <ProjectFeedViewSwitch view={view} setView={setView} />

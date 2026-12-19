@@ -1,5 +1,5 @@
 import type { EventType, ProjectSchedule } from "@/types";
-import { isStrictCalendarDate } from "@/lib/projects/schedule-validation";
+import { isStrictCalendarDate } from "@/lib/projects/calendar-fields";
 
 export function getCalendarProjectDates(
   eventType: EventType,

@@ -3,7 +3,7 @@ import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { revalidatePath } from "next/cache";
 import { type WaiverDefinitionFull } from "@/types";
 import { getAdminClient } from "@/lib/supabase/admin";
@@ -45,7 +45,7 @@ export async function getWaiverDefinition(projectId: string): Promise<{
   "use server";
   try {
     const supabase = await createClient();
-    const { user } = await getAuthUser();
+    const user = await verifiedActionUser();
 
     if (!user) {
       return { success: false, error: "Unauthorized" };
@@ -94,7 +94,7 @@ export async function saveWaiverDefinition(
   "use server";
   try {
     const supabase = await createClient();
-    const { user } = await getAuthUser();
+    const user = await verifiedActionUser();
 
     if (!user) {
       return { success: false, error: "Unauthorized" };

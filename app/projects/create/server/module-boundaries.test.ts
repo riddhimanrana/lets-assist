@@ -32,6 +32,7 @@ describe("project creation action modules", () => {
   test("all focused action modules meet the service budget", () => {
     for (const path of [
       "app/projects/create/server/create.ts",
+      "app/projects/create/server/create-for-user.ts",
       "app/projects/create/server/assets.ts",
       "app/projects/create/server/drafts.ts",
       "app/projects/create/server/validation.ts",

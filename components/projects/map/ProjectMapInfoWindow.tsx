@@ -1,116 +1,50 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Calendar, Users, MapPin } from "lucide-react";
 import Link from "next/link";
-import { format } from "date-fns";
-import type { Project } from "@/types";
+import { X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
-  formatSpotsLeft,
-  getProjectRemainingSpots,
-} from "@/lib/projects/availability";
-import type { ProjectWithAvailability } from "./types";
+  formatDateDisplay,
+  formatSpots,
+  getRemainingSpots,
+} from "../project-view/project-display";
+import type { DiscoveredProject } from "../project-view/types";
 
 export function ProjectMapInfoWindow({
   project,
   onClose,
 }: {
-  project: ProjectWithAvailability;
+  project: DiscoveredProject;
   onClose: () => void;
 }) {
-  // Format date display for projects
-  const formatDateDisplay = (project: Project) => {
-    if (!project.event_type || !project.schedule) return "";
-
-    switch (project.event_type) {
-      case "oneTime": {
-        if (!project.schedule.oneTime?.date) return "";
-        return format(new Date(project.schedule.oneTime.date), "MMM d");
-      }
-      case "multiDay": {
-        if (
-          !project.schedule.multiDay ||
-          project.schedule.multiDay.length === 0
-        ) {
-          return "";
-        }
-        const dates = project.schedule.multiDay
-          .map((day) => new Date(day.date))
-          .sort((a: Date, b: Date) => a.getTime() - b.getTime());
-
-        // If dates are in same month
-        const allSameMonth = dates.every(
-          (date: Date) => date.getMonth() === dates[0].getMonth(),
-        );
-
-        if (dates.length <= 3) {
-          if (allSameMonth) {
-            // Format as "Mar 7, 9, 10"
-            return `${format(dates[0], "MMM")} ${dates
-              .map((date: Date) => format(date, "d"))
-              .join(", ")}`;
-          } else {
-            // Format as "Mar 7, Apr 9, 10"
-            return dates
-              .map((date: Date, i: number) => {
-                const prevDate = i > 0 ? dates[i - 1] : null;
-                if (!prevDate || prevDate.getMonth() !== date.getMonth()) {
-                  return format(date, "MMM d");
-                }
-                return format(date, "d");
-              })
-              .join(", ");
-          }
-        } else {
-          // For more than 3 dates, show range
-          return `${format(dates[0], "MMM d")} - ${format(dates[dates.length - 1], "MMM d")}`;
-        }
-      }
-      case "sameDayMultiArea": {
-        if (!project.schedule.sameDayMultiArea?.date) return "";
-        return format(
-          new Date(project.schedule.sameDayMultiArea.date),
-          "MMM d",
-        );
-      }
-      default:
-        return "";
-    }
-  };
-
   return (
-    <div className="custom-info-window bg-white dark:bg-black p-3 rounded-lg shadow-lg max-w-75 border">
-      <Button
-        variant="secondary"
-        size="icon-xs"
-        className="absolute top-1 right-1 rounded-full"
-        onClick={onClose}
-        aria-label="Close info window"
+    <div className="bg-background grid min-w-0 gap-2 border-t p-4 sm:flex sm:items-center sm:gap-4">
+      <div
+        className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]"
+        aria-live="polite"
       >
-        &times;
-      </Button>
-      <div className="text-black dark:text-white">
-        <h4 className="font-semibold mb-1 text-lg">{project.title}</h4>
-        <div className="flex items-center gap-1 mb-2">
-          <MapPin className="h-3 w-3" />
-          <span className="text-xs">{project.location}</span>
-        </div>
-        <div className="flex flex-wrap gap-1 mb-3">
-          <Badge variant="outline">
-            <Calendar className="h-3 w-3" />
-            {formatDateDisplay(project)}
-          </Badge>
-          <Badge variant="outline">
-            <Users className="h-3 w-3" />
-            {formatSpotsLeft(getProjectRemainingSpots(project))}
-          </Badge>
-        </div>
-        <Link href={`/projects/${project.id}`}>
-          <Button size="sm" className="w-full">
-            View Details
-          </Button>
-        </Link>
+        <h3 className="font-semibold">{project.title}</h3>
+        <p className="text-muted-foreground text-sm">{project.location}</p>
+        <p className="text-sm">
+          {formatDateDisplay(project)} ·{" "}
+          {formatSpots(getRemainingSpots(project))}
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button
+          nativeButton={false}
+          render={<Link href={`/projects/${project.id}`} prefetch={false} />}
+        >
+          View shifts
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          onClick={onClose}
+          aria-label="Close project details"
+        >
+          <X />
+        </Button>
       </div>
     </div>
   );

@@ -34,3 +34,16 @@ test("print fits a landscape content area rather than viewport dimensions", () =
   expect(html).toContain("margin: 0.5in");
   expect(html).toContain("lets-assist.com/certificates/fictional-id");
 });
+
+test("a flag on an unrecognized source cannot vouch for the service", () => {
+  const html = buildCertificatePrintHtml({
+    ...data,
+    isUnknown: true,
+    is_certified: true,
+  });
+  expect(html).toContain("Unverified service record");
+  expect(html).toContain("Source unknown");
+  expect(html).not.toContain("Self-reported hours");
+  expect(html).not.toContain("This certifies that");
+  expect(html).not.toContain("OFFICIALLY VERIFIED");
+});

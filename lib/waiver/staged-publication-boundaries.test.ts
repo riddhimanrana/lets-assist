@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 
-const creation = read("app/projects/create/server/create.ts");
+const creation = read("app/projects/create/server/create-for-user.ts");
+const publication = read("app/projects/create/server/create.ts");
 const drafts = read("app/projects/create/server/drafts.ts");
 const draftPublication = read(
   "app/projects/create/server/draft-publication.ts",
@@ -48,27 +49,27 @@ describe("staged waiver project creation", () => {
 
 describe("staged waiver project publication", () => {
   test("publication is a server action that proves the actor from the session", () => {
-    const action = creation.slice(
-      creation.indexOf("export async function publishWaiverStagedProject"),
+    const action = publication.slice(
+      publication.indexOf("export async function publishWaiverStagedProject"),
     );
     expect(action).toMatch(/\{\s*"use server";/u);
-    expect(action).toMatch(/await supabase\.auth\.getUser\(\)/u);
+    expect(action).toMatch(/await verifiedActionUser\(\)/u);
     expect(action).toMatch(/"publish_waiver_staged_project"/u);
     expect(action).toMatch(/p_actor_id: user\.id/u);
     expect(barrel).toContain("publishWaiverStagedProject");
   });
 
   test("a repeated finalize converges instead of reporting a new project", () => {
-    const action = creation.slice(
-      creation.indexOf("export async function publishWaiverStagedProject"),
+    const action = publication.slice(
+      publication.indexOf("export async function publishWaiverStagedProject"),
     );
     expect(action).toMatch(/result\.outcome === "already_published"/u);
     expect(action).toMatch(/alreadyPublished: true/u);
   });
 
   test("no refusal reason leaks raw provider text", () => {
-    const action = creation.slice(
-      creation.indexOf("export async function publishWaiverStagedProject"),
+    const action = publication.slice(
+      publication.indexOf("export async function publishWaiverStagedProject"),
     );
     expect(action).not.toMatch(/error\.message|error\.details|error\.hint/u);
     expect(action).toMatch(/WAIVER_PUBLICATION_MESSAGES\[result\.outcome\]/u);
@@ -96,7 +97,7 @@ describe("staged waiver project publication", () => {
         migration.includes(`outcome := '${outcome}'`) ||
           migration.includes(`RETURN '${outcome}'`),
       ).toBe(true);
-      expect(creation).toContain(`${outcome}:`);
+      expect(publication).toContain(`${outcome}:`);
     }
   });
 });
@@ -192,11 +193,13 @@ describe("draft publication cannot strand a staged waiver project", () => {
     const action = drafts.slice(
       drafts.indexOf("export async function publishDraft"),
     );
-    expect(action).toMatch(/publishSavedDraft\(supabase, user\.id, draftId\)/u);
+    expect(action).toMatch(
+      /publishSavedDraft\(supabase, user, draftId, version\)/u,
+    );
     const publish = draftPublication;
 
     const guardIndex = publish.indexOf("projectData?.waiverRequired");
-    const createIndex = publish.indexOf("createBasicProject(");
+    const createIndex = publish.indexOf("createProjectForUser(");
     expect(guardIndex).toBeGreaterThan(0);
     expect(createIndex).toBeGreaterThan(guardIndex);
     expect(publish).toMatch(/must be published from the create flow/u);

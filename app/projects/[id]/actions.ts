@@ -10,7 +10,8 @@ export {
   uploadProjectWaiverPdf,
   removeProjectWaiverPdf,
 } from "./server/waiver-assets";
-export { togglePauseSignups, signUpForProject } from "./server/signup";
+export { togglePauseSignups } from "./server/signup-availability";
+export { signUpForProject } from "./server/signup";
 export {
   unrejectSignup,
   rejectSignup,
@@ -19,10 +20,10 @@ export {
 } from "./server/cancellation";
 export {
   updateProjectStatus,
-  cloneProject,
   deleteProject,
   updateProject,
 } from "./server/lifecycle";
+export { cloneProject } from "./server/clone-project";
 export { publishProjectDraft } from "./server/publish-draft";
 export { checkInParticipant, checkOutParticipant } from "./server/attendance";
 export {

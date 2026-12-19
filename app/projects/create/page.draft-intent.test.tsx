@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { ReactElement } from "react";
 
@@ -71,8 +72,12 @@ class Query {
     return [];
   }
   order() {
+    return this;
+  }
+  limit(size: number) {
     return Promise.resolve({
-      data: this.rows().toReversed(),
+      count: this.rows().length,
+      data: this.rows().toReversed().slice(0, size),
       error: draftError ? { message: "unavailable" } : null,
     });
   }
@@ -192,12 +197,30 @@ describe("project create route draft intent", () => {
       expect(previews[0][1]).not.toMatch(
         /\*|(?:^|,)draft_data(?:,|$)|description|waiver/u,
       );
-      expect(result.props.drafts).toHaveLength(2);
+      expect(result.props.drafts).toMatchObject({
+        total: 2,
+        items: [
+          expect.objectContaining({ id: "draft-b" }),
+          expect.objectContaining({ id: "draft-a" }),
+        ],
+      });
     } finally {
       if (old === undefined) delete process.env.E2E_TEST_MODE;
       else process.env.E2E_TEST_MODE = old;
     }
   });
+  test("a stale organization link cannot silently start a personal project", async () => {
+    const html = renderToStaticMarkup(
+      await CreateProjectPage({
+        searchParams: Promise.resolve({ org: "inactive" }),
+      }),
+    );
+    expect(html).toContain("Choose another organization");
+    expect(html).toContain('href="/organization"');
+    expect(html).toContain('href="/projects/create"');
+    expect(pluginOrganizations).toEqual([]);
+  });
+
   test("a draft outage does not display an empty list", async () => {
     draftError = true;
     await expect(editor({})).rejects.toThrow(

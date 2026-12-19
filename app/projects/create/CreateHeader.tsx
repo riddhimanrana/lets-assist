@@ -4,11 +4,13 @@ import { SparklesIcon, useAnimatedIcon } from "@/components/icons/animated";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 
-import DraftsSidebar, { type Draft } from "./DraftsSidebar";
+import type { ReactNode } from "react";
+import DraftsSidebar from "./DraftsSidebar";
+import type { RecentDrafts } from "../drafts/library";
 
-/** The page title with the flow's two secondary actions: AI auto-fill and drafts. */
 export function CreateHeader({
   drafts,
+  templates,
   showAIButton,
   isAIAssistantOpen,
   onToggleAIAssistant,
@@ -17,7 +19,8 @@ export function CreateHeader({
   saveDraftDisabled,
   saveDraftBlockedReason,
 }: {
-  drafts: Draft[];
+  drafts: RecentDrafts;
+  templates?: ReactNode;
   showAIButton: boolean;
   isAIAssistantOpen: boolean;
   onToggleAIAssistant: () => void;
@@ -39,6 +42,7 @@ export function CreateHeader({
       }
       actions={
         <>
+          {templates}
           {showAIButton && (
             <Button
               variant="outline"

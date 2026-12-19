@@ -71,7 +71,8 @@ mock.module("@/lib/supabase/auth-helpers", () => ({
   getAuthUser: async () => ({ user: db.viewer, error: null }),
 }));
 
-const { cloneProject, deleteProject } = await import("./lifecycle");
+const { cloneProject } = await import("./clone-project");
+const { deleteProject } = await import("./lifecycle");
 
 const STORAGE_OUTAGE = { code: "503", message: "synthetic storage outage" };
 const FILES_REMAIN =

@@ -124,7 +124,7 @@ export function useProjectSignupSubmit({
         return { success: false, error: result.error };
       } else if (result.success) {
         if (result.needsConfirmation) {
-          // Show the persistent alert
+          setResendAnonymousId(result.anonymousSignupId ?? null);
           setConfirmationEmailAccepted(
             result.confirmationDelivery === "accepted",
           );
@@ -308,6 +308,7 @@ export function useProjectSignupSubmit({
 
       let successfulSignups = 0;
       let needsConfirmation = false;
+      let pendingGuestId: string | null = null;
       let confirmationAccepted = false;
       let continuationToken: string | undefined;
       const errorMessages: string[] = [];
@@ -351,7 +352,9 @@ export function useProjectSignupSubmit({
               error: result.error,
               traceId: "traceId" in result ? result.traceId : undefined,
             });
-            errorMessages.push(result.error);
+            if (result.canResend && result.anonymousSignupId)
+              pendingGuestId = result.anonymousSignupId;
+            else errorMessages.push(result.error);
             continue;
           }
 
@@ -371,6 +374,8 @@ export function useProjectSignupSubmit({
               traceId: "traceId" in result ? result.traceId : undefined,
             });
             successfulSignups += 1;
+            if (result.needsConfirmation && result.anonymousSignupId)
+              pendingGuestId = result.anonymousSignupId;
             needsConfirmation = needsConfirmation || !!result.needsConfirmation;
             confirmationAccepted ||= result.confirmationDelivery === "accepted";
 
@@ -386,6 +391,7 @@ export function useProjectSignupSubmit({
 
         if (successfulSignups > 0) {
           if (needsConfirmation) {
+            setResendAnonymousId(pendingGuestId);
             setConfirmationEmailAccepted(confirmationAccepted);
             setShowConfirmationAlert(true);
             toast.success(
@@ -415,6 +421,11 @@ export function useProjectSignupSubmit({
             await refetchAttendees();
             router.refresh();
           }
+        }
+
+        if (!needsConfirmation && pendingGuestId) {
+          setResendAnonymousId(pendingGuestId);
+          setShowResendDialog(true);
         }
 
         if (errorMessages.length > 0) {

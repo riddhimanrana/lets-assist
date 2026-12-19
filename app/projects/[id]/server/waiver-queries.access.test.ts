@@ -79,7 +79,11 @@ mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => makeClient(),
 }));
 mock.module("@/lib/supabase/auth-helpers", () => ({
-  getAuthUser: async () => ({ user: sessionUser, error: null }),
+  getAuthUser: async () => ({
+    user: sessionUser,
+    error: null,
+    signedOut: !sessionUser,
+  }),
 }));
 mock.module("@/lib/anonymous-signup-access", () => ({
   getAnonymousSignupAccessRecord: async (params: {

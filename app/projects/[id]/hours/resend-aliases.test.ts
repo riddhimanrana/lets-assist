@@ -26,12 +26,14 @@ let signedIn = true;
 const publicationInputs: Parameters<
   typeof import("@/lib/projects/hours-publication-service").publishVolunteerHoursTransaction
 >[0][] = [];
+let needsChallenge = false;
+mock.module("@/lib/supabase/auth-helpers", () => ({
+  getAuthUser: async () => ({
+    user: signedIn ? { id: "organizer" } : null,
+    requiresMfa: needsChallenge,
+  }),
+}));
 const client = {
-  auth: {
-    getUser: async () => ({
-      data: { user: signedIn ? { id: "organizer" } : null },
-    }),
-  },
   from: (table: string) => {
     const filters: Array<(row: Certificate) => boolean> = [];
     const query = {
@@ -121,6 +123,7 @@ beforeEach(() => {
   durable = false;
   durableKey = "";
   signedIn = true;
+  needsChallenge = false;
   publicationInputs.length = 0;
 });
 const cases: Array<{
@@ -279,6 +282,20 @@ test("publication retries bind the normalized reason and exact reviewed interval
     publicationInputs[0].requestKey,
   );
 });
+test("a pending challenge cannot publish hours or send certificate emails", async () => {
+  needsChallenge = true;
+  expect(
+    (await publishVolunteerHours(projectId, "default", [publicationRow]))
+      .success,
+  ).toBe(false);
+  expect((await resendCertificateEmails(projectId, "default")).success).toBe(
+    false,
+  );
+  expect(publicationInputs).toEqual([]);
+  expect(sent).toEqual([]);
+  expect(certificateReads).toBe(0);
+});
+
 test("an unauthenticated direct publication never reaches the transaction", async () => {
   signedIn = false;
   const result = await publishVolunteerHours(projectId, "default", [

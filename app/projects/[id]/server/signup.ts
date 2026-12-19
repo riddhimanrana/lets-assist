@@ -3,7 +3,7 @@ import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { verifiedActionIdentity } from "@/lib/auth/verified-action-user";
 import {
   getSlotDetails,
   isMultiDaySlotPastByScheduleId,
@@ -22,11 +22,7 @@ import {
 import { runPluginOnSignup } from "@/lib/plugins/lifecycle";
 import { resolveOrganizationPlugins } from "@/lib/plugins/resolve-org-plugins";
 import { createAnonymousSignupContinuation } from "@/lib/anonymous-signup-continuation";
-import {
-  canCurrentUserManageProject,
-  getProject,
-  getProjectWaiver,
-} from "./access";
+import { getProject, getProjectWaiver } from "./access";
 import { logSignupDebug } from "./shared";
 import { getCurrentSignups } from "./waiver-persistence";
 import { registerAnonymousSignup } from "./signup-anonymous";
@@ -51,43 +47,6 @@ export type SignupActionResult = {
   message?: string;
 };
 
-export async function togglePauseSignups(
-  projectId: string,
-  pauseState: boolean,
-) {
-  "use server";
-  const supabase = await createClient();
-
-  try {
-    // Check if user has permission
-    const isAllowed = await canCurrentUserManageProject(projectId);
-
-    if (!isAllowed) {
-      return { error: "You don't have permission to modify this project" };
-    }
-
-    // Update the pause state
-    const { error } = await supabase
-      .from("projects")
-      .update({ pause_signups: pauseState })
-      .eq("id", projectId);
-
-    if (error) {
-      safeConsole.error("Error updating pause state:", error);
-      return { error: "Failed to update signup status" };
-    }
-
-    // Revalidate paths to refresh data
-    revalidatePath(`/projects/${projectId}`);
-    revalidatePath(`/projects/${projectId}/signups`);
-
-    return { success: true };
-  } catch (error) {
-    safeConsole.error("Error toggling pause state:", error);
-    return { error: "An unexpected error occurred" };
-  }
-}
-
 export async function signUpForProject(
   projectId: string,
   scheduleId: string,
@@ -103,7 +62,12 @@ export async function signUpForProject(
   // only ever honored when there is no session at all, so a signed-in caller
   // cannot supply an arbitrary guest email to slip past the waiver, domain, or
   // confirmation gates and still be persisted as themselves.
-  const { user } = await getAuthUser();
+  const { user, signedOut } = await verifiedActionIdentity();
+  if (!user && !signedOut)
+    return {
+      error:
+        "We couldn’t verify your account. Sign in again before joining this project.",
+    };
   const hasGuestPayload = !!anonymousData;
   const isAnonymous = !user && hasGuestPayload;
   const requestedSkipAnonymousConfirmationEmail =
@@ -587,6 +551,13 @@ export async function signUpForProject(
       signupId: createdSignupId,
       projectId: project.id,
       traceId,
+      // Allow a direct resend from the pending dialog. This identifier is
+      // never enough to read a receipt or confirm a shift.
+      ...(isAnonymous &&
+      !anonymousProfileAlreadyConfirmed &&
+      createdAnonymousSignupId
+        ? { anonymousSignupId: createdAnonymousSignupId }
+        : {}),
       anonymousContinuationToken,
       confirmationDelivery,
     };

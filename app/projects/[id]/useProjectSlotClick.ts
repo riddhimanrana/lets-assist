@@ -290,7 +290,6 @@ export function useReopenSignupAfterOAuth({
         remainingSlots,
       });
       if (!scheduleId) return;
-      sessionStorage.setItem("calendarJustConnected", "true");
       url.searchParams.delete("success");
       window.history.replaceState(window.history.state, "", url);
       setPendingScheduleId(scheduleId);

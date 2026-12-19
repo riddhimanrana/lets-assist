@@ -61,7 +61,9 @@ export async function resendAnonymousConfirmationEmail(
 
     const { data: anonSignup, error: fetchError } = await admin
       .from("anonymous_signups")
-      .select("id, email, name, project_id, confirmed_at, token, created_at")
+      .select(
+        "id, email, name, project_id, confirmed_at, token, linked_user_id",
+      )
       .eq("id", anonymousSignupId)
       .maybeSingle();
 
@@ -70,10 +72,22 @@ export async function resendAnonymousConfirmationEmail(
       return { error: "Unable to resend the confirmation email." };
     }
 
-    // Keep the public response non-enumerating for missing/already-confirmed IDs.
-    if (!anonSignup || anonSignup.confirmed_at) {
+    // A previously verified guest can have new requests pending. Missing,
+    // linked and fully handled signups all get the same public response.
+    if (!anonSignup?.token || anonSignup.linked_user_id)
       return { success: true };
-    }
+    const { data: signupRecord, error: pendingError } = await admin
+      .from("project_signups")
+      .select("schedule_id")
+      .eq("anonymous_id", anonymousSignupId)
+      .eq("project_id", anonSignup.project_id)
+      .eq("status", "pending")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (pendingError)
+      return { error: "Unable to check the pending signup. Try again." };
+    if (!signupRecord?.schedule_id) return { success: true };
 
     // Get project title for the email
     const { data: project, error: projectError } = await admin
@@ -87,46 +101,43 @@ export async function resendAnonymousConfirmationEmail(
       return { error: "Failed to fetch project details." };
     }
 
-    // Generate a new confirmation token for security (invalidates old links)
-    const newToken = crypto.randomUUID();
+    const scheduleDetails = getScheduleDetails(
+      project as Project,
+      signupRecord.schedule_id,
+    );
+    // Keep the receipt for already approved shifts usable. Only replace a
+    // provisional link, and only if it has not been used or replaced.
+    const rotate = !anonSignup.confirmed_at;
+    const newToken = rotate ? crypto.randomUUID() : anonSignup.token;
+    if (rotate) {
+      const { data: updatedSignup, error: updateError } = await admin
+        .from("anonymous_signups")
+        .update({ token: newToken })
+        .eq("id", anonymousSignupId)
+        .eq("project_id", anonSignup.project_id)
+        .eq("token", anonSignup.token)
+        .is("linked_user_id", null)
+        .is("confirmed_at", null)
+        .select("id")
+        .maybeSingle();
 
-    // Update the token in the database
-    const { data: updatedSignup, error: updateError } = await admin
-      .from("anonymous_signups")
-      .update({ token: newToken })
-      .eq("id", anonymousSignupId)
-      .eq("token", anonSignup.token)
-      .is("confirmed_at", null)
-      .select("id")
-      .maybeSingle();
-
-    if (updateError || !updatedSignup) {
-      return { error: "Failed to generate new confirmation link." };
+      if (updateError || !updatedSignup)
+        return {
+          error:
+            "Couldn’t replace this link. Open the latest confirmation email or try again.",
+        };
     }
 
-    // Send the confirmation email
     const confirmationUrl = `${siteUrl}/anonymous/${anonymousSignupId}/confirm?token=${newToken}`;
     const anonymousProfileUrl = `${siteUrl}/anonymous/${anonymousSignupId}?token=${newToken}`;
-
-    const { data: signupRecord } = await admin
-      .from("project_signups")
-      .select("schedule_id")
-      .eq("anonymous_id", anonymousSignupId)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    const scheduleId = signupRecord?.schedule_id;
-    const scheduleDetails = scheduleId
-      ? getScheduleDetails(project as Project, scheduleId)
-      : { date: "TBD", time: "TBD", timeRange: "TBD", slotLabel: "TBD" };
-
     const restorePreviousToken = async () => {
+      if (!rotate) return;
       await admin
         .from("anonymous_signups")
         .update({ token: anonSignup.token })
         .eq("id", anonymousSignupId)
-        .eq("token", newToken);
+        .eq("token", newToken)
+        .is("confirmed_at", null);
     };
 
     let delivery: SendEmailResult;
@@ -144,7 +155,7 @@ export async function resendAnonymousConfirmationEmail(
           slotLabel: scheduleDetails.slotLabel,
         }),
         type: "transactional",
-        idempotencyKey: `anonymous-confirmation/${anonymousSignupId}/${newToken}`,
+        idempotencyKey: `anonymous-confirmation/${anonymousSignupId}/${crypto.randomUUID()}`,
       });
     } catch {
       // The request may have reached the provider. Keep the new link valid.

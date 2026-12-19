@@ -3,7 +3,7 @@ import { safeConsole } from "@/lib/safe-console";
 
 import { z } from "zod";
 
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { getAttendanceScheduleWindow } from "@/lib/attendance/challenge";
 import { resolveScheduleId } from "@/utils/project";
@@ -143,8 +143,8 @@ export async function queueOrphanedPaperScanUploads(input: {
   const parsed = orphanCleanupSchema.safeParse(input);
   if (!parsed.success) return { error: "Invalid scan cleanup request." };
 
-  const { user, error: authError } = await getAuthUser();
-  if (authError || !user) return { error: "Authentication required." };
+  const user = await verifiedActionUser();
+  if (!user) return { error: "Authentication required." };
   const admin = getAdminClient();
 
   const pathPattern = new RegExp(

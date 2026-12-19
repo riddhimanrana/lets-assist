@@ -332,7 +332,7 @@ export function ProjectSignupForm({
         <ModernFormRenderer
           schema={signupFormSchema}
           title="Additional information"
-          description="Please complete the following information required for this tournament."
+          description="The organizer needs a few more details for this project."
           onSubmit={handleCustomFormSubmit}
           isSubmitting={isSubmitting}
           userEmail={pendingAnonData?.email}

@@ -1,8 +1,10 @@
+import { readFile } from "node:fs/promises";
+import { parseCsv } from "../../../lib/certificates/csv";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import { getCsfIsolatedSupabaseEnv } from "../../../scripts/local-dev/dv-local-env.mjs";
-import { localActors, loginAs } from "./helpers";
+import { localActors, loginAs, expectNoHorizontalOverflow } from "./helpers";
 
 test.use({ timezoneId: "America/Los_Angeles", locale: "en-US" });
 
@@ -194,6 +196,49 @@ test("self-reported hours reject a missing local time and preserve a DST interva
     expect(new Date(stored.data!.event_end).toISOString()).toBe(
       "2026-03-08T10:30:00.000Z",
     );
+    const search = page.getByRole("searchbox", {
+      name: "Search volunteer hours",
+    });
+    await search.fill(title);
+    await page
+      .getByRole("button", { name: "Select date range", exact: true })
+      .click();
+    await expect(calendar).toBeVisible();
+    for (let i = 0; i < 120 && (await date.count()) === 0; i++) {
+      await calendar.getByRole("button", { name: /previous month/i }).click();
+    }
+    await date.first().click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("tab", { name: "Export", exact: true }).click();
+    const exportPanel = page.getByRole("tabpanel", {
+      name: "Export",
+      exact: true,
+    });
+    const exportSearch = exportPanel.getByRole("searchbox", {
+      name: "Search volunteer hours",
+    });
+    await expect(exportSearch).toHaveValue(title);
+    await expect(
+      page.getByText("Showing 1 of 1 selected entries", { exact: false }),
+    ).toBeVisible();
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export CSV", exact: true }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe(
+      "volunteer-hours-filtered-2026-03-08.csv",
+    );
+    const rows = parseCsv(await readFile(await file.path(), "utf8"));
+    expect(rows).toHaveLength(2);
+    expect(rows[1][1]).toBe(title);
+    expect(rows[1][5]).toBe("self-reported");
+    expect(rows[1][8]).toBe("1");
+    await page.setViewportSize({ width: 375, height: 800 });
+    await expectNoHorizontalOverflow(page);
+    await exportPanel
+      .getByRole("button", { name: "Clear hours filters" })
+      .click();
+    await expect(exportSearch).toHaveValue("");
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`/certificates/${result.certificate.id}`, {
       waitUntil: "domcontentloaded",
     });

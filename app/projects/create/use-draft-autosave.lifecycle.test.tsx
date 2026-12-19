@@ -61,10 +61,12 @@ const getDraftSafeState = () => ({});
 
 function Harness({
   snapshot,
+  initialDraftId = null,
   waiverRequired = false,
   isSubmitting = false,
 }: {
   snapshot: string;
+  initialDraftId?: string | null;
   waiverRequired?: boolean;
   isSubmitting?: boolean;
 }) {
@@ -81,7 +83,7 @@ function Harness({
     updateDraftUrl,
     state,
     stateSnapshot: snapshot,
-    initialDraftId: null,
+    initialDraftId,
     isSubmitting,
     isSavingDraft: false,
     getDraftSafeState,
@@ -161,6 +163,18 @@ describe("draft autosave status", () => {
     expect([...timers.values()].map((t) => t.ms)).toEqual([3000]);
     await fireTimers();
     expect(h.status()).toBe("idle");
+    await h.unmount();
+  });
+
+  test("opening an existing draft leaves its version unchanged until an edit", async () => {
+    const h = mount();
+    await h.render({ snapshot: "original", initialDraftId: "resumed" });
+    expect(timers.size).toBe(0);
+    await fireTimers();
+    expect(saveCalls).toBe(0);
+    await h.render({ snapshot: "changed", initialDraftId: "resumed" });
+    await fireTimers();
+    expect(saveCalls).toBe(1);
     await h.unmount();
   });
 

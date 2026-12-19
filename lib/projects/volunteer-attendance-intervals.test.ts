@@ -125,10 +125,11 @@ test("page hydrates only its signed-in user's RLS-approved signups and matches e
   expect(page).toContain('row.status !== "rejected"');
   expect(page).toContain("relevantSignups.map((signup) => signup.id)");
   expect(page).toContain("attendance_intervals: null");
-  expect(dashboard).toContain('.eq("project_id", project.id)');
-  expect(dashboard).toContain(
-    "matchVolunteerCertificate(project, signup, cert)",
-  );
+  expect(page).toContain("certificates!certificates_signup_id_fkey(");
+  expect(page).toContain("matchVolunteerCertificate(project, signup, cert)");
+  expect(page).toContain("certificatesBySignup[signup.id] = award");
+  expect(dashboard).toContain("certificate={certMap[status.signup.id]}");
+  expect(dashboard).not.toContain('.from("certificates")');
 });
 
 test("a lower server row cap still reads all reviewed intervals", async () => {

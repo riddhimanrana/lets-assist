@@ -94,12 +94,14 @@ test("project discovery counts beyond the API cap and retries an unavailable fee
       .getByRole("searchbox", { name: "Search projects", exact: true })
       .filter({ visible: true });
     await search.fill(title);
+    await expect(search).toHaveValue(title);
     await expect(
       page.getByText("Couldn't load projects", {
         exact: true,
       }),
     ).toBeVisible();
     expect(unavailableReplies).toBe(1);
+    await expect(search).toHaveValue(title);
     await expect(
       page.getByRole("heading", { name: title, exact: true }),
     ).toHaveCount(0);

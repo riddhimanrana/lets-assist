@@ -25,7 +25,17 @@ function makeSupabaseClient(
   } = {},
 ) {
   return {
+    rpc: async (name: string) => ({
+      data: name === "account_deletion_pending" ? false : null,
+      error: null,
+    }),
     auth: {
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: { currentLevel: "aal1", nextLevel: "aal1" },
+          error: null,
+        }),
+      },
       getUser: async () => ({
         data: { user: { id: USER_ID } },
         error: null,

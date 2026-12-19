@@ -33,6 +33,7 @@ function renderCard(
   published: boolean,
   award?: VolunteerCertificate,
   complete = true,
+  volunteer = signup,
 ) {
   const project = {
     id: "project",
@@ -45,7 +46,7 @@ function renderCard(
     },
   } as unknown as Project;
   const [status] = getSignupStatuses(
-    [signup],
+    [volunteer],
     project,
     new Date("2026-09-21T12:00:00Z"),
     award ? { signup: award } : {},
@@ -57,7 +58,6 @@ function renderCard(
       project={project}
       certificate={award}
       certificateReadComplete={complete}
-      hideReminder={false}
       onScan={() => {}}
     />,
   );
@@ -81,6 +81,64 @@ test("a missing award stays unavailable instead of inventing credit or a certifi
     const html = renderCard(true, undefined, complete);
     expect(html).toContain(complete ? "Award unavailable" : "Loading award");
     expect(html).not.toContain("/certificates/");
+    expect(html).not.toContain("Volunteer hours published");
+    expect(html).not.toContain("finalized");
     expect(html).not.toContain("3h");
   }
+});
+
+test("a different volunteer's certificate cannot fill a missing award", () => {
+  for (const changed of [
+    { signup_id: "other" },
+    { project_id: "other" },
+    { schedule_id: "another-shift" },
+    { type: "self-reported" },
+  ]) {
+    const html = renderCard(true, { ...certificate, ...changed });
+    expect(html).toContain("Award unavailable");
+    expect(html).not.toContain("1h 1m");
+    expect(html).not.toContain("/certificates/");
+  }
+});
+
+test("an approved signup without attendance does not become a verified award when a session is published", () => {
+  const volunteer = {
+    ...signup,
+    status: "approved",
+    check_in_time: null,
+    check_out_time: null,
+    attendance_intervals: [],
+  } as Signup;
+  const html = renderCard(true, undefined, true, volunteer);
+  expect(html).toContain("No attendance recorded");
+  expect(html).not.toContain("/certificates/");
+  expect(html).not.toContain("Volunteer hours published");
+  expect(html).not.toContain("48 hours");
+});
+
+test("signup-only sessions have no attendance or publication warnings after the shift", () => {
+  const project = {
+    id: "project",
+    event_type: "oneTime",
+    verification_method: "signup-only",
+    published: { oneTime: true },
+    schedule: {
+      oneTime: { date: "2026-09-20", startTime: "09:00", endTime: "12:00" },
+    },
+  } as unknown as Project;
+  expect(
+    getSignupStatuses(
+      [
+        {
+          ...signup,
+          status: "approved",
+          check_in_time: null,
+          check_out_time: null,
+        },
+      ],
+      project,
+      new Date("2026-09-30T12:00:00Z"),
+      {},
+    ),
+  ).toEqual([]);
 });

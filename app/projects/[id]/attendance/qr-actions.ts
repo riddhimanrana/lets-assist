@@ -7,9 +7,10 @@ import {
 import { z } from "zod";
 
 import { createAttendanceQrChallenge } from "@/lib/attendance/challenge";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type { Project } from "@/types";
+import { canUserManageProject } from "../server/access-helpers";
 
 const projectIdSchema = z.string().uuid();
 
@@ -25,7 +26,7 @@ export async function createProjectAttendanceQrChallenges(
     return { success: false, error: "Invalid project." };
   }
 
-  const { user } = await getAuthUser({ sensitive: true });
+  const user = await verifiedActionUser();
   if (!user) {
     return { success: false, error: "Authentication required." };
   }
@@ -33,34 +34,29 @@ export async function createProjectAttendanceQrChallenges(
   const admin = getAdminClient();
   const { data: project, error: projectError } = await admin
     .from("projects")
-    .select("*")
+    .select(
+      "id, creator_id, organization_id, can_be_managed_by_staff, verification_method, status, session_id, event_type, schedule, project_timezone",
+    )
     .eq("id", parsedProjectId.data)
     .maybeSingle();
 
-  if (projectError || !project) {
+  if (projectError || !project || project.id !== parsedProjectId.data) {
     return { success: false, error: "Project not found." };
   }
 
-  const typedProject = project as Project & {
-    can_be_managed_by_staff?: boolean | null;
-  };
-  let canManage = typedProject.creator_id === user.id;
-
-  if (!canManage && typedProject.organization_id) {
-    const { data: membership } = await admin
-      .from("organization_members")
-      .select("role")
-      .eq("organization_id", typedProject.organization_id)
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-    canManage =
-      membership?.role === "admin" ||
-      (membership?.role === "staff" &&
-        typedProject.can_be_managed_by_staff === true);
-  }
-
-  if (!canManage) {
+  const typedProject = project as Pick<
+    Project,
+    | "id"
+    | "creator_id"
+    | "organization_id"
+    | "verification_method"
+    | "status"
+    | "session_id"
+    | "event_type"
+    | "schedule"
+    | "project_timezone"
+  > & { can_be_managed_by_staff?: boolean | null };
+  if (!(await canUserManageProject(admin, typedProject, user.id))) {
     return { success: false, error: "You cannot manage this project." };
   }
 
@@ -75,7 +71,7 @@ export async function createProjectAttendanceQrChallenges(
     };
   }
 
-  const challenges: Record<string, string> = {};
+  const challenges: [string, string][] = [];
   const now = Date.now();
   for (const window of listAttendanceSessions(typedProject)) {
     if (getQrAvailability(window, now) !== "scannable") {
@@ -89,8 +85,8 @@ export async function createProjectAttendanceQrChallenges(
       startsAt: window.startsAt,
       endsAt: window.endsAt,
     });
-    challenges[window.scheduleId] = token;
+    challenges.push([window.scheduleId, token]);
   }
 
-  return { success: true, challenges };
+  return { success: true, challenges: Object.fromEntries(challenges) };
 }

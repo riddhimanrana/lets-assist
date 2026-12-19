@@ -3,8 +3,8 @@ import { safeConsole } from "@/lib/safe-console";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { format, isValid, parseISO } from "date-fns";
-import { FileText, Loader2, MoreVertical, Save } from "lucide-react";
+import Link from "next/link";
+import { FileText, Loader2, MoreVertical, Save, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { FoldersIcon, useAnimatedIcon } from "@/components/icons/animated";
@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/sheet";
 import {
   Drawer,
+  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerHeader,
@@ -51,16 +52,8 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Item, ItemActions, ItemGroup } from "@/components/ui/item";
-import type { ProjectSchedule, EventType } from "@/types";
+import type { DraftPreview as Draft, RecentDrafts } from "../drafts/library";
 import { deleteDraft, publishDraft } from "./actions";
-
-export interface Draft {
-  id: string;
-  title: string;
-  location: string;
-  event_type: EventType;
-  schedule: ProjectSchedule | null;
-}
 
 /**
  * The header button that opens the drafts panel. It is its own component so
@@ -114,7 +107,7 @@ function DraftsTrigger({
 }
 
 interface DraftsSidebarProps {
-  initialDrafts: Draft[];
+  initialDrafts: RecentDrafts;
   /** Saves the project being edited as a new draft. */
   onSaveDraft: () => void;
   isSavingDraft: boolean;
@@ -132,19 +125,19 @@ export default function DraftsSidebar({
 }: DraftsSidebarProps) {
   const router = useRouter();
   const [removedDraftIds, setRemovedDraftIds] = useState<string[]>([]);
-  const drafts = initialDrafts.filter(
+  const drafts = initialDrafts.items.filter(
     (draft) => !removedDraftIds.includes(draft.id),
   );
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState<string | null>(null);
   const [isOpenDesktop, setIsOpenDesktop] = useState(false);
   const [isOpenMobile, setIsOpenMobile] = useState(false);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState<string | null>(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState<Draft | null>(null);
 
-  const handleDelete = async (draftId: string) => {
+  const handleDelete = async ({ id: draftId, updatedAt }: Draft) => {
     setIsDeleting(draftId);
     try {
-      const result = await deleteDraft(draftId);
+      const result = await deleteDraft(draftId, updatedAt);
       if (result.error) {
         toast.error(result.error);
       } else {
@@ -163,10 +156,10 @@ export default function DraftsSidebar({
     }
   };
 
-  const handlePublish = async (draftId: string) => {
+  const handlePublish = async ({ id: draftId, updatedAt }: Draft) => {
     setIsPublishing(draftId);
     try {
-      const result = await publishDraft(draftId);
+      const result = await publishDraft(draftId, updatedAt);
       if ("error" in result && result.error) {
         toast.error(result.error);
       } else if ("success" in result && result.success && result.id) {
@@ -194,30 +187,6 @@ export default function DraftsSidebar({
     router.push(`/projects/create?draft=${draftId}`);
   };
 
-  const formatDraftDate = (value: string) => {
-    const date = parseISO(value);
-    return isValid(date) ? format(date, "MMM d") : "Incomplete";
-  };
-  const getSchedulePreview = (draft: Draft) => {
-    const schedule = draft.schedule;
-    if (!schedule) return "No schedule";
-
-    if (draft.event_type === "oneTime" && schedule.oneTime?.date) {
-      return formatDraftDate(schedule.oneTime.date);
-    }
-    if (draft.event_type === "multiDay") {
-      const days = schedule.multiDay?.length ?? 0;
-      return days > 0 ? `${days} days` : "Incomplete";
-    }
-    if (
-      draft.event_type === "sameDayMultiArea" &&
-      schedule.sameDayMultiArea?.date
-    ) {
-      return formatDraftDate(schedule.sameDayMultiArea.date);
-    }
-    return "Incomplete";
-  };
-
   const renderDraft = (draft: Draft) => (
     <Item key={draft.id} variant="outline" size="sm" className="flex-nowrap">
       <button
@@ -225,11 +194,11 @@ export default function DraftsSidebar({
         onClick={() => handleContinue(draft.id)}
         className="group/draft focus-visible:ring-ring/50 flex min-h-9 min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-sm text-left outline-none focus-visible:ring-[3px]"
       >
-        <span className="truncate text-sm leading-snug font-medium underline-offset-4 group-hover/draft:underline">
+        <span className="max-w-full truncate text-sm leading-snug font-medium underline-offset-4 group-hover/draft:underline">
           {draft.title || "Untitled"}
         </span>
-        <span className="text-muted-foreground truncate text-sm">
-          {getSchedulePreview(draft)}
+        <span className="text-muted-foreground max-w-full truncate text-sm">
+          {draft.schedule}
           {draft.location ? ` · ${draft.location}` : ""}
         </span>
       </button>
@@ -251,15 +220,16 @@ export default function DraftsSidebar({
               Continue editing
             </DropdownMenuItem>
             <DropdownMenuItem
-              onClick={() => handlePublish(draft.id)}
-              disabled={isPublishing === draft.id}
+              onClick={() => handlePublish(draft)}
+              disabled={!!isPublishing || !!isDeleting}
             >
               {isPublishing === draft.id ? "Publishing..." : "Publish"}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
-              onClick={() => setDeleteDialogOpen(draft.id)}
+              disabled={!!isPublishing || !!isDeleting}
+              onClick={() => setDeleteDialogOpen(draft)}
             >
               Delete
             </DropdownMenuItem>
@@ -269,11 +239,16 @@ export default function DraftsSidebar({
     </Item>
   );
 
-  const draftCountLabel = `${drafts.length} draft${drafts.length !== 1 ? "s" : ""} saved`;
+  const total =
+    initialDrafts.total - (initialDrafts.items.length - drafts.length);
+  const draftCountLabel =
+    total > drafts.length
+      ? `Showing ${drafts.length} of ${total} drafts, most recent first`
+      : `${total} draft${total !== 1 ? "s" : ""} saved`;
 
   // The panel body, shared by the phone drawer and the desktop sheet.
   const panelBody = (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       <div className="grid gap-2">
         <Button
           variant="outline"
@@ -299,7 +274,13 @@ export default function DraftsSidebar({
         ) : null}
       </div>
 
-      {drafts.length === 0 ? (
+      <Link
+        href="/projects/drafts"
+        className="justify-self-start text-sm font-medium underline underline-offset-4"
+      >
+        View all drafts
+      </Link>
+      {total === 0 ? (
         <Empty className="border py-10">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -312,7 +293,7 @@ export default function DraftsSidebar({
           </EmptyHeader>
         </Empty>
       ) : (
-        <ItemGroup className="max-h-[calc(100vh-280px)] gap-2 overflow-y-auto">
+        <ItemGroup className="min-w-0 gap-2">
           {drafts.map(renderDraft)}
         </ItemGroup>
       )}
@@ -332,7 +313,7 @@ export default function DraftsSidebar({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete draft?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will permanently delete this draft.
+              This will permanently delete “{deleteDialogOpen?.title}”.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -358,14 +339,27 @@ export default function DraftsSidebar({
       <div className="md:hidden">
         <Drawer open={isOpenMobile} onOpenChange={setIsOpenMobile}>
           <DrawerTrigger asChild>
-            <DraftsTrigger count={drafts.length} />
+            <DraftsTrigger count={total} />
           </DrawerTrigger>
           <DrawerContent>
-            <DrawerHeader className="pb-2">
+            <DrawerHeader className="relative px-14 pb-2">
               <DrawerTitle>My drafts</DrawerTitle>
+              <DrawerClose asChild>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="absolute top-2 right-3"
+                  aria-label="Close"
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              </DrawerClose>
               <DrawerDescription>{draftCountLabel}</DrawerDescription>
             </DrawerHeader>
-            <div className="px-4 pt-2 pb-6">{panelBody}</div>
+            <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pt-2 pb-6">
+              {panelBody}
+            </div>
           </DrawerContent>
         </Drawer>
       </div>
@@ -373,13 +367,15 @@ export default function DraftsSidebar({
       {/* Desktop: sheet */}
       <div className="hidden md:block">
         <Sheet open={isOpenDesktop} onOpenChange={setIsOpenDesktop}>
-          <SheetTrigger render={<DraftsTrigger count={drafts.length} />} />
+          <SheetTrigger render={<DraftsTrigger count={total} />} />
           <SheetContent side="right" className="w-full sm:max-w-md">
             <SheetHeader>
               <SheetTitle>My drafts</SheetTitle>
               <SheetDescription>{draftCountLabel}</SheetDescription>
             </SheetHeader>
-            <div className="px-4 pb-4">{panelBody}</div>
+            <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-4">
+              {panelBody}
+            </div>
           </SheetContent>
         </Sheet>
       </div>

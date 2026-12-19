@@ -31,7 +31,7 @@ export function useResendConfirmation() {
 
   // Handle resending confirmation email
   const handleResendConfirmation = async () => {
-    if (!resendAnonymousId) return;
+    if (!resendAnonymousId || isResending) return;
 
     setIsResending(true);
     try {
@@ -43,9 +43,9 @@ export function useResendConfirmation() {
       if (result.error) {
         toast.error(result.error);
       } else if (result.success) {
-        toast.success("Confirmation email sent!", {
+        toast.success("Request received", {
           description:
-            "Please check your email inbox (and spam folder) for the confirmation link.",
+            "If your signup is still pending, check your inbox and spam folder for the latest email.",
           duration: 6000,
         });
         setShowResendDialog(false);
@@ -69,6 +69,7 @@ export function useResendConfirmation() {
   }, [resetResendSecureCheck, showResendDialog]);
 
   return {
+    canRequestEmail: Boolean(resendAnonymousId),
     showResendDialog,
     setShowResendDialog,
     setResendAnonymousId,

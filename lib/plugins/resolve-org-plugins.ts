@@ -36,6 +36,7 @@ export function hasOrganizationPluginAccess(
 
 export async function resolveOrganizationPluginExperiences(
   organizationIds: string[],
+  failureMode: PluginAccessFailureMode = "empty",
 ): Promise<ResolvedOrganizationPluginExperience[]> {
   const uniqueOrganizationIds = Array.from(
     new Set(organizationIds.filter(Boolean)),
@@ -52,6 +53,7 @@ export async function resolveOrganizationPluginExperiences(
   const accessRows = await loadAccessibleOrganizationPluginAccess({
     supabase,
     organizationIds: uniqueOrganizationIds,
+    failureMode,
   });
 
   return accessRows

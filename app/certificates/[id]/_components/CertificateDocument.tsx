@@ -64,12 +64,19 @@ export function CertificateDocument({
   data,
   durationText,
   isSelfReported,
+  isUnknown = false,
 }: {
   data: CertificateDocumentData;
   durationText: string;
   isSelfReported: boolean;
+  isUnknown?: boolean;
 }) {
-  const issuerLabel = isSelfReported ? "Supervised by" : "Issued by";
+  const platform = !isSelfReported && !isUnknown;
+  const issuerLabel = isUnknown
+    ? "Listed organizer"
+    : isSelfReported
+      ? "Supervised by"
+      : "Issued by";
 
   return (
     <article className="bg-card rounded-xl border text-sm">
@@ -84,7 +91,9 @@ export function CertificateDocument({
             />
             <span className="font-semibold">Let&apos;s Assist</span>
           </div>
-          {data.is_certified ? (
+          {isUnknown ? (
+            <Badge variant="outline">Unverified</Badge>
+          ) : platform && data.is_certified ? (
             <Badge variant="success" aria-label="Verified badge">
               Verified
             </Badge>
@@ -133,7 +142,7 @@ export function CertificateDocument({
           ) : null}
           {data.creator_name ? (
             <Detail label={issuerLabel}>
-              {!isSelfReported && data.creator_username ? (
+              {platform && data.creator_username ? (
                 <Link
                   href={`/profile/${data.creator_username}`}
                   className="underline-offset-4 hover:underline"
@@ -159,20 +168,22 @@ export function CertificateDocument({
       <section className="grid gap-4 border-t p-6 sm:p-8">
         <div className="grid gap-1">
           <h2 className="text-base font-medium">
-            {isSelfReported ? "Record details" : "Verification details"}
+            {!platform ? "Record details" : "Verification details"}
           </h2>
           <p className="text-muted-foreground">
-            {isSelfReported
-              ? "This is a self-reported record of volunteer hours logged by the user."
-              : "This is an official record of volunteer hours from Let's Assist."}
-            {data.is_certified
+            {isUnknown
+              ? "This record has an unrecognized source. Contact the organizer before using it as proof of service."
+              : isSelfReported
+                ? "This is a self-reported record of volunteer hours logged by the user."
+                : "This is an official record of volunteer hours from Let's Assist."}
+            {platform && data.is_certified
               ? " Verified badges mean this certificate comes from a verified organization."
               : null}
           </p>
         </div>
         <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
           <Detail
-            label={`${isSelfReported ? "Record" : "Verification"} ID`}
+            label={`${!platform ? "Record" : "Verification"} ID`}
             className="sm:col-span-2"
           >
             <span className="font-mono break-all">{data.id}</span>
@@ -185,13 +196,13 @@ export function CertificateDocument({
               fallbackText="Unknown date"
             />
           </Detail>
-          {!isSelfReported ? (
+          {platform ? (
             <Detail label="Check-in method">
               {checkInMethodLabel(data.check_in_method)}
             </Detail>
           ) : null}
         </dl>
-        {!isSelfReported && data.project_id ? (
+        {platform && data.project_id ? (
           <div>
             <CertificateCardButton projectId={data.project_id} />
           </div>

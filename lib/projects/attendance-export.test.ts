@@ -440,7 +440,7 @@ test("server transport revalidates authorization, scopes every table, and blocks
     "utf8",
   );
   assert.ok(source.startsWith('import "server-only"'));
-  assert.equal((source.match(/session.auth.getUser\(\)/g) ?? []).length, 2);
+  assert.equal((source.match(/await verifiedActionUser\(\)/g) ?? []).length, 2);
   assert.equal((source.match(/await assertAccess\(/g) ?? []).length, 2);
   assert.ok(source.includes('.eq("project_id", projectId)'));
   assert.ok(source.includes('.eq("organization_id", scopeId)'));

@@ -116,8 +116,17 @@ function makeClient() {
 
   return {
     from,
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (name: string) => ({
+      data: name === "account_deletion_pending" ? false : null,
+      error: null,
+    }),
     auth: {
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: { currentLevel: "aal1", nextLevel: "aal1" },
+          error: null,
+        }),
+      },
       getUser: async () => ({ data: { user: ACTOR }, error: null }),
     },
   };
@@ -294,6 +303,7 @@ describe("staged waiver project creation is retry safe", () => {
       success: true,
       id: EXISTING_PROJECT_ID,
       reusedExistingAttempt: true,
+      alreadyPublished: true,
     });
   });
 
@@ -494,8 +504,32 @@ describe("a retried staged attempt applies the form the user sees now", () => {
     expect(stagedUpdates()).toHaveLength(0);
   });
 
+  for (const [reason, after] of [
+    ["missing", null],
+    ["still staged", STAGED_DRAFT],
+    ["unknown state", { ...STAGED_DRAFT, workflow_status: "archived" }],
+    [
+      "another project",
+      { ...STAGED_DRAFT, id: NEW_PROJECT_ID, workflow_status: "published" },
+    ],
+  ] as const) {
+    test(`a missed staged update is not success when the project is ${reason}`, async () => {
+      attemptLookups = [STAGED_DRAFT, after];
+      stagedUpdateMatches = false;
+      const result = await createBasicProject(
+        waiverProject({ creationIdempotencyKey: ATTEMPT_KEY }),
+      );
+      expect(result.error).toContain("confirm publication");
+      expect(result.success).toBeUndefined();
+      expect(projectInsertPayloads()).toHaveLength(0);
+    });
+  }
+
   test("a row published in the meantime is not asked to publish again", async () => {
-    attemptLookups = [STAGED_DRAFT];
+    attemptLookups = [
+      STAGED_DRAFT,
+      { ...STAGED_DRAFT, workflow_status: "published" },
+    ];
     stagedUpdateMatches = false;
 
     const result = await createBasicProject(
@@ -506,6 +540,7 @@ describe("a retried staged attempt applies the form the user sees now", () => {
       success: true,
       id: EXISTING_PROJECT_ID,
       reusedExistingAttempt: true,
+      alreadyPublished: true,
     });
   });
 });

@@ -33,13 +33,19 @@ test("publishing hours authenticates before crossing the service-only RPC bounda
   const publishSource = actionsSource.slice(publishStart, resendStart);
 
   assert.ok(publishStart >= 0);
-  const authenticateIndex = publishSource.indexOf("supabase.auth.getUser");
+  const authenticateIndex = publishSource.indexOf(
+    "const user = await verifiedActionUser()",
+  );
   const transactionIndex = publishSource.indexOf(
-    "publishVolunteerHoursTransaction",
+    "await publishVolunteerHoursTransaction(",
   );
   const emailDrainIndex = publishSource.indexOf("drainPublicationEmails");
 
   assert.ok(authenticateIndex >= 0 && authenticateIndex < transactionIndex);
+  assert.match(
+    publishSource.slice(authenticateIndex, transactionIndex),
+    /if \(!user\)/u,
+  );
   assert.ok(transactionIndex < emailDrainIndex);
   assert.match(publishSource, /actorId: user\.id/u);
   assert.match(publishSource, /publicationRequestKey/u);

@@ -20,12 +20,13 @@ export function SuccessMessage({
     <NoticePage
       icon={<CircleCheck aria-hidden="true" />}
       tone="success"
-      title="Email successfully confirmed"
-      description="Your spot is locked in and we've notified the organizers."
+      title="Email confirmed"
+      description="Open your guest profile to check each shift, see the schedule or cancel a signup."
       actions={
         <>
           <AnimatedLinkButton
             href={`/anonymous/${anonymousSignupId}?token=${encodeURIComponent(anonymousAccessToken)}`}
+            prefetch={false}
             icon={ArrowRightIcon}
             iconPosition="inline-end"
           >

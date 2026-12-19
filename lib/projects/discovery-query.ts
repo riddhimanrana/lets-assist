@@ -1,12 +1,16 @@
 import { z } from "zod";
+import {
+  MAX_DISCOVERY_OFFSET,
+  MAX_DISCOVERY_SEARCH_LENGTH,
+} from "./discovery-limits";
 
 export const projectDiscoveryQuerySchema = z.object({
   limit: z.number().int().min(1).max(100).default(21),
-  offset: z.number().int().min(0).max(10_000).default(0),
+  offset: z.number().int().min(0).max(MAX_DISCOVERY_OFFSET).default(0),
   status: z
     .enum(["upcoming", "in-progress", "completed", "cancelled"])
     .optional(),
-  searchTerm: z.string().trim().max(200).optional(),
+  searchTerm: z.string().trim().max(MAX_DISCOVERY_SEARCH_LENGTH).optional(),
   eventType: z.enum(["oneTime", "multiDay", "sameDayMultiArea"]).optional(),
 });
 
@@ -24,9 +28,15 @@ export function parseProjectDiscoveryQuery(search: URLSearchParams) {
   });
 }
 
-export function projectSearchFilter(term: string): string {
+export function projectSearchFilter(
+  term: string,
+  includePublicDetails = false,
+): string {
   // PostgREST quoted values escape quotes and backslashes. The client handles
   // URL encoding; commas and parentheses here must remain part of the value.
   const pattern = JSON.stringify(`%${term}%`);
-  return `title.ilike.${pattern},description.ilike.${pattern}`;
+  const text = `title.ilike.${pattern},description.ilike.${pattern}`;
+  if (!includePublicDetails) return text;
+  const username = JSON.stringify(`%${term.replace(/^@(?=.)/u, "")}%`);
+  return `${text},location.ilike.${pattern},organization_name.ilike.${pattern},organization_username.ilike.${username}`;
 }

@@ -3,7 +3,10 @@ import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import {
+  verifiedActionIdentity,
+  verifiedActionUser,
+} from "@/lib/auth/verified-action-user";
 import { revalidatePath } from "next/cache";
 import { removeCalendarEventForSignup } from "@/utils/calendar-helpers";
 import { getAdminClient } from "@/lib/supabase/admin";
@@ -59,8 +62,8 @@ export async function unrejectSignup(signupId: string) {
   const supabase = await createClient();
 
   try {
-    const { user, error: userError } = await getAuthUser();
-    if (userError || !user) {
+    const user = await verifiedActionUser();
+    if (!user) {
       return { error: "You don't have permission to unreject this signup" };
     }
 
@@ -216,9 +219,9 @@ function rejectionErrorMessage(code?: string): string {
 async function rejectSignupTransactionally(
   signupId: string,
 ): Promise<RejectSignupResult> {
-  const { user, error: userError } = await getAuthUser();
+  const user = await verifiedActionUser();
 
-  if (userError || !user) {
+  if (!user) {
     return {
       outcome: "rejected",
       error: "Authentication required to reject this signup",
@@ -330,12 +333,11 @@ export async function cancelSignup(
       return { error: "Signup not found" };
     }
 
-    const { user, error: userError } = await getAuthUser();
-    if (userError) {
-      return { error: "Failed to cancel signup" };
-    }
-
-    const isAnonymousCancellation = !user && !!anonymousSignupId;
+    const { user, signedOut } = await verifiedActionIdentity();
+    if (!user && !signedOut) return { error: "Failed to cancel signup" };
+    if (signedOut && !anonymousSignupId)
+      return { error: "Authentication required to cancel signup." };
+    const isAnonymousCancellation = signedOut && !!anonymousSignupId;
     const signupLookupClient = isAnonymousCancellation
       ? adminSupabase
       : supabase;
@@ -388,10 +390,6 @@ export async function cancelSignup(
           hasPermission = true;
         }
       }
-    }
-
-    if (!hasPermission && !user && !anonymousSignupId) {
-      return { error: "Authentication required to cancel signup." };
     }
 
     if (!hasPermission) {

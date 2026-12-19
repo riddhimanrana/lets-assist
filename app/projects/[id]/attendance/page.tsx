@@ -1,57 +1,33 @@
-import { PROJECT_CLIENT_SELECT } from "@/lib/projects/client-projection";
-import { createClient } from "@/lib/supabase/server";
-import { Metadata } from "next";
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import { ReadLoadError } from "@/components/projects/ReadLoadError";
 import { AttendanceClient } from "./AttendanceClient";
-import { getProject } from "../actions";
-import type { Project } from "@/types";
-import { getProjectAttendanceAvailability } from "./attendance-availability";
+import { readAttendanceRoster } from "./roster-read";
 
-async function checkAttendanceAvailability(projectId: string) {
-  const supabase = await createClient();
-
-  const { data: project } = await supabase
-    .from("projects")
-    .select(PROJECT_CLIENT_SELECT)
-    .eq("id", projectId)
-    .single();
-
-  if (!project) return { isActive: false };
-
-  return {
-    ...getProjectAttendanceAvailability(project as Project),
-    project,
-  };
-}
-
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}): Promise<Metadata> {
-  const { id } = await params;
-  const { project } = await getProject(id);
-  const title = project ? `Attendance — ${project.title}` : "Attendance";
-
-  return {
-    title,
-    description: project
-      ? `Review attendance for ${project.title}.`
-      : "Review attendance for this project.",
-  };
-}
-
+export const metadata: Metadata = {
+  title: "Attendance records",
+  robots: { index: false, follow: false },
+};
 export default async function AttendancePage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id: projectId } = await params;
-  const availability = await checkAttendanceAvailability(projectId);
-
-  return (
-    <AttendanceClient
-      projectId={projectId}
-      initialAvailability={availability}
-    />
-  );
+  const { id } = await params;
+  const result = await readAttendanceRoster(id);
+  if (result.state === "signed-out")
+    redirect(
+      `/login?redirect=${encodeURIComponent(`/projects/${id}/attendance`)}`,
+    );
+  if (result.state === "denied") notFound();
+  if (result.state === "unavailable")
+    return (
+      <div className="container mx-auto max-w-6xl px-4 py-6">
+        <ReadLoadError
+          title="Attendance unavailable"
+          description={result.message}
+        />
+      </div>
+    );
+  return <AttendanceClient key={id} roster={result.roster} />;
 }

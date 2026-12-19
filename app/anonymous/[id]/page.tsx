@@ -1,5 +1,16 @@
-import { getAttendanceScheduleWindow } from "@/lib/attendance/schedule";
-import { isVolunteerSessionPublished } from "@/lib/projects/volunteer-attendance-duration";
+import { guestShiftDetails } from "@/lib/projects/guest-shift";
+import { isValidIanaTimezone } from "@/lib/projects/schedule-validation";
+import { DEFAULT_PROJECT_TIMEZONE } from "@/lib/projects/schedule-time";
+import {
+  getProjectRetentionFinishedAt,
+  type RetentionProject,
+} from "@/lib/retention/project-finished-at";
+import { zonedFormatter } from "@/lib/format/zoned-formatter";
+import type { Project } from "@/types";
+import {
+  isVolunteerSessionPublished,
+  matchVolunteerCertificate,
+} from "@/lib/projects/volunteer-attendance-duration";
 import { safeConsole } from "@/lib/safe-console";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
@@ -17,6 +28,14 @@ interface PageProps {
   searchParams: Promise<{ token?: string | string[] }>;
 }
 
+const dateLabel = zonedFormatter("en-US", {
+  month: "long",
+  day: "numeric",
+  year: "numeric",
+});
+type ReceiptSchedule = ReceiptProject &
+  RetentionProject &
+  Pick<Project, "published">;
 type Waiver = { signed_at: string | null };
 type Receipt = Omit<AnonymousSignupAccessRecord, "token"> & {
   slots: Array<
@@ -27,7 +46,12 @@ type Receipt = Omit<AnonymousSignupAccessRecord, "token"> & {
       id: string;
       project_id: string;
       created_at: string | null;
-      certificates: { id: string; type: string | null }[];
+      certificates: {
+        id: string;
+        type: string | null;
+        project_id: string;
+        schedule_id: string | null;
+      }[];
       waiver: Waiver | Waiver[] | null;
     }
   >;
@@ -54,7 +78,7 @@ export default async function AnonymousSignupPage({
       id,project_id,email,name,phone_number,confirmed_at,created_at,linked_user_id,
       slots:project_signups!project_signups_anonymous_id_fkey(
         id,project_id,created_at,status,schedule_id,check_in_time,check_out_time,
-        certificates!certificates_signup_id_fkey(id,type),
+        certificates!certificates_signup_id_fkey(id,type,project_id,schedule_id),
         waiver:waiver_signatures!waiver_signatures_signup_project_fkey(signed_at)
       )`,
   });
@@ -78,10 +102,10 @@ export default async function AnonymousSignupPage({
   const { data: project, error: projectError } = await supabase
     .from("projects")
     .select(
-      "id,title,status,event_type,schedule,published,project_timezone,waiver_required",
+      "id,title,status,event_type,schedule,published,project_timezone,waiver_required,verification_method,cancelled_at",
     )
     .eq("id", guest.project_id)
-    .single<ReceiptProject>();
+    .single<ReceiptSchedule>();
 
   if (projectError || !project) {
     safeConsole.error("Error fetching project:", projectError);
@@ -117,6 +141,14 @@ export default async function AnonymousSignupPage({
       linkedAccountVerified = null;
     }
   }
+  const timezone =
+    project.project_timezone && isValidIanaTimezone(project.project_timezone)
+      ? project.project_timezone
+      : DEFAULT_PROJECT_TIMEZONE;
+  const finishedAt = getProjectRetentionFinishedAt(project);
+  const retentionDate = finishedAt
+    ? dateLabel(timezone).format(finishedAt.getTime() + 30 * 86400000)
+    : null;
   const slots: SlotData[] = guest.slots
     .sort(
       (a, b) =>
@@ -128,12 +160,15 @@ export default async function AnonymousSignupPage({
         ? slot.waiver[0]
         : slot.waiver;
       const published = isVolunteerSessionPublished(project, slot.schedule_id);
+      const { scheduleLabel, endsAt } = guestShiftDetails(
+        project,
+        slot.schedule_id,
+      );
       return {
         project_signup_id: slot.id,
+        scheduleLabel,
         published,
-        endsAt:
-          getAttendanceScheduleWindow(project, slot.schedule_id)?.endsAt ??
-          null,
+        endsAt,
         status: slot.status,
         schedule_id: slot.schedule_id,
         check_in_time: slot.check_in_time,
@@ -143,8 +178,11 @@ export default async function AnonymousSignupPage({
             ? { signed_at: signature.signed_at }
             : null,
         certificateId: published
-          ? slot.certificates.find(
-              (cert) => cert.type === "verified" || cert.type === null,
+          ? slot.certificates.find((cert) =>
+              matchVolunteerCertificate(project, slot, {
+                ...cert,
+                signup_id: slot.id,
+              }),
             )?.id
           : undefined,
       };
@@ -162,7 +200,14 @@ export default async function AnonymousSignupPage({
       phone_number={guest.phone_number}
       confirmed_at={guest.confirmed_at}
       created_at={guest.created_at}
-      project={project}
+      project={{
+        id: project.id,
+        title: project.title,
+        project_timezone: timezone,
+        waiver_required: project.waiver_required,
+        verification_method: project.verification_method,
+      }}
+      retentionDate={retentionDate}
       isProjectCancelled={project.status === "cancelled"}
       slots={slots}
       hasLinkedAccount={hasLinkedAccount}

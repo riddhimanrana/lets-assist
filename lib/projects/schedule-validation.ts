@@ -1,33 +1,16 @@
 import { z } from "zod";
+import {
+  CALENDAR_DATE_PATTERN,
+  isStrictCalendarDate,
+  isStrictClockTime,
+} from "./calendar-fields";
+export { isStrictCalendarDate, isStrictClockTime } from "./calendar-fields";
 
 import type { EventType } from "@/types";
 
 export const RECURRENCE_INTERVAL_MAX = 365;
 /** Unified ceiling used by the server schema, AI schema, and UI input max. */
 export const RECURRENCE_OCCURRENCE_MAX = 52;
-
-const CALENDAR_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
-const CLOCK_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/u;
-
-export function isStrictCalendarDate(value: string): boolean {
-  if (!CALENDAR_DATE_PATTERN.test(value)) return false;
-
-  const [year, month, day] = value.split("-").map(Number);
-  if (year < 1) return false;
-  const parsed = new Date(0);
-  parsed.setUTCHours(0, 0, 0, 0);
-  parsed.setUTCFullYear(year, month - 1, day);
-
-  return (
-    parsed.getUTCFullYear() === year &&
-    parsed.getUTCMonth() === month - 1 &&
-    parsed.getUTCDate() === day
-  );
-}
-
-export function isStrictClockTime(value: string): boolean {
-  return CLOCK_TIME_PATTERN.test(value);
-}
 
 const calendarDateSchema = z.string().refine(isStrictCalendarDate, {
   message: "date must be a real calendar date in YYYY-MM-DD format",

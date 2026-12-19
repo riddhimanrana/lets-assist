@@ -359,7 +359,11 @@ mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => buildMockClient(),
 }));
 mock.module("@/lib/supabase/auth-helpers", () => ({
-  getAuthUser: async () => ({ user: mockUser, error: mockAuthError }),
+  getAuthUser: async () => ({
+    user: mockUser,
+    error: mockAuthError,
+    signedOut: !mockUser && !mockAuthError,
+  }),
 }));
 
 const { updateProjectStatus } = await import("./lifecycle");

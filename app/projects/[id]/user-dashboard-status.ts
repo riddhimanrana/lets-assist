@@ -1,20 +1,16 @@
-import { listAttendanceSessions } from "@/lib/attendance/schedule";
+import {
+  listAttendanceSessions,
+  QR_EARLY_WINDOW_MS,
+} from "@/lib/attendance/schedule";
 import { buildScheduleReadIndex } from "@/lib/projects/schedule-read-index";
 import { isActiveProjectSignupStatus } from "@/lib/projects/availability";
 
-import {
-  differenceInHours,
-  differenceInMinutes,
-  format,
-  formatDistanceStrict,
-  isAfter,
-  isBefore,
-  parseISO,
-} from "date-fns";
+import { format, formatDistanceStrict, parseISO } from "date-fns";
 import type { Project, Signup } from "@/types";
 import { formatTimeTo12Hour } from "@/lib/utils";
 import {
   isVolunteerSessionPublished,
+  matchVolunteerCertificate,
   type VolunteerCertificate,
 } from "@/lib/projects/volunteer-attendance-duration";
 import { getSlotDetails } from "@/utils/project";
@@ -99,192 +95,91 @@ export function getSignupStatuses(
         session.date,
         details,
       );
-      if (signup.status === "pending") {
-        return {
-          signup,
-          slotDetails: details,
-          sessionStartTime: startTime,
-          sessionEndTime: endTime,
-          renderState: "pendingLinked" as const,
-          sessionDisplayName,
-        };
-      }
-
-      // Use type-safe comparison for status
-      const isAttended = signup.status === "attended";
-      const isApproved = signup.status === "approved";
       const checkIn = signup.check_in_time
         ? new Date(signup.check_in_time)
         : null;
       const checkOut = signup.check_out_time
         ? new Date(signup.check_out_time)
         : null;
-
-      const diffHours = differenceInHours(startTime, now);
-      const diffMinutes = differenceInMinutes(startTime, now);
-      const sessionOver = isAfter(now, endTime);
-      const sessionInProgress =
-        isAfter(now, startTime) && isBefore(now, endTime);
-
-      // Check if we're in the post-event window (first 48 hours after event)
-      const hoursSinceEnd = differenceInHours(now, endTime);
-      const isInPostEventWindow =
-        sessionOver && hoursSinceEnd >= 0 && hoursSinceEnd < 48;
-
-      // Check if we're past the post-event window
-      const isPastPostEventWindow = sessionOver && hoursSinceEnd >= 48;
-
-      // --- ADDED: Check if hours are published for this specific schedule_id ---
-      const areHoursPublished = isVolunteerSessionPublished(
+      const sessionOver = now >= endTime;
+      const attended = signup.status === "attended" || !!checkIn || !!checkOut;
+      const published = isVolunteerSessionPublished(
         project,
         signup.schedule_id,
       );
-
-      // --- Check for corresponding certificate based on signup_id ---
-      const certificateId = certMap[signup.id]?.id ?? null;
-      // --- END ADDED ---
-
-      // --- For approved users who didn't attend, show no-show message after event ---
-      // --- MODIFIED: Only show missedEvent if hours are NOT published ---
-      if (isApproved && !isAttended && sessionOver && !areHoursPublished) {
-        return {
-          signup,
-          slotDetails: details,
-          sessionStartTime: startTime,
-          sessionEndTime: endTime,
-          isSessionOver: sessionOver,
-          renderState: "missedEvent",
-          sessionDisplayName,
-          certificateId,
-        };
-      }
-
-      // --- For attended users, show hours editing message during editing window ---
-      // --- MODIFIED: Only show postEventHours if hours are NOT published ---
-      if (isAttended && isInPostEventWindow && !areHoursPublished) {
-        return {
-          signup,
-          slotDetails: details,
-          sessionStartTime: startTime,
-          sessionEndTime: endTime,
-          hoursSinceEnd,
-          checkInTime: checkIn,
-          renderState: "postEventHours",
-          sessionDisplayName,
-        };
-      }
-
-      // Skip rendering if the session is over and the user never attended (and hours aren't published)
-      if (sessionOver && !isAttended && !areHoursPublished) {
-        return null;
-      }
-
-      // Skip rendering if the session is more than 24 hours away (unless already attended or hours published)
-      if (diffHours > 24 && !isAttended && !areHoursPublished) {
-        return null;
-      }
-
-      let progress = 0;
-      let remainingFormatted = "";
-      // Calculate progress based on check-in time if available, even if attended
-      if (checkIn) {
-        const checkInTimeForCalc = isAttended && !checkIn ? startTime : checkIn; // Use start time if attended but no check-in logged (fallback)
-        const totalDurationMinutes = differenceInMinutes(
-          endTime,
-          checkInTimeForCalc,
-        );
-        const elapsedSinceCheckInMinutes = differenceInMinutes(
-          now,
-          checkInTimeForCalc,
-        );
-        if (totalDurationMinutes > 0) {
-          progress = Math.max(
-            0,
-            Math.min(
-              100,
-              (elapsedSinceCheckInMinutes / totalDurationMinutes) * 100,
-            ),
-          );
-        } else {
-          progress = now >= endTime ? 100 : 0;
-        }
-        const remainingMinutes = Math.ceil(
-          (endTime.getTime() - now.getTime()) / 60000,
-        );
-        remainingFormatted = formatRemainingTime(remainingMinutes);
-      } else if (isAttended && now >= endTime) {
-        // If attended but no check-in time, show 100% progress after session ends
-        progress = 100;
-        remainingFormatted = "Session ended";
-      }
-
-      let untilStartFormatted = "";
-      if (diffMinutes > 0) {
-        untilStartFormatted = formatDistanceStrict(startTime, now, {
-          unit: diffHours >= 1 ? "hour" : "minute",
-        });
-      }
-
-      // --- MODIFIED: Determine state for rendering with type-safe comparisons and published hours check ---
+      const certificate = certMap[signup.id];
+      const untilStart = session.startsAt - now.getTime();
+      const isSignupOnly = project.verification_method === "signup-only";
       let renderState:
+        | "hoursPublished"
+        | "awardUnavailable"
+        | "pendingLinked"
+        | "missedEvent"
+        | "postEventHours"
         | "checkedIn"
         | "checkInOpen"
-        | "reminder"
-        | "none"
-        | "postEventHours"
-        | "missedEvent"
-        | "hoursPublished"
-        | "pendingLinked" = "none";
+        | "reminder";
 
-      if (areHoursPublished) {
-        renderState = "hoursPublished"; // Highest priority if hours are published
-      } else if (isAttended && isInPostEventWindow) {
-        renderState = "postEventHours"; // Show processing message during the 48hr window
-      } else if (isAttended) {
-        renderState = "checkedIn"; // Show checked-in status (during event or after 48hrs if not published)
-      } else if (isApproved) {
-        // Only apply time logic if status is 'approved' and hours not published
-        if (sessionOver) {
-          renderState = "missedEvent"; // Show missed event if approved, session over, not attended, not published
-        } else {
-          const totalDurationMinutes = differenceInMinutes(endTime, startTime);
-          // Check-in available: <= 2 hours before start AND before the session ends
-          if (diffMinutes <= 120 && diffMinutes > -totalDurationMinutes) {
-            renderState = "checkInOpen";
-          }
-          // Reminder state: > 2 hours before start AND <= 24 hours before start
-          else if (diffMinutes > 120 && diffHours <= 24) {
-            renderState = "reminder";
-          }
-        }
+      // Publishing a session is not proof that a particular volunteer earned
+      // credit. Only their matching certificate can supply a published award.
+      if (
+        published &&
+        certificate &&
+        matchVolunteerCertificate(project, signup, certificate)
+      ) {
+        renderState = "hoursPublished";
+      } else if (project.status === "cancelled") {
+        return null;
+      } else if (signup.status === "pending") {
+        renderState = "pendingLinked";
+      } else if (isSignupOnly) {
+        return null;
+      } else if (attended && published) {
+        renderState = "awardUnavailable";
+      } else if (sessionOver) {
+        renderState = attended ? "postEventHours" : "missedEvent";
+      } else if (attended) {
+        renderState = "checkedIn";
+      } else if (untilStart <= QR_EARLY_WINDOW_MS) {
+        renderState = "checkInOpen";
+      } else if (untilStart <= 86400000) {
+        renderState = "reminder";
+      } else {
+        return null;
       }
 
-      // Return all necessary data for rendering this specific signup
+      const duration = checkIn ? session.endsAt - checkIn.getTime() : 0;
+      const progressPercentage =
+        checkIn && duration > 0
+          ? Math.min(
+              100,
+              Math.max(
+                0,
+                ((now.getTime() - checkIn.getTime()) / duration) * 100,
+              ),
+            )
+          : sessionOver
+            ? 100
+            : 0;
       return {
         signup,
         slotDetails: details,
         sessionStartTime: startTime,
         sessionEndTime: endTime,
-        hoursUntilStart: diffHours,
-        minutesUntilStart: diffMinutes,
-        isCheckedIn: isAttended,
+        isSessionOver: sessionOver,
         checkInTime: checkIn,
         checkOutTime: checkOut,
-        isSessionOver: sessionOver,
-        isSessionInProgress: sessionInProgress,
-        progressPercentage: progress,
-        remainingTimeFormatted: remainingFormatted,
-        timeUntilStartFormatted: untilStartFormatted,
-        hoursSinceEnd,
-        isInPostEventWindow,
-        isPastPostEventWindow,
+        progressPercentage,
+        remainingTimeFormatted: formatRemainingTime(
+          Math.ceil((session.endsAt - now.getTime()) / 60000),
+        ),
+        timeUntilStartFormatted:
+          untilStart > 0 ? formatDistanceStrict(startTime, now) : "",
         sessionDisplayName,
         renderState,
-        certificateId, // 🆕 include here
-        areHoursPublished,
       };
     })
-    .filter((status) => status !== null && status.renderState !== "none"); // Filter out nulls and 'none' state
+    .filter((status) => status !== null);
 }
 
 export type SignupStatus = NonNullable<

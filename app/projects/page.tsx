@@ -1,21 +1,16 @@
-import React from "react";
-import { Metadata } from "next";
+import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Plus } from "lucide-react";
+import { Building2, Plus } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ProjectsInfiniteScroll } from "@/components/projects/ProjectsInfiniteScroll";
 import { buttonVariants } from "@/components/ui/button-variants";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { projectPageViewer } from "./personal-project-read";
 
 import UserProjects from "./UserProjects";
 
-async function getUserData() {
-  return getAuthUser();
-}
-
 export async function generateMetadata(): Promise<Metadata> {
-  const { user } = await getUserData();
+  const { user } = await projectPageViewer();
   if (user) {
     return {
       title: "My Projects",
@@ -25,79 +20,62 @@ export async function generateMetadata(): Promise<Metadata> {
     return {
       title: "Volunteer Projects",
       description:
-        "Browse volunteer opportunities in your area. Connect with your community and make a difference today.",
+        "Find volunteer shifts by date, location or organization. See open spots and choose a time that fits.",
     };
   }
 }
 
-export default async function ProjectsPage() {
-  const { user } = await getUserData();
+export default async function ProjectsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const { user } = await projectPageViewer();
   if (user) {
-    return <UserProjects />;
+    return <UserProjects tab={(await searchParams).tab} />;
   }
-  // Default content for non-authenticated users
   return (
-    <div className="mx-auto min-h-screen w-full max-w-screen-2xl px-4 py-8 sm:px-6">
+    <div className="mx-auto min-h-screen w-full max-w-screen-2xl px-4 py-6 sm:px-6 sm:py-8">
       <PageHeader
-        title="Upcoming volunteer projects"
-        description="Find an open project, choose a shift, and sign up. Organizers can start a project of their own."
-        className="mb-6"
+        title="Find a volunteer shift"
+        description="Search by project, place or organization. Choose a date to see shifts with room for you."
+        className="mb-5"
+        actions={
+          <nav
+            aria-label="Ways to get started"
+            className="flex flex-wrap items-center gap-2"
+          >
+            <Link
+              href="/organization"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <Building2 data-icon="inline-start" /> Explore groups
+            </Link>
+            <Link
+              href="/signup?redirect=%2Fprojects%2Fcreate"
+              className={buttonVariants()}
+            >
+              <Plus data-icon="inline-start" /> Create a project
+            </Link>
+          </nav>
+        }
       />
-      <div className="mb-8 flex flex-wrap gap-3">
-        <Link href="/signup" className={buttonVariants({ size: "lg" })}>
-          Sign up to volunteer{" "}
-          <ArrowRight aria-hidden="true" className="size-4" />
-        </Link>
-        <Link
-          href="/signup?redirect=%2Fprojects%2Fcreate"
-          className={buttonVariants({ size: "lg", variant: "outline" })}
-        >
-          <Plus aria-hidden="true" className="size-4" /> Create a project
-        </Link>
-      </div>
-      <nav
-        aria-label="Ways to get started"
-        className="mb-8 grid gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-3"
+      <section
+        id="open-projects"
+        aria-label="Open public projects"
+        className="scroll-mt-24"
       >
+        <ProjectsInfiniteScroll />
+      </section>
+      <aside className="text-muted-foreground mt-8 flex flex-wrap items-center justify-between gap-3 border-t pt-5 text-sm">
+        <p>Have a private invitation? Open the link your organizer sent you.</p>
         <Link
-          href="#open-projects"
-          className="bg-background p-4 transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+          className="text-foreground inline-flex min-h-10 items-center font-medium underline underline-offset-4"
+          href="/signup"
         >
-          <span className="block text-sm font-semibold">Find a shift</span>
-          <span className="mt-1 block text-sm text-muted-foreground">
-            Choose an open public project below.
-          </span>
+          Create a volunteer account
         </Link>
-        <Link
-          href="/organization"
-          className="bg-background p-4 transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
-        >
-          <span className="block text-sm font-semibold">Explore groups</span>
-          <span className="mt-1 block text-sm text-muted-foreground">
-            See organization profiles and their projects.
-          </span>
-        </Link>
-        <Link
-          href="/signup?redirect=%2Fprojects%2Fcreate"
-          className="bg-background p-4 transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
-        >
-          <span className="block text-sm font-semibold">Create your own</span>
-          <span className="mt-1 block text-sm text-muted-foreground">
-            Set up a project and share its link.
-          </span>
-        </Link>
-      </nav>
-      <div id="open-projects" className="mb-4 scroll-mt-24">
-        <h2 className="text-xl font-semibold tracking-tight">
-          Open public projects
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          If this list is quiet, an organizer may still have an unlisted or
-          organization-only project to share with you. Ask for their direct link
-          or explore organizations.
-        </p>
-      </div>
-      <ProjectsInfiniteScroll />
+      </aside>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 for (const [scenario, description] of [
+  ["unknown", "unrecognized sources can never produce a verified document"],
   [
     "canonical",
     "public certificate props retain canonical minutes and exclude private fields",

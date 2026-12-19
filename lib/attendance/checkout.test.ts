@@ -119,7 +119,17 @@ test("signup creation and anonymous confirmation use the capacity lock", () => {
     signupActions,
     /\.from\(["']project_signups["']\)[\s\S]{0,120}\.insert\(/u,
   );
-  assert.match(confirmationPage, /confirmAnonymousSignupWithCapacity/u);
+  const review = readFileSync(
+    join(process.cwd(), "app/anonymous/[id]/confirm/review.ts"),
+    "utf8",
+  );
+  const service = readFileSync(
+    join(process.cwd(), "lib/projects/signup-capacity.ts"),
+    "utf8",
+  );
+  assert.match(confirmationPage, /confirmGuestReview\(id, token, pending\)/u);
+  assert.match(review, /confirmAnonymousSignupWithCapacity\(id, \{/u);
+  assert.match(service, /admin\.rpc\("confirm_reviewed_guest_signup"/u);
   assert.match(migration, /pg_advisory_xact_lock/u);
   assert.match(
     migration,

@@ -1,5 +1,5 @@
 import "server-only";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { getAdminClient } from "@/lib/supabase/admin";
 import {
   activeOrganizationRole,
@@ -26,8 +26,8 @@ type AccessResult =
 export async function requirePaperScanAccess(
   projectId: string,
 ): Promise<AccessResult> {
-  const { user, error: authError } = await getAuthUser();
-  if (authError || !user) {
+  const user = await verifiedActionUser();
+  if (!user) {
     return { ok: false, error: "Authentication required." };
   }
 

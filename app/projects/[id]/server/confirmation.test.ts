@@ -51,6 +51,8 @@ const deliveries: SendEmailResult[] = [
 let token = "original-token";
 let exists = true;
 let confirmed = false;
+let pending = true;
+let readFailed = false;
 let conflict = false;
 const writes: string[] = [];
 const sendEmail = mock(async (): Promise<SendEmailResult> => accepted);
@@ -60,7 +62,16 @@ const from = (table: string) => {
   const settle = () => {
     if (table === "projects")
       return { data: { title: "Synthetic project" }, error: null };
-    if (table === "project_signups") return { data: null, error: null };
+    if (table === "project_signups") {
+      expect(conditions).toMatchObject({
+        status: "pending",
+        anonymous_id: "synthetic-signup",
+        project_id: "synthetic-project",
+      });
+      if (readFailed)
+        return { data: null, error: { message: "fixture read failed" } };
+      return { data: pending ? { schedule_id: "oneTime" } : null, error: null };
+    }
     if (write) {
       if (conflict || conditions.token !== token || confirmed)
         return { data: null, error: null };
@@ -127,6 +138,8 @@ beforeEach(() => {
   token = "original-token";
   exists = true;
   confirmed = false;
+  pending = true;
+  readFailed = false;
   conflict = false;
   writes.length = 0;
   sendEmail.mockClear();
@@ -155,6 +168,34 @@ describe("anonymous confirmation delivery", () => {
         }),
       );
     });
+  test("a pending shift on a confirmed profile keeps the private receipt valid", async () => {
+    confirmed = true;
+    const response = await resendAnonymousConfirmationEmail("synthetic-signup");
+    expect(response).toEqual({ success: true });
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(writes).toHaveLength(0);
+    expect(token).toBe("original-token");
+  });
+  test("a cancelled shift or failed pending read cannot replace a link or send a message", async () => {
+    pending = false;
+    expect(await resendAnonymousConfirmationEmail("synthetic-signup")).toEqual({
+      success: true,
+    });
+    readFailed = true;
+    expect(
+      (await resendAnonymousConfirmationEmail("synthetic-signup")).error,
+    ).toBeTruthy();
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+  });
+  test("the delivery identifier never contains the guest access token", async () => {
+    await resendAnonymousConfirmationEmail("synthetic-signup");
+    expect(sendEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: expect.not.stringContaining(token),
+      }),
+    );
+  });
   test("unexpected provider failure retains a potentially delivered link", async () => {
     sendEmail.mockImplementation(async () => {
       throw new Error("private-provider-data");
@@ -175,6 +216,7 @@ describe("anonymous confirmation delivery", () => {
     test(`${state} signup remains non-enumerating`, async () => {
       exists = state !== "missing";
       confirmed = state === "confirmed";
+      pending = false;
       expect(
         await resendAnonymousConfirmationEmail("synthetic-signup"),
       ).toEqual({ success: true });

@@ -172,3 +172,51 @@ describe("project draft intent and lifecycle", () => {
     expect(second.basicInfo.organizationId).toBeNull();
   });
 });
+
+test("only a successful save advances the version and publication consumes the copy at its own version", async () => {
+  const saves: unknown[] = [];
+  const removals: unknown[] = [];
+  const session = createProjectDraftSession(
+    "first",
+    {
+      save: async (_data, id, version) => {
+        saves.push([id, version]);
+        if (id === "first" && version !== "v1")
+          return { id, version: "other", error: "changed", conflict: true };
+        return { id, version: id === "first" ? "v2" : "v4" };
+      },
+      copy: async () => ({ id: "copy", version: "v3" }),
+      remove: async (id, version) => {
+        removals.push([id, version]);
+        return {};
+      },
+    },
+    "v1",
+  );
+  const source = () => {
+    const form = new FormData();
+    session.addSourceTo(form);
+    return [form.get("sourceDraftId"), form.get("sourceDraftVersion")];
+  };
+  expect(source()).toEqual(["first", "v1"]);
+  const saved = session.save({});
+  const stale = session.save({});
+  await saved;
+  expect(await stale).toMatchObject({ conflict: true });
+  expect(source()).toEqual(["first", "v2"]);
+  await session.copy({});
+  expect(source()).toEqual(["copy", "v3"]);
+  const autosave = session.save({});
+  await session.beginPublication();
+  await autosave;
+  expect(source()).toEqual(["copy", "v4"]);
+  await session.consume();
+  session.endPublication();
+  expect(saves).toEqual([
+    ["first", "v1"],
+    ["first", "v2"],
+    ["copy", "v3"],
+  ]);
+  expect(removals).toEqual([["copy", "v4"]]);
+  expect(source()).toEqual([null, null]);
+});

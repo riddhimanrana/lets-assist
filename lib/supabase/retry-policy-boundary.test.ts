@@ -4,7 +4,13 @@ import { join } from "node:path";
 
 import { SUPABASE_DB_OPTIONS } from "./retry-policy";
 
-const factoryFiles = ["admin.ts", "client.ts", "proxy.ts", "server.ts"];
+const factoryFiles = [
+  "admin.ts",
+  "client.ts",
+  "proxy.ts",
+  "server.ts",
+  "recovery-client.ts",
+];
 
 test("Supabase factories preserve the application-owned retry boundary", () => {
   expect(SUPABASE_DB_OPTIONS).toEqual({ retry: false });
