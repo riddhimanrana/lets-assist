@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -9,14 +8,6 @@ import ProjectDetails from "@/app/projects/[id]/ProjectDetails";
 import type { Organization, Project } from "@/types";
 import type { ProjectCreatorProfileRecord } from "@/lib/profile/public";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { landingDemoAssets } from "./landing-demo-assets";
 import { HeroHeading } from "./HeroHeading";
@@ -280,60 +271,10 @@ function RealProjectDemoWindow({ demoDateAnchor }: { demoDateAnchor: string }) {
 }
 
 export const HeroContent = ({ demoDateAnchor }: { demoDateAnchor: string }) => {
-  const [awardDialogOpen, setAwardDialogOpen] = useState(false);
-
   return (
     <section className="relative isolate mx-auto w-full max-w-6xl px-4 pb-12 pt-6 sm:px-6 sm:pt-10 md:pb-16 md:pt-16">
       <div className="mx-auto flex max-w-5xl flex-col items-center text-center">
-        <Dialog open={awardDialogOpen} onOpenChange={setAwardDialogOpen}>
-          <DialogTrigger
-            render={
-              <button
-                type="button"
-                className="group flex items-center gap-2 rounded-full border bg-background/80 px-3 py-1.5 text-[0.6875rem] font-medium text-muted-foreground shadow-xs backdrop-blur sm:text-xs transition-colors hover:border-primary/30 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                <Image
-                  src="/logos/congressional-app-challenge-cropped.svg"
-                  alt=""
-                  width={24}
-                  height={16}
-                  className="h-4 w-auto object-contain transition-transform duration-300 group-hover:scale-105"
-                  style={{
-                    filter:
-                      "drop-shadow(0 0 0.65px rgba(255,255,255,0.95)) drop-shadow(0 0 1.25px rgba(255,255,255,0.7))",
-                  }}
-                />
-                Awarded Special Recognition at 2025 Congressional App Challenge
-              </button>
-            }
-          />
-          <DialogContent className="max-h-[90vh] w-[95vw] overflow-y-auto p-0 sm:max-w-3xl">
-            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-t-lg bg-muted">
-              <Image
-                src="/images/congressional-recognition-certificate.jpeg"
-                alt="Certificate of Special Congressional Recognition for the 2025 Congressional App Challenge"
-                fill
-                sizes="(min-width: 768px) 720px, 95vw"
-                className="object-cover"
-              />
-            </div>
-            <DialogHeader className="px-6 pb-6 text-left">
-              <DialogTitle className="text-2xl font-semibold tracking-tight">
-                Congressional recognition
-              </DialogTitle>
-              <DialogDescription className="text-sm leading-6">
-                Let&apos;s Assist received a Certificate of Special
-                Congressional Recognition from Congressman Mark DeSaulnier for
-                the 2025 Congressional App Challenge. The recognition was
-                presented to Riddhiman Rana for building software that helps
-                communities coordinate volunteering, signups, and service
-                records.
-              </DialogDescription>
-            </DialogHeader>
-          </DialogContent>
-        </Dialog>
-
-        <HeroHeading className="mt-4 max-w-5xl text-balance text-[2.25rem] font-semibold leading-[1.02] tracking-[-0.03em] text-foreground sm:mt-5 sm:text-6xl sm:leading-[0.98] md:text-[5rem]" />
+        <HeroHeading className="max-w-5xl text-balance text-[2.25rem] font-semibold leading-[1.02] tracking-[-0.03em] text-foreground sm:text-6xl sm:leading-[0.98] md:text-[5rem]" />
 
         {/*
           The hero is the first thing in the response. Its copy, links, demo

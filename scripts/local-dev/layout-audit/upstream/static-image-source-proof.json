@@ -40,11 +40,6 @@
       "sha256": "6fc6ad013fe901a6c5a3f78b01c5a1b41ff62ad6056da0b7b0a56c36103f9bcd"
     },
     {
-      "route": "/images/congressional-recognition-certificate.jpeg",
-      "sourceFile": "public/images/congressional-recognition-certificate.jpeg",
-      "sha256": "5fc4b342a7e6322aaa53c0b3973dc2ccf49e8dc8aff21e05375170e3d7673a5b"
-    },
-    {
       "route": "/images/landing/csf-point-review-preview.png",
       "sourceFile": "public/images/landing/csf-point-review-preview.png",
       "sha256": "13271817ed257e8880a77e0458fad6620bba34416801fb1251bbd16041567d2d"
@@ -73,11 +68,6 @@
       "route": "/logo.png",
       "sourceFile": "public/logo.png",
       "sha256": "520053394300d16d8d4a02cddeb37727944eaabd6ebf8cab96dab03287b8b0b3"
-    },
-    {
-      "route": "/logos/congressional-app-challenge-cropped.svg",
-      "sourceFile": "public/logos/congressional-app-challenge-cropped.svg",
-      "sha256": "2f9e864b4a8ae9a890aa920fb34be16cadb9d442d6ed48e8eea7cde5e2826a3f"
     },
     {
       "route": "/logos/dvhigh-csf.png",

@@ -57,6 +57,9 @@ for (const width of [320, 390, 414]) {
       });
       const response = await page.goto(`${baseURL}/?noRedirect=1`);
       expect(response?.status()).toBe(200);
+      const retiredAward = /special recognition|congressional/i;
+      expect(await response?.text()).not.toMatch(retiredAward);
+      await expect(page.getByRole("main")).not.toContainText(retiredAward);
       await expect(
         page.getByRole("heading", {
           level: 1,
@@ -104,6 +107,15 @@ for (const width of [320, 390, 414]) {
         window.scrollTo({ top: 0, left: 0, behavior: "instant" });
       });
       if (width === 390) {
+        for (const path of [
+          "/images/congressional-recognition-certificate.jpeg",
+          "/logos/congressional-app-challenge-cropped.svg",
+        ]) {
+          const asset = await context.request.get(new URL(path, baseURL).href, {
+            maxRedirects: 0,
+          });
+          expect(asset.status(), path).toBe(404);
+        }
         await page.addScriptTag({ content: axeSource });
         const axeRows = (await page.evaluate(readAxeRows, {
           includeColorDetails: true,
