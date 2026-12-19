@@ -435,7 +435,6 @@ const RAW_PALETTE =
 
 describe("comparison mock labels", () => {
   const root = render(createElement(ComparisonSection));
-  // The side advert is `hidden` at every width, so it is never drawn.
   const drawn = (node: MarkupNode) =>
     !lineage(node).some((ancestor) => classes(ancestor).includes("hidden"));
   const labelled = (label: string) =>
@@ -448,7 +447,7 @@ describe("comparison mock labels", () => {
     ["Volunteer Signup Sheet", 1],
     ["3/5", 3],
     ["Illustrative mock", 1],
-    ["lets-assist.com/explore", 1],
+    ["lets-assist.com/projects", 1],
   ];
 
   for (const [label, count] of reported) {
@@ -484,7 +483,7 @@ describe("comparison mock labels", () => {
     for (const label of [
       ...reported.map(([name]) => name),
       "Sign-up sheet",
-      "Not a screenshot. See the provider's site for its current product.",
+      "The hours report uses the time people signed up for.",
     ]) {
       const nodes = labelled(label);
       expect(nodes.length).toBeGreaterThan(0);
@@ -561,9 +560,9 @@ describe("comparison mock labels", () => {
   test("the mock content and the table control are still rendered", () => {
     const text = collapse(allText(root));
     for (const copy of [
-      "9:00 AM - Setup",
-      "10:00 AM - Registration",
-      "11:00 AM - Food",
+      "9:00 AM – Sorting",
+      "10:00 AM – Packing",
+      "11:00 AM – Pickup",
       "Sign-up sheet",
       "Explore opportunities",
       "View details",
@@ -627,26 +626,24 @@ describe("comparison table", () => {
       expect(classes(cell)).not.toContain("whitespace-nowrap");
     }
     expect(elements(table).flatMap(classes)).not.toContain("truncate");
-    expect(collapse(allText(table))).toContain("Paid hour reports");
+    expect(collapse(allText(table))).toContain("Gold and Platinum");
   });
 
   // What each status cell gives assistive technology, written out here by
-  // hand so a mark with no words, or the wrong words, fails. The provider
-  // column says what its public pages document. Where we have not confirmed
-  // a feature either way it points to those pages, and never says "Not
-  // included". These are the words on the page, not a check of the provider.
+  // hand so a mark with no words, or the wrong words, fails. Keep the
+  // time represented in each report explicit for screen reader users.
   const statuses: Array<
     [feature: string, letsAssist: string, signupGenius: string]
   > = [
     ["QR check-in and check-out", "Included", "Ticket QR scans"],
-    ["Hour certificates", "Included", "See provider docs"],
-    ["Verified hours", "Included", "See provider docs"],
-    ["Organization roles", "Included", "See provider docs"],
-    ["Personal dashboard", "Included", "See provider docs"],
-    ["Hours CSV exports", "Included", "Paid hour reports"],
+    ["Service records", "PDF certificate", "CSV hours report"],
+    ["Hours in reports", "Reviewed hours", "Signed-up hours"],
+    ["Organization roles", "Admin, staff, member", "Paid sub-admins"],
+    ["Personal dashboard", "Shifts and hours", "Sign-up lists"],
+    ["Hours CSV exports", "Included", "Gold and Platinum"],
   ];
 
-  test("the provider column is dated and links to its three sources", () => {
+  test("the provider column dates and links the documentation for every comparison", () => {
     const [table] = tables;
     const noteId = table?.attributes["aria-describedby"];
     expect(noteId).toBe("comparison-sources");
@@ -657,21 +654,41 @@ describe("comparison table", () => {
     expect(notes).toHaveLength(1);
     const [note] = notes;
     expect(hiddenFirstRenderAncestors(note)).toEqual([]);
-    expect(collapse(exposedText(note))).toBe(
-      "SignUpGenius column checked against its public pages on October 12, 2026. Plans and features change, so confirm with the provider: Hours report, Product overview, Sign-up features.",
-    );
-
+    expect(collapse(exposedText(note))).toContain("December 18, 2026");
     const links = elements(note).filter((node) => node.tag === "a");
-    expect(links.map((link) => [ownText(link), link.attributes.href])).toEqual([
-      [
-        "Hours report",
-        "https://support.signupgenius.com/hc/en-us/articles/29670376445335-Track-Volunteer-Hours-with-a-Report",
-      ],
-      [
-        "Product overview",
-        "https://www.signupgenius.com/videos/what-is-signupgenius",
-      ],
-      ["Sign-up features", "https://www.signupgenius.com/sign-ups"],
+    const sources = links.map((link) => new URL(link.attributes.href));
+    expect(
+      sources.map((url) => url.pathname.split("/").at(-1)?.split("-")[0]),
+    ).toEqual([
+      "29670376445335",
+      "41832909503511",
+      "40622691672471",
+      "29465884917271",
+      "29572712350871",
+      "29443862209175",
+      "41311877934231",
+      "sign",
+      "signupgenius",
+    ]);
+    expect(
+      sources.every(
+        (url) =>
+          url.protocol === "https:" &&
+          ["support.signupgenius.com", "www.signupgenius.com"].includes(
+            url.hostname,
+          ),
+      ),
+    ).toBe(true);
+    expect(links.map(ownText)).toEqual([
+      "Hours report",
+      "Ticket scans",
+      "Dashboard",
+      "Admin roles",
+      "Calendar feeds",
+      "Time slots",
+      "Waivers",
+      "Email confirmations",
+      "Plans",
     ]);
     for (const link of links) {
       expect(link.attributes.target).toBe("_blank");
@@ -816,7 +833,7 @@ describe("comparison headline word", () => {
     const headlines = elements(root).filter(
       (node) =>
         node.tag === "h2" &&
-        collapse(exposedText(node)) === "SignUpGenius is outdated",
+        collapse(exposedText(node)) === "Compare volunteer tools",
     );
 
     expect(headlines).toHaveLength(1);
@@ -983,8 +1000,7 @@ describe("hero link button", () => {
 });
 
 describe("hero first render", () => {
-  // The hero mounts the real project page as its demo, and that page reads
-  // the app router. The real context supplies one, as Next does.
+  // Match the Next router environment for keyboard-accessible calls to action.
   const router = {
     bfcacheId: "landing-hero-first-render",
     back: () => {},
@@ -1000,8 +1016,6 @@ describe("hero first render", () => {
     // the server. Match that marker here; every product component stays real,
     // and rendering invokes no database or provider actions.
     mock.module("server-only", () => ({}));
-    // Imported here because the demo pulls in the project page's module
-    // graph. If that graph cannot load in this process, only this test fails.
     const { HeroContent } = await import("./HeroContent");
     const root = withMotionPreference(null, () =>
       render(
@@ -1045,8 +1059,7 @@ describe("hero first render", () => {
     expect(hiddenFirstRenderAncestors(demo[0])).toEqual([]);
     expect(collapse(allText(demo[0]))).toContain("Santa Cruz Beach Cleanup");
 
-    // The hero headline is the only h1. The demo is the real project page in
-    // demo mode, so its title drops to an h2 and keeps the page's classes.
+    // The sample is useful before hydration without loading the full editor.
     const headlines = all.filter((node) => node.tag === "h1");
     expect(headlines).toHaveLength(1);
     expect(lineage(headlines[0])).not.toContain(demo[0]);
@@ -1057,14 +1070,12 @@ describe("hero first render", () => {
     );
     expect(demoTitles).toHaveLength(1);
     expect(demoTitles[0].tag).toBe("h2");
-    expect(classes(demoTitles[0])).toEqual([
-      "mb-1.5",
-      "text-2xl",
-      "font-bold",
-      "text-balance",
-      "wrap-break-word",
-      "sm:text-3xl",
-    ]);
+    expect(collapse(allText(demo[0]))).toContain("Shoreline team");
+    expect(collapse(allText(demo[0]))).toContain("Cleanup team");
+    expect(collapse(allText(demo[0]))).toContain("Explore full project");
+    expect(
+      elements(demo[0]).filter((node) => node.tag === "form"),
+    ).toHaveLength(0);
 
     const journey = all.filter(
       (node) => node.tag === "a" && node.attributes.href === "#journey",
@@ -1135,7 +1146,7 @@ describe("server-rendered static sections", () => {
 
     expect(second).toBe(first);
     for (const copy of [
-      "Three ways to take attendance",
+      "Ways to take attendance",
       "QR code check-in",
       "Automatic check-in",
       "Paper sheet scanning",

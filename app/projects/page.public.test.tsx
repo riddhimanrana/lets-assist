@@ -1,8 +1,8 @@
 import { expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-mock.module("@/lib/supabase/auth-helpers", () => ({
-  getAuthUser: async () => ({ user: null }),
+mock.module("./personal-project-read", () => ({
+  projectPageViewer: async () => ({ user: null }),
 }));
 mock.module("@/components/projects/ProjectsInfiniteScroll", () => ({
   ProjectsInfiniteScroll: () => <div data-testid="public-project-feed" />,
@@ -12,7 +12,9 @@ mock.module("./UserProjects", () => ({ default: () => null }));
 const { default: ProjectsPage } = await import("./page");
 
 test("visitors see real public projects without an example project card", async () => {
-  const html = renderToStaticMarkup(await ProjectsPage());
+  const html = renderToStaticMarkup(
+    await ProjectsPage({ searchParams: Promise.resolve({}) }),
+  );
   const feedIndex = html.indexOf('data-testid="public-project-feed"');
 
   expect(html).toContain('href="/signup"');

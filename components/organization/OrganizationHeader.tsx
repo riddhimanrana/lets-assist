@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMemberCount } from "@/lib/organization/member-count";
 import { BadgeCheck, GlobeIcon, UsersIcon } from "lucide-react";
 
 import { MemberRoleBadge } from "@/app/organization/[id]/MemberRoleBadge";
@@ -34,6 +35,7 @@ interface OrganizationHeaderProps {
    * the landing page already has its own h1.
    */
   headingLevel?: 1 | 2;
+  demoActions?: React.ReactNode;
 }
 
 function getInitials(name: string) {
@@ -52,6 +54,7 @@ export default function OrganizationHeader({
   userRole,
   memberCount,
   showMemberCount = true,
+  demoActions,
   showInviteAction = true,
   showProjectAction = true,
   showMembersLink = true,
@@ -59,7 +62,10 @@ export default function OrganizationHeader({
   headingLevel = 1,
 }: OrganizationHeaderProps) {
   const typeLabel = formatOrganizationTypeLabel(organization.type);
-  const memberCountLabel = `${memberCount} ${memberCount === 1 ? "member" : "members"}`;
+  const memberCountLabel = formatMemberCount(
+    memberCount,
+    userRole ? "roster" : "directory",
+  );
 
   // Tells a member which role the page is showing them, in the generic header
   // only; the compact workspace header is left as it was. Display only: the
@@ -89,7 +95,7 @@ export default function OrganizationHeader({
     </Avatar>
   );
 
-  const actions = (
+  const actions = demoActions ?? (
     <OrganizationHeaderActions
       organization={organization}
       userRole={userRole}

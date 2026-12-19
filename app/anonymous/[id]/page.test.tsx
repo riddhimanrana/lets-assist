@@ -21,8 +21,30 @@ const slot = (id: string) => ({
   check_in_time: null,
   check_out_time: null,
   certificates: [
-    { id: "unverified", type: "self-reported" },
-    { id: "award-" + id, type: "verified" },
+    {
+      id: "unverified",
+      type: "self-reported",
+      project_id: "visible",
+      schedule_id: id,
+    },
+    {
+      id: "wrong-project",
+      type: "verified",
+      project_id: "wrong",
+      schedule_id: id,
+    },
+    {
+      id: "wrong-shift",
+      type: "verified",
+      project_id: "visible",
+      schedule_id: "other",
+    },
+    {
+      id: "award-" + id,
+      type: "verified",
+      project_id: "visible",
+      schedule_id: id,
+    },
   ],
   waiver: [{ signed_at: "2026-01-01", signature_text: "private-evidence" }],
 });
@@ -142,17 +164,21 @@ test("two scoped reads suffice even for many waiver slots and only issued certif
   expect(columns[0]).toContain(
     "waiver_signatures_signup_project_fkey(signed_at)",
   );
-  expect(columns[0]).toContain("certificates_signup_id_fkey(id,type)");
+  expect(columns[0]).toContain(
+    "certificates_signup_id_fkey(id,type,project_id,schedule_id)",
+  );
   expect(columns.join(" ")).not.toMatch(
     /\*|token|calendar_event|storage_path|signature_text|response_data|volunteer_comment/u,
   );
   expect(props.slots).toHaveLength(103);
+  expect(props.project).not.toHaveProperty("schedule");
+  expect(props.project).not.toHaveProperty("published");
   expect(props.slots[0].project_signup_id).toBe("a");
   expect(props.slots[0].certificateId).toBeUndefined();
   expect(props.slots[1].certificateId).toBe("award-b");
   expect(props.slots[1].waiverSignature).toEqual({ signed_at: "2026-01-01" });
   expect(JSON.stringify(props)).not.toMatch(
-    /unverified|private-evidence|award-a/u,
+    /wrong-project|wrong-shift|unverified|private-evidence|award-a/u,
   );
 });
 

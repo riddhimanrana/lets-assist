@@ -1,3 +1,4 @@
+import { isHoursPublished } from "./user-project-cards";
 import type { Project, Signup } from "@/types";
 import { inspectAttendanceIntervals } from "./paper-signup/intervals";
 import { getPublishStateKey } from "./hours-publish-key";
@@ -16,7 +17,10 @@ export type VolunteerCertificate = {
 export function matchVolunteerCertificate(
   project: Pick<Project, "id" | "event_type" | "schedule">,
   signup: Pick<Signup, "id" | "schedule_id">,
-  certificate: VolunteerCertificate,
+  certificate: Pick<
+    VolunteerCertificate,
+    "signup_id" | "project_id" | "type" | "schedule_id"
+  >,
 ) {
   return (
     certificate.signup_id === signup.id &&
@@ -32,7 +36,10 @@ export function isVolunteerSessionPublished(
   project: Pick<Project, "event_type" | "schedule" | "published">,
   scheduleId: string,
 ) {
-  return project.published?.[getPublishStateKey(project, scheduleId)] === true;
+  return isHoursPublished(
+    project.published,
+    getPublishStateKey(project, scheduleId),
+  );
 }
 
 function displayMinutes(minutes: number | null, invalid = "Incomplete") {

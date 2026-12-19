@@ -3,7 +3,10 @@ import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import {
+  verifiedActionIdentity,
+  verifiedActionUser,
+} from "@/lib/auth/verified-action-user";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { getAnonymousSignupAccessRecord } from "@/lib/anonymous-signup-access";
 import {
@@ -17,10 +20,9 @@ export async function getUserProfile() {
   const supabase = await createClient();
 
   try {
-    // Get current user using getClaims() for better performance
-    const { user, error: userError } = await getAuthUser();
+    const user = await verifiedActionUser();
 
-    if (userError || !user) {
+    if (!user) {
       return { error: "Not authenticated" };
     }
 
@@ -65,11 +67,10 @@ export async function getWaiverDownloadUrl(
   const serviceSupabase = getAdminClient();
 
   try {
-    // Get current user using getClaims() for better performance
-    const { user } = await getAuthUser();
+    const { user, signedOut } = await verifiedActionIdentity();
 
     // Nobody without a session or a guest link has any path to a waiver.
-    if (!user && !anonymousSignupId) {
+    if (!user && (!signedOut || !anonymousSignupId)) {
       return { error: "Unauthorized" };
     }
 
@@ -303,8 +304,8 @@ export async function getMyWaiverSignatures(projectId: string): Promise<
 > {
   "use server";
   try {
-    const { user, error: userError } = await getAuthUser();
-    if (userError || !user) {
+    const user = await verifiedActionUser();
+    if (!user) {
       return { error: "Not authenticated" };
     }
 

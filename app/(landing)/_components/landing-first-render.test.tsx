@@ -42,8 +42,10 @@ function linkDestination(markup: string, name: string) {
 
 describe("landing first-response visibility", () => {
   test("the final signup and demo actions are visible in the first response", () => {
-    const html = renderToStaticMarkup(createElement(LandingLazySections));
-    expect(linkDestination(html, "Make a difference")).toBe("/signup");
+    const html = renderToStaticMarkup(
+      createElement(LandingLazySections, { demoDateAnchor: "2026-10-31" }),
+    );
+    expect(linkDestination(html, "Create a volunteer account")).toBe("/signup");
     expect(readableText(html)).toContain("Who will you help today?");
     expect(readableText(html)).toContain("Play demo video");
     expect(hiddenFirstRenderStyles(html)).toEqual([]);
@@ -54,8 +56,12 @@ describe("landing first-response visibility", () => {
     const html = renderToStaticMarkup(createElement(ComparisonSection));
     const text = readableText(html);
     for (const copy of [
-      "SignUpGenius is",
-      "Let's Assist is built for today.",
+      "Compare volunteer tools",
+      "See how each product handles",
+      "90 minutes they served",
+      "Check in at 9:00 AM",
+      "Check out at 10:30 AM",
+      "Get a certificate for 90 minutes once approved",
       "QR check-in and check-out",
       "Explore opportunities",
       "Volunteer Signup Sheet",
@@ -66,11 +72,13 @@ describe("landing first-response visibility", () => {
   });
 
   test("reference comparison and testimonials render before the final CTA", () => {
-    const html = renderToStaticMarkup(createElement(LandingLazySections));
+    const html = renderToStaticMarkup(
+      createElement(LandingLazySections, { demoDateAnchor: "2026-10-31" }),
+    );
     const text = readableText(html);
     expect(text).not.toContain("A workspace shaped around a school chapter");
     expect(html).not.toContain("csf-point-review-preview.png");
-    expect(text).toContain("SignUpGenius is");
+    expect(text).toContain("Compare volunteer tools");
     expect(text).toContain("What our community is saying");
     expect(text).toContain("Who will you help today?");
     const comparison = html.indexOf('id="comparison"');
@@ -93,7 +101,9 @@ describe("landing first-response visibility", () => {
     expect(section).toStartWith('<section id="check-in"');
     const text = readableText(section);
     for (const copy of [
-      "Three ways to take attendance",
+      "Ways to take attendance",
+      "Check volunteers in and out from your roster",
+      "Use signup only when you just need a headcount",
       "QR code check-in",
       "Automatic check-in",
       "Paper sheet scanning",
@@ -126,7 +136,9 @@ describe("landing first-response visibility", () => {
     // Outside a Next request next/dynamic renders each `loading` fallback, so
     // this is the markup a browser holds while the client-only demo is absent.
     // The two tests above render the server-rendered sections directly.
-    const html = renderToStaticMarkup(createElement(LandingLazySections));
+    const html = renderToStaticMarkup(
+      createElement(LandingLazySections, { demoDateAnchor: "2026-10-31" }),
+    );
     const section = /<section id="org-tooling"[\s\S]*?<\/section>/u.exec(
       html,
     )?.[0];
@@ -143,9 +155,13 @@ describe("landing first-response visibility", () => {
       expect(text).toContain(copy);
     }
     expect(section).toMatch(/<h2[\s>]/u);
+    expect(linkDestination(section ?? "", "Start a project")).toBe(
+      "/projects/create",
+    );
     expect(linkDestination(section ?? "", "Set up an organization")).toBe(
       "/organization/create",
     );
+    expect(linkDestination(section ?? "", "Ask about setup")).toBe("/contact");
     expect(hiddenFirstRenderStyles(section ?? "")).toEqual([]);
   });
 });

@@ -9,7 +9,7 @@ describe("project feed module boundaries", () => {
   test("the controller uses one shared responsive filter surface", () => {
     const source = read("ProjectsInfiniteScroll.tsx");
     expect(source).toContain("filterAndSortProjects({");
-    expect(source.match(/<ProjectFeedFilters/g)).toHaveLength(2);
+    expect(source.match(/<ProjectFeedFilters/g)).toHaveLength(1);
     expect(source.split("\n").length).toBeLessThanOrEqual(600);
   });
 

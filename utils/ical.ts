@@ -1,373 +1,222 @@
-/**
- * iCal (RFC 5545) generation utility for calendar events
- * Generates .ics files compatible with Apple Calendar, Google Calendar, Outlook, etc.
- */
+import { DEFAULT_PROJECT_TIMEZONE } from "@/lib/projects/schedule-time";
+import type { Project } from "@/types";
+import { buildScheduleReadIndex } from "@/lib/projects/schedule-read-index";
+import {
+  listProjectShifts,
+  projectShiftWindow,
+} from "@/lib/projects/project-shifts";
 
-import { Project, OneTimeSchedule } from "@/types";
-
-interface ICalEventData {
+type CalendarProject = Pick<
+  Project,
+  | "id"
+  | "title"
+  | "description"
+  | "location"
+  | "schedule"
+  | "event_type"
+  | "project_timezone"
+>;
+export type CalendarShift = {
+  projectId: string;
+  scheduleId: string;
   title: string;
-  description: string;
   location: string;
-  startTime: Date;
-  endTime: Date;
+  start: Date;
+  end: Date;
+  shiftName?: string | null;
+  description?: string;
+  tentative?: boolean;
   organizerName?: string;
   organizerEmail?: string;
-  url?: string;
-  uid?: string;
-  sequence?: number; // For updates: increment this number
+};
+
+function instant(date: Date) {
+  // TZDate.toISOString() preserves a zone offset. A fresh Date represents the
+  // same instant and prints a true UTC value before the Z suffix is written.
+  return new Date(date.getTime())
+    .toISOString()
+    .replace(/[-:]/gu, "")
+    .replace(/\.\d{3}Z$/u, "Z");
 }
 
-/**
- * Formats a date to iCal format (YYYYMMDDTHHMMSSZ)
- */
-function formatICalDate(date: Date): string {
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  const hours = String(date.getUTCHours()).padStart(2, "0");
-  const minutes = String(date.getUTCMinutes()).padStart(2, "0");
-  const seconds = String(date.getUTCSeconds()).padStart(2, "0");
-
-  return `${year}${month}${day}T${hours}${minutes}${seconds}Z`;
+function text(value: string) {
+  return value
+    .replace(/\\/gu, "\\\\")
+    .replace(/\r\n?|\n/gu, "\\n")
+    .replace(/[,;]/gu, (match) => "\\" + match);
 }
 
-/**
- * Formats current timestamp for DTSTAMP
- */
-function getICalTimestamp(): string {
-  return formatICalDate(new Date());
+// RFC 5545 §3.1 counts UTF-8 octets, including the continuation space.
+function foldLine(value: string) {
+  const chunks: string[] = [];
+  let line = "",
+    bytes = 0;
+  for (const char of value) {
+    const code = char.codePointAt(0)!;
+    const size = code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
+    if (bytes + size > 75) {
+      chunks.push(line);
+      line = " ";
+      bytes = 1;
+    }
+    line += char;
+    bytes += size;
+  }
+  chunks.push(line);
+  return chunks.join("\r\n");
 }
 
-/**
- * Escapes text for iCal format
- * Reference: RFC 5545 Section 3.3.11
- */
-function escapeICalText(text: string): string {
-  return text
-    .replace(/\\/g, "\\\\")
-    .replace(/;/g, "\\;")
-    .replace(/,/g, "\\,")
-    .replace(/\n/g, "\\n");
+function projectUrl(id: string) {
+  const origin =
+    typeof window !== "undefined"
+      ? window.location.origin
+      : process.env.NEXT_PUBLIC_SITE_URL;
+  if (!origin) return null;
+  try {
+    const url = new URL("/projects/" + encodeURIComponent(id), origin);
+    if (url.protocol === "https:" || url.protocol === "http:") return url.href;
+  } catch {
+    // A bad site origin must not invent a link or prevent an offline download.
+  }
+  return null;
 }
 
-/**
- * Folds long lines to 75 characters as per RFC 5545
- */
-function foldLine(line: string): string {
-  if (line.length <= 75) {
-    return line;
+function eventLines(shift: CalendarShift, stamp: string) {
+  if (!shift.projectId || !shift.scheduleId || !(shift.end > shift.start))
+    throw new Error("A valid shift is required for calendar download.");
+  const label = shift.shiftName?.trim()
+    ? shift.title + " - " + shift.shiftName.trim()
+    : shift.title;
+  const lines = [
+    "BEGIN:VEVENT",
+    "UID:" +
+      text(shift.projectId + "-" + shift.scheduleId + "@lets-assist.com"),
+    "DTSTAMP:" + stamp,
+    "DTSTART:" + instant(shift.start),
+    "DTEND:" + instant(shift.end),
+    "SUMMARY:" + text(label),
+  ];
+  if (shift.description) lines.push("DESCRIPTION:" + text(shift.description));
+  if (shift.location) lines.push("LOCATION:" + text(shift.location));
+  if (
+    shift.organizerName &&
+    shift.organizerEmail &&
+    /^[^@\s,;:<>"]+@[^@\s,;:<>"]+$/u.test(shift.organizerEmail)
+  ) {
+    const name = shift.organizerName.replace(/[\r\n"]/gu, " ");
+    lines.push('ORGANIZER;CN="' + name + '":mailto:' + shift.organizerEmail);
   }
-
-  const lines: string[] = [];
-  const currentLine = line.substring(0, 75);
-  let remaining = line.substring(75);
-
-  lines.push(currentLine);
-
-  while (remaining.length > 0) {
-    const chunk = remaining.substring(0, 74); // 74 because we add a space
-    lines.push(" " + chunk);
-    remaining = remaining.substring(74);
-  }
-
-  return lines.join("\r\n");
+  const url = projectUrl(shift.projectId);
+  if (url) lines.push("URL:" + url);
+  lines.push(
+    "SEQUENCE:0",
+    shift.tentative ? "STATUS:TENTATIVE" : "STATUS:CONFIRMED",
+    "BEGIN:VALARM",
+    "TRIGGER:-PT15M",
+    "ACTION:DISPLAY",
+    "DESCRIPTION:" + text("Reminder: " + label),
+    "END:VALARM",
+    "END:VEVENT",
+  );
+  return lines;
 }
 
-/**
- * Generates a unique UID for the calendar event
- */
-function generateUID(projectId: string, scheduleId?: string): string {
-  const uniquePart = scheduleId ? `${projectId}-${scheduleId}` : projectId;
-  return `${uniquePart}@lets-assist.com`;
-}
-
-/**
- * Creates a single iCal event (VEVENT)
- */
-function createICalEvent(eventData: ICalEventData): string {
-  const lines: string[] = [];
-
-  lines.push("BEGIN:VEVENT");
-  lines.push(`UID:${eventData.uid || generateUID(Date.now().toString())}`);
-  lines.push(`DTSTAMP:${getICalTimestamp()}`);
-  lines.push(`DTSTART:${formatICalDate(eventData.startTime)}`);
-  lines.push(`DTEND:${formatICalDate(eventData.endTime)}`);
-  lines.push(`SUMMARY:${escapeICalText(eventData.title)}`);
-
-  if (eventData.description) {
-    lines.push(`DESCRIPTION:${escapeICalText(eventData.description)}`);
-  }
-
-  if (eventData.location) {
-    lines.push(`LOCATION:${escapeICalText(eventData.location)}`);
-  }
-
-  if (eventData.organizerName && eventData.organizerEmail) {
-    lines.push(
-      `ORGANIZER;CN=${escapeICalText(eventData.organizerName)}:mailto:${eventData.organizerEmail}`,
-    );
-  }
-
-  if (eventData.url) {
-    lines.push(`URL:${eventData.url}`);
-  }
-
-  // Add sequence number for updates (0 for new events)
-  lines.push(`SEQUENCE:${eventData.sequence || 0}`);
-
-  // Add status
-  lines.push("STATUS:CONFIRMED");
-
-  // Add alarm/reminder (15 minutes before)
-  lines.push("BEGIN:VALARM");
-  lines.push("TRIGGER:-PT15M");
-  lines.push("ACTION:DISPLAY");
-  lines.push(`DESCRIPTION:Reminder: ${escapeICalText(eventData.title)}`);
-  lines.push("END:VALARM");
-
-  lines.push("END:VEVENT");
-
+function calendar(shifts: CalendarShift[]) {
+  if (!shifts.length) throw new Error("No matching calendar shifts.");
+  const stamp = instant(new Date());
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Let's Assist//Calendar Integration//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+  ];
+  for (const shift of shifts) lines.push(...eventLines(shift, stamp));
+  lines.push("END:VCALENDAR", "");
   return lines.map(foldLine).join("\r\n");
 }
 
-/**
- * Creates the full iCal file content
- */
-function createICalFile(events: string[]): string {
-  const lines: string[] = [];
-
-  lines.push("BEGIN:VCALENDAR");
-  lines.push("VERSION:2.0");
-  lines.push("PRODID:-//Let's Assist//Calendar Integration//EN");
-  lines.push("CALSCALE:GREGORIAN");
-  lines.push("METHOD:PUBLISH");
-
-  // Add all events
-  events.forEach((event) => {
-    lines.push(event);
-  });
-
-  lines.push("END:VCALENDAR");
-
-  return lines.join("\r\n");
+export function generateShiftICalFile(shift: CalendarShift) {
+  return calendar([shift]);
 }
 
-/**
- * Parses time string (HH:MM) and date string (YYYY-MM-DD) into a Date object
- */
-function parseDateTime(dateStr: string, timeStr: string): Date {
-  const [year, month, day] = dateStr.split("-").map(Number);
-  const [hours, minutes] = timeStr.split(":").map(Number);
-
-  return new Date(Date.UTC(year, month - 1, day, hours, minutes, 0));
-}
-
-/**
- * Generates iCal file for a one-time event
- */
-function generateOneTimeEventICal(
-  project: Project,
-  schedule: OneTimeSchedule,
-  organizerName?: string,
-  organizerEmail?: string,
-): string {
-  const startTime = parseDateTime(schedule.date, schedule.startTime);
-  const endTime = parseDateTime(schedule.date, schedule.endTime);
-
-  const eventData: ICalEventData = {
-    title: project.title,
-    description: project.description,
-    location: project.location,
-    startTime,
-    endTime,
-    organizerName,
-    organizerEmail,
-    url: `${process.env.NEXT_PUBLIC_SITE_URL}/projects/${project.id}`,
-    uid: generateUID(project.id, "oneTime"),
-  };
-
-  const event = createICalEvent(eventData);
-  return createICalFile([event]);
-}
-
-/**
- * Generates iCal file for multi-day events
- */
-function generateMultiDayEventICal(
-  project: Project,
-  scheduleId: string,
-  organizerName?: string,
-  organizerEmail?: string,
-): string {
-  if (!project.schedule.multiDay) {
-    throw new Error("Multi-day schedule not found");
-  }
-
-  // Find the specific day and slot
-  const events: string[] = [];
-
-  project.schedule.multiDay.forEach((day, dayIndex) => {
-    day.slots.forEach((slot, slotIndex) => {
-      const scheduleIdentifier = `${day.date}-${dayIndex}-${slotIndex}`;
-      const legacyScheduleIdentifier = `${day.date}-${slotIndex}`;
-      const slotName = slot.name?.trim();
-
-      // Only create event for the requested schedule ID or create all if no specific ID
-      if (
-        !scheduleId ||
-        scheduleId === scheduleIdentifier ||
-        scheduleId === legacyScheduleIdentifier
-      ) {
-        const startTime = parseDateTime(day.date, slot.startTime);
-        const endTime = parseDateTime(day.date, slot.endTime);
-
-        const eventData: ICalEventData = {
-          title: slotName ? `${project.title} - ${slotName}` : project.title,
-          description: project.description,
-          location: project.location,
-          startTime,
-          endTime,
-          organizerName,
-          organizerEmail,
-          url: `${process.env.NEXT_PUBLIC_SITE_URL}/projects/${project.id}`,
-          uid: generateUID(project.id, scheduleIdentifier),
-        };
-        events.push(createICalEvent(eventData));
-      }
-    });
-  });
-
-  return createICalFile(events);
-}
-
-/**
- * Generates iCal file for same-day multi-area events
- */
-function generateSameDayMultiAreaEventICal(
-  project: Project,
-  roleScheduleId: string,
-  organizerName?: string,
-  organizerEmail?: string,
-): string {
-  if (!project.schedule.sameDayMultiArea) {
-    throw new Error("Same-day multi-area schedule not found");
-  }
-
-  const schedule = project.schedule.sameDayMultiArea;
-  const events: string[] = [];
-
-  schedule.roles.forEach((role) => {
-    // Only create event for the requested role or create all if no specific ID
-    if (!roleScheduleId || roleScheduleId === role.name) {
-      const startTime = parseDateTime(schedule.date, role.startTime);
-      const endTime = parseDateTime(schedule.date, role.endTime);
-
-      const eventData: ICalEventData = {
-        title: `${project.title} - ${role.name}`,
-        description: project.description,
-        location: project.location,
-        startTime,
-        endTime,
-        organizerName,
-        organizerEmail,
-        url: `${process.env.NEXT_PUBLIC_SITE_URL}/projects/${project.id}`,
-        uid: generateUID(project.id, role.name),
-      };
-
-      events.push(createICalEvent(eventData));
-    }
-  });
-
-  return createICalFile(events);
-}
-
-/**
- * Main function to generate iCal file for a project
- *
- * @param project - The project object
- * @param scheduleId - The specific schedule/slot ID (optional, generates all if not provided)
- * @param organizerName - Name of the event organizer
- * @param organizerEmail - Email of the event organizer
- * @returns iCal file content as string
- */
 export function generateProjectICalFile(
-  project: Project,
+  project: CalendarProject,
   scheduleId?: string,
   organizerName?: string,
   organizerEmail?: string,
+  tentative = false,
 ): string {
-  switch (project.event_type) {
-    case "oneTime":
-      if (!project.schedule.oneTime) {
-        throw new Error("One-time schedule not found");
-      }
-      return generateOneTimeEventICal(
-        project,
-        project.schedule.oneTime,
+  const shifts = listProjectShifts(project);
+  if (!shifts.length) throw new Error("No project schedule.");
+  const canonical =
+    scheduleId === undefined
+      ? null
+      : buildScheduleReadIndex(project).get(scheduleId);
+  const selected =
+    scheduleId === undefined
+      ? shifts
+      : shifts.filter((slot) => slot.id === canonical);
+  if (scheduleId !== undefined && selected.length !== 1)
+    throw new Error("The requested shift could not be resolved.");
+  return calendar(
+    selected.map((shift) => {
+      const window = projectShiftWindow(
+        shift,
+        project.project_timezone || DEFAULT_PROJECT_TIMEZONE,
+      );
+      if (!window) throw new Error("Invalid project shift time.");
+      return {
+        ...window,
+        projectId: project.id,
+        scheduleId: shift.id,
+        title: project.title,
+        shiftName: shift.name,
+        location: project.location,
+        description: project.description,
         organizerName,
         organizerEmail,
-      );
+        tentative,
+      };
+    }),
+  );
+}
 
-    case "multiDay":
-      return generateMultiDayEventICal(
-        project,
-        scheduleId || "",
-        organizerName,
-        organizerEmail,
-      );
+export function createICalBlob(content: string): Blob {
+  return new Blob([content], { type: "text/calendar;charset=utf-8" });
+}
 
-    case "sameDayMultiArea":
-      return generateSameDayMultiAreaEventICal(
-        project,
-        scheduleId || "",
-        organizerName,
-        organizerEmail,
-      );
-
-    default:
-      throw new Error(`Unsupported event type: ${project.event_type}`);
+export function downloadICalFile(
+  content: string,
+  filename: string = "event.ics",
+) {
+  const url = URL.createObjectURL(createICalBlob(content));
+  const link = document.createElement("a");
+  try {
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 }
 
-/**
- * Creates a Blob from iCal content for downloading
- */
-export function createICalBlob(icalContent: string): Blob {
-  return new Blob([icalContent], { type: "text/calendar;charset=utf-8" });
-}
-
-/**
- * Triggers download of iCal file
- */
-export function downloadICalFile(
-  icalContent: string,
-  filename: string = "event.ics",
-): void {
-  const blob = createICalBlob(icalContent);
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
-
-/**
- * Generates a suggested filename for the iCal file
- */
 export function generateICalFilename(
-  project: Project,
+  project: Pick<Project, "title">,
   scheduleId?: string,
-): string {
-  const sanitizedTitle = project.title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-  const schedulePrefix = scheduleId ? `-${scheduleId}` : "";
-
-  return `${sanitizedTitle}${schedulePrefix}.ics`;
+) {
+  const slug = (input: string) =>
+    input
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "-")
+      .replace(/^-+|-+$/gu, "");
+  const title = slug(project.title) || "volunteer-shift";
+  const slot = scheduleId ? slug(scheduleId) : "";
+  return (
+    Array.from(title + (slot ? "-" + slot : ""))
+      .slice(0, 60)
+      .join("") + ".ics"
+  );
 }

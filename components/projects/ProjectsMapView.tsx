@@ -1,558 +1,347 @@
 "use client";
-import { safeConsole } from "@/lib/safe-console";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   APIProvider,
   Map,
   AdvancedMarker,
-  useApiIsLoaded,
+  useApiLoadingStatus,
+  useMap,
   ColorScheme,
-  RenderingType,
 } from "@vis.gl/react-google-maps";
+import { LocateFixed, MapPin } from "lucide-react";
 import { useTheme } from "@/components/theme/theme-provider";
 import { Button } from "@/components/ui/button";
-import { Loader2, AlertCircle, Sliders } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import type { Project } from "@/types";
-import { getProjectStatus } from "@/utils/project";
-
-// Map container styles
-const mapContainerStyle = {
-  width: "100%",
-  height: "100%",
-};
-
-// Default map center (San Francisco Bay Area)
-const defaultCenter = {
-  lat: 37.77,
-  lng: -122.41,
-};
-
-// Map ID for styling
-const mapId = "e54dd2f307297bcd";
-
-// Default radius for filtering projects (25 miles in meters)
-const DEFAULT_RADIUS_MILES = 25;
-const MAX_RADIUS_MILES = 100;
-const MIN_RADIUS_MILES = 1;
-
 import { ProjectMapInfoWindow } from "./map/ProjectMapInfoWindow";
-import type { ProjectWithAvailability } from "./map/types";
+import {
+  METERS_PER_MILE,
+  projectPins,
+  pinsWithinRadius,
+  type MapPoint,
+  type ProjectPin,
+} from "./map/project-locations";
+import type { DiscoveredProject } from "./project-view/types";
 
 interface ProjectsMapViewProps {
   className?: string;
-  initialProjects?: ProjectWithAvailability[];
-  projects?: ProjectWithAvailability[];
+  projects?: DiscoveredProject[];
+  onShowList?: () => void;
 }
 
-function MapContent({
-  initialProjects,
-  projects: externalProjects,
-}: ProjectsMapViewProps) {
-  const { resolvedTheme } = useTheme();
-  const [userLocation, setUserLocation] =
-    useState<google.maps.LatLngLiteral | null>(null);
-  const [radiusMiles, setRadiusMiles] = useState(DEFAULT_RADIUS_MILES);
-  const [showRadiusControl, setShowRadiusControl] = useState(false);
-  const [projects, setProjects] = useState<ProjectWithAvailability[]>(
-    initialProjects ?? externalProjects ?? [],
-  );
-  const [filteredProjects, setFilteredProjects] = useState<
-    ProjectWithAvailability[]
-  >([]);
-  const [selectedProject, setSelectedProject] =
-    useState<ProjectWithAvailability | null>(null);
-  const [isLoading, setIsLoading] = useState(!initialProjects);
-  const [error, setError] = useState<string | null>(null);
-  const mapRef = useRef<google.maps.Map | null>(null);
-  const circleRef = useRef<google.maps.Circle | null>(null);
-  const isLoaded = useApiIsLoaded();
-  const initialLoadRef = useRef(true);
-  // Add ref to track if component is mounted
-  const isMountedRef = useRef(false);
-
-  // Convert current radius to meters
-  const radiusMeters = radiusMiles * 1609.34;
-
-  // Define the map color scheme based on theme
-  const mapColorScheme =
-    resolvedTheme === "dark" ? ColorScheme.DARK : ColorScheme.LIGHT;
-
-  // Get project marker position
-  const getProjectPosition = (
-    project: Project,
-  ): google.maps.LatLngLiteral | null => {
-    try {
-      if (project.location_data?.coordinates) {
-        return {
-          lat: project.location_data.coordinates.latitude,
-          lng: project.location_data.coordinates.longitude,
-        };
-      }
-    } catch (e) {
-      safeConsole.error("Error getting project position:", e);
-    }
-    return null;
-  };
-
-  // Calculate distance between two points in kilometers
-  const calculateDistance = (
-    point1: google.maps.LatLngLiteral,
-    point2: google.maps.LatLngLiteral,
-  ): number => {
-    const R = 6371e3; // Earth's radius in meters
-    const φ1 = (point1.lat * Math.PI) / 180;
-    const φ2 = (point2.lat * Math.PI) / 180;
-    const Δφ = ((point2.lat - point1.lat) * Math.PI) / 180;
-    const Δλ = ((point2.lng - point1.lng) * Math.PI) / 180;
-
-    const a =
-      Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
-      Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c; // Distance in meters
-  };
-
-  // Filter projects by distance AND exclude past events
-  const filterProjectsByDistance = useCallback(() => {
-    if (!userLocation) {
-      // Even without location, filter out completed events
-      const upcomingProjects = projects.filter((project) => {
-        const projectStatus = getProjectStatus(project);
-        return projectStatus === "upcoming" || projectStatus === "in-progress";
-      });
-      setFilteredProjects(upcomingProjects);
-      return;
-    }
-
-    const filtered = projects.filter((project) => {
-      const position = getProjectPosition(project);
-      if (!position) return false;
-
-      const distance = calculateDistance(userLocation, position);
-
-      // Also check if project is actually upcoming/in-progress based on dates
-      const projectStatus = getProjectStatus(project);
-      const isActuallyUpcoming =
-        projectStatus === "upcoming" || projectStatus === "in-progress";
-
-      return distance <= radiusMeters && isActuallyUpcoming;
-    });
-
-    setFilteredProjects(filtered);
-  }, [userLocation, projects, radiusMeters]);
-
-  // Fetch projects from API
-  const fetchProjects = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      setError(null);
-
-      const response = await fetch("/api/projects");
-      if (!response.ok) {
-        throw new Error(`Error fetching projects: ${response.status}`);
-      }
-
-      const data = (await response.json()) as ProjectWithAvailability[];
-      setProjects(data);
-    } catch (err) {
-      safeConsole.error("Error fetching projects:", err);
-      setError(err instanceof Error ? err.message : "Failed to fetch projects");
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  // Get user's current location
-  const getUserLocation = useCallback(() => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const userPos = {
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
-          };
-          setUserLocation(userPos);
-
-          // Only pan to location when explicitly requested via the button
-          if (mapRef.current) {
-            mapRef.current.panTo(userPos);
-            setTimeout(() => {
-              if (mapRef.current) {
-                mapRef.current.setZoom(13);
-              }
-            }, 300);
-          }
-        },
-        (error) => {
-          safeConsole.error("Error getting location:", error);
-          let errorMessage = "We couldn't determine your location.";
-
-          // Provide specific error messages
-          switch (error.code) {
-            case error.PERMISSION_DENIED:
-              errorMessage =
-                "Location access was denied. Please enable location services in your browser settings.";
-              break;
-            case error.POSITION_UNAVAILABLE:
-              errorMessage =
-                "Location information is unavailable. Please try again later.";
-              break;
-            case error.TIMEOUT:
-              errorMessage =
-                "The request to get your location timed out. Please try again.";
-              break;
-          }
-
-          alert(errorMessage);
-        },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
-      );
-    } else {
-      safeConsole.error("Geolocation is not supported by this browser");
-      alert("Your browser doesn't support geolocation features.");
-    }
-  }, []); // No dependencies needed since we're using state setters
-
-  // Auto-locate user on initial component mount
-  useEffect(() => {
-    // Only run this once when component mounts
-    if (initialLoadRef.current && isLoaded) {
-      initialLoadRef.current = false;
-      getUserLocation();
-    }
-  }, [getUserLocation, isLoaded]);
-
-  // Initial data fetch
-  useEffect(() => {
-    if (!initialProjects) {
-      fetchProjects();
-    }
-  }, [fetchProjects, initialProjects]);
-
-  // Apply distance filter when user location or projects change
-  useEffect(() => {
-    filterProjectsByDistance();
-  }, [userLocation, projects, filterProjectsByDistance]);
-
-  // Draw radius circle on map
-  useEffect(() => {
-    if (mapRef.current && userLocation) {
-      // Remove previous circle if exists
-      if (circleRef.current) {
-        circleRef.current.setMap(null);
-      }
-
-      // Create new circle
-      circleRef.current = new google.maps.Circle({
-        center: userLocation,
-        radius: radiusMeters,
-        strokeColor: "#3B82F6",
-        strokeOpacity: 0.6,
-        strokeWeight: 1,
-        fillColor: "#3B82F6",
-        fillOpacity: 0.1,
-        map: mapRef.current,
-      });
-    }
-  }, [userLocation, radiusMeters]);
-
-  // Handle map render - make sure we store the map reference properly
-  const handleMapLoad = useCallback((map: google.maps.Map) => {
-    mapRef.current = map;
-
-    // Restore previous map state if available
-    const savedState = sessionStorage.getItem("mapState");
-    if (savedState) {
-      try {
-        const { center, zoom } = JSON.parse(savedState);
-        map.setCenter(center);
-        map.setZoom(zoom);
-      } catch (e) {
-        safeConsole.error("Error restoring map state:", e);
-      }
-    }
-  }, []);
-
-  // Filter projects that have valid coordinates
-  const projectsWithCoordinates = filteredProjects.filter(
-    (project) => getProjectPosition(project) !== null,
-  );
-
-  // Update the initial load effect
-  useEffect(() => {
-    if (!isMountedRef.current) {
-      isMountedRef.current = true;
-      if (isLoaded) {
-        getUserLocation();
-      }
-    }
-  }, [getUserLocation, isLoaded]);
-
-  // Keep the map reference when switching views
-  useEffect(() => {
-    return () => {
-      if (mapRef.current) {
-        // Store the last map position and zoom in sessionStorage
-        const center = mapRef.current.getCenter();
-        const zoom = mapRef.current.getZoom();
-        if (center && zoom) {
-          sessionStorage.setItem(
-            "mapState",
-            JSON.stringify({
-              center: { lat: center.lat(), lng: center.lng() },
-              zoom,
-            }),
-          );
-        }
-      }
-    };
-  }, []);
-
-  if (!isLoaded) {
-    return (
-      <div className="w-full h-full rounded-md flex items-center justify-center bg-muted">
-        <div className="flex flex-col items-center justify-center">
-          <Loader2 className="h-10 w-10 animate-spin text-muted-foreground mb-2" />
-          <p className="text-muted-foreground">Loading map...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (isLoading) {
-    return (
-      <div className="w-full h-full rounded-md flex items-center justify-center bg-muted">
-        <div className="flex flex-col items-center justify-center">
-          <Loader2 className="h-10 w-10 animate-spin text-muted-foreground mb-2" />
-          <p className="text-muted-foreground">Loading projects...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="w-full h-full rounded-md flex items-center justify-center bg-muted p-4">
-        <div className="max-w-md">
-          <Alert variant="destructive">
-            <AlertCircle className="size-4" />
-            <AlertTitle>Error</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        </div>
-      </div>
-    );
-  }
-
+function MapFallback({
+  message,
+  onShowList,
+}: {
+  message: string;
+  onShowList?: () => void;
+}) {
   return (
-    <div className="w-full h-full relative">
-      <Map
-        mapId={mapId}
-        defaultZoom={userLocation ? 13 : 10}
-        defaultCenter={userLocation || defaultCenter}
-        gestureHandling="greedy"
-        style={mapContainerStyle}
-        fullscreenControl={false}
-        streetViewControl={false}
-        mapTypeControl={false}
-        zoomControl={true}
-        mapTypeId={google.maps.MapTypeId.ROADMAP}
-        colorScheme={mapColorScheme}
-        renderingType={RenderingType.RASTER}
-        // @ts-ignore: onLoad prop is not defined in MapOptions but required to get map instance.
-        onLoad={handleMapLoad}
-      >
-        {/* User location marker with improved styling */}
-        {userLocation &&
-          typeof userLocation.lat === "number" &&
-          typeof userLocation.lng === "number" && (
-            <AdvancedMarker position={userLocation} title="Your location">
-              <div className="relative">
-                <div className="size-4 rounded-full bg-blue-500 border-2 border-white shadow-lg"></div>
-                <div
-                  className="absolute top-0 left-0 size-4 rounded-full bg-blue-400 opacity-70 animate-ping"
-                  style={{ animationDuration: "2s" }}
-                ></div>
-              </div>
-            </AdvancedMarker>
-          )}
-
-        {/* Project markers */}
-        {projectsWithCoordinates.map((project) => {
-          const position = getProjectPosition(project);
-          if (
-            !position ||
-            typeof position.lat !== "number" ||
-            typeof position.lng !== "number"
-          )
-            return null;
-
-          return (
-            <AdvancedMarker
-              key={project.id}
-              position={position}
-              onClick={() => setSelectedProject(project)}
-            >
-              <div
-                className="size-5 bg-green-600 rounded-full border-2 border-white flex items-center justify-center text-xs text-white"
-                aria-label={`Project marker for ${project.title}`}
-              ></div>
-            </AdvancedMarker>
-          );
-        })}
-
-        {/* Custom info window for selected project */}
-        {selectedProject &&
-          (() => {
-            const position = getProjectPosition(selectedProject);
-            if (
-              !position ||
-              typeof position.lat !== "number" ||
-              typeof position.lng !== "number"
-            )
-              return null;
-            return (
-              <AdvancedMarker position={position} clickable={false}>
-                <div className="animate-fadeIn">
-                  <ProjectMapInfoWindow
-                    project={selectedProject}
-                    onClose={() => setSelectedProject(null)}
-                  />
-                </div>
-              </AdvancedMarker>
-            );
-          })()}
-      </Map>
-
-      {/* Always show radius notice when we have user location */}
-      {userLocation && (
-        <div className="hidden sm:inline absolute top-2 left-1/2 -translate-x-1/2 bg-background/90 backdrop-blur-xs px-3 py-1.5 rounded-full shadow-xs border">
-          <span className="text-xs text-center font-medium">
-            Showing projects within {radiusMiles} miles
-          </span>
-        </div>
+    <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+      <p role="status" className="text-muted-foreground text-sm">
+        {message}
+      </p>
+      {onShowList && (
+        <Button variant="outline" onClick={onShowList}>
+          View as list
+        </Button>
       )}
-
-      {/* Radius control */}
-      {userLocation && (
-        <>
-          <Button
-            onClick={() => setShowRadiusControl(!showRadiusControl)}
-            size="sm"
-            variant="outline"
-            className="absolute bottom-16 left-4 gap-2 shadow-md"
-          >
-            <Sliders className="size-4" />
-            <span className="hidden sm:inline">Adjust Distance</span>
-          </Button>
-
-          {showRadiusControl && (
-            <div className="absolute bottom-28 left-4 bg-background/95 backdrop-blur-xs p-4 rounded-lg shadow-md border w-56">
-              <div className="space-y-3">
-                <div>
-                  <div className="flex justify-between items-center mb-2">
-                    <label
-                      htmlFor="radius-slider"
-                      className="text-sm font-medium"
-                    >
-                      Search Radius
-                    </label>
-                    <span className="text-sm font-semibold text-blue-600">
-                      {radiusMiles} mi
-                    </span>
-                  </div>
-                  <input
-                    id="radius-slider"
-                    type="range"
-                    min={MIN_RADIUS_MILES}
-                    max={MAX_RADIUS_MILES}
-                    value={radiusMiles}
-                    onChange={(e) => setRadiusMiles(Number(e.target.value))}
-                    className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-600"
-                  />
-                  <div className="flex justify-between text-xs text-muted-foreground mt-1">
-                    <span>{MIN_RADIUS_MILES} mi</span>
-                    <span>{MAX_RADIUS_MILES} mi</span>
-                  </div>
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {projectsWithCoordinates.length} project
-                  {projectsWithCoordinates.length !== 1 ? "s" : ""} within range
-                </div>
-              </div>
-            </div>
-          )}
-        </>
-      )}
-
-      {/* Project count badge */}
-      {projectsWithCoordinates.length > 0 && (
-        <div className="absolute top-4 left-4 bg-background/90 backdrop-blur-xs px-3 py-1.5 rounded-full shadow-xs border">
-          <span className="text-sm font-medium">
-            {projectsWithCoordinates.length}{" "}
-            {projectsWithCoordinates.length === 1 ? "project" : "projects"}{" "}
-            nearby
-          </span>
-        </div>
-      )}
-
-      {/* Add the animation for info window fade-in */}
-      <style jsx global>{`
-        @keyframes fadeIn {
-          from {
-            opacity: 0;
-            transform: translateY(10px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-
-        .animate-fadeIn {
-          animation: fadeIn 0.3s ease-out forwards;
-        }
-      `}</style>
     </div>
   );
 }
 
-export function ProjectsMapView({
-  initialProjects,
+/** Mount inside the map so camera and circle updates use the registered instance. */
+function MapViewport({
+  pins,
+  origin,
+  miles,
+}: {
+  pins: ProjectPin[];
+  origin: MapPoint | null;
+  miles: number;
+}) {
+  const map = useMap();
+  const previous = useRef<{ map: typeof map; positions: string } | null>(null);
+  useEffect(() => {
+    if (!map) return;
+    if (origin) {
+      const circle = new google.maps.Circle({
+        center: origin,
+        radius: miles * METERS_PER_MILE,
+        strokeColor: "#2563EB",
+        strokeOpacity: 0.6,
+        strokeWeight: 1,
+        fillColor: "#2563EB",
+        fillOpacity: 0.08,
+        clickable: false,
+        map,
+      });
+      const bounds = circle.getBounds();
+      if (bounds) map.fitBounds(bounds, 16);
+      return () => circle.setMap(null);
+    }
+  }, [map, origin, miles]);
+  useEffect(() => {
+    if (!map || origin || !pins.length) {
+      previous.current = null;
+      return;
+    }
+    // A minute tick or a change in sort order should not undo a manual pan.
+    const positions = pins
+      .map(({ position }) => position.lat + "," + position.lng)
+      .sort()
+      .join("|");
+    if (
+      previous.current?.map === map &&
+      previous.current.positions === positions
+    )
+      return;
+    previous.current = { map, positions };
+    const bounds = new google.maps.LatLngBounds();
+    for (const pin of pins) bounds.extend(pin.position);
+    if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
+      map.moveCamera({ center: pins[0].position, zoom: 13 });
+    } else {
+      map.fitBounds(bounds, 48);
+    }
+  }, [map, origin, pins]);
+  return null;
+}
+
+function MapContent({
   projects,
+  onShowList,
+}: {
+  projects: DiscoveredProject[];
+  onShowList?: () => void;
+}) {
+  const { resolvedTheme } = useTheme();
+  const status = useApiLoadingStatus();
+  const [origin, setOrigin] = useState<MapPoint | null>(null);
+  const [miles, setMiles] = useState(25);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const request = useRef(0);
+  const sliderId = useId();
+  const pins = useMemo(() => projectPins(projects), [projects]);
+  const visible = useMemo(
+    () => pinsWithinRadius(pins, origin, miles),
+    [pins, origin, miles],
+  );
+  const selected = visible.find((pin) => pin.project.id === selectedId);
+  const hidden = projects.length - pins.length;
+
+  useEffect(
+    () => () => {
+      request.current++;
+    },
+    [],
+  );
+
+  function locate() {
+    if (locating) return;
+    if (!navigator.geolocation) {
+      setLocationError(
+        "Location is unavailable on this device. You can still browse all pins.",
+      );
+      return;
+    }
+    const id = ++request.current;
+    setLocationError("");
+    setLocating(true);
+    const fail = () => {
+      if (id !== request.current) return;
+      setLocating(false);
+      setLocationError(
+        "We couldn’t get your location. All pins are still visible.",
+      );
+    };
+    try {
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => {
+          if (id !== request.current) return;
+          setOrigin({ lat: coords.latitude, lng: coords.longitude });
+          setSelectedId(null);
+          setLocating(false);
+        },
+        fail,
+        { timeout: 10_000, maximumAge: 60_000 },
+      );
+    } catch {
+      fail();
+    }
+  }
+
+  if (status === "FAILED" || status === "AUTH_FAILURE") {
+    return (
+      <MapFallback
+        message="The map could not load. Your project list is still available."
+        onShowList={onShowList}
+      />
+    );
+  }
+  if (!pins.length) {
+    return (
+      <MapFallback
+        message="These projects have no map pins. View the list for location details."
+        onShowList={onShowList}
+      />
+    );
+  }
+  if (status !== "LOADED")
+    return (
+      <p
+        role="status"
+        className="text-muted-foreground flex min-h-48 items-center justify-center gap-2 text-sm"
+      >
+        <Spinner />
+        Loading map…
+      </p>
+    );
+  return (
+    <>
+      <div className="grid gap-2 border-b p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p role="status" className="text-sm font-medium">
+            {visible.length} {visible.length === 1 ? "project" : "projects"}{" "}
+            {origin ? `within ${miles} mi` : "on the map"}
+          </p>
+          {origin ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setOrigin(null);
+                setSelectedId(null);
+              }}
+            >
+              Show all pins
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={locating}
+              onClick={locate}
+            >
+              {locating ? (
+                <Spinner />
+              ) : (
+                <LocateFixed data-icon="inline-start" />
+              )}
+              {locating ? "Finding location…" : "Use my location"}
+            </Button>
+          )}
+        </div>
+        {origin && (
+          <div className="flex items-center gap-3 text-sm">
+            <label htmlFor={sliderId}>Radius</label>
+            <input
+              type="range"
+              id={sliderId}
+              min={1}
+              max={100}
+              value={miles}
+              aria-valuetext={`${miles} miles`}
+              onChange={(event) => {
+                setMiles(Number(event.target.value));
+                setSelectedId(null);
+              }}
+              className="accent-primary h-9 min-w-0 flex-1 cursor-pointer"
+            />
+            <span className="tabular-nums">{miles} mi</span>
+          </div>
+        )}
+        {locationError && (
+          <p role="alert" className="text-sm">
+            {locationError}
+          </p>
+        )}
+        {hidden > 0 && (
+          <p className="text-muted-foreground text-sm">
+            {hidden} {hidden === 1 ? "project has" : "projects have"} no map
+            pin.{" "}
+            {onShowList && (
+              <button
+                type="button"
+                onClick={onShowList}
+                className="text-foreground cursor-pointer underline underline-offset-4"
+              >
+                See all in list view
+              </button>
+            )}
+          </p>
+        )}
+      </div>
+      <div className="h-80 sm:h-112 lg:h-[min(60vh,36rem)]">
+        <Map
+          mapId="e54dd2f307297bcd"
+          defaultZoom={10}
+          defaultCenter={pins[0].position}
+          gestureHandling="cooperative"
+          fullscreenControl={false}
+          streetViewControl={false}
+          mapTypeControl={false}
+          colorScheme={
+            resolvedTheme === "dark" ? ColorScheme.DARK : ColorScheme.LIGHT
+          }
+        >
+          <MapViewport pins={pins} origin={origin} miles={miles} />
+          {origin && (
+            <AdvancedMarker position={origin} title="Your location">
+              <div className="size-4 rounded-full border-2 border-white bg-blue-500 shadow" />
+            </AdvancedMarker>
+          )}
+          {visible.map(({ project, position }) => (
+            <AdvancedMarker
+              key={project.id}
+              position={position}
+              title={project.title}
+              onClick={() => setSelectedId(project.id)}
+            >
+              <span
+                className={cn(
+                  "bg-primary text-primary-foreground grid size-9 place-items-center rounded-full border-2 border-white shadow-md",
+                  selected?.project.id === project.id &&
+                    "ring-primary ring-4 ring-offset-1",
+                )}
+              >
+                <MapPin className="size-5" />
+              </span>
+            </AdvancedMarker>
+          ))}
+        </Map>
+      </div>
+      {selected && (
+        <ProjectMapInfoWindow
+          project={selected.project}
+          onClose={() => setSelectedId(null)}
+        />
+      )}
+    </>
+  );
+}
+
+export function ProjectsMapView({
+  projects,
+  onShowList,
   className,
 }: ProjectsMapViewProps) {
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim();
-  if (!apiKey) {
-    return (
-      <p
-        className={cn(
-          "rounded-md border p-6 text-sm text-muted-foreground",
-          className,
-        )}
-      >
-        Map view is unavailable. Use list view to browse projects.
-      </p>
-    );
-  }
   return (
-    <div
-      className={cn(
-        "w-full rounded-md border overflow-hidden relative",
-        "h-96 sm:h-125 lg:h-150 xl:h-[70vh] 2xl:h-[75vh]",
-        className,
-      )}
-    >
-      <APIProvider apiKey={apiKey}>
-        <MapContent
-          initialProjects={initialProjects}
-          projects={projects}
-          className={className}
+    <div className={cn("w-full overflow-hidden rounded-xl border", className)}>
+      {!apiKey ? (
+        <MapFallback
+          message="Map view is unavailable. Use list view to browse projects."
+          onShowList={onShowList}
         />
-      </APIProvider>
+      ) : (
+        <APIProvider apiKey={apiKey}>
+          <MapContent projects={projects ?? []} onShowList={onShowList} />
+        </APIProvider>
+      )}
     </div>
   );
 }

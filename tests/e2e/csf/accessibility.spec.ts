@@ -361,7 +361,7 @@ test.describe("DVHS CSF accessibility acceptance", () => {
       await page.goto("/", { waitUntil: "domcontentloaded" });
       const heading = page.getByRole("heading", {
         level: 1,
-        name: "The modern way to do volunteering",
+        name: "Volunteer signups. Verified hours.",
       });
       await expect(heading).toBeVisible();
       const letters = heading.locator(".la-hero-letter");

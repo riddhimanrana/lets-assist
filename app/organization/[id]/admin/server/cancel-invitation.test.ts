@@ -4,6 +4,7 @@ let status = "pending";
 let changeDuringAdminCheck = false;
 let changeAuthorized = true;
 let writes = 0;
+let restricted = false;
 function invitationQuery() {
   const conditions: Record<string, unknown> = {};
   const query = {
@@ -39,7 +40,14 @@ function invitationQuery() {
 }
 mock.module("server-only", () => ({}));
 mock.module("@/lib/supabase/auth-helpers", () => ({
-  getAuthUser: async () => ({ user: { id: "actor" } }),
+  getAuthUser: async () => ({
+    user: {
+      id: "actor",
+      app_metadata: {
+        account_access: { status: restricted ? "restricted" : "active" },
+      },
+    },
+  }),
 }));
 mock.module("@/lib/supabase/server", () => ({
   createClient: async () => ({ from: invitationQuery }),
@@ -75,4 +83,19 @@ test("an unauthorized cancellation cannot reach the write", async () => {
   writes = 0;
   expect((await cancelInvitation("invitation")).success).toBe(false);
   expect(writes).toBe(0);
+});
+
+test("a restriction added after the page opened stops a pending cancellation", async () => {
+  status = "pending";
+  changeDuringAdminCheck = false;
+  changeAuthorized = true;
+  const before = writes;
+  restricted = true;
+  try {
+    expect((await cancelInvitation("invitation")).success).toBe(false);
+    expect(status).toBe("pending");
+    expect(writes).toBe(before);
+  } finally {
+    restricted = false;
+  }
 });

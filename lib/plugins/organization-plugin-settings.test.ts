@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 
 mock.module("server-only", () => ({}));
 
+import { describePluginDataAccess } from "./plugin-access-description";
 const { buildOrganizationPluginAdminSettings } =
   await import("./organization-plugin-settings");
 
@@ -91,4 +92,68 @@ describe("organization plugin update deployment truth", () => {
     expect(plugin.updateDeployedInRuntime).toBe(true);
     expect(plugin.blockedReason).toBeNull();
   });
+});
+
+test("a private catalog entry belongs only to its granted organizations or existing installs", () => {
+  const settings = {
+    catalog: [{ ...catalog[0], visibility: "private" as const }],
+    installs: [],
+    entitlements: [],
+    runtimePlugins: [runtimePlugin("1.1.0")],
+  };
+  expect(buildOrganizationPluginAdminSettings(settings)).toEqual([]);
+  const inactive = {
+    ...settings,
+    entitlements: [
+      {
+        plugin_key: "contract-plugin",
+        status: "active" as const,
+        starts_at: null,
+        ends_at: "2022-01-01T00:00:00Z",
+        is_forced: false,
+      },
+    ],
+  };
+  expect(buildOrganizationPluginAdminSettings(inactive)).toEqual([]);
+  const [retained] = buildOrganizationPluginAdminSettings({
+    ...inactive,
+    installs,
+  });
+  expect(retained.entitled).toBe(false);
+  expect(retained.installed).toBe(true);
+  expect(retained.blockedReason).toBeTruthy();
+  const [authorized] = buildOrganizationPluginAdminSettings({
+    ...settings,
+    entitlements: [{ ...inactive.entitlements[0], ends_at: null }],
+  });
+  expect(authorized.entitled).toBe(true);
+});
+
+test("permissions explain access, sensitivity and storage without exposing internal identifiers", () => {
+  const declaration = {
+    purpose: "Review applications",
+    schema: "plugin_data",
+    relation: "internal_ledger",
+    access: "server-only" as const,
+    containsPersonalData: true,
+    containsSensitiveData: true,
+  };
+  const messages = describePluginDataAccess({
+    dataAccess: [declaration, { ...declaration, relation: "second_copy" }],
+    storageAccess: [
+      {
+        bucket: "internal_documents",
+        pathPattern: "internal_files/*",
+        access: "staff-only",
+        purpose: "Review receipts",
+      },
+    ],
+  });
+  expect(messages).toEqual([
+    "Review applications (Server only, personal data, sensitive data)",
+    "Review receipts (Staff only)",
+  ]);
+  expect(
+    describePluginDataAccess({ dataScope: ["some.private_table"] }).join(),
+  ).not.toContain("private_table");
 });

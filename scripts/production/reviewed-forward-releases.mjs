@@ -10,6 +10,7 @@ import {
 } from "./hours-classifier-catalog.mjs";
 import { ledgerDigest } from "./final-schema-manifest.mjs";
 import {
+  activeAdministrationLedger,
   adminQueuesLedger,
   linkedAssetsLedger,
 } from "./organization-access-catalog.mjs";
@@ -28,6 +29,9 @@ const files748 = [
 ];
 const storagePolicyChange = "20261215100108_protect_linked_project_assets.sql";
 const files749 = [storagePolicyChange];
+const files750 = [
+  "20261219022737_preserve_active_organization_administration.sql",
+];
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const receiptFor = (files) =>
   files
@@ -38,6 +42,8 @@ export const release748Head = files748.at(-1).slice(0, 14);
 export const release748Receipt = receiptFor(files748);
 export const release749Head = files749.at(-1).slice(0, 14);
 export const release749Receipt = receiptFor(files749);
+export const release750Head = files750.at(-1).slice(0, 14);
+export const release750Receipt = receiptFor(files750);
 
 const releases = [
   {
@@ -55,6 +61,14 @@ const releases = [
     predecessor: adminQueuesLedger,
     sourceSha256:
       "7cf946bda942615c84fe2100c59052f8d2b8c8042df8e6b3326869f01dbb6205",
+  },
+  {
+    number: 750,
+    files: files750,
+    target: activeAdministrationLedger,
+    predecessor: linkedAssetsLedger,
+    sourceSha256:
+      "fc4aaed76fd3c7653919e63c07cde341ae2cca70a3b5b37053897e9f58478f52",
   },
 ];
 
@@ -81,11 +95,12 @@ export function reviewedForwardRelease(cwd, versions, read) {
         " migration source differs from the reviewed bytes.",
     );
   return {
-    // 749 changes policies on a shared provider table. Fail safely on a
-    // busy lock and bound the final scan after the predecessor was checked.
-    ddlLimits: files.includes(storagePolicyChange)
-      ? "SET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';"
-      : "",
+    // Policy replacements lock shared relations. Bound the wait and the
+    // final scan after the exact predecessor was checked.
+    ddlLimits:
+      number === 749 || number === 750
+        ? "SET LOCAL lock_timeout = '1s';\nSET LOCAL statement_timeout = '5s';"
+        : "",
     tail: files.map((name) => [name.slice(0, -4), postCutoverDigests[name]]),
     guard: (ledger) => releaseGuard(release, ledger),
   };
@@ -109,6 +124,7 @@ function releaseGuard({ target, predecessor, number }, versions) {
       AND ${classifierReceipt}
       ${versions.includes(release748Head) ? `AND ${release748Receipt}` : ""}
       ${versions.includes(release749Head) ? `AND ${release749Receipt}` : ""}
+      ${versions.includes(release750Head) ? `AND ${release750Receipt}` : ""}
     ) IS DISTINCT FROM TRUE THEN
       RAISE EXCEPTION 'Release ledger, catalog or migration receipt differs';
     END IF;

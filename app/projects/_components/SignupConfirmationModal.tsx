@@ -25,11 +25,7 @@ import { TimezoneBadge } from "@/components/shared/TimezoneBadge";
 import { WaiverSigningDialog } from "@/components/waiver/WaiverSigningDialog";
 import { useWaiverDefinitionLoad } from "@/components/waiver/waiver-signing/WaiverDefinitionLoadContext";
 import { Check, PenTool, ArrowLeft } from "lucide-react";
-import type {
-  Project,
-  WaiverSignatureInput,
-  WaiverDefinitionFull,
-} from "@/types";
+import type { WaiverSignatureInput, WaiverDefinitionFull } from "@/types";
 import { ModernFormRenderer } from "@/components/forms/ModernFormRenderer";
 import type { FormSchema } from "@/lib/forms/engine";
 import {
@@ -38,6 +34,7 @@ import {
   SignupConfirmationActionFrame,
 } from "./SignupConfirmationActionFeedback";
 import { calendarSignupReturn } from "./calendar-signup-return";
+import type { ScheduleSlotSummary } from "../[id]/project-schedule-summary";
 import { SignupConfirmationCalendar } from "./SignupConfirmationCalendar";
 
 interface UserProfile {
@@ -62,14 +59,10 @@ interface SignupConfirmationModalProps {
   waiverPdfUrl?: string | null;
   waiverDefinition?: WaiverDefinitionFull | null;
   signupFormSchema?: FormSchema | null;
-  project: {
+  project: ScheduleSlotSummary & {
     id: string;
     title: string;
-    date: string;
     location: string;
-    start_time?: string;
-    end_time?: string;
-    project_timezone?: string;
   };
   scheduleId: string;
   isLoading?: boolean;
@@ -110,6 +103,7 @@ export function SignupConfirmationModal({
   const waiverFormLoading = useWaiverDefinitionLoad().status === "loading";
 
   // Calendar connection state
+  const [downloading, setDownloading] = useState(false);
   const [calendarConnected, setCalendarConnected] = useState(false);
   const [connectedEmail, setConnectedEmail] = useState<string | null>(null);
   const [checkingConnection, setCheckingConnection] = useState(false);
@@ -159,37 +153,33 @@ export function SignupConfirmationModal({
     fetchUserProfile();
   }, [isOpen, currentUserProfile]);
 
-  // Check calendar connection status
   useEffect(() => {
-    const checkCalendarConnection = async () => {
-      if (!isOpen) return;
-
-      // Check if we just returned from OAuth
-      const justConnected = sessionStorage.getItem("calendarJustConnected");
-      if (justConnected === "true") {
-        sessionStorage.removeItem("calendarJustConnected");
-        // Small delay to ensure connection is saved
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      }
-
-      setCheckingConnection(true);
+    if (!isOpen) return;
+    const abort = new AbortController();
+    setCheckingConnection(true);
+    setConnectedEmail(null);
+    setCalendarConnected(false);
+    const loadStatus = async () => {
       try {
-        const response = await fetch("/api/calendar/connection-status");
+        const response = await fetch("/api/calendar/connection-status", {
+          cache: "no-store",
+          signal: abort.signal,
+        });
+        if (!response.ok) return;
         const data = await response.json();
-
-        // API returns 'connected' not 'isConnected'
-        setCalendarConnected(data.connected || false);
-        setConnectedEmail(data.calendar_email || null);
-      } catch (error) {
-        safeConsole.error("Error checking calendar connection:", error);
-        setCalendarConnected(false);
-        setConnectedEmail(null);
+        if (abort.signal.aborted) return;
+        setCalendarConnected(data.connected === true);
+        setConnectedEmail(
+          data.connected === true ? (data.calendar_email ?? null) : null,
+        );
+      } catch {
+        // A missing Google connection must not block a signup or local download.
       } finally {
-        setCheckingConnection(false);
+        if (!abort.signal.aborted) setCheckingConnection(false);
       }
     };
-
-    checkCalendarConnection();
+    void loadStatus();
+    return () => abort.abort();
   }, [isOpen]);
 
   const handleConnectCalendar = async () => {
@@ -219,58 +209,31 @@ export function SignupConfirmationModal({
     }
   };
 
-  const handleDownloadICal = () => {
-    // Import the iCal utilities
-    import("@/utils/ical").then(
-      ({ generateProjectICalFile, downloadICalFile, generateICalFilename }) => {
-        try {
-          // We need to create a minimal project object with the schedule
-          const projectData: Project = {
-            id: project.id,
-            title: project.title,
-            description: "",
-            location: project.location,
-            event_type: "oneTime",
-            schedule: {
-              oneTime: {
-                date: project.date,
-                startTime: project.start_time || "00:00",
-                endTime: project.end_time || "23:59",
-                volunteers: 1,
-              },
-            },
-            verification_method: "manual",
-            require_login: false,
-            creator_id: "",
-            status: "upcoming",
-            visibility: "public",
-            pause_signups: false,
-            profiles: {
-              full_name: "",
-              email: "",
-              avatar_url: null,
-              username: "",
-              created_at: "",
-            },
-            created_at: "",
-            published: {},
-          };
-
-          const icalContent = generateProjectICalFile(projectData, scheduleId);
-          const filename = generateICalFilename(projectData, scheduleId);
-          downloadICalFile(icalContent, filename);
-
-          toast.success("iCal Downloaded", {
-            description: "Open the file to add the event to your calendar app",
-          });
-        } catch (error) {
-          safeConsole.error("Failed to download iCal:", error);
-          toast.error("Download Failed", {
-            description: "Failed to download calendar file",
-          });
-        }
-      },
-    );
+  const handleDownloadICal = async () => {
+    if (!project.slot || downloading) return;
+    setDownloading(true);
+    try {
+      const { generateShiftICalFile, downloadICalFile, generateICalFilename } =
+        await import("@/utils/ical");
+      const content = generateShiftICalFile({
+        ...project.slot,
+        title: project.title,
+        location: project.location,
+        projectId: project.id,
+        tentative: true,
+      });
+      downloadICalFile(
+        content,
+        generateICalFilename(project, project.slot.scheduleId),
+      );
+      toast.success("Calendar file prepared", {
+        description: "Confirm your signup to reserve this shift.",
+      });
+    } catch {
+      toast.error("Couldn’t prepare a calendar file. Please try again.");
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const formatDate = (dateString: string) => {
@@ -359,13 +322,13 @@ export function SignupConfirmationModal({
             <DialogTitle>
               {step === "confirmation"
                 ? "Confirm your sign-up"
-                : "Tournament registration"}
+                : "Project signup form"}
             </DialogTitle>
           </div>
           <DialogDescription>
             {step === "confirmation"
               ? "Please review your information and event details before confirming your signup."
-              : "Please complete the following information required for this tournament."}
+              : "Complete the organizer’s questions to finish signing up."}
           </DialogDescription>
         </DialogHeader>
 
@@ -423,7 +386,11 @@ export function SignupConfirmationModal({
                     <div>
                       <div className="text-sm font-medium">{project.title}</div>
                       <div className="text-sm text-muted-foreground">
-                        {formatDate(project.date)}
+                        {project.date
+                          ? formatDate(project.date)
+                          : "Shift time unavailable"}
+                        {project.slot?.shiftName &&
+                          " · " + project.slot.shiftName}
                       </div>
                     </div>
                   </div>
@@ -437,7 +404,10 @@ export function SignupConfirmationModal({
                           {project.end_time && formatTime(project.end_time)}
                         </span>
                         {project.project_timezone && (
-                          <TimezoneBadge timezone={project.project_timezone} />
+                          <TimezoneBadge
+                            timezone={project.project_timezone}
+                            date={project.slot?.start ?? project.date}
+                          />
                         )}
                       </div>
                     </div>
@@ -537,6 +507,7 @@ export function SignupConfirmationModal({
                 connectingCalendar={connectingCalendar}
                 isLoading={isLoading}
                 onConnect={handleConnectCalendar}
+                downloadDisabled={!project.slot || downloading}
                 onDownloadICal={handleDownloadICal}
               />
             </div>
@@ -570,7 +541,7 @@ export function SignupConfirmationModal({
               <ModernFormRenderer
                 schema={signupFormSchema}
                 title={project.title}
-                description="Tournament Registration Form"
+                description="Volunteer signup form"
                 onSubmit={handleCustomFormSubmit}
                 isSubmitting={isLoading}
                 userEmail={currentUserProfile?.email || undefined}

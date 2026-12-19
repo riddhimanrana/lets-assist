@@ -73,7 +73,7 @@ for (const entry of cases) {
         const events = text(createElement(SyncedEventsSection, { creatorEvents: [{ key: "fictional-timed", projectId: "fictional-project", title: "Fictional timed event", start: stamp, end: new Date(Date.parse(stamp) + 3600000).toISOString(), location: null, syncedAt: stamp }, { key: "fictional-all-day", projectId: "fictional-project", title: "Fictional all-day event", start: "2026-10-18", end: null, location: null, syncedAt: null }], volunteerEvents: [], removing: false, onRemove: unexpected }));
         const picker = text(createElement(DateTimePicker, { value: new Date(stamp), onChange: unexpected }));
         process.stdout.write(JSON.stringify({
-          drafts: short(text(createElement(DraftsClient, { drafts: [{ id: "fictional-draft", title: "Fictional draft", description: "Fictional description", location: "Fictional place", event_type: "oneTime", schedule: { oneTime: { date: "2026-11-18", startTime: "11:00", endTime: "12:00", volunteers: 5 } }, cover_image_url: null, created_at: stamp, workflow_status: "draft", organization: null }] }))),
+          drafts: short(text(createElement(DraftsClient, { drafts: [{ id: "fictional-draft", title: "Fictional draft", description: "Fictional description", location: "Fictional place", schedule: "Nov 18, 2026", updatedAt: stamp, organization: null }] }))),
           feedback: short(text(createElement(FeedbackClient, { projectId: "fictional-project", projectTitle: "Fictional project", summary: { count: 1, average: 4, distribution: { 1:0, 2:0, 3:0, 4:1, 5:0 }, attendeeCount: 1 }, entries: [{ id: "fictional-feedback", rating: 4, comment: "Fictional comment", commentModerationStatus: "allowed", volunteerName: "Fictional volunteer", submittedVia: "web", createdAt: stamp, updatedAt: stamp }] }))),
           joined: short(cell("joined_at")), lastActivity: short(cell("last_activity")),
           moderationDates: short(moderation), moderationTimes: times(moderation),
@@ -101,7 +101,7 @@ for (const entry of cases) {
       );
       expect(result.status, result.stderr).toBe(0);
       expect(JSON.parse(result.stdout)).toEqual({
-        drafts: ["Nov 18, 2026", "Oct 18, 2026"],
+        drafts: ["Nov 18, 2026", ready ? entry.localDay : "Oct 18, 2026"],
         feedback: ["Oct 18, 2026"],
         joined: ["Oct 18, 2026"],
         lastActivity: ["Oct 18, 2026"],

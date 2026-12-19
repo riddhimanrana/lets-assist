@@ -14,8 +14,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { stripHtml } from "@/lib/utils";
-import type { Project } from "./profile-page-data";
+import { formatHoursDuration } from "@/lib/format/hours";
+import type { ProfileProject } from "./profile-page-data";
 
 /** Compact project card used only on the public profile. */
 export function ProfileProjectCard({
@@ -23,20 +23,22 @@ export function ProfileProjectCard({
   type,
   isTrusted,
 }: {
-  project: Project;
+  project: ProfileProject;
   type: "created" | "attended";
   isTrusted: boolean;
 }) {
   return (
     <Link
       href={`/projects/${project.id}`}
-      className="focus-visible:ring-ring/50 block h-full rounded-xl outline-none focus-visible:ring-[3px]"
+      className="focus-visible:ring-ring/50 block h-full min-w-0 rounded-xl outline-none focus-visible:ring-[3px]"
     >
-      <Card className="hover:bg-muted/40 h-full transition-colors">
+      <Card className="hover:bg-muted/40 h-full min-w-0 motion-safe:transition-colors">
         <CardHeader>
           <div className="flex min-w-0 items-center justify-between gap-3">
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              <CardTitle className="truncate">{project.title}</CardTitle>
+              <CardTitle className="line-clamp-2 [overflow-wrap:anywhere]">
+                {project.title}
+              </CardTitle>
               {type === "created" && isTrusted && (
                 <Tooltip>
                   <TooltipTrigger
@@ -44,11 +46,11 @@ export function ProfileProjectCard({
                   >
                     <BadgeCheck
                       className="text-primary size-4"
-                      aria-label="Verified project"
+                      aria-label="Trusted organizer"
                     />
                   </TooltipTrigger>
                   <TooltipContent side="top">
-                    <p>Verified project</p>
+                    <p>Trusted organizer</p>
                   </TooltipContent>
                 </Tooltip>
               )}
@@ -62,7 +64,7 @@ export function ProfileProjectCard({
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-3">
           <CardDescription className="line-clamp-2 break-words">
-            {stripHtml(project.description)}
+            {project.description}
           </CardDescription>
           <div className="text-muted-foreground mt-auto grid gap-1 text-sm">
             <div className="flex items-center gap-1.5">
@@ -81,7 +83,15 @@ export function ProfileProjectCard({
               ) : (
                 <>
                   <Users className="size-3.5 shrink-0" />
-                  <span>Attended</span>
+                  <span>
+                    Attended
+                    {project.attendedMonth
+                      ? ` in ${project.attendedMonth}`
+                      : ""}
+                    {project.minutes
+                      ? ` · ${formatHoursDuration(project.minutes / 60)}`
+                      : ""}
+                  </span>
                 </>
               )}
             </div>

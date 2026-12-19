@@ -11,7 +11,6 @@ import {
 import {
   buildMfaRedirectPath,
   deriveMfaContinuationPath,
-  type MfaListFactorsLike,
   type MfaFactorLike,
 } from "@/lib/auth/mfa";
 import { resolveMfaSessionState } from "@/lib/auth/mfa-session-state";
@@ -22,6 +21,7 @@ import {
   isStaleSupabaseAuthUserError,
 } from "@/lib/supabase/auth-errors";
 import {
+  activeOrganizationRole,
   canManageProjectAccess,
   type ProjectManagementAccessInput,
 } from "@/lib/projects/management-access";
@@ -413,10 +413,6 @@ export async function updateSession(
         loginUrl.searchParams.set("error", errorCode);
       }
 
-      if (accountAccess.reason) {
-        loginUrl.searchParams.set("reason", accountAccess.reason);
-      }
-
       return finalizeResponse(NextResponse.redirect(loginUrl));
     }
   }
@@ -488,27 +484,9 @@ export async function updateSession(
   if (shouldCheckMfa) {
     const assuranceResult =
       await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    // listFactors fetches the same auth user again. Reuse the authoritative
-    // factors read above, within this request only.
-    const factorData: MfaListFactorsLike = {
-      all: user?.factors ?? [],
-      totp: (user?.factors ?? []).filter(
-        (factor) =>
-          factor.factor_type === "totp" && factor.status === "verified",
-      ),
-    };
     const mfaState = resolveMfaSessionState({
-      assurance: assuranceResult.data
-        ? {
-            ...assuranceResult.data,
-            nextLevel: factorData.all?.some(
-              (factor) => factor.status === "verified",
-            )
-              ? "aal2"
-              : assuranceResult.data.currentLevel,
-          }
-        : null,
-      factors: factorData,
+      assurance: assuranceResult.data,
+      factors: { all: user?.factors ?? [] },
       assuranceError: assuranceResult.error,
     });
 
@@ -574,9 +552,9 @@ export async function updateSession(
       hasNextActionHeader: request.headers.has("next-action"),
     })
   ) {
-    // LoginPage resolves signed-in continuations and invitation destinations.
+    // Both account pages resolve signed-in continuations and invitation destinations.
     const hasLoginContinuation =
-      currentPath === "/login" &&
+      (currentPath === "/login" || currentPath === "/signup") &&
       ["redirect", "invite_token", "member_token", "token"].some((key) =>
         searchParams.has(key),
       );
@@ -645,13 +623,15 @@ export async function updateSession(
 
       let organizationRole: string | null = null;
       if (project?.organization_id && project.creator_id !== user.id) {
-        const { data: membership } = await supabase
+        const { data: membership, error: membershipError } = await supabase
           .from("organization_members")
-          .select("role")
+          .select("role, status")
           .eq("organization_id", project.organization_id)
           .eq("user_id", user.id)
           .maybeSingle();
-        organizationRole = membership?.role ?? null;
+        organizationRole = membershipError
+          ? null
+          : activeOrganizationRole(membership);
       }
 
       if (

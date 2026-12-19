@@ -105,9 +105,6 @@ class AdminOrganizationQuery {
 }
 
 const serverClient = {
-  auth: {
-    getUser: async () => ({ data: { user: { id: "user-1" } }, error: null }),
-  },
   from(table: string) {
     if (table === "organization_members") {
       return new MembershipQuery("server");
@@ -128,6 +125,9 @@ const adminClient = {
   },
 };
 
+mock.module("@/lib/supabase/auth-helpers", () => ({
+  getAuthUser: async () => ({ user: { id: "user-1" }, error: null }),
+}));
 mock.module("@/lib/supabase/server", () => ({
   createClient: async () => serverClient,
 }));

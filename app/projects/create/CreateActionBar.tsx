@@ -8,15 +8,17 @@ import {
   useAnimatedIcon,
 } from "@/components/icons/animated";
 import { Button } from "@/components/ui/button";
+import { useHydrated } from "@/hooks/useHydrated";
 import { cn } from "@/lib/utils";
 
-export type AutosaveStatus = "idle" | "saving" | "saved" | "error";
+export type AutosaveStatus = "idle" | "saving" | "saved" | "error" | "conflict";
 
 const AUTOSAVE_LABEL: Record<AutosaveStatus, string> = {
   idle: "Autosave on",
   saving: "Saving...",
   saved: "Saved",
   error: "Save failed",
+  conflict: "Unsaved",
 };
 
 /**
@@ -30,6 +32,7 @@ export function CreateActionBar({
   primaryDisabled,
   autosaveStatus,
   blockedReason,
+  publishedId,
   onBack,
   onPrimary,
 }: {
@@ -41,33 +44,69 @@ export function CreateActionBar({
   autosaveStatus: AutosaveStatus | null;
   /** Why the primary action is disabled, when the user can fix it. */
   blockedReason?: string;
+  publishedId?: string;
   onBack: () => void;
   onPrimary: () => void;
 }) {
+  const hydrated = useHydrated();
   const continueIcon = useAnimatedIcon();
   const createIcon = useAnimatedIcon();
 
   return (
-    <div className="bg-card sticky bottom-4 z-20 flex items-center justify-between gap-3 rounded-xl border p-2 shadow-md">
-      <Button variant="outline" onClick={onBack} disabled={backDisabled}>
+    <div
+      className="bg-card sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-xl border p-2 shadow-md"
+      data-hydrated={hydrated}
+    >
+      {autosaveStatus === "conflict" ? (
+        <p
+          role="alert"
+          className="text-destructive basis-full p-1 text-sm wrap-anywhere"
+        >
+          This draft changed or was removed. Open Drafts and choose “Save as new
+          draft” to keep your edits.
+        </p>
+      ) : null}
+      {publishedId ? (
+        <p
+          role="alert"
+          className="min-w-0 basis-full p-1 text-sm wrap-anywhere"
+        >
+          This project was already published. Changes and files from this
+          attempt weren’t applied.{" "}
+          <a
+            className="font-semibold underline underline-offset-4"
+            href={`/projects/${publishedId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View project in a new tab
+          </a>
+        </p>
+      ) : null}
+      {blockedReason ? (
+        <p
+          id="create-blocked-reason"
+          role="alert"
+          className="text-destructive max-h-32 min-w-0 basis-full overflow-y-auto p-1 text-sm wrap-anywhere"
+        >
+          {blockedReason}
+        </p>
+      ) : null}
+      <Button
+        variant="outline"
+        onClick={onBack}
+        disabled={!hydrated || backDisabled}
+      >
         <ChevronLeft data-icon="inline-start" aria-hidden="true" />
         Back
       </Button>
-      <div className="flex min-w-0 items-center gap-3">
-        {blockedReason ? (
-          <p
-            id="create-blocked-reason"
-            role="alert"
-            className="text-destructive min-w-0 text-xs sm:text-sm"
-          >
-            {blockedReason}
-          </p>
-        ) : autosaveStatus ? (
+      <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2">
+        {autosaveStatus ? (
           <p
             role="status"
             className={cn(
               "truncate text-xs",
-              autosaveStatus === "error"
+              autosaveStatus === "error" || autosaveStatus === "conflict"
                 ? "text-destructive"
                 : "text-muted-foreground",
             )}
@@ -78,7 +117,7 @@ export function CreateActionBar({
         {isFinalStep ? (
           <Button
             onClick={onPrimary}
-            disabled={primaryDisabled}
+            disabled={!hydrated || primaryDisabled}
             aria-describedby={
               blockedReason ? "create-blocked-reason" : undefined
             }
@@ -103,7 +142,7 @@ export function CreateActionBar({
         ) : (
           <Button
             onClick={onPrimary}
-            disabled={primaryDisabled}
+            disabled={!hydrated || primaryDisabled}
             {...continueIcon.triggerProps}
           >
             Continue

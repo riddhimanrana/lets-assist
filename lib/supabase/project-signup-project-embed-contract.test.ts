@@ -311,7 +311,7 @@ test("inventories every root project_signups to projects embed and its DTO shape
       inner: false,
     },
     {
-      file: "app/projects/UserProjects.tsx",
+      file: "app/projects/personal-project-read.ts",
       outputAlias: "projects",
       inner: false,
     },
@@ -343,15 +343,19 @@ test("every root project_signups to projects embed names the canonical relations
 });
 
 test("created projects use the canonical signup relationship", () => {
-  expect(signupEmbeds).toEqual([
-    {
-      file: "app/projects/UserProjects.tsx",
-      relationshipHint: CANONICAL_PROJECT_RELATIONSHIP,
-      selection: expect.stringContaining(
-        "project_signups!project_signups_project_id_fkey(id, user_id, status, schedule_id)",
-      ),
-    },
-  ]);
+  expect(signupEmbeds).toHaveLength(2);
+  for (const embed of signupEmbeds) {
+    expect(embed.file).toBe("app/projects/personal-project-read.ts");
+    expect(embed.selection).toContain(
+      "confirmed:project_signups!project_signups_project_id_fkey(count)",
+    );
+    expect(embed.selection).toContain(
+      "pending:project_signups!project_signups_project_id_fkey(count)",
+    );
+    expect(embed.selection).not.toMatch(
+      /\b(user_id|email|phone|volunteer_comment|response_data)\b/u,
+    );
+  }
 
   const ambiguous = signupEmbeds
     .filter(
@@ -404,17 +408,17 @@ test("the source analyzer detects an ambiguous reverse signup embed", () => {
 test("project page, calendar and mutation reads omit review fields and wildcards", () => {
   const consumers = new Set([
     "app/home/actions.ts",
-    "app/projects/UserProjects.tsx",
+    "app/projects/personal-project-read.ts",
     "app/projects/create/server/validation.ts",
     "app/account/calendar/actions.ts",
     "app/api/calendar/add-signup/route.ts",
     "app/api/calendar/sync-project/route.ts",
-    "app/profile/[username]/page.tsx",
-    "app/projects/[id]/attendance/page.tsx",
-    "app/projects/[id]/attendance/AttendanceClient.tsx",
+    "app/profile/[username]/profile-activity.ts",
+    "app/projects/[id]/roster-project.ts",
+    "app/projects/[id]/server/attendance.ts",
     "app/projects/[id]/server/lifecycle.ts",
+    "app/projects/[id]/server/clone-project.ts",
     "app/projects/[id]/server/access.ts",
-    "app/projects/[id]/signups/SignupsClient.tsx",
     "app/projects/[id]/paper-signups/page.tsx",
     "app/projects/[id]/paper-signups/access.ts",
     "app/anonymous/[id]/page.tsx",

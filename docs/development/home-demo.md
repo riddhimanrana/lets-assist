@@ -1,6 +1,26 @@
 # Home demo preview
 
-The public landing page defaults to real content. A super admin can switch
+## Interactive examples
+
+The public landing page always includes a labeled sample project and a
+fictional organization. Try a beach cleanup shift, preview a certificate,
+open an example report, or review what a sample plugin would access.
+These interactions stay in the browser. They do not reserve a spot, save
+hours, create a group, change a plugin installation or send an invitation.
+Reloading resets them. Dates use the same Pacific calendar day throughout a
+render. The organization workspace loads on demand. Project discovery,
+account creation and organizer setup links leave the example for real routes.
+
+The attendance example distinguishes the scheduled shift from the time
+served. Check each external comparison against the links in
+`app/(landing)/_components/ComparisonSources.tsx` before changing it. A
+scheduled slot, a reviewed hour, an issued certificate and a delivered
+email are separate facts.
+
+## Optional dashboard preview
+
+A separate switch adds a fictional home dashboard between the hero and the
+organization example. A super admin can switch
 **Demo preview on the landing page** from the admin overview. This is a global
 setting for everyone viewing the landing page, including Production. Home
 dashboards, real projects, signups, and activity records are unchanged. The
@@ -11,7 +31,7 @@ signed-in redirect does not hide it during a demo.
 the mode off. Only service-role RPCs can read or update it; browser roles have
 neither table access nor function execution. Public rendering gets only a
 boolean through the server. Unknown, unavailable, or malformed reads leave
-sample content off. The admin control distinguishes this from a confirmed off
+the optional dashboard off. The admin control distinguishes this from a confirmed off
 setting and disables saving until it can read the current mode.
 
 Every admin read and save checks the current auth record, super-admin app
@@ -28,7 +48,7 @@ setting. `updateTag` immediately expires the public cache after a saved change,
 so the next landing request waits for fresh data. The proxy permits the explicit
 public GET `/?noRedirect=1` without skipping guards on protected routes or POSTs.
 Visitors already on an open page see the change on reload. Deployment does
-not enable the demo; an admin must flip the switch explicitly.
+not enable the dashboard. An admin must turn it on explicitly.
 
 For a fictional local fixture independent of the database, set the server
 variable `LETS_ASSIST_HOME_DEMO=1` in an owned development process or authorized
@@ -56,6 +76,11 @@ Database failures propagate to the existing retryable API response rather than
 becoming a successful empty list. No trusted-member requirement was invented.
 
 ## Focused verification
+
+For the public examples run the two browser specs under
+`tests/e2e/landing` and the platform landing date and stability tests.
+The keyboard journey checks focus, reduced motion and local-only plugin
+changes at phone and desktop widths.
 
 Run the landing-mode reader/action/page tests in separate Bun processes, the
 `landing_demo_mode.test.sql` pgTAP authorization, audit, and state tests, plus the

@@ -1,3 +1,5 @@
+import { certificateExportType } from "@/lib/certificates/csv";
+import { PUBLISHED_WORKFLOW_FILTER } from "@/lib/projects/published-workflow-filter";
 import { certificateHours } from "@/lib/projects/certificate-duration";
 import { inspectAttendanceIntervals } from "@/lib/projects/paper-signup/intervals";
 import { readAllExportPages } from "@/lib/projects/attendance-export-pagination";
@@ -172,9 +174,10 @@ async function buildReportDataForOrg(
           let query = supabase
             .from("project_signups")
             .select(
-              `id, user_id, anonymous_id, check_in_time, check_out_time, project_id, schedule_id,
-        profiles:user_id (id, full_name, email),
-        anonymous_signup:anonymous_id (id, name, email)`,
+              `id, status, user_id, anonymous_id, check_in_time, check_out_time, project_id, schedule_id,
+        profiles:profiles!project_signups_user_id_fkey_profiles(id, full_name, email),
+        anonymous_signup:anonymous_signups!project_signups_anonymous_id_fkey(id, name, email),
+        awards:certificates!certificates_signup_id_fkey(project_id,signup_id,type)`,
               after === null ? { count: "exact" } : undefined,
             )
             .in("project_id", chunk)
@@ -196,14 +199,27 @@ async function buildReportDataForOrg(
       };
     }
 
-    const certificateSignupIds = new Set(
-      certificates
-        .map((cert) => cert.signup_id)
-        .filter((id): id is string => !!id),
+    // A September visit certified in October belongs to the October award
+    // totals. Restricting both reads to September would also count the same
+    // visit as unpublished. The signup embed sees awards across the window.
+    const certificateSignups = new Set(
+      certificates.flatMap((cert) =>
+        cert.signup_id && cert.project_id
+          ? [`${cert.project_id}:${cert.signup_id}`]
+          : [],
+      ),
     );
-
     const attendanceWithoutCertificates = signups.filter(
-      (signup) => !certificateSignupIds.has(signup.id),
+      (signup) =>
+        signup.status !== "rejected" &&
+        signup.status !== "cancelled" &&
+        !certificateSignups.has(`${signup.project_id}:${signup.id}`) &&
+        !signup.awards?.some(
+          (award) =>
+            award.signup_id === signup.id &&
+            award.project_id === signup.project_id &&
+            certificateExportType(award.type) === "platform",
+        ),
     );
 
     if (attendanceWithoutCertificates.length) {
@@ -342,14 +358,10 @@ async function buildReportDataForOrg(
         source: cert.user_id ? "registered" : "anonymous",
       });
 
-      const projectForCert = cert.project_id
-        ? projectById.get(cert.project_id)
-        : null;
-      const isProjectPublished =
-        projectForCert?.workflow_status === "published";
       const isVerifiedCertificate =
-        cert.type !== "self-reported" &&
-        (Boolean(cert.project_id) || cert.is_certified || isProjectPublished);
+        certificateExportType(cert.type) === "platform" &&
+        !!cert.project_id &&
+        projectById.has(cert.project_id);
 
       volunteer.totalHours += hours;
       if (isVerifiedCertificate) {
@@ -526,7 +538,10 @@ export async function getOrganizationReportData(
   const supabase = await createClient();
 
   try {
-    const { user: authData } = await getAuthUser({ sensitive: true });
+    const { user: authData } = await getAuthUser({
+      sensitive: true,
+      checkMfa: true,
+    });
     if (!authData) {
       return { error: "Authentication required" };
     }
@@ -552,7 +567,10 @@ export async function getOrganizationReportData(
       dateRange,
     );
     if (!result.data) return result;
-    const { user: currentUser } = await getAuthUser({ sensitive: true });
+    const { user: currentUser } = await getAuthUser({
+      sensitive: true,
+      checkMfa: true,
+    });
     if (currentUser?.id !== authData.id)
       return { error: "Authentication required" };
     if (!(await canViewReport())) return { error: "Permission denied" };
@@ -574,12 +592,70 @@ export async function getOrganizationReportDataForSync(
 export async function getPublicOrganizationReportSummary(
   organizationId: string,
 ): Promise<{ totalHours: number } | null> {
-  const report = await getOrganizationReportDataForSync(organizationId);
-  if (!report.data?.metrics) {
+  // The public card never needs a person's name, contact information, an
+  // attendance record, or a nonpublic project's contribution to the total.
+  type Award = Pick<
+    CertificateRow,
+    "id" | "type" | "event_start" | "event_end" | "credited_minutes"
+  > & {
+    projects: {
+      organization_id: string;
+      visibility: string;
+      workflow_status: string | null;
+      cancelled_at: string | null;
+      status: string;
+    };
+  };
+  try {
+    const client = getAdminClient();
+    const { from } = resolveReportWindow({ timeZone: "UTC" }).queryRange;
+    const now = new Date().toISOString();
+    const awards = await readReportSourcePages<Award>((after, limit) => {
+      const query = client
+        .from("certificates")
+        .select(
+          "id,type,event_start,event_end,credited_minutes,projects!certificates_project_id_fkey!inner(organization_id,visibility,workflow_status,cancelled_at,status)",
+          after ? undefined : { count: "exact" },
+        )
+        .eq("projects.organization_id", organizationId)
+        .eq("projects.visibility", "public")
+        .is("projects.cancelled_at", null)
+        .neq("projects.status", "cancelled")
+        .or(PUBLISHED_WORKFLOW_FILTER, { referencedTable: "projects" })
+        .or("type.eq.verified,type.eq.platform,type.is.null")
+        .gte("issued_at", from)
+        .lte("issued_at", now)
+        .lte("event_end", now)
+        .order("id")
+        .limit(limit);
+      if (after) query.gt("id", after);
+      return query as unknown as PromiseLike<ReportSourcePage<Award>>;
+    }, createReportSourceBudget(REPORT_SOURCE_MAX_RECORDS));
+    let total = 0;
+    for (const award of awards) {
+      const project = award.projects;
+      if (
+        project?.organization_id !== organizationId ||
+        project.visibility !== "public" ||
+        (project.workflow_status !== null &&
+          project.workflow_status !== "published") ||
+        project.cancelled_at !== null ||
+        project.status === "cancelled" ||
+        !(
+          award.type === null ||
+          award.type === "platform" ||
+          award.type === "verified"
+        )
+      )
+        return null;
+      total += certificateHours(award, () =>
+        calculateHours(award.event_start, award.event_end),
+      );
+    }
+    return { totalHours: roundHours(total) };
+  } catch {
     return null;
   }
-
-  return { totalHours: report.data.metrics.totalHours };
 }
 
 export async function buildOrganizationReportRows(

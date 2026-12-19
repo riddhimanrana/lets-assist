@@ -1,3 +1,4 @@
+import { withOrganizationOpenings } from "./server/organization-openings";
 import { readOrganizationProjects } from "./server/organization-project-read";
 import { safeConsole } from "@/lib/safe-console";
 import { getPublicOrganizationForRender } from "./server/public-organization-read";
@@ -6,13 +7,16 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { formatUtcCalendarDateLabel } from "@/lib/date-format";
-import { getOrganizationMemberProfiles } from "@/lib/profile/visible";
-import { getPublicProfilesByIds } from "@/lib/profile/public";
+import {
+  readActiveMemberCount,
+  readOrganizationMembers,
+} from "./server/organization-member-read";
 import { Metadata } from "next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import OrganizationHeader from "@/components/organization/OrganizationHeader";
 import OrganizationSetupChecklist from "@/components/organization/OrganizationSetupChecklist";
-import { loadOrganizationSetupChecklist } from "./server/setup-checklist-query";
+import { deriveOrganizationSetupChecklist } from "@/lib/organization/setup-checklist";
+import { readOrganizationSetupState } from "./server/setup-checklist-query";
 import OrganizationTabs from "@/components/organization/OrganizationTabs";
 import type { OrganizationPluginRouteTabLink } from "@/components/organization/OrganizationTabs";
 import { getRegisteredPlugin } from "@/lib/plugins/registry";
@@ -49,25 +53,6 @@ type OrganizationMemberRecord = {
   user_id: string;
   role: string;
   status: string | null;
-};
-
-type OrganizationMemberRow = {
-  id: string;
-  role: "admin" | "staff" | "member";
-  joined_at: string;
-  user_id: string;
-  organization_id: string;
-};
-
-type ProfileRow = {
-  id: string;
-  username: string | null;
-  full_name: string | null;
-  avatar_url: string | null;
-};
-
-type FormattedOrganizationMember = OrganizationMemberRow & {
-  profiles: ProfileRow | null;
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -167,9 +152,11 @@ export default async function OrganizationPage({
           .eq("user_id", effectiveUserId)
           .eq("status", "active")
           .maybeSingle()
-      : Promise.resolve({ data: null }),
+      : Promise.resolve({ data: null, error: null }),
     resolveOrganizationPluginExperiences([organization.id]),
   ]);
+  if (membershipResult.error)
+    throw new Error("Could not check organization membership.");
   const memberRecord = membershipResult.data as OrganizationMemberRecord | null;
   const userRole = memberRecord?.role || null;
 
@@ -238,144 +225,12 @@ export default async function OrganizationPage({
   const canViewMembers =
     organizationExperience?.members !== "hidden" &&
     (organization.show_members_publicly !== false || !!userRole);
-  const coreDataScope = getOrganizationCoreDataScope({
-    canViewMembers,
-    navigation: navOverrides,
-  });
-
-  let memberCount = organization.public_member_count ?? 0;
-
-  // Hidden core tabs do not need the platform member list or profile lookup.
-  let formattedMembers: FormattedOrganizationMember[] = [];
-
-  if (coreDataScope.memberRows) {
-    const memberSource = userRole
-      ? readClient.from("organization_members")
-      : readClient.from("organization_public_member_read_model");
-    const { data: membersData, error: membersError } = (await memberSource
-      .select("id, role, joined_at, user_id, organization_id")
-      .eq("organization_id", organization.id)
-      .order("role", { ascending: false })) as {
-      data: OrganizationMemberRow[] | null;
-      error: { message: string } | null;
-    };
-
-    if (membersError) {
-      safeConsole.error("Error fetching organization members:", membersError);
-    }
-
-    memberCount = membersData?.length ?? memberCount;
-
-    // Get the list of user IDs
-    const userIds = membersData?.map((member) => member.user_id) || [];
-
-    // No need to query profiles if there are no members
-    let profilesData: ProfileRow[] = [];
-    if (userIds.length > 0) {
-      const { data: profiles, error: profilesError } =
-        (await getPublicProfilesByIds(userIds)) as {
-          data: ProfileRow[] | null;
-          error: { message?: string } | null;
-        };
-
-      if (profilesError) {
-        safeConsole.error("Error fetching member profiles:", profilesError);
-      } else {
-        profilesData = profiles || [];
-        if (previewSource !== "remote" && userRole) {
-          const privateProfiles = await getOrganizationMemberProfiles(
-            organization.id,
-            userIds,
-          );
-          const byId = new Map(
-            profilesData.map((profile) => [profile.id, profile]),
-          );
-          for (const profile of privateProfiles.data ?? [])
-            byId.set(profile.id, profile);
-          profilesData = [...byId.values()];
-        }
-      }
-    }
-
-    // Combine the data
-    formattedMembers =
-      membersData?.map((member) => {
-        const profile =
-          profilesData.find((p) => p.id === member.user_id) ||
-          (previewSource === "remote"
-            ? {
-                id: member.user_id,
-                username: `remote_${member.user_id.slice(0, 8)}`,
-                full_name: `Remote ${member.role.charAt(0).toUpperCase() + member.role.slice(1)}`,
-                avatar_url: null,
-              }
-            : null);
-        return {
-          ...member,
-          profiles: profile,
-        };
-      }) || [];
-  }
-
-  // Get organization projects
-  const { data: projects } =
-    organizationExperience?.projects === "hidden" || !coreDataScope.projects
-      ? { data: [] }
-      : await readOrganizationProjects(readClient, organization.id, userRole);
-
-  const organizationCreatedLabel = formatUtcCalendarDateLabel(
-    organization.created_at,
-  );
-  const [reportSummary, pluginOverviewExtensions] = await Promise.all([
-    loadVisibleOrganizationReport({
-      hidden: navOverrides.hideOverviewTab === true,
-      userRole,
-      getStaffReport: () => getOrganizationReportData(organization.id),
-      getPublicSummary: () =>
-        getPublicOrganizationReportSummary(organization.id),
-    }),
-    pluginRole && !navOverrides.hideOverviewTab
-      ? resolveOrganizationPluginSurfaces({
-          organizationId: organization.id,
-          surface: "organization.overview.cards",
-          viewerRole: pluginRole,
-          viewerUserId: pluginViewerUserId,
-          target: { userId: user?.id ?? null },
-          useAdminClient: true,
-        })
-      : Promise.resolve([]),
-  ]);
   const allowedPluginSurfaces = navOverrides.pluginSurfaceAllowlist;
   const isAllowedPluginSurface = (pluginKey: string) =>
     !allowedPluginSurfaces?.length || allowedPluginSurfaces.includes(pluginKey);
-  const visiblePluginOverviewExtensions = pluginOverviewExtensions.filter(
-    (surface) => isAllowedPluginSurface(surface.pluginKey),
-  );
   const pluginTabs = pluginTabsContributions
     .filter((contribution) => isAllowedPluginSurface(contribution.pluginKey))
     .flatMap((c) => c.behavior);
-  // Admins get a setup checklist until the organization is configured or they
-  // dismiss it. Everything but the dismissal flag comes from data already
-  // loaded above, so this is one narrow read and only for admins.
-  //
-  // Skipped when a plugin owns this organization's page chrome. The checklist
-  // is a platform onboarding surface, and an organization running a plugin
-  // workspace has its own onboarding; rendering both also adds height above the
-  // workspace, which is enough to introduce a scrollbar and re-wrap rows inside
-  // it.
-  const setupChecklist =
-    userRole === "admin" && !organizationExperience
-      ? await loadOrganizationSetupChecklist({
-          organizationId: organization.id,
-          organizationSlug: organization.username ?? organization.id,
-          logoUrl: organization.logo_url ?? null,
-          description: organization.description ?? null,
-          type: organization.type ?? null,
-          memberCount,
-          projectCount: projects?.length ?? 0,
-        })
-      : null;
-
   const organizationForDisplay = {
     id: organization.id,
     name: organization.name,
@@ -483,6 +338,115 @@ export default async function OrganizationPage({
     );
   }
 
+  const coreDataScope = getOrganizationCoreDataScope({
+    activeTab: activeEmbeddedTab,
+    canViewMembers,
+    navigation: navOverrides,
+    projectsHidden: organizationExperience?.projects === "hidden",
+  });
+  const organizationCreatedLabel = formatUtcCalendarDateLabel(
+    organization.created_at,
+  );
+  const [
+    memberCount,
+    formattedMembers,
+    projectResult,
+    reportSummary,
+    pluginOverviewExtensions,
+    setupState,
+  ] = await Promise.all([
+    !coreDataScope.memberCount
+      ? null
+      : userRole
+        ? readActiveMemberCount(readClient, organization.id)
+        : organization.public_member_count,
+    coreDataScope.memberRows
+      ? readOrganizationMembers(
+          readClient,
+          organization.id,
+          userRole,
+          previewSource === "remote",
+        ).catch(() => {
+          safeConsole.error("Organization directory unavailable");
+          return null;
+        })
+      : [],
+    coreDataScope.projects
+      ? readOrganizationProjects(
+          readClient,
+          organization.id,
+          userRole,
+          coreDataScope.overview,
+        )
+          .then(async ({ data }) => ({
+            data: await withOrganizationOpenings(data, {
+              organizationId: organization.id,
+              viewerId: organizationExperience ? undefined : pluginViewerUserId,
+              role: userRole,
+              overview: coreDataScope.overview,
+            }),
+          }))
+          .catch(() => {
+            safeConsole.error("Organization projects unavailable");
+            return null;
+          })
+      : { data: [] },
+    loadVisibleOrganizationReport({
+      hidden:
+        !coreDataScope.overview ||
+        !coreDataScope.projects ||
+        previewSource === "remote",
+      userRole,
+      getStaffReport: () => getOrganizationReportData(organization.id),
+      getPublicSummary: () =>
+        getPublicOrganizationReportSummary(organization.id),
+    }),
+    pluginRole && coreDataScope.overview
+      ? resolveOrganizationPluginSurfaces({
+          organizationId: organization.id,
+          surface: "organization.overview.cards",
+          viewerRole: pluginRole,
+          viewerUserId: pluginViewerUserId,
+          target: { userId: user?.id ?? null },
+          useAdminClient: true,
+        })
+      : Promise.resolve([]),
+    coreDataScope.overview &&
+    userRole === "admin" &&
+    !organizationExperience &&
+    previewSource !== "remote"
+      ? readOrganizationSetupState(
+          organization.id,
+          allResolvedPlugins.some((plugin) => plugin.enabled),
+        )
+      : null,
+  ]);
+  const projects = projectResult?.data ?? [];
+  const loadError = !formattedMembers
+    ? "Couldn’t load members."
+    : !projectResult
+      ? "Couldn’t load projects."
+      : undefined;
+  const visiblePluginOverviewExtensions = pluginOverviewExtensions.filter(
+    (surface) => isAllowedPluginSurface(surface.pluginKey),
+  );
+  const setupChecklist =
+    setupState &&
+    memberCount !== null &&
+    projectResult &&
+    coreDataScope.projects
+      ? deriveOrganizationSetupChecklist({
+          ...setupState,
+          organizationId: organization.id,
+          organizationSlug: organization.username ?? organization.id,
+          hasLogo: Boolean(organization.logo_url),
+          hasDescription: Boolean(organization.description?.trim()),
+          hasType: Boolean(organization.type),
+          memberCount,
+          projectCount: projects.length,
+        })
+      : null;
+
   return (
     <div className="relative flex w-full flex-col">
       {/*
@@ -518,8 +482,8 @@ export default async function OrganizationPage({
         <OrganizationHeader
           organization={organizationForDisplay}
           userRole={userRole}
-          memberCount={memberCount}
-          showMemberCount={!navOverrides.hideMemberCount}
+          memberCount={memberCount ?? 0}
+          showMemberCount={memberCount !== null}
           showInviteAction={!navOverrides.hideInviteAction}
           showProjectAction={!navOverrides.hideProjectAction}
           showMembersLink={
@@ -553,10 +517,20 @@ export default async function OrganizationPage({
               process.env.ORG_SHEET_SYNC_WORKER_ENABLED === "true"
             }
             organization={organizationForDisplay}
-            members={formattedMembers}
-            projects={projects || []}
+            members={formattedMembers ?? []}
+            memberCount={memberCount}
+            projects={projects}
+            loadError={loadError}
+            organizerTools={
+              userRole === "admin" &&
+              !organizationExperience &&
+              previewSource !== "remote"
+            }
+            showProjectSummary={coreDataScope.projects}
             userRole={userRole}
-            currentUserId={effectiveUserId}
+            currentUserId={
+              previewSource === "remote" ? undefined : effectiveUserId
+            }
             reportSummary={reportSummary}
             organizationSlug={organizationForDisplay.username}
             organizationCreatedLabel={organizationCreatedLabel}

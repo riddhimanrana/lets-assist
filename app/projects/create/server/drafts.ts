@@ -11,7 +11,9 @@ import {
 } from "@/lib/projects/waiver-validation";
 import { revalidatePath } from "next/cache";
 import type { EventFormState } from "@/hooks/use-event-form";
-import { createBasicProject } from "./create";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
+import { createProjectForUser } from "./create-for-user";
+import { isDuplicateKeyError, normalizeIdempotencyKey } from "./create-support";
 import {
   isMissingWaiverDisableEsignatureColumnError,
   normalizeRequireLoginForVerificationMethod,
@@ -28,6 +30,12 @@ import {
   validateRecurrenceFormState,
 } from "@/lib/projects/recurrence";
 import { publishSavedDraft } from "./draft-publication";
+import {
+  checkEditorDraft,
+  draftChanged,
+  removeDraftVersion,
+  validDraftVersion,
+} from "./draft-version";
 
 export async function finalizeProject(projectId: string) {
   "use server";
@@ -46,16 +54,13 @@ export async function createProject(formData: FormData) {
   "use server";
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-    if (userError || !user) {
+    const user = await verifiedActionUser();
+    if (!user) {
       return { error: "You must be logged in to create a project" };
     }
 
     // The form posts its state as JSON. It stays untyped until
-    // createBasicProject parses it against the form's own schemas.
+    // createProjectForUser parses it against the form's own schemas.
     const projectDataStr = formData.get("projectData");
     if (typeof projectDataStr !== "string" || !projectDataStr) {
       return { error: "Missing project data" };
@@ -73,11 +78,13 @@ export async function createProject(formData: FormData) {
     ) {
       return { error: "The project details could not be read. Try again." };
     }
+    const sourceResult = await checkEditorDraft(supabase, user.id, formData);
+    if (sourceResult) return sourceResult;
     const creationIdempotencyKey = formData.get("creationIdempotencyKey");
 
     // Create basic project record. The key makes a replayed create resolve to
     // the row the first attempt created instead of inserting another one.
-    const basicResult = await createBasicProject({
+    const basicResult = await createProjectForUser(supabase, user, {
       ...projectData,
       creationIdempotencyKey:
         typeof creationIdempotencyKey === "string"
@@ -93,6 +100,7 @@ export async function createProject(formData: FormData) {
       id: basicResult.id,
       requiresWaiverPublication: basicResult.requiresWaiverPublication ?? false,
       reusedExistingAttempt: basicResult.reusedExistingAttempt ?? false,
+      ...(basicResult.alreadyPublished ? { alreadyPublished: true } : {}),
     };
   } catch (error) {
     safeConsole.error("Error in create project wrapper:", error);
@@ -106,17 +114,15 @@ export async function createProject(formData: FormData) {
 export async function autoSaveDraft(
   projectData: Partial<EventFormState>,
   autosaveDraftId?: string,
+  version?: string,
+  creationSessionId?: string,
 ) {
   "use server";
   try {
     const supabase = await createClient();
 
-    // Get current user
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-    if (userError || !user) {
+    const user = await verifiedActionUser();
+    if (!user) {
       return {
         error: "You must be logged in to autosave a draft",
         autosaved: false,
@@ -133,20 +139,20 @@ export async function autoSaveDraft(
     // Extract title for easy reference
     const title = sanitizedProjectData.basicInfo?.title || "Untitled Draft";
 
-    // If we have an autosave draft ID, update it; otherwise find or create the autosave draft
     if (autosaveDraftId) {
-      // Update existing autosave draft
+      if (!validDraftVersion(version))
+        return { ...draftChanged, autosaved: false, id: autosaveDraftId };
       const { data: draft, error: updateError } = await supabase
         .from("project_drafts")
         .update({
           title: title,
           draft_data: sanitizedProjectData,
-          updated_at: new Date().toISOString(),
         })
         .eq("id", autosaveDraftId)
         .eq("user_id", user.id)
-        .select()
-        .single();
+        .eq("updated_at", version)
+        .select("id,updated_at")
+        .maybeSingle();
 
       if (updateError) {
         safeConsole.error("Error updating autosave draft:", updateError);
@@ -157,25 +163,42 @@ export async function autoSaveDraft(
         };
       }
 
-      return { success: true, id: draft.id, autosaved: true };
+      if (!draft)
+        return { ...draftChanged, autosaved: false, id: autosaveDraftId };
+      return {
+        success: true,
+        id: draft.id,
+        version: draft.updated_at,
+        autosaved: true,
+      };
     } else {
-      // Create new autosave draft
+      // Keep one publication key even if a pending first save or a lost
+      // publish response switches the editor from unsaved to resumed.
+      const sessionId = normalizeIdempotencyKey(creationSessionId);
       const { data: draft, error: draftError } = await supabase
         .from("project_drafts")
         .insert({
+          ...(sessionId ? { id: sessionId } : {}),
           user_id: user.id,
           title: title,
           draft_data: sanitizedProjectData,
         })
-        .select()
+        .select("id,updated_at")
         .single();
 
       if (draftError) {
+        if (sessionId && isDuplicateKeyError(draftError))
+          return { ...draftChanged, autosaved: false };
         safeConsole.error("Error creating autosave draft:", draftError);
         return { error: "Failed to autosave draft", autosaved: false };
       }
 
-      return { success: true, id: draft.id, autosaved: true };
+      return {
+        success: true,
+        id: draft.id,
+        version: draft.updated_at,
+        autosaved: true,
+      };
     }
   } catch (error) {
     safeConsole.error("Error autosaving draft:", error);
@@ -189,12 +212,8 @@ export async function saveProjectAsNewDraft(formData: FormData) {
   try {
     const supabase = await createClient();
 
-    // Get current user
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-    if (userError || !user) {
+    const user = await verifiedActionUser();
+    if (!user) {
       return { error: "You must be logged in to save a draft" };
     }
 
@@ -219,7 +238,7 @@ export async function saveProjectAsNewDraft(formData: FormData) {
         title: title,
         draft_data: sanitizedProjectData,
       })
-      .select()
+      .select("id,updated_at")
       .single();
 
     if (draftError) {
@@ -229,7 +248,12 @@ export async function saveProjectAsNewDraft(formData: FormData) {
 
     revalidatePath("/projects/drafts");
     revalidatePath("/projects/create");
-    return { success: true, id: draft.id, isDraft: true };
+    return {
+      success: true,
+      id: draft.id,
+      version: draft.updated_at,
+      isDraft: true,
+    };
   } catch (error) {
     safeConsole.error("Error saving project as new draft:", error);
     return { error: "An unexpected error occurred. Please try again." };
@@ -241,12 +265,8 @@ export async function saveProjectAsDraft(formData: FormData) {
   try {
     const supabase = await createClient();
 
-    // Get current user
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-    if (userError || !user) {
+    const user = await verifiedActionUser();
+    if (!user) {
       return { error: "You must be logged in to save a draft" };
     }
 
@@ -271,7 +291,7 @@ export async function saveProjectAsDraft(formData: FormData) {
         title: title,
         draft_data: sanitizedProjectData,
       })
-      .select()
+      .select("id,updated_at")
       .single();
 
     if (draftError) {
@@ -281,7 +301,12 @@ export async function saveProjectAsDraft(formData: FormData) {
 
     revalidatePath("/projects/drafts");
     revalidatePath("/projects/create");
-    return { success: true, id: draft.id, isDraft: true };
+    return {
+      success: true,
+      id: draft.id,
+      version: draft.updated_at,
+      isDraft: true,
+    };
   } catch (error) {
     safeConsole.error("Error saving project as draft:", error);
     return { error: "An unexpected error occurred. Please try again." };
@@ -289,20 +314,17 @@ export async function saveProjectAsDraft(formData: FormData) {
 }
 
 // Publish a draft project and delete the draft after successful creation
-export async function publishDraft(draftId: string) {
+export async function publishDraft(draftId: string, version?: string) {
   "use server";
   const supabase = await createClient();
 
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user) {
+  const user = await verifiedActionUser();
+  if (!user) {
     return { error: "You must be logged in to publish a project" };
   }
 
   // Publication and its retry convergence live in draft-publication.ts.
-  return publishSavedDraft(supabase, user.id, draftId);
+  return publishSavedDraft(supabase, user, draftId, version);
 }
 
 // Update an existing draft project
@@ -313,12 +335,8 @@ export async function updateDraft(
   "use server";
   const supabase = await createClient();
 
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) {
+  const user = await verifiedActionUser();
+  if (!user) {
     return { error: "You must be logged in to update a draft" };
   }
 
@@ -457,46 +475,17 @@ export async function updateDraft(
 }
 
 // Delete a draft project
-export async function deleteDraft(draftId: string) {
+export async function deleteDraft(draftId: string, version?: string) {
   "use server";
   const supabase = await createClient();
 
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) {
+  const user = await verifiedActionUser();
+  if (!user) {
     return { error: "You must be logged in to delete a draft" };
   }
 
-  // Verify the user owns this draft
-  const { data: draft, error: draftError } = await supabase
-    .from("project_drafts")
-    .select("id, user_id")
-    .eq("id", draftId)
-    .single();
-
-  if (draftError || !draft) {
-    return { error: "Draft not found" };
-  }
-
-  if (draft.user_id !== user.id) {
-    return { error: "You don't have permission to delete this draft" };
-  }
-
-  // Delete the draft from project_drafts table
-  const { error: deleteError } = await supabase
-    .from("project_drafts")
-    .delete()
-    .eq("id", draftId)
-    .eq("user_id", user.id);
-
-  if (deleteError) {
-    safeConsole.error("Error deleting draft:", deleteError);
-    return { error: "Failed to delete draft" };
-  }
-
+  const result = await removeDraftVersion(supabase, user.id, draftId, version);
+  if ("error" in result) return result;
   revalidatePath("/projects/drafts");
   revalidatePath("/projects/create");
 

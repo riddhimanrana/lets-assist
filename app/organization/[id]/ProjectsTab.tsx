@@ -1,16 +1,17 @@
 "use client";
 
+import { useHydrated } from "@/hooks/useHydrated";
+import { useOrganizationPreview } from "@/components/organization/organization-preview";
 import { AttendanceExport } from "@/components/projects/AttendanceExport";
-import { canManageProjectAccess } from "@/lib/projects/management-access";
+import { OrganizationProjectActions } from "@/components/organization/OrganizationProjectActions";
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { format } from "date-fns";
 import { Plus, Search } from "lucide-react";
 
 import { PlusIcon, useAnimatedIcon } from "@/components/icons/animated";
 import { EmptyStateIcon } from "@/components/organization/EmptyStateIcon";
 import { SectionHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardAction,
@@ -42,11 +43,18 @@ import {
   SegmentedItem,
 } from "@/components/ui/segmented-control";
 import { stripHtml } from "@/lib/utils";
-import type { Project, ProjectStatus } from "@/types";
-import { getProjectEventDate, getProjectStatus } from "@/utils/project";
+import {
+  organizationProjectList,
+  PROJECT_OPENINGS_LIMIT,
+  organizationProjectTime,
+  organizationProjectNotes,
+  type OrganizationProject,
+  type OrganizationProjectEntry,
+} from "@/lib/organization/project-list";
+import type { ProjectStatus } from "@/types";
 
 interface ProjectsTabProps {
-  projects: Project[];
+  projects: OrganizationProject[];
   userRole: string | null;
   organizationId: string;
   currentUserId?: string;
@@ -55,6 +63,7 @@ interface ProjectsTabProps {
    * organization header already carries it; on when a plugin hides it there.
    */
   showCreateAction?: boolean;
+  demo?: boolean;
 }
 
 type StatusFilter = ProjectStatus | "all";
@@ -95,35 +104,31 @@ function isStatusFilter(value: unknown): value is StatusFilter {
   return STATUS_FILTERS.some((filter) => filter.value === value);
 }
 
-/** The event date, or null when a project's schedule is missing or malformed. */
-function formatProjectEventDate(project: Project): string | null {
-  try {
-    const date = getProjectEventDate(project);
-    return Number.isNaN(date.getTime()) ? null : format(date, "MMM d, yyyy");
-  } catch {
-    return null;
-  }
-}
+const VISIBLE_BATCH = 12;
 
 export default function ProjectsTab({
   projects,
   userRole,
   organizationId,
   showCreateAction = false,
+  demo = false,
   currentUserId,
 }: ProjectsTabProps) {
+  const hydrated = useHydrated();
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [openOnly, setOpenOnly] = useState(false);
+  const [visible, setVisible] = useState(VISIBLE_BATCH);
   const createIcon = useAnimatedIcon();
 
   const projectsWithStatus = useMemo(
-    () =>
-      projects.map((project) => ({
-        project,
-        status: getProjectStatus(project),
-      })),
+    () => organizationProjectList(projects),
     [projects],
   );
+  const chooseStatus = (status: StatusFilter) => {
+    setStatusFilter(status);
+    setVisible(VISIBLE_BATCH);
+  };
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = { all: projectsWithStatus.length };
@@ -133,9 +138,18 @@ export default function ProjectsTab({
     return counts;
   }, [projectsWithStatus]);
 
+  const tracked = projectsWithStatus.filter(({ project }) => project.openings);
+  const missingCounts = tracked.some(
+    ({ project }) => project.openings?.state === "unavailable",
+  );
+  const hasCoverage = tracked.some(
+    ({ project }) => project.openings?.state !== "unavailable",
+  );
+  const onlyWithSpots = openOnly && hasCoverage;
   const trimmedSearch = searchTerm.trim().toLowerCase();
   const filteredProjects = projectsWithStatus.filter(({ project, status }) => {
     if (statusFilter !== "all" && status !== statusFilter) return false;
+    if (onlyWithSpots && project.openings?.state !== "available") return false;
     if (!trimmedSearch) return true;
     return [project.title, project.description || "", project.location || ""]
       .join("\n")
@@ -143,7 +157,8 @@ export default function ProjectsTab({
       .includes(trimmedSearch);
   });
 
-  const canCreateProjects = userRole === "admin" || userRole === "staff";
+  const canCreateProjects =
+    !demo && (userRole === "admin" || userRole === "staff");
   const createHref = `/projects/create?org=${organizationId}`;
   const emptyCopy = EMPTY_COPY[statusFilter];
 
@@ -155,20 +170,33 @@ export default function ProjectsTab({
           projects.length === 1 ? "project" : "projects"
         }`}
         actions={
-          canCreateProjects && showCreateAction ? (
-            <Button
-              nativeButton={false}
-              render={<Link href={createHref} />}
-              {...createIcon.triggerProps}
-            >
-              <PlusIcon
-                ref={createIcon.ref}
-                size={16}
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-              New project
-            </Button>
+          (userRole === "admin" && !demo) ||
+          (canCreateProjects && showCreateAction) ? (
+            <>
+              {userRole === "admin" && !demo && (
+                <AttendanceExport
+                  variant="dialog"
+                  scope="organization"
+                  scopeId={organizationId}
+                  projects={projects}
+                />
+              )}
+              {canCreateProjects && showCreateAction ? (
+                <Link
+                  href={createHref}
+                  className={buttonVariants()}
+                  {...createIcon.triggerProps}
+                >
+                  <PlusIcon
+                    ref={createIcon.ref}
+                    size={16}
+                    data-icon="inline-start"
+                    aria-hidden="true"
+                  />
+                  New project
+                </Link>
+              ) : null}
+            </>
           ) : undefined
         }
       />
@@ -181,19 +209,24 @@ export default function ProjectsTab({
           <InputGroupInput
             type="search"
             aria-label="Search projects"
+            disabled={!hydrated}
             placeholder="Search projects"
             value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
+            onChange={(event) => {
+              setSearchTerm(event.target.value);
+              setVisible(VISIBLE_BATCH);
+            }}
           />
         </InputGroup>
 
         <NativeSelect
+          disabled={!hydrated}
           aria-label="Filter projects by status"
           className="w-full sm:hidden [&_select]:h-9"
           value={statusFilter}
           onChange={(event) => {
             if (isStatusFilter(event.target.value)) {
-              setStatusFilter(event.target.value);
+              chooseStatus(event.target.value);
             }
           }}
         >
@@ -213,8 +246,9 @@ export default function ProjectsTab({
             <SegmentedItem
               key={filter.value}
               active={statusFilter === filter.value}
+              disabled={!hydrated}
               aria-pressed={statusFilter === filter.value}
-              onClick={() => setStatusFilter(filter.value)}
+              onClick={() => chooseStatus(filter.value)}
             >
               {filter.label}
               <span className="text-muted-foreground tabular-nums">
@@ -225,39 +259,80 @@ export default function ProjectsTab({
         </SegmentedControl>
       </div>
 
-      {userRole === "admin" && (
-        <AttendanceExport
-          scope="organization"
-          scopeId={organizationId}
-          projects={projects}
-        />
-      )}
-
-      {filteredProjects.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredProjects.map(({ project, status }) => (
-            <div key={project.id} className="grid content-start gap-2">
-              <ProjectCard project={project} status={status} />
-              {currentUserId &&
-                canManageProjectAccess({
-                  creatorId: project.creator_id,
-                  userId: currentUserId,
-                  organizationRole: userRole,
-                  canBeManagedByStaff: project.can_be_managed_by_staff,
-                }) && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="justify-self-end"
-                    nativeButton={false}
-                    render={<Link href={`/projects/${project.id}/hours`} />}
-                  >
-                    Volunteer hours
-                  </Button>
-                )}
-            </div>
-          ))}
+      {tracked.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          {hasCoverage && (
+            <Button
+              variant={onlyWithSpots ? "secondary" : "outline"}
+              size="sm"
+              aria-pressed={onlyWithSpots}
+              disabled={!hydrated}
+              onClick={() => {
+                setOpenOnly(!onlyWithSpots);
+                setVisible(VISIBLE_BATCH);
+              }}
+            >
+              Open spots only
+            </Button>
+          )}
+          <span className="text-muted-foreground">
+            {tracked.length === PROJECT_OPENINGS_LIMIT &&
+              `Showing openings for the next ${PROJECT_OPENINGS_LIMIT} managed events. `}
+            {missingCounts
+              ? "Some counts are unavailable. Check the signup list for each event."
+              : "Pending signups hold spots."}
+          </span>
         </div>
+      )}
+      {(trimmedSearch || statusFilter !== "all" || onlyWithSpots) && (
+        <div className="flex items-center justify-between gap-3">
+          <p role="status" className="text-muted-foreground text-sm">
+            {filteredProjects.length} of {projects.length} projects
+          </p>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSearchTerm("");
+              setOpenOnly(false);
+              chooseStatus("all");
+            }}
+          >
+            Clear filters
+          </Button>
+        </div>
+      )}
+      {filteredProjects.length > 0 ? (
+        <>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {filteredProjects.slice(0, visible).map((entry) => (
+              <div
+                key={entry.project.id}
+                className="grid min-w-0 grid-rows-[1fr_auto] gap-1"
+              >
+                <ProjectCard entry={entry} />
+                {!demo && (
+                  <OrganizationProjectActions
+                    project={entry.project}
+                    userRole={userRole}
+                    currentUserId={currentUserId}
+                    organizationId={organizationId}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+          {visible < filteredProjects.length && (
+            <Button
+              className="justify-self-center"
+              variant="outline"
+              disabled={!hydrated}
+              onClick={() => setVisible((count) => count + VISIBLE_BATCH)}
+            >
+              Show more projects
+            </Button>
+          )}
+        </>
       ) : (
         <Empty className="border">
           <EmptyHeader>
@@ -269,22 +344,29 @@ export default function ProjectsTab({
               )}
             </EmptyMedia>
             <EmptyTitle>
-              {trimmedSearch ? "No projects found" : emptyCopy.title}
+              {onlyWithSpots
+                ? "No matching openings"
+                : trimmedSearch
+                  ? "No projects found"
+                  : emptyCopy.title}
             </EmptyTitle>
             <EmptyDescription>
-              {trimmedSearch
-                ? `Nothing matches "${searchTerm.trim()}". Try a different search.`
-                : emptyCopy.description}
+              {onlyWithSpots
+                ? "Try another search or clear the filters to see all projects."
+                : trimmedSearch
+                  ? `Nothing matches "${searchTerm.trim()}". Try a different search.`
+                  : emptyCopy.description}
             </EmptyDescription>
           </EmptyHeader>
           {canCreateProjects &&
+          !onlyWithSpots &&
           statusFilter !== "cancelled" &&
           !trimmedSearch ? (
             <EmptyContent>
-              <Button nativeButton={false} render={<Link href={createHref} />}>
+              <Link href={createHref} className={buttonVariants()}>
                 <Plus data-icon="inline-start" aria-hidden="true" />
                 New project
-              </Button>
+              </Link>
             </EmptyContent>
           ) : null}
         </Empty>
@@ -293,44 +375,55 @@ export default function ProjectsTab({
   );
 }
 
-function ProjectCard({
-  project,
-  status,
-}: {
-  project: Project;
-  status: ProjectStatus;
-}) {
-  const eventDate = formatProjectEventDate(project);
-  const meta = [project.location, eventDate].filter(Boolean).join(" · ");
+function ProjectCard({ entry }: { entry: OrganizationProjectEntry }) {
+  const { project, status } = entry;
+  const eventDate = organizationProjectTime(entry);
+  const notes = organizationProjectNotes(project);
 
-  return (
-    <Link
-      href={`/projects/${project.id}`}
-      className="group focus-visible:ring-ring/50 block h-full rounded-xl outline-none focus-visible:ring-[3px]"
+  const preview = useOrganizationPreview();
+  const className =
+    "group focus-visible:ring-ring/50 block w-full h-full rounded-xl text-left outline-none focus-visible:ring-[3px]";
+  const content = (
+    <Card className="group-hover:ring-foreground/25 h-full transition-colors">
+      <CardHeader>
+        <CardTitle className="truncate">{project.title}</CardTitle>
+        <CardAction>
+          <ProjectStatusBadge status={status} />
+        </CardAction>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        <CardDescription className="line-clamp-2">
+          {project.description
+            ? stripHtml(project.description)
+            : "No description provided."}
+        </CardDescription>
+        {eventDate && <p className="text-sm font-medium">{eventDate}</p>}
+        {project.location && (
+          <p className="text-muted-foreground truncate text-sm">
+            {project.location}
+          </p>
+        )}
+        {notes && (
+          <p className="text-muted-foreground text-sm font-medium">{notes}</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+  return preview ? (
+    <button
+      type="button"
+      className={className}
+      onClick={() => preview.openProject(project.id)}
     >
-      <Card className="group-hover:ring-foreground/25 h-full transition-colors">
-        <CardHeader>
-          <CardTitle className="truncate">{project.title}</CardTitle>
-          <CardAction>
-            <ProjectStatusBadge status={status} />
-          </CardAction>
-        </CardHeader>
-        <CardContent className="grid gap-3">
-          <CardDescription className="line-clamp-2">
-            {project.description
-              ? stripHtml(project.description)
-              : "No description provided."}
-          </CardDescription>
-          {meta ? (
-            <p className="text-muted-foreground truncate text-sm">{meta}</p>
-          ) : null}
-          {project.organization ? (
-            <p className="text-muted-foreground truncate text-sm">
-              Organized by {project.profiles?.full_name || "Anonymous"}
-            </p>
-          ) : null}
-        </CardContent>
-      </Card>
+      {content}
+    </button>
+  ) : (
+    <Link
+      prefetch={false}
+      href={`/projects/${project.id}`}
+      className={className}
+    >
+      {content}
     </Link>
   );
 }

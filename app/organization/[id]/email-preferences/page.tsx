@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { createClient } from "@/lib/supabase/server";
+import { loadPreferences } from "@/app/account/notifications/preference-store";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { getPublicOrganizationForRender } from "../server/public-organization-read";
 import { getMyOutreachPreference } from "../outreach/actions";
@@ -21,14 +23,31 @@ export default async function EventEmailPreferencesPage({
 }) {
   const { id } = await params;
   const path = `/organization/${encodeURIComponent(id)}`;
-  const { user } = await getAuthUser({ sensitive: true });
+  const { user } = await getAuthUser({ sensitive: true, checkMfa: true });
   if (!user)
     redirect(
       `/login?redirect=${encodeURIComponent(path + "/email-preferences")}`,
     );
   const org = await getPublicOrganizationForRender(id, "local");
   if (!org) notFound();
-  const result = await getMyOutreachPreference(outreachData(org.id));
+  const [result, settings] = await Promise.all([
+    getMyOutreachPreference(
+      outreachData(org.id, {
+        expectedAccountId: user.id,
+        expectedEmail: user.email ?? "",
+      }),
+    ),
+    createClient()
+      .then((client) => loadPreferences(client, user.id))
+      .catch(() => undefined),
+  ]);
+  const paused =
+    settings === undefined
+      ? null
+      : [
+          ...(settings?.email_notifications === false ? ["Email updates"] : []),
+          ...(settings?.project_updates === false ? ["Project updates"] : []),
+        ];
   return (
     <div className="mx-auto grid w-full max-w-2xl gap-6 px-4 py-8">
       <PageHeader
@@ -44,7 +63,10 @@ export default async function EventEmailPreferencesPage({
       />
       {result.ok ? (
         <EventEmailPreference
-          key={org.id}
+          key={user.id + ":" + org.id}
+          accountId={user.id}
+          address={user.email ?? ""}
+          paused={paused}
           organizationId={org.id}
           organizationName={org.name}
           initial={{ ...result.data, requestId: crypto.randomUUID() }}

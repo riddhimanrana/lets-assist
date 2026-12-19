@@ -4,6 +4,7 @@ import * as React from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Project } from "@/types";
+import { buttonVariants } from "@/components/ui/button-variants";
 import type { AttendanceHoursSignup } from "./HoursClient";
 import { getAttendanceScheduleWindow } from "@/lib/attendance/challenge";
 
@@ -37,6 +38,7 @@ type ButtonProps = {
 };
 const buttons: ButtonProps[] = [];
 mock.module("@/components/ui/button", () => ({
+  buttonVariants,
   Button: (props: ButtonProps) => {
     buttons.push(props);
     return <button disabled={props.disabled}>{props.children}</button>;
@@ -194,6 +196,11 @@ const button = (label: string) =>
   buttons.find((props) =>
     renderToStaticMarkup(<>{props.children}</>).includes(label),
   );
+const certificateLinks = (html: string) =>
+  Array.from(
+    html.matchAll(/<a href="\/certificates\/([^"]+)">View certificate<\/a>/gu),
+    ([, id]) => id,
+  );
 const rowCount = (html: string) =>
   html.match(/<li[^>]*data-bucket=/g)?.length ?? 0;
 const buckets = (html: string) => [
@@ -215,6 +222,10 @@ if (scenario === "timezone-label") {
   let html = render();
   assert.deepEqual(buckets(html), ["awarded"]);
   assert.equal(rowCount(html), 5);
+  assert.deepEqual(
+    certificateLinks(html).sort(),
+    Array.from({ length: 5 }, (_, index) => "certificate-" + index),
+  );
   assert.ok(!html.includes("Showing"));
   button("Ready")!.onClick!();
   html = render();
@@ -237,6 +248,7 @@ if (scenario === "timezone-label") {
   assert.equal(button("Publish hours for 1 volunteer")?.disabled, false);
   assert.equal(button("Retry certificate delivery"), undefined);
   assert.ok(markup.includes("Not published"));
+  assert.deepEqual(certificateLinks(markup), ["original-certificate"]);
   button("Publish hours for 1 volunteer")!.onClick!();
   render();
   button("Publish hours")!.onClick!();
@@ -250,7 +262,8 @@ if (scenario === "timezone-label") {
   );
 } else if (legacy || verified) {
   assert.ok(button("Correct hours"));
-  assert.ok(button("View certificate"));
+  assert.deepEqual(certificateLinks(markup), ["original-certificate"]);
+  assert.equal(button("View certificate"), undefined);
   assert.equal(button("Edit visits"), undefined);
   assert.equal(button("Publish hours for"), undefined);
   assert.ok(markup.includes(scenario === "legacy" ? "2h 0m" : "1h 30m"));
@@ -259,6 +272,7 @@ if (scenario === "timezone-label") {
   assert.ok(button("Edit visits"));
   assert.equal(button("Correct hours"), undefined);
   assert.equal(button("View certificate"), undefined);
+  assert.doesNotMatch(markup, /href="\/certificates\//u);
   // One primary per view: Publish appears only when it can act.
   const publish = button("Publish hours for 1 volunteer");
   if (future || scenario === "missing-window") assert.equal(publish, undefined);

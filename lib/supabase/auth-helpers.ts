@@ -3,8 +3,8 @@ import { safeConsole } from "@/lib/safe-console";
 
 import { createClient } from "./server";
 import type { AuthUser } from "./types";
-import { AuthError } from "@supabase/supabase-js";
-import { type MfaListFactorsLike } from "@/lib/auth/mfa";
+import { AuthError, isAuthSessionMissingError } from "@supabase/supabase-js";
+import type { MfaFactorLike } from "@/lib/auth/mfa";
 import { resolveMfaSessionState } from "@/lib/auth/mfa-session-state";
 import {
   isStaleSupabaseAuthUserError,
@@ -15,28 +15,35 @@ export type AuthResult = {
   user: AuthUser | null;
   error: AuthError | null;
   requiresMfa?: boolean;
+  /** The initial fresh account read established there is no session. */
+  signedOut?: true;
 };
 
 type GetAuthUserOptions = {
   sensitive?: boolean;
   allowMfaPending?: boolean;
   checkMfa?: boolean;
+  /** Require a fresh, registered account even when no MFA factor is enrolled. */
+  requireRegistered?: boolean;
   allowAccountDeletion?: boolean;
 };
 
 async function sessionRequiresMfa(
   supabase: Awaited<ReturnType<typeof createClient>>,
+  freshFactors?: MfaFactorLike[],
 ) {
   const [assuranceResult, factorsResult] = await Promise.all([
     supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
-    supabase.auth.mfa.listFactors(),
+    // listFactors calls getUser again. Reuse this request's fresh result.
+    freshFactors === undefined
+      ? supabase.auth.mfa.listFactors()
+      : { data: { all: freshFactors }, error: null },
   ]);
   const { data: assuranceData, error: assuranceError } = assuranceResult;
   const { data: factorsData, error: factorsError } = factorsResult;
-  const factorData = (factorsData as MfaListFactorsLike | null) ?? null;
   const mfaState = resolveMfaSessionState({
     assurance: assuranceData,
-    factors: factorData,
+    factors: factorsData,
     assuranceError,
     factorsError,
   });
@@ -66,7 +73,7 @@ async function resolveAuthUser(
     ...(requiresMfa ? { requiresMfa: true } : {}),
   });
 
-  if (options?.sensitive) {
+  if (options?.sensitive || options?.requireRegistered) {
     // Use getUser() for sensitive operations - makes API call for fresh data
     const {
       data: { user },
@@ -74,6 +81,9 @@ async function resolveAuthUser(
     } = await retryTransientAuthRead(() => supabase.auth.getUser());
 
     if (error) {
+      if (options.requireRegistered && isAuthSessionMissingError(error)) {
+        return { user: null, error: null, signedOut: true };
+      }
       if (isStaleSupabaseAuthUserError(error)) {
         return { user: null, error: null };
       }
@@ -81,13 +91,13 @@ async function resolveAuthUser(
       return { user: null, error };
     }
 
-    if (!user) {
+    if (!user || (options.requireRegistered && user.is_anonymous)) {
       return { user: null, error: null };
     }
 
     const checkMfaEnabled = options.checkMfa || options.allowMfaPending;
     if (checkMfaEnabled) {
-      const mfaState = await sessionRequiresMfa(supabase);
+      const mfaState = await sessionRequiresMfa(supabase, user.factors ?? []);
 
       if (mfaState.invalidUser) {
         await supabase.auth.signOut();

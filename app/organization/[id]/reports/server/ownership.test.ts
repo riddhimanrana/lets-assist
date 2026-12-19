@@ -15,9 +15,33 @@ let syncUpdates: Row[] = [];
 let updateFilters: Row[] = [];
 let tokenRequests: string[] = [];
 
-/** The viewer is always an active admin. Only the target varies. */
+let pendingMfa = false;
+let closingAccount = false;
 const serverClient = {
-  auth: { getUser: async () => ({ data: { user: { id: "viewer-admin" } } }) },
+  auth: {
+    getUser: async () => ({
+      data: {
+        user: {
+          id: "viewer-admin",
+          factors: pendingMfa
+            ? [{ status: "verified", factor_type: "totp" }]
+            : [],
+        },
+      },
+      error: null,
+    }),
+    mfa: {
+      getAuthenticatorAssuranceLevel: async () => ({
+        data: { currentLevel: "aal1", nextLevel: "aal1" },
+        error: null,
+      }),
+    },
+  },
+  rpc: async (name: string) => {
+    if (name !== "account_deletion_pending")
+      throw new Error("Unrecognized authorization check");
+    return { data: closingAccount, error: null };
+  },
   from: () => {
     const query = {
       select: () => query,
@@ -96,6 +120,8 @@ let probes: Array<{ url: string; authorization: string | null }> = [];
 let probeResponse: () => Response;
 
 beforeEach(() => {
+  pendingMfa = false;
+  closingAccount = false;
   targetMembership = { role: "admin", status: "active" };
   syncUpdates = [];
   updateFilters = [];
@@ -121,6 +147,20 @@ afterEach(() => {
 });
 
 describe("changing the sheet sync owner", () => {
+  test("requires a current administrator before contacting Google or changing ownership", async () => {
+    for (const state of ["new enrollment", "closing account"]) {
+      pendingMfa = state === "new enrollment";
+      closingAccount = state === "closing account";
+      expect(await updateSheetOwner("org-1", "target-1")).toEqual({
+        success: false,
+        error: "Authentication required",
+      });
+    }
+    expect(tokenRequests).toEqual([]);
+    expect(probes).toEqual([]);
+    expect(syncUpdates).toEqual([]);
+  });
+
   test("refuses a target who is not an active admin, before anything changes", async () => {
     for (const membership of [
       { role: "staff", status: "active" },

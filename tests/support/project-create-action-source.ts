@@ -5,8 +5,12 @@ const SOURCE_FILES = [
   "app/projects/create/actions.ts",
   "app/projects/create/server/shared.ts",
   "app/projects/create/server/create.ts",
+  "app/projects/create/server/create-for-user.ts",
+  "app/projects/create/server/create-support.ts",
   "app/projects/create/server/assets.ts",
   "app/projects/create/server/drafts.ts",
+  "app/projects/create/server/draft-publication.ts",
+  "app/projects/create/server/draft-version.ts",
   "app/projects/create/server/validation.ts",
 ] as const;
 

@@ -19,7 +19,7 @@ import {
   useAnimatedIcon,
 } from "@/components/icons/animated";
 import JoinCodeDialog from "@/app/organization/[id]/JoinCodeDialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,7 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { copyToClipboard, isMobileDevice } from "@/lib/utils";
+import { cn, copyToClipboard, isMobileDevice } from "@/lib/utils";
 import type { Organization } from "@/types";
 import { JoinOrganizationCodeDialog } from "./JoinOrganizationCodeDialog";
 import { LeaveOrganizationDialog } from "./LeaveOrganizationDialog";
@@ -138,10 +138,9 @@ export function OrganizationHeaderActions({
       )}
 
       {isStaffOrAdmin && showProjectAction && (
-        <Button
-          className="shrink-0"
-          nativeButton={false}
-          render={<Link href={`/projects/create?org=${organization.id}`} />}
+        <Link
+          href={`/projects/create?org=${organization.id}`}
+          className={cn(buttonVariants(), "shrink-0")}
           {...projectIcon.triggerProps}
         >
           <PlusIcon
@@ -151,7 +150,7 @@ export function OrganizationHeaderActions({
             aria-hidden="true"
           />
           New project
-        </Button>
+        </Link>
       )}
 
       {userRole !== null && (
@@ -219,7 +218,11 @@ export function OrganizationHeaderActions({
 
       {userRole === null && (
         <JoinOrganizationCodeDialog
-          organizationName={organization.name}
+          organization={{
+            id: organization.id,
+            name: organization.name,
+            username: organization.username,
+          }}
           open={showJoinDialog}
           onOpenChange={setShowJoinDialog}
         />

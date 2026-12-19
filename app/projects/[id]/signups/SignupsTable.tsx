@@ -48,6 +48,7 @@ const STATUS_BADGE: Record<
 /** One slot's signups. Row actions sit on the right edge, always in one place. */
 export function SignupsTable({
   signups,
+  disabled = false,
   showComments,
   showWaiver,
   statusSort,
@@ -62,6 +63,7 @@ export function SignupsTable({
   onDownloadWaiver,
 }: {
   signups: OrganizerSignup[];
+  disabled?: boolean;
   showComments: boolean;
   showWaiver: boolean;
   statusSort: SignupSortDirection;
@@ -79,8 +81,8 @@ export function SignupsTable({
 
   return (
     <div className="rounded-lg border">
-      <Table>
-        <TableHeader>
+      <Table aria-label="Volunteer signups" className="max-lg:block">
+        <TableHeader className="max-lg:sr-only">
           <TableRow>
             <TableHead>Name</TableHead>
             <TableHead>Type</TableHead>
@@ -102,7 +104,7 @@ export function SignupsTable({
             <TableHead className="text-right">Actions</TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className="max-lg:block">
           {signups.map((signup) => {
             const isRegistered = !!signup.user_id;
             const name = isRegistered
@@ -125,21 +127,29 @@ export function SignupsTable({
             const status = STATUS_BADGE[signup.status];
 
             return (
-              <TableRow key={signup.id}>
-                <TableCell className="font-medium">{name || "N/A"}</TableCell>
-                <TableCell>
-                  {isRegistered ? (
+              <TableRow
+                key={signup.id}
+                className="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:gap-x-2 max-lg:px-3 max-lg:py-2 max-lg:[&>td]:block max-lg:[&>td]:p-1 max-lg:[&>td]:whitespace-normal"
+              >
+                <TableCell className="font-medium whitespace-normal wrap-anywhere">
+                  {name || "Volunteer"}
+                </TableCell>
+                <TableCell className="text-xs max-lg:col-start-1 max-lg:row-start-2">
+                  {username ? (
                     <Link
-                      href={`/profile/${username}`}
+                      href={`/profile/${encodeURIComponent(username)}`}
+                      prefetch={false}
                       className="underline-offset-4 hover:underline"
                     >
-                      Registered user
+                      View profile
                     </Link>
                   ) : (
-                    <span className="text-muted-foreground">Anonymous</span>
+                    <span className="text-muted-foreground">
+                      {isRegistered ? "Registered" : "Guest"}
+                    </span>
                   )}
                 </TableCell>
-                <TableCell>
+                <TableCell className="max-lg:col-span-2 wrap-anywhere whitespace-normal lg:max-w-56">
                   <div>{email || "No email"}</div>
                   {phone && (
                     <div className="text-muted-foreground text-sm">
@@ -149,9 +159,9 @@ export function SignupsTable({
                   )}
                 </TableCell>
                 {showComments && (
-                  <TableCell className="text-muted-foreground max-w-50 text-sm">
+                  <TableCell className="text-muted-foreground lg:max-w-50 text-sm max-lg:col-span-2">
                     {signup.volunteer_comment ? (
-                      <div className="max-h-15 overflow-y-auto text-wrap wrap-break-word whitespace-pre-wrap">
+                      <div className="max-h-24 overflow-y-auto text-wrap wrap-anywhere whitespace-pre-wrap">
                         {signup.volunteer_comment}
                       </div>
                     ) : (
@@ -160,7 +170,10 @@ export function SignupsTable({
                   </TableCell>
                 )}
                 {showWaiver && (
-                  <TableCell>
+                  <TableCell className="max-lg:col-span-2">
+                    <span className="text-muted-foreground lg:hidden">
+                      Waiver{" "}
+                    </span>
                     {waiverSignature ? (
                       <div className="flex items-center gap-1">
                         <Badge variant="success">
@@ -171,7 +184,9 @@ export function SignupsTable({
                           <DropdownMenuTrigger
                             render={
                               <Button variant="ghost" size="icon">
-                                <span className="sr-only">Open menu</span>
+                                <span className="sr-only">
+                                  Waiver actions for {name || "volunteer"}
+                                </span>
                                 <MoreVertical aria-hidden="true" />
                               </Button>
                             }
@@ -192,7 +207,7 @@ export function SignupsTable({
                               ) : (
                                 <Download aria-hidden="true" />
                               )}
-                              Download PDF
+                              Download waiver
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -202,11 +217,11 @@ export function SignupsTable({
                     )}
                   </TableCell>
                 )}
-                <TableCell>
+                <TableCell className="max-lg:col-start-2 max-lg:row-start-1 max-lg:text-right">
                   <Badge variant={status.variant}>{status.label}</Badge>
                 </TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-1">
+                <TableCell className="max-lg:col-span-2 max-lg:empty:hidden">
+                  <div className="flex flex-wrap justify-end gap-1">
                     {signup.response_data && (
                       <Button
                         variant="ghost"
@@ -220,7 +235,7 @@ export function SignupsTable({
                       <Button
                         variant="outline"
                         onClick={() => onUnreject(signup.id)}
-                        disabled={unrejecting[signup.id]}
+                        disabled={disabled || unrejecting[signup.id]}
                       >
                         {unrejecting[signup.id] ? (
                           <>
@@ -228,7 +243,7 @@ export function SignupsTable({
                             Approving...
                           </>
                         ) : (
-                          "Unreject"
+                          "Approve again"
                         )}
                       </Button>
                     ) : signup.status === "pending" ||
@@ -236,7 +251,7 @@ export function SignupsTable({
                       <Button
                         variant="destructive-ghost"
                         onClick={() => onReject(signup.id)}
-                        disabled={processing[signup.id]}
+                        disabled={disabled || processing[signup.id]}
                       >
                         {processing[signup.id] ? (
                           <>

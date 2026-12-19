@@ -15,17 +15,9 @@
 export type OrganizationSetupItemId =
   "details" | "invite" | "plugin" | "project";
 
-/**
- * Every field here is already loaded by the organization page — `logo_url`,
- * `description`, and `type` come from `organization_public_read_model`, the
- * counts from the member and project lists, and plugin availability from the
- * plugin resolution the page performs anyway. Only `dismissedAt` needs its own
- * read, and only for admins.
- *
- * There is deliberately no "set a join method" step: `organizations.join_code`
- * is NOT NULL and set at creation, so such a step would always be complete.
- */
+/** The organization owns progress. The viewer must be an active admin. */
 export interface OrganizationSetupSnapshot {
+  organizationId: string;
   organizationSlug: string;
   hasLogo: boolean;
   hasDescription: boolean;
@@ -58,7 +50,7 @@ export interface OrganizationSetupChecklist {
 export function deriveOrganizationSetupChecklist(
   snapshot: OrganizationSetupSnapshot,
 ): OrganizationSetupChecklist {
-  const slug = snapshot.organizationSlug;
+  const slug = encodeURIComponent(snapshot.organizationSlug);
 
   const allItems: OrganizationSetupItem[] = [
     {
@@ -71,8 +63,8 @@ export function deriveOrganizationSetupChecklist(
     {
       id: "invite",
       title: "Invite your team",
-      description: "Add the other admins and staff who will run things.",
-      href: `/organization/${slug}?tab=members`,
+      description: "Share a join code or invite a teammate by email.",
+      href: `/organization/${slug}/settings?section=invitations`,
       // The creator is a member from the moment the organization exists, so
       // anyone beyond them is the honest threshold.
       complete: snapshot.memberCount > 1,
@@ -80,15 +72,15 @@ export function deriveOrganizationSetupChecklist(
     {
       id: "plugin",
       title: "Set up your plugin",
-      description: "Turn on the tools your organization was given access to.",
-      href: `/organization/${slug}/settings`,
+      description: "Review permissions and turn on a tool for your group.",
+      href: `/organization/${slug}/settings?section=plugins`,
       complete: snapshot.hasEnabledPlugin,
     },
     {
       id: "project",
       title: "Create your first project",
-      description: "Publish something for volunteers to sign up to.",
-      href: "/projects/create",
+      description: "Choose a template or plan a volunteer shift from scratch.",
+      href: `/projects/create?org=${encodeURIComponent(snapshot.organizationId)}`,
       complete: snapshot.projectCount > 0,
     },
   ];

@@ -1,6 +1,7 @@
 "use client";
 
-import { Download, Loader2, Search } from "lucide-react";
+import { useId, useState } from "react";
+import { Download, Loader2, Search, SlidersHorizontal } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
@@ -48,6 +49,7 @@ export function MembersToolbar({
   dateRange,
   onDateRangeChange,
   isExporting,
+  exportDisabled,
   onExportHours,
 }: {
   search: string;
@@ -61,12 +63,19 @@ export function MembersToolbar({
   dateRange: MemberHoursPeriod;
   onDateRangeChange: (value: MemberHoursPeriod) => void;
   isExporting: boolean;
+  exportDisabled: boolean;
   onExportHours: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
+  const count =
+    Number(roleFilter !== "all") +
+    Number(showStatusFilter && statusFilter !== "all") +
+    Number(Boolean(dateRange?.from));
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <InputGroup className="sm:max-w-xs">
+    <div className="grid min-w-0 gap-3 lg:flex lg:flex-wrap lg:items-center">
+      <div className="flex min-w-0 gap-2">
+        <InputGroup className="min-w-0 flex-1 lg:w-72 lg:flex-none">
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>
@@ -80,76 +89,95 @@ export function MembersToolbar({
             onChange={(event) => onSearchChange(event.target.value)}
           />
         </InputGroup>
-
-        <Select
-          value={roleFilter}
-          onValueChange={(value) =>
-            value && onRoleFilterChange(value as MemberRoleFilter)
-          }
+        <Button
+          variant="outline"
+          className="shrink-0 sm:hidden"
+          aria-expanded={expanded}
+          aria-controls={panelId}
+          onClick={() => setExpanded((value) => !value)}
         >
-          <SelectTrigger aria-label="Filter by role" className="w-full sm:w-36">
-            <SelectValue>{ROLE_FILTER_LABELS[roleFilter]}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {Object.entries(ROLE_FILTER_LABELS).map(([value, label]) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        {showStatusFilter && (
+          <SlidersHorizontal data-icon="inline-start" aria-hidden="true" />
+          Filters{count ? ` (${count})` : ""}
+        </Button>
+      </div>
+      <div
+        id={panelId}
+        className={`${expanded ? "flex" : "hidden"} min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex`}
+      >
+        <div className="flex w-full gap-2 sm:w-auto">
           <Select
-            value={statusFilter}
+            value={roleFilter}
             onValueChange={(value) =>
-              value && onStatusFilterChange(value as MemberStatusFilter)
+              value && onRoleFilterChange(value as MemberRoleFilter)
             }
           >
             <SelectTrigger
-              aria-label="Filter by status"
-              className="w-full sm:w-36"
+              aria-label="Filter by role"
+              className="min-w-0 flex-1 sm:w-36 sm:flex-none"
             >
-              <SelectValue>{STATUS_FILTER_LABELS[statusFilter]}</SelectValue>
+              <SelectValue>{ROLE_FILTER_LABELS[roleFilter]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {Object.entries(STATUS_FILTER_LABELS).map(([value, label]) => (
+              {Object.entries(ROLE_FILTER_LABELS).map(([value, label]) => (
                 <SelectItem key={value} value={value}>
                   {label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+
+          {showStatusFilter && (
+            <Select
+              value={statusFilter}
+              onValueChange={(value) =>
+                value && onStatusFilterChange(value as MemberStatusFilter)
+              }
+            >
+              <SelectTrigger
+                aria-label="Filter by status"
+                className="min-w-0 flex-1 sm:w-36 sm:flex-none"
+              >
+                <SelectValue>{STATUS_FILTER_LABELS[statusFilter]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(STATUS_FILTER_LABELS).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+
+        {showHoursControls && (
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:grow">
+            <span className="text-muted-foreground text-sm whitespace-nowrap">
+              Hours period
+            </span>
+            <DateRangePicker
+              value={dateRange}
+              onChange={onDateRangeChange}
+              placeholder={dateRange?.from ? undefined : "Lifetime"}
+              showQuickSelect={true}
+              className="min-w-0 sm:w-auto"
+            />
+            <Button
+              variant="outline"
+              className="sm:ml-auto"
+              onClick={onExportHours}
+              disabled={isExporting || exportDisabled}
+            >
+              {isExporting ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <Download data-icon="inline-start" />
+              )}
+              Export hours
+            </Button>
+          </div>
         )}
       </div>
-
-      {showHoursControls && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <span className="text-muted-foreground text-sm whitespace-nowrap">
-            Hours period
-          </span>
-          <DateRangePicker
-            value={dateRange}
-            onChange={onDateRangeChange}
-            placeholder={dateRange?.from ? undefined : "Lifetime"}
-            showQuickSelect={true}
-            className="sm:w-auto"
-          />
-          <Button
-            variant="outline"
-            className="sm:ml-auto"
-            onClick={onExportHours}
-            disabled={isExporting}
-          >
-            {isExporting ? (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
-            ) : (
-              <Download data-icon="inline-start" />
-            )}
-            Export hours
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

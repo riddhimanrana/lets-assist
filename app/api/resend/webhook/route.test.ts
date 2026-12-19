@@ -1,3 +1,5 @@
+import * as verified from "./verified-event";
+import * as faults from "./ledger-faults";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
 
@@ -419,13 +421,13 @@ describe("exact raw body hash", () => {
     expect(rpcCalls[0].args.p_raw_body_hash).toBe(expected);
     // The same digest the helper exposes, so the ledger and any later re-check
     // agree on what "the raw body" meant.
-    expect(route.sha256Hex(raw)).toBe(expected);
+    expect(verified.sha256Hex(raw)).toBe(expected);
   });
 
   test("a re-serialized body would produce a different digest", () => {
     const raw = '{ "type":"email.sent",  "data":{} }';
     const reserialized = JSON.stringify(JSON.parse(raw));
-    expect(route.sha256Hex(raw)).not.toBe(route.sha256Hex(reserialized));
+    expect(verified.sha256Hex(raw)).not.toBe(verified.sha256Hex(reserialized));
   });
 });
 
@@ -470,7 +472,7 @@ describe("CSF routing comes from signed object-shaped tags", () => {
   });
 
   test("the signed environment coordinate is exposed by routing", () => {
-    const routing = route.extractCsfRouting({
+    const routing = verified.extractCsfRouting({
       data: {
         tags: csfTags({ csf_environment: CURRENT_ENVIRONMENT }),
       },
@@ -612,7 +614,7 @@ describe("CSF routing comes from signed object-shaped tags", () => {
   });
 
   test("a non-uuid attempt tag is forwarded as null rather than passed through", () => {
-    const routing = route.extractCsfRouting({
+    const routing = verified.extractCsfRouting({
       data: {
         tags: {
           csf_plugin: "dvhs_csf",
@@ -666,7 +668,7 @@ describe("CSF routing comes from signed object-shaped tags", () => {
   });
 
   test("a malformed organization tag does not route", () => {
-    const routing = route.extractCsfRouting({
+    const routing = verified.extractCsfRouting({
       data: {
         tags: { csf_plugin: "dvhs_csf", csf_organization_id: "not-a-uuid" },
       },
@@ -677,8 +679,8 @@ describe("CSF routing comes from signed object-shaped tags", () => {
   });
 
   test("email.suppressed is a modeled provider event type", () => {
-    expect(route.isCsfSupportedEvent("email.suppressed")).toBe(true);
-    expect(route.isCsfSupportedEvent("email.opened")).toBe(false);
+    expect(verified.isCsfSupportedEvent("email.suppressed")).toBe(true);
+    expect(verified.isCsfSupportedEvent("email.opened")).toBe(false);
   });
 });
 
@@ -696,7 +698,7 @@ describe("provider occurrence time", () => {
   });
 
   test("an unparseable provider time is treated as absent", () => {
-    expect(route.resolveOccurredAt({ created_at: "not a date" })).toBeNull();
+    expect(verified.resolveOccurredAt({ created_at: "not a date" })).toBeNull();
   });
 });
 
@@ -924,11 +926,11 @@ describe("ledger failures are classified by structured error code", () => {
     for (const row of PERMANENT_MATRIX) {
       const error = { message: row.message, code: row.sqlstate };
 
-      expect(route.ledgerFailureClass(error)).toBe("permanent");
-      expect(route.ledgerReasonCode(error)).toBe(row.code);
+      expect(faults.ledgerFailureClass(error)).toBe("permanent");
+      expect(faults.ledgerReasonCode(error)).toBe(row.code);
       // The two properties the quarantine path depends on, asserted together.
-      expect(route.isQuarantineReasonCode(row.code)).toBe(true);
-      expect(route.ledgerQuarantineDetail(row.code)).toBeTruthy();
+      expect(faults.isQuarantineReasonCode(row.code)).toBe(true);
+      expect(faults.ledgerQuarantineDetail(row.code)).toBeTruthy();
     }
   });
 
@@ -945,10 +947,10 @@ describe("ledger failures are classified by structured error code", () => {
 
         const error = { message: row.message, code: other.sqlstate };
         expect(
-          route.ledgerFailureClass(error),
+          faults.ledgerFailureClass(error),
           `${row.code} must not be permanent under ${other.sqlstate}`,
         ).toBe("retryable");
-        expect(route.ledgerReasonCode(error)).toBe(
+        expect(faults.ledgerReasonCode(error)).toBe(
           "unclassified_ledger_failure",
         );
       }
@@ -971,7 +973,7 @@ describe("ledger failures are classified by structured error code", () => {
       for (const impostor of impostors) {
         const error = { message: row.message, code: impostor.code };
         expect(
-          route.ledgerFailureClass(error),
+          faults.ledgerFailureClass(error),
           `${impostor.label} carrying ${row.code}'s sentence must stay retryable`,
         ).toBe("retryable");
       }
@@ -1003,10 +1005,10 @@ describe("ledger failures are classified by structured error code", () => {
           code: code as unknown as string | null,
         };
         expect(
-          route.ledgerFailureClass(error),
+          faults.ledgerFailureClass(error),
           `code ${JSON.stringify(code)} must not classify ${row.code} as permanent`,
         ).toBe("retryable");
-        expect(route.ledgerReasonCode(error)).toBe(
+        expect(faults.ledgerReasonCode(error)).toBe(
           "unclassified_ledger_failure",
         );
       }
@@ -1014,7 +1016,7 @@ describe("ledger failures are classified by structured error code", () => {
 
     // Lowercase is not a SQLSTATE, even when it spells a real class.
     expect(
-      route.ledgerFailureClass({
+      faults.ledgerFailureClass({
         message: PERMANENT_MATRIX[0].message,
         code: "23505",
       }),
@@ -1030,8 +1032,10 @@ describe("ledger failures are classified by structured error code", () => {
           'duplicate key value violates unique constraint "some_unrelated_index"',
         code: sqlstate,
       };
-      expect(route.ledgerFailureClass(error)).toBe("retryable");
-      expect(route.ledgerReasonCode(error)).toBe("unclassified_ledger_failure");
+      expect(faults.ledgerFailureClass(error)).toBe("retryable");
+      expect(faults.ledgerReasonCode(error)).toBe(
+        "unclassified_ledger_failure",
+      );
     }
   });
 
@@ -1069,13 +1073,13 @@ describe("ledger failures are classified by structured error code", () => {
       code: "53300",
     };
 
-    expect(route.ledgerFailureClass(error)).toBe("retryable");
-    expect(route.ledgerReasonCode(error)).toBe("unclassified_ledger_failure");
-    expect(route.isQuarantineReasonCode("unclassified_ledger_failure")).toBe(
+    expect(faults.ledgerFailureClass(error)).toBe("retryable");
+    expect(faults.ledgerReasonCode(error)).toBe("unclassified_ledger_failure");
+    expect(faults.isQuarantineReasonCode("unclassified_ledger_failure")).toBe(
       false,
     );
     expect(
-      route.ledgerQuarantineDetail("unclassified_ledger_failure"),
+      faults.ledgerQuarantineDetail("unclassified_ledger_failure"),
     ).toBeNull();
   });
 
@@ -1087,8 +1091,8 @@ describe("ledger failures are classified by structured error code", () => {
       "toString",
       "hasOwnProperty",
     ]) {
-      expect(route.isQuarantineReasonCode(key)).toBe(false);
-      expect(route.ledgerQuarantineDetail(key)).toBeNull();
+      expect(faults.isQuarantineReasonCode(key)).toBe(false);
+      expect(faults.ledgerQuarantineDetail(key)).toBeNull();
     }
   });
 
@@ -1170,14 +1174,14 @@ describe("ledger failures are classified by structured error code", () => {
     // replay conflict, but PostgreSQL also raises it for an ordinary concurrent
     // insert race that a retry WOULD resolve, so the class alone cannot decide.
     expect(
-      route.ledgerFailureClass({
+      faults.ledgerFailureClass({
         message: "duplicate key value violates unique constraint",
         code: "23505",
       }),
     ).toBe("retryable");
 
     expect(
-      route.ledgerFailureClass({
+      faults.ledgerFailureClass({
         message:
           'envelope "x" was already recorded with different immutable evidence; refusing a conflicting replay.',
         code: "23505",
@@ -1186,8 +1190,8 @@ describe("ledger failures are classified by structured error code", () => {
 
     // Anything unrecognized is retryable: a retry is recoverable, a wrongly
     // quarantined event is not.
-    expect(route.ledgerFailureClass({ message: "who knows", code: null })).toBe(
-      "retryable",
-    );
+    expect(
+      faults.ledgerFailureClass({ message: "who knows", code: null }),
+    ).toBe("retryable");
   });
 });

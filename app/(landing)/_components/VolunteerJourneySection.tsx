@@ -21,13 +21,13 @@ const steps = [
     icon: Mail,
     key: "signup",
     label: "Sign up & confirm",
-    desc: "Instant email confirmation with event details",
+    desc: "Choose a shift and review your signup details",
   },
   {
     icon: QrCode,
     key: "qr",
     label: "QR check-in/out",
-    desc: "Scan to track attendance with supervisor verification",
+    desc: "Scan when you arrive and leave so the organizer can review your time",
   },
   {
     icon: BarChart3,

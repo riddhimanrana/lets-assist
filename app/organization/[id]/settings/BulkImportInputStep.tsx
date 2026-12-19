@@ -50,7 +50,7 @@ type BulkImportInputStepProps = {
   onFileChange: (file: File | null) => void;
   onCancel: () => void;
   onPreview: () => void;
-  onStartFileImport: () => void;
+  onReviewFile: () => void;
 };
 
 /** First step: who to invite, for how long, and the file or pasted list. */
@@ -70,25 +70,26 @@ export default function BulkImportInputStep({
   onFileChange,
   onCancel,
   onPreview,
-  onStartFileImport,
+  onReviewFile,
 }: BulkImportInputStepProps) {
   const hasValidEmails = validEmailCount > 0;
 
   return (
     <>
-      <DialogHeader>
+      <DialogHeader className="pr-6">
         <DialogTitle>Import members</DialogTitle>
         <DialogDescription>
-          Upload a CSV or Excel file, or paste a copied list. The email column
-          is found automatically.
+          Review recipients before sending. People join when they accept an
+          invitation.
         </DialogDescription>
       </DialogHeader>
 
-      <div className="grid gap-4">
+      <div className="grid min-w-0 gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <FieldLabel htmlFor="role">Invite as</FieldLabel>
             <Select
+              disabled={isProcessingImport}
               items={ROLE_OPTIONS}
               value={role}
               onValueChange={(v) => onRoleChange(v as ContactImportRole)}
@@ -116,6 +117,7 @@ export default function BulkImportInputStep({
               Invitation validity
             </FieldLabel>
             <Select
+              disabled={isProcessingImport}
               items={INVITATION_DURATION_OPTIONS}
               value={invitationDuration}
               onValueChange={(v) =>
@@ -145,10 +147,18 @@ export default function BulkImportInputStep({
           onValueChange={(value) => onModeChange(value as ImportMode)}
         >
           <TabsList className="w-full">
-            <TabsTrigger value="file" className="w-full">
+            <TabsTrigger
+              disabled={isProcessingImport}
+              value="file"
+              className="w-full"
+            >
               File upload
             </TabsTrigger>
-            <TabsTrigger value="manual" className="w-full">
+            <TabsTrigger
+              disabled={isProcessingImport}
+              value="manual"
+              className="w-full"
+            >
               Paste emails
             </TabsTrigger>
           </TabsList>
@@ -158,6 +168,8 @@ export default function BulkImportInputStep({
               <FieldLabel htmlFor="import-file">CSV or Excel file</FieldLabel>
               <Input
                 id="import-file"
+                disabled={isProcessingImport}
+                className="min-w-0 max-w-full overflow-hidden"
                 type="file"
                 accept=".csv,.xlsx,.xls"
                 onChange={(event) =>
@@ -165,16 +177,26 @@ export default function BulkImportInputStep({
                 }
               />
               <FieldDescription>
-                We support CSV, XLSX, and XLS. Use one contact per row.
+                Use one email column on the first sheet of a CSV, XLSX, or XLS
+                file. Names are optional.{" "}
+                <a
+                  className="text-primary underline underline-offset-2"
+                  href="/templates/member-import-template.csv"
+                  download
+                >
+                  Download CSV template
+                </a>
               </FieldDescription>
             </Field>
 
             {selectedFile && (
               <Alert>
                 <FileSpreadsheet />
-                <AlertTitle>{selectedFile.name}</AlertTitle>
+                <AlertTitle className="wrap-anywhere">
+                  {selectedFile.name}
+                </AlertTitle>
                 <AlertDescription>
-                  {formatFileSize(selectedFile.size)} · ready to import.
+                  {formatFileSize(selectedFile.size)} · ready to review.
                 </AlertDescription>
               </Alert>
             )}
@@ -210,7 +232,7 @@ bob@example.com"
                 </AlertTitle>
                 <AlertDescription>
                   {hasValidEmails
-                    ? "Click Preview to review before sending invitations."
+                    ? "Duplicate addresses will only appear once."
                     : "Please enter valid email addresses."}
                 </AlertDescription>
               </Alert>
@@ -232,21 +254,24 @@ bob@example.com"
           Cancel
         </Button>
         {mode === "manual" ? (
-          <Button onClick={onPreview} disabled={!hasValidEmails}>
-            Preview
+          <Button
+            onClick={onPreview}
+            disabled={!hasValidEmails || isProcessingImport}
+          >
+            Review emails
           </Button>
         ) : (
           <Button
-            onClick={onStartFileImport}
+            onClick={onReviewFile}
             disabled={!selectedFile || isProcessingImport}
           >
             {isProcessingImport ? (
               <>
-                <Loader2 className="animate-spin" />
-                Starting import...
+                <Loader2 className="motion-safe:animate-spin" />
+                Reviewing file…
               </>
             ) : (
-              "Start import"
+              "Review file"
             )}
           </Button>
         )}

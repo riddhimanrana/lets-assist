@@ -2,6 +2,11 @@ import { describe, expect, mock, test, beforeEach } from "bun:test";
 
 mock.module("server-only", () => ({}));
 
+let needsCaptcha = false;
+mock.module("@/lib/turnstile", () => ({
+  isTurnstileTokenRequired: () => needsCaptcha,
+}));
+
 let requestHost = "localhost:3000";
 const redirects: string[] = [];
 
@@ -45,6 +50,7 @@ function makeFormData(fields: Record<string, string>): FormData {
 }
 
 beforeEach(() => {
+  needsCaptcha = false;
   requestHost = "localhost:3000";
   redirects.length = 0;
   capturedResetEmail = undefined;
@@ -57,6 +63,24 @@ beforeEach(() => {
 });
 
 describe("requestPasswordReset", () => {
+  test("hosted requests need the check before any email operation", async () => {
+    needsCaptcha = true;
+    for (const turnstileToken of ["", "    ", "turnstile-bypass"]) {
+      const result = await requestPasswordReset(
+        makeFormData({ email: "visitor@example.test", turnstileToken }),
+      );
+      expect(result.error?.server?.[0]).toContain("security check");
+      expect(capturedResetEmail).toBeUndefined();
+    }
+    await requestPasswordReset(
+      makeFormData({
+        email: " visitor@example.test ",
+        turnstileToken: "fixture-proof",
+      }),
+    );
+    expect(capturedResetEmail).toBe("visitor@example.test");
+    expect(capturedResetOptions?.captchaToken).toBe("fixture-proof");
+  });
   test("always returns success to avoid email enumeration when Supabase returns an error", async () => {
     supabaseResetError = { message: "User not found" };
     const result = await requestPasswordReset(

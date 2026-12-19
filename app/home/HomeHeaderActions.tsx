@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Shield } from "lucide-react";
 
 import { PlusIcon, useAnimatedIcon } from "@/components/icons/animated";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 
 /**
  * The home header's actions: "Create project" is the one primary, and site
@@ -19,25 +19,25 @@ export function HomeHeaderActions({ isAdmin }: { isAdmin: boolean }) {
       data-tour-id="home-create-project"
     >
       {isAdmin && (
-        <Button asChild variant="outline">
-          <Link href="/admin">
-            <Shield data-icon="inline-start" aria-hidden="true" />
-            <span className="hidden sm:inline">Admin dashboard</span>
-            <span className="sm:hidden">Admin</span>
-          </Link>
-        </Button>
-      )}
-      <Button asChild {...createIcon.triggerProps}>
-        <Link href="/projects/create">
-          <PlusIcon
-            ref={createIcon.ref}
-            size={16}
-            data-icon="inline-start"
-            aria-hidden="true"
-          />
-          Create project
+        <Link href="/admin" className={buttonVariants({ variant: "outline" })}>
+          <Shield data-icon="inline-start" aria-hidden="true" />
+          <span className="hidden sm:inline">Admin dashboard</span>
+          <span className="sm:hidden">Admin</span>
         </Link>
-      </Button>
+      )}
+      <Link
+        href="/projects/create"
+        className={buttonVariants()}
+        {...createIcon.triggerProps}
+      >
+        <PlusIcon
+          ref={createIcon.ref}
+          size={16}
+          data-icon="inline-start"
+          aria-hidden="true"
+        />
+        Create project
+      </Link>
     </div>
   );
 }

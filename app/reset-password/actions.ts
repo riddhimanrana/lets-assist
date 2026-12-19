@@ -1,6 +1,7 @@
 "use server";
 import { safeConsole } from "@/lib/safe-console";
 
+import { isTurnstileTokenRequired } from "@/lib/turnstile";
 import { normalizeRedirectPath } from "@/app/signup/redirect-utils";
 import { passwordRecoveryPath } from "./continuation";
 import { z } from "zod";
@@ -8,8 +9,8 @@ import { createClient } from "@/lib/supabase/server";
 import { runOnCanonicalAuthOrigin } from "@/app/signup/canonical-auth-request";
 
 const resetPasswordSchema = z.object({
-  email: z.string().email("Please enter a valid email address"),
-  turnstileToken: z.string().nullish(),
+  email: z.string().trim().email("Please enter a valid email address"),
+  turnstileToken: z.string().trim().max(2048).nullish(),
 });
 
 type ErrorResponse = {
@@ -23,16 +24,17 @@ type ResetPasswordResult =
 export async function requestPasswordReset(
   formData: FormData,
 ): Promise<ResetPasswordResult> {
-  const turnstileToken = formData.get("turnstileToken") as string;
-
   const validatedFields = resetPasswordSchema.safeParse({
     email: formData.get("email"),
-    turnstileToken,
+    turnstileToken: formData.get("turnstileToken"),
   });
 
   if (!validatedFields.success) {
+    const fields = validatedFields.error.flatten().fieldErrors;
     return {
-      error: validatedFields.error.flatten().fieldErrors as ErrorResponse,
+      error: fields.email
+        ? { email: fields.email }
+        : { server: ["Complete the security check, then try again."] },
     };
   }
 
@@ -43,9 +45,15 @@ export async function requestPasswordReset(
   return runOnCanonicalAuthOrigin(
     passwordRecoveryPath("/reset-password", continuation),
     async (origin) => {
-      const supabase = await createClient();
-
+      const token = validatedFields.data.turnstileToken;
+      const captchaToken = token === "turnstile-bypass" ? null : token;
+      if (!captchaToken && isTurnstileTokenRequired()) {
+        return {
+          error: { server: ["Complete the security check, then try again."] },
+        };
+      }
       try {
+        const supabase = await createClient();
         const callback = new URL("/auth/callback", origin);
         callback.searchParams.set("type", "recovery");
         if (continuation)
@@ -54,8 +62,8 @@ export async function requestPasswordReset(
           redirectTo: callback.toString(),
         };
 
-        if (turnstileToken) {
-          resetOptions.captchaToken = turnstileToken;
+        if (captchaToken) {
+          resetOptions.captchaToken = captchaToken;
         }
 
         // Send password reset email. Provider and user-existence errors are

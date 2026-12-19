@@ -4,6 +4,7 @@ import { escapeCsvCell } from "@/lib/organization/report-output-safety";
 
 import {
   formatHours,
+  memberHoursFilenamePeriod,
   getMemberProfile,
   type MemberHoursMap,
   type MemberHoursPeriod,
@@ -54,16 +55,7 @@ export function downloadMemberHoursCsv({
   const a = document.createElement("a");
   a.href = url;
 
-  const today = new Date().toISOString().split("T")[0];
-  let filename = `member-hours-lifetime-${today}`;
-  if (dateRange?.from && dateRange?.to) {
-    const fromDate = format(dateRange.from, "yyyy-MM-dd");
-    const toDate = format(
-      new Date(dateRange.to.getTime() - 24 * 60 * 60 * 1000),
-      "yyyy-MM-dd",
-    );
-    filename = `member-hours-${fromDate}-to-${toDate}`;
-  }
+  const filename = `member-hours-${memberHoursFilenamePeriod(dateRange)}`;
   a.download = `${filename}.csv`;
 
   document.body.appendChild(a);

@@ -40,6 +40,33 @@ test("uses Supabase currentLevel and nextLevel to require step-up", () => {
   );
 });
 
+test("a fresh factor list takes precedence over stale browser enrollment", () => {
+  for (const factor_type of ["totp", "phone", "webauthn"]) {
+    const factors = { all: [{ id: "new", factor_type, status: "verified" }] };
+    assert.equal(
+      resolveMfaSessionState({
+        assurance: { currentLevel: "aal1", nextLevel: "aal1" },
+        factors,
+      }).requiresMfa,
+      true,
+    );
+    assert.equal(
+      resolveMfaSessionState({
+        assurance: { currentLevel: "aal2", nextLevel: "aal2" },
+        factors,
+      }).requiresMfa,
+      false,
+    );
+  }
+  assert.equal(
+    resolveMfaSessionState({
+      assurance: { currentLevel: "aal1", nextLevel: "aal2" },
+      factors: { all: [] },
+    }).requiresMfa,
+    false,
+  );
+});
+
 test("fails closed on lookup errors and recognizes a stale deleted user", () => {
   const lookupError = {
     message: "MFA service unavailable",
@@ -77,7 +104,7 @@ test("server auth reads the real Supabase assurance result once per auth branch"
   assert.match(source, /mfa\.getAuthenticatorAssuranceLevel\(\)/u);
   assert.doesNotMatch(source, /deriveAuthenticatorAssurance/u);
   assert.equal(
-    [...source.matchAll(/await sessionRequiresMfa\(supabase\)/gu)].length,
+    [...source.matchAll(/await sessionRequiresMfa\(supabase(?:,|\))/gu)].length,
     2,
   );
   assert.equal(

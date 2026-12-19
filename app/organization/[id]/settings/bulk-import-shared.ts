@@ -2,7 +2,13 @@ import type { InvitationDuration } from "@/lib/organization/invitation-utils";
 
 export type ImportMode = "file" | "manual";
 export type DialogStep =
-  "input" | "preview" | "manualResult" | "importProcessing" | "importResult";
+  | "input"
+  | "preview"
+  | "filePreview"
+  | "interrupted"
+  | "manualResult"
+  | "importProcessing"
+  | "importResult";
 
 export type FailedRowPreview = {
   row_number: number;

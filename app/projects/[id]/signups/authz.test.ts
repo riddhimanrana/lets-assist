@@ -21,6 +21,18 @@ const rosterLoaderSource = readFileSync(
   join(import.meta.dir, "actions.ts"),
   "utf8",
 );
+const attendanceLoaderSource = readFileSync(
+  join(import.meta.dir, "../attendance/roster-read.ts"),
+  "utf8",
+);
+const projectGate = readFileSync(
+  join(import.meta.dir, "../roster-project.ts"),
+  "utf8",
+);
+const accessPolicy = readFileSync(
+  join(import.meta.dir, "../server/access-helpers.ts"),
+  "utf8",
+);
 const cancellationSource = readFileSync(
   join(import.meta.dir, "../server/cancellation.ts"),
   "utf8",
@@ -48,21 +60,37 @@ function canReadRoster(input: {
 
 describe("organizer roster loader authorization", () => {
   test("gates the admin-client read on the canonical policy", () => {
-    expect(rosterLoaderSource).toContain("getAdminClient");
-    expect(rosterLoaderSource).toContain("canManageProjectAccess({");
-    expect(rosterLoaderSource).toContain("activeOrganizationRole(orgMember)");
+    for (const source of [rosterLoaderSource, attendanceLoaderSource]) {
+      expect(source).toContain("getAdminClient");
+      expect(source).toContain('from "../roster-project"');
+      expect(source).toContain(
+        "await authorizedProject(admin, projectId, user.id)",
+      );
+    }
+    expect(projectGate).toContain(
+      "await canUserManageProject(await createClient(), project, userId)",
+    );
+    expect(accessPolicy).toContain("canManageProjectAccess({");
+    expect(accessPolicy).toContain("activeOrganizationRole(membership)");
   });
 
   test("selects the staff flag and the membership status it decides on", () => {
-    expect(rosterLoaderSource).toContain(
+    expect(projectGate).toContain(
       '"id, creator_id, organization_id, can_be_managed_by_staff"',
     );
-    expect(rosterLoaderSource).toContain('.select("role, status")');
+    expect(accessPolicy).toContain('.select("role, status")');
   });
 
   test("keeps no role-name shortcut that would bypass the staff flag", () => {
-    expect(rosterLoaderSource).not.toContain('["admin", "staff"]');
-    expect(rosterLoaderSource).not.toMatch(/role\s*===\s*["']staff["']/u);
+    for (const source of [
+      rosterLoaderSource,
+      attendanceLoaderSource,
+      projectGate,
+      accessPolicy,
+    ]) {
+      expect(source).not.toContain('["admin", "staff"]');
+      expect(source).not.toMatch(/role\s*===\s*["']staff["']/u);
+    }
   });
 
   test("rejection prechecks active management before the server transaction", () => {

@@ -5,7 +5,6 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import { useEventForm } from "@/hooks/use-event-form";
 import type { EventFormState } from "@/hooks/use-event-form";
 import AIAssistant, { AIParseResult } from "./AIAssistant";
-// Replace shadcn toast with Sonner
 import { toast } from "sonner";
 import {
   createProject,
@@ -22,11 +21,13 @@ import {
   writeStagedWaiverAttempt,
   type StagedWaiverAttempt,
 } from "@/lib/projects/staged-waiver-attempt";
-import type { Draft } from "./DraftsSidebar";
+import type { RecentDrafts } from "../drafts/library";
 import { applyAIProjectData } from "./apply-ai-data";
 import { getWaiverStepError } from "./create-blockers";
 import { publishedProjectHref } from "@/lib/projects/outreach";
 import { CreateActionBar } from "./CreateActionBar";
+import { canApplyProjectTemplate } from "@/lib/projects/project-templates";
+import { ProjectTemplates } from "./ProjectTemplates";
 import { CreateHeader } from "./CreateHeader";
 import {
   CreateStepContent,
@@ -46,9 +47,10 @@ interface ProjectCreatorProps {
   initialOrgId?: string;
   initialOrgOptions?: CreateOrgOption[];
   canUsePublicVisibility?: boolean;
-  drafts?: Draft[];
+  drafts?: RecentDrafts;
   initialDraftData?: Partial<EventFormState>;
   initialDraftId?: string | null;
+  initialDraftVersion?: string;
   pluginSteps?: CreatePluginStep[];
 }
 
@@ -57,9 +59,10 @@ export default function ProjectCreator({
   initialOrgId,
   initialOrgOptions,
   canUsePublicVisibility = true,
-  drafts = [],
+  drafts = { items: [], total: 0 },
   initialDraftData,
   initialDraftId,
+  initialDraftVersion,
   pluginSteps = [],
 }: ProjectCreatorProps) {
   const form = useEventForm({
@@ -89,8 +92,11 @@ export default function ProjectCreator({
   const { draftSession, updateDraftUrl, attemptStorage } = useCreationSession(
     creationSessionId,
     initialDraftId,
+    initialDraftVersion,
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<string>();
+  const [publishedId, setPublishedId] = useState<string>();
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const outreachOrganization = initialOrgOptions?.find(
     (org) => org.id === state.basicInfo.organizationId && org.role === "admin",
@@ -101,7 +107,6 @@ export default function ProjectCreator({
 
   const [hasProfanity, setHasProfanity] = useState<boolean>(false);
 
-  // AI Assistant state
   const [showAIAssistant, setShowAIAssistant] = useState(false);
   const [showLocationPointer, setShowLocationPointer] = useState(false);
 
@@ -144,7 +149,6 @@ export default function ProjectCreator({
     validateAllSteps,
   } = validation;
 
-  // Serialize state for change detection
   const stateSnapshot = useMemo(() => JSON.stringify(state), [state]);
 
   const getDraftSafeState = useCallback(
@@ -191,7 +195,6 @@ export default function ProjectCreator({
     getDraftSafeState,
   });
 
-  // Handle AI-generated data
   const handleApplyAIData = (data: AIParseResult) => {
     applyAIProjectData(data, {
       state,
@@ -210,16 +213,12 @@ export default function ProjectCreator({
       handleMultiRoleScheduleUpdate,
     });
 
-    // Close AI Assistant
     setShowAIAssistant(false);
 
-    // Show a pointer to the location field to encourage manual verification/filling
     setShowLocationPointer(true);
   };
 
-  // Handler for continuing to next step
   const handleNextStep = () => {
-    // Validate current step before proceeding
     const isValid = validateCurrentStep();
 
     if (isValid || state.step === 5 + pluginSteps.length) {
@@ -229,26 +228,12 @@ export default function ProjectCreator({
     }
   };
 
-  // The attempt lives in browser storage, not in a ref, so a reload between
-  // creating the staged row and publishing it resumes the same project instead
-  // of stranding an invisible draft and inserting a duplicate on retry.
-
   const persistAttempt = (attempt: StagedWaiverAttempt) => {
     writeStagedWaiverAttempt(attemptStorage(), attempt);
     return attempt;
   };
 
-  /**
-   * Uploads the waiver PDF, saves its configuration, and asks the server to
-   * publish the staged project. Returns a user-facing reason on failure and
-   * null once the project is genuinely published.
-   *
-   * The upload is skipped when this attempt already attached its waiver, so a
-   * retry after a failed publication does not upload a second copy and orphan
-   * the first. The signature placements are saved on every attempt that has
-   * them: a first attempt may have had none, and a retry has to be able to
-   * supply them.
-   */
+  // An attached PDF survives a retry. Revalidate placements every time.
   const completeWaiverPublication = async (
     projectId: string,
     attempt: StagedWaiverAttempt,
@@ -290,15 +275,17 @@ export default function ProjectCreator({
   };
 
   const handleSubmit = async () => {
-    if (draftSession.publishing) return;
+    if (draftSession.publishing || isSubmitting) return;
+    setSubmissionError(undefined);
     if (state.step !== finalStep) {
       handleNextStep();
       return;
     }
 
-    // Final validation of all steps before submission
     if (!validateAllSteps()) {
-      toast.error("Please fix all validation errors before submitting");
+      setSubmissionError(
+        "Go back and check your project details, schedule, and settings.",
+      );
       return;
     }
 
@@ -327,7 +314,7 @@ export default function ProjectCreator({
 
       if (!profanityCheck.success || profanityCheck.hasProfanity) {
         setHasProfanity(profanityCheck.hasProfanity);
-        toast.error(
+        setSubmissionError(
           profanityCheck.error ||
             "Please fix the flagged content before creating your project",
         );
@@ -337,35 +324,25 @@ export default function ProjectCreator({
 
       setHasProfanity(false);
 
-      // Prevent any pending autosave from firing during submission
-      if (autosaveTimerRef.current) {
-        clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = null;
-      }
-
-      // Show loading toast
       const loadingToast = toast.loading("Creating your project...");
-
-      // Step 1: Create basic project without files
       const formData = new FormData();
       formData.append("projectData", JSON.stringify(state));
 
-      // The same attempt key is replayed until the project is published, so a
-      // reload or a retry finishes the row an earlier attempt created rather
-      // than inserting another one.
       const storage = attemptStorage();
+      const stored = readStagedWaiverAttempt(storage);
       const attempt = persistAttempt(
-        readStagedWaiverAttempt(storage) ??
-          createStagedWaiverAttempt(draftSession.id ?? crypto.randomUUID()),
+        stored &&
+          (!draftSession.id || draftSession.id === stored.idempotencyKey)
+          ? stored
+          : createStagedWaiverAttempt(draftSession.id ?? creationSessionId),
       );
-
+      draftSession.addSourceTo(formData);
       formData.append("creationIdempotencyKey", attempt.idempotencyKey);
-
       const result = await createProject(formData);
 
       if ("error" in result) {
         toast.dismiss(loadingToast);
-        toast.error(result.error);
+        setSubmissionError(result.error);
         setIsSubmitting(false);
         return;
       }
@@ -377,7 +354,14 @@ export default function ProjectCreator({
 
       if (!projectId) {
         toast.dismiss(loadingToast);
-        toast.error("Failed to create project.");
+        setSubmissionError("Failed to create project.");
+        setIsSubmitting(false);
+        return;
+      }
+
+      if ("alreadyPublished" in result && result.alreadyPublished) {
+        toast.dismiss(loadingToast);
+        setPublishedId(projectId);
         setIsSubmitting(false);
         return;
       }
@@ -423,7 +407,6 @@ export default function ProjectCreator({
 
       clearStagedWaiverAttempt(storage);
 
-      // Step 5: Finalize project (non-blocking)
       finalizeProject(projectId).catch((error) => {
         safeConsole.error("Error finalizing project:", error);
       });
@@ -434,7 +417,6 @@ export default function ProjectCreator({
       if (deleteResult.error)
         toast.warning("Project created. Its draft could not be removed.");
 
-      // Dismiss loading toast and show success
       toast.dismiss(loadingToast);
       const message = hasErrors
         ? "Project created but some files couldn't be uploaded"
@@ -455,16 +437,14 @@ export default function ProjectCreator({
     } catch (error) {
       safeConsole.error("Error submitting project:", error);
       toast.dismiss();
-      toast.error("Something went wrong. Please try again.");
+      setSubmissionError("We couldn’t confirm publication. Please try again.");
       setIsSubmitting(false);
     } finally {
       draftSession.endPublication();
     }
   };
 
-  // Handle saving as draft - with minimal validation
   const handleSaveDraft = async () => {
-    // Only require a title for drafts
     if (!state.basicInfo.title || state.basicInfo.title.trim() === "") {
       toast.error("Please enter a title to save as draft");
       return;
@@ -494,6 +474,9 @@ export default function ProjectCreator({
 
       toast.dismiss(loadingToast);
       setAutosaveDraftId(draftSession.id);
+      setAutosaveStatus("idle");
+      setPublishedId(undefined);
+      setSubmissionError(undefined);
       toast.success("New draft saved. Further edits will update this draft.");
       updateDraftUrl(draftSession.id);
 
@@ -516,6 +499,22 @@ export default function ProjectCreator({
     <div className="grid gap-6 [&_button]:scroll-my-28 [&_input]:scroll-my-28 [&_textarea]:scroll-my-28 [&_[contenteditable=true]]:scroll-my-28">
       <CreateHeader
         drafts={drafts}
+        templates={
+          state.step === 1 && (
+            <ProjectTemplates
+              canApply={
+                !initialDraftData &&
+                !autosaveDraftId &&
+                !showAIAssistant &&
+                canApplyProjectTemplate(state)
+              }
+              onApply={(template) => {
+                form.applyTemplate(template);
+                setValidationAttempted(false);
+              }}
+            />
+          )
+        }
         showAIButton={state.step === 1}
         isAIAssistantOpen={showAIAssistant}
         onToggleAIAssistant={() => setShowAIAssistant(!showAIAssistant)}
@@ -560,20 +559,27 @@ export default function ProjectCreator({
 
       <CreateActionBar
         isFinalStep={state.step === finalStep}
+        publishedId={publishedId}
         isSubmitting={isSubmitting}
         backDisabled={state.step === 1 || isSubmitting || isSavingDraft}
         primaryDisabled={
           isSubmitting ||
           isSavingDraft ||
+          (state.step === finalStep && Boolean(publishedId)) ||
           (state.step === finalStep && Boolean(waiverBlockedReason))
         }
         blockedReason={
           state.step === finalStep
-            ? (waiverBlockedReason ?? undefined)
+            ? (waiverBlockedReason ?? submissionError)
             : undefined
         }
-        autosaveStatus={autosaveDraftId ? autosaveStatus : null}
-        onBack={prevStep}
+        autosaveStatus={
+          autosaveDraftId || autosaveStatus !== "idle" ? autosaveStatus : null
+        }
+        onBack={() => {
+          setSubmissionError(undefined);
+          prevStep();
+        }}
         onPrimary={handleSubmit}
       />
     </div>

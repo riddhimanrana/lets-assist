@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { canManageProjectAccess } from "@/lib/projects/management-access";
+import { canUserManageProject } from "./access-helpers";
 import { isSuperAdminUser } from "@/lib/auth/super-admin";
 import { consumeAiQuota } from "@/lib/ai/rate-limit";
 import { getRequestIp } from "@/lib/ai/parse-project-rate-limit-config";
@@ -352,33 +352,18 @@ export async function getProjectFeedbackSummary(projectId: string): Promise<
   }
 
   const admin = getAdminClient();
-  const { data: project } = await admin
+  const { data: project, error: projectError } = await admin
     .from("projects")
     .select("creator_id, organization_id, can_be_managed_by_staff")
     .eq("id", projectId)
     .single();
-  if (!project) {
+  if (projectError || !project) {
     return { success: false, error: "Project not found." };
   }
 
-  let organizationRole: string | null = null;
-  if (project.organization_id && project.creator_id !== user.id) {
-    const { data: membership } = await admin
-      .from("organization_members")
-      .select("role")
-      .eq("organization_id", project.organization_id)
-      .eq("user_id", user.id)
-      .maybeSingle();
-    organizationRole = membership?.role ?? null;
-  }
   if (
     !isSuperAdminUser(user) &&
-    !canManageProjectAccess({
-      creatorId: project.creator_id,
-      userId: user.id,
-      organizationRole,
-      canBeManagedByStaff: project.can_be_managed_by_staff ?? false,
-    })
+    !(await canUserManageProject(admin, project, user.id))
   ) {
     return { success: false, error: "Not authorized." };
   }

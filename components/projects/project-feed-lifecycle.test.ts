@@ -276,7 +276,7 @@ describe("project feed failure classification", () => {
 
 describe("project feed component wiring", () => {
   const source = readFileSync(
-    new URL("./ProjectsInfiniteScroll.tsx", import.meta.url),
+    new URL("./project-feed/use-project-feed-pages.ts", import.meta.url),
     "utf8",
   );
 

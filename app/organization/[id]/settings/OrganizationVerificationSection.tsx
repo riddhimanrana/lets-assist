@@ -2,7 +2,7 @@ import { Calendar, Folders, Globe, Mail, ShieldCheck } from "lucide-react";
 
 import { SettingsSection } from "@/components/layout/SettingsSection";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 
 const SUPPORT_EMAIL = "support@lets-assist.com";
 
@@ -59,13 +59,13 @@ export default function OrganizationVerificationSection({
       contentClassName="gap-6"
       footerHint={`Send your materials to ${SUPPORT_EMAIL}.`}
       footer={
-        <Button
-          variant="outline"
-          render={<a href={`mailto:${SUPPORT_EMAIL}`} />}
+        <a
+          href={`mailto:${SUPPORT_EMAIL}`}
+          className={buttonVariants({ variant: "outline" })}
         >
           <Mail data-icon="inline-start" aria-hidden="true" />
           Apply for verification
-        </Button>
+        </a>
       }
     >
       <div className="grid gap-2">

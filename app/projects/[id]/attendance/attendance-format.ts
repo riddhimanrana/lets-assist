@@ -1,25 +1,37 @@
-import { format } from "date-fns";
+import { QR_EARLY_WINDOW_MS } from "@/lib/attendance/schedule";
+import { DEFAULT_PROJECT_TIMEZONE } from "@/lib/projects/schedule-time";
 import type { Project } from "@/types";
 
+export type AttendanceShift = {
+  id: string;
+  label: string;
+  range: string;
+  startsAt: number;
+  endsAt: number;
+};
 export type Attendance = {
   id: string;
-  check_in_time: string | null;
-  check_out_time: string | null;
-  schedule_id: string;
-  user_id: string | null;
-  anonymous_id: string | null;
-  profile?: {
-    full_name: string;
-    username: string;
-    email: string;
-    phone?: string;
-  };
-  anonymous_signup?: {
-    id: string;
-    name: string;
-    email: string;
-    phone_number?: string | null;
-  };
+  name: string;
+  email: string;
+  phone: string;
+  guest: boolean;
+  confirmed: boolean;
+  pending: boolean;
+  reviewed: boolean;
+  shift: string | null;
+  checkIn: string | null;
+  checkOut: string | null;
+};
+export type AttendanceRoster = {
+  id: string;
+  title: string;
+  method: Project["verification_method"];
+  closed: boolean;
+  timeZone: string;
+  loadedAt: number;
+  opensAt: number | null;
+  shifts: AttendanceShift[];
+  rows: Attendance[];
 };
 
 export function formatAttendanceStartTime(
@@ -28,7 +40,7 @@ export function formatAttendanceStartTime(
 ): string | null {
   try {
     return new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone || "America/Los_Angeles",
+      timeZone: timezone || DEFAULT_PROJECT_TIMEZONE,
       month: "long",
       day: "numeric",
       year: "numeric",
@@ -41,87 +53,141 @@ export function formatAttendanceStartTime(
   }
 }
 
-const formatTimeTo12Hour = (time: string) => {
-  if (!time) return "";
-  const [hours, minutes] = time.split(":").map(Number);
-  const period = hours >= 12 ? "PM" : "AM";
-  const adjustedHours = hours % 12 || 12;
-  return `${adjustedHours}:${minutes.toString().padStart(2, "0")} ${period}`;
+export const attendanceLabels = {
+  waiting: "Not checked in",
+  present: "Checked in",
+  completed: "Checked out",
+  pending: "Needs approval",
+  review: "Needs review",
+} as const;
+export type AttendanceStatus = keyof typeof attendanceLabels;
+export type AttendanceEntry = {
+  row: Attendance;
+  shift?: AttendanceShift;
+  status: AttendanceStatus;
 };
+export type AttendanceFilters = {
+  query: string;
+  shift: string;
+  status: string;
+  sort: string;
+};
+export const initialFilters: AttendanceFilters = {
+  query: "",
+  shift: "",
+  status: "",
+  sort: "name",
+};
+export const pageSize = 40;
 
-export const formatSessionName = (project: Project, sessionId: string) => {
-  if (sessionId === "all") return "All sessions";
-  if (!project) return sessionId;
+export function attendanceClock(timeZone: string) {
+  const clock = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+  return (value: string | null) => {
+    if (!value) return "—";
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp)
+      ? clock.format(timestamp)
+      : "Invalid time";
+  };
+}
 
-  if (project.event_type === "oneTime") {
-    if (
-      (sessionId === "oneTime" ||
-        sessionId === "0" ||
-        sessionId === "default") &&
-      project.schedule.oneTime
-    ) {
-      const dateStr = project.schedule.oneTime.date;
-      const [year, month, day] = dateStr.split("-").map(Number);
-      const date = new Date(year, month - 1, day);
-      return `${format(date, "MMMM d, yyyy")} from ${formatTimeTo12Hour(project.schedule.oneTime.startTime)} to ${formatTimeTo12Hour(project.schedule.oneTime.endTime)}`;
-    }
+function statusFor(row: Attendance, shift?: AttendanceShift): AttendanceStatus {
+  if (!row.confirmed || row.pending) return "pending";
+  if (!shift || (row.checkOut && !row.checkIn)) return "review";
+  if (row.checkIn && !Number.isFinite(Date.parse(row.checkIn))) return "review";
+  if (row.checkIn && row.checkOut) {
+    return Date.parse(row.checkIn) < Date.parse(row.checkOut)
+      ? "completed"
+      : "review";
   }
+  if (row.reviewed) return "review";
+  return row.checkIn ? "present" : "waiting";
+}
 
-  if (project.event_type === "multiDay") {
-    // Handle day-X-slot-Y format
-    if (sessionId.startsWith("day-") && project.schedule.multiDay) {
-      const parts = sessionId.split("-");
-      if (parts.length >= 4) {
-        const dayIndex = parseInt(parts[1], 10);
-        const slotIndex = parseInt(parts[3], 10);
-        const day = project.schedule.multiDay[dayIndex];
-        const slot = day?.slots[slotIndex];
-        if (day && slot) {
-          const [year, month, d] = day.date.split("-").map(Number);
-          const utcDate = new Date(year, month - 1, d);
-          return `${format(utcDate, "EEEE, MMMM d, yyyy")} from ${formatTimeTo12Hour(slot.startTime)} to ${formatTimeTo12Hour(slot.endTime)}`;
+export function attendanceEntries(roster: AttendanceRoster): AttendanceEntry[] {
+  const byShift = new Map(roster.shifts.map((shift) => [shift.id, shift]));
+  return roster.rows.map((row) => {
+    const shift = row.shift === null ? undefined : byShift.get(row.shift);
+    return { row, shift, status: statusFor(row, shift) };
+  });
+}
+
+export function nextAttendanceStep(
+  roster: AttendanceRoster,
+  { row, shift, status }: AttendanceEntry,
+  now: number,
+): { action: "in" | "out" } | { note: string } {
+  if (roster.closed) return { note: "Project closed" };
+  if (status === "pending")
+    return {
+      note: row.confirmed ? "Awaiting approval" : "Awaiting guest confirmation",
+    };
+  if (status === "completed")
+    return { note: row.reviewed ? "Reviewed in Hours" : "Complete" };
+  if (status === "review" || !shift) return { note: "Review in Hours" };
+  if (roster.method === "auto") return { note: "Automatic attendance" };
+  if (roster.method !== "manual" && roster.method !== "qr-code")
+    return { note: "View only" };
+  if (!Number.isFinite(now)) return { note: "Refresh the roster" };
+  if (row.checkIn) {
+    const start = Date.parse(row.checkIn);
+    if (start < shift.startsAt - QR_EARLY_WINDOW_MS || start >= shift.endsAt)
+      return { note: "Review in Hours" };
+    return { action: "out" };
+  }
+  if (now < shift.startsAt - QR_EARLY_WINDOW_MS)
+    return { note: "Opens 2 hours before shift" };
+  if (now >= shift.endsAt) return { note: "Shift ended" };
+  return { action: "in" };
+}
+
+const byName = new Intl.Collator("en-US", {
+  sensitivity: "base",
+  numeric: true,
+});
+export function filterAttendance(
+  entries: AttendanceEntry[],
+  filters: AttendanceFilters,
+) {
+  const needle = filters.query.trim().toLowerCase();
+  const direction =
+    filters.sort === "name-desc" || filters.sort === "recent" ? -1 : 1;
+  return entries
+    .filter(({ row, status, shift }) => {
+      if (filters.status && status !== filters.status) return false;
+      // Prefix the value so a role called "all" can be selected like any other.
+      if (
+        filters.shift &&
+        filters.shift !== (shift ? "s:" + shift.id : "unknown")
+      )
+        return false;
+      return (
+        !needle ||
+        [row.name, row.email, row.phone].some((part) =>
+          part.toLowerCase().includes(needle),
+        )
+      );
+    })
+    .sort((a, b) => {
+      if (filters.sort === "recent" || filters.sort === "earliest") {
+        if (!a.row.checkIn !== !b.row.checkIn) return a.row.checkIn ? -1 : 1;
+        if (a.row.checkIn && b.row.checkIn) {
+          const diff = Date.parse(a.row.checkIn) - Date.parse(b.row.checkIn);
+          if (diff) return diff * direction;
         }
       }
-    }
-
-    // Handle legacy date-slotIndex format or simplified format
-    const parts = sessionId.split("-");
-
-    if (parts.length >= 2) {
-      const slotPart = parts.pop();
-      const date = parts.join("-");
-
-      const day = project.schedule.multiDay?.find((d) => d.date === date);
-
-      if (day && slotPart !== undefined) {
-        const slotIdx = parseInt(slotPart, 10);
-        const slot = day.slots[slotIdx];
-
-        if (slot) {
-          const [year, month, dayNum] = date.split("-").map(Number);
-          const utcDate = new Date(year, month - 1, dayNum);
-          return `${format(utcDate, "EEEE, MMMM d, yyyy")} from ${formatTimeTo12Hour(slot.startTime)} to ${formatTimeTo12Hour(slot.endTime)}`;
-        }
-      }
-    }
-  }
-
-  if (project.event_type === "sameDayMultiArea") {
-    const role = project.schedule.sameDayMultiArea?.roles.find(
-      (r) => r.name === sessionId,
-    );
-
-    if (role) {
-      const eventDate = project.schedule.sameDayMultiArea?.date;
-      if (eventDate) {
-        const [year, month, day] = eventDate.split("-").map(Number);
-        const utcDate = new Date(year, month - 1, day);
-        return `${format(utcDate, "EEEE, MMMM d, yyyy")} - Role: ${role.name} (${formatTimeTo12Hour(role.startTime)} to ${formatTimeTo12Hour(role.endTime)})`;
-      } else {
-        return `Role: ${role.name} (${formatTimeTo12Hour(role.startTime)} to ${formatTimeTo12Hour(role.endTime)})`;
-      }
-    }
-  }
-
-  return sessionId;
-};
+      const names = byName.compare(a.row.name, b.row.name);
+      if (names) return filters.sort === "name-desc" ? -names : names;
+      return (
+        (a.shift?.startsAt ?? Infinity) - (b.shift?.startsAt ?? Infinity) ||
+        a.row.id.localeCompare(b.row.id)
+      );
+    });
+}

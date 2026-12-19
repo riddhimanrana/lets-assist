@@ -1,7 +1,5 @@
-export function normalizeRedirectPath(
-  value: string | null | undefined,
-): string | null {
-  if (!value) {
+export function normalizeRedirectPath(value: unknown): string | null {
+  if (typeof value !== "string" || !value) {
     return null;
   }
 
@@ -32,7 +30,8 @@ export function normalizeRedirectPath(
   try {
     const safeOrigin = "https://lets-assist.invalid";
     const parsed = new URL(candidate, safeOrigin);
-    if (parsed.origin !== safeOrigin) return null;
+    if (parsed.origin !== safeOrigin || parsed.pathname.startsWith("//"))
+      return null;
     // A local path may contain another URL as a query value. Validate the
     // decoded destination above, but retain the query parameter boundaries.
     if (value.startsWith(parsed.pathname + "?")) {

@@ -13,18 +13,20 @@
 
 export type WaiverDefinitionScope = "project";
 export type WaiverDefinitionSource = "project_pdf" | "rich_text";
-export type WaiverFieldType =
-  | "signature"
-  | "name"
-  | "date"
-  | "email"
-  | "phone"
-  | "address"
-  | "text"
-  | "checkbox"
-  | "radio"
-  | "dropdown"
-  | "initial";
+export const WAIVER_FIELD_TYPES = [
+  "signature",
+  "name",
+  "date",
+  "email",
+  "phone",
+  "address",
+  "text",
+  "checkbox",
+  "radio",
+  "dropdown",
+  "initial",
+] as const;
+export type WaiverFieldType = (typeof WAIVER_FIELD_TYPES)[number];
 export type WaiverFieldSource = "pdf_widget" | "custom_overlay";
 
 // ============================================================================

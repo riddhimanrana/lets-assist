@@ -79,12 +79,14 @@ try {
     });
     // Keep the real print frame alive for inspection without opening a system print dialog.
     await context.addInitScript(() => {
-      window.print = () =>
+      window.print = () => {
+        window.dispatchEvent(new Event("beforeprint"));
         Reflect.set(
           window,
           "certificatePrintCalls",
           (Reflect.get(window, "certificatePrintCalls") ?? 0) + 1,
         );
+      };
     });
     const page = await context.newPage();
     const errors: string[] = [];
@@ -173,10 +175,23 @@ try {
     await page
       .getByRole("button", { name: "Print all certificates", exact: true })
       .click();
-    await page.locator("#print-container").waitFor({ state: "attached" });
-    const printed = await page.locator("#print-container").innerText();
+    await page
+      .locator("#volunteer-history-print")
+      .waitFor({ state: "attached" });
+    const printed = await page.locator("#volunteer-history-print").innerText();
     assert.ok(printed.includes("Oct 13, 2026 GMT+9"));
     assert.ok(!printed.includes("Oct 12, 2026"));
+    assert.equal(
+      await page
+        .locator("#volunteer-history-print tbody td")
+        .nth(1)
+        .textContent(),
+      "Oct 13, 2026 GMT+9",
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    await page
+      .locator("#volunteer-history-print")
+      .waitFor({ state: "detached" });
     assert.deepEqual(errors, []);
     assert.equal(refusedRequests, 0);
     console.log(

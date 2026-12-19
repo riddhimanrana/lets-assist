@@ -1,3 +1,4 @@
+import type { VolunteerCertificate } from "@/lib/projects/volunteer-attendance-duration";
 import type { Organization, Project, Signup } from "@/types";
 import type { ProjectCreatorProfileRecord } from "@/lib/profile/public";
 import type { SlotAttendee } from "@/components/projects/SlotAttendeesDropdown";
@@ -29,6 +30,8 @@ export interface ProjectDetailsProps {
   initialCanManageProject: boolean;
   initialUser: ProjectViewer | null;
   userSignupsData: Signup[];
+  certificatesBySignup?: Record<string, VolunteerCertificate>;
+  renderedAt?: number;
   attendanceBySchedule?: Record<string, number>;
   demoMode?: boolean;
   demoPublicAttendees?: SlotAttendee[];

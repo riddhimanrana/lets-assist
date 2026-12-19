@@ -29,11 +29,30 @@ the two plugin browser checks with a caller-supplied fixture password.
 To rehearse the release controllers, run `bun run check:release-db` with Docker,
 the pinned Supabase CLI and `psql` available. This optional check creates an
 unseeded, isolated 740 database from the committed migration prefix, exercises
-the 741, 742, 748 and 749 transactions in order, then verifies competing
-file edits and trusted member grants with two PostgreSQL sessions. Each case
-requires evidence of real lock contention. The rehearsal checks the same
-organizer's file access on 748 and 749 and compares the aggregate inventory
-before linking, after linking and after removal. The output includes the full 749
+the 741, 742, 748, 749 and 750 transactions in order, then verifies competing
+file edits, trusted member grants and organization creation with two
+PostgreSQL sessions. Two distinct requests compete for the final slot.
+Two submissions with the same key must converge on one group, one join
+code and one active administrator. Each case requires evidence of real lock
+contention. The rehearsal checks the same
+organizer's file access on 748, 749 and 750 and compares the aggregate inventory
+before linking, after linking and after removal. A deliberately broadened
+contact import policy must roll back the 750 transaction. A simulated lost
+response after a successful commit must resolve without a second write.
+Competing Trusted Member applications must share a single unread alert
+and count a repeated submission once. A waiting submission must recheck
+reviewer access after another transaction removes it.
+
+On the disposable 749 database the rehearsal also runs the Development
+pause and abort SQL. It verifies all four job identities, rejects a stale
+snapshot and restores the original active flags. The [hosted
+workflow](development-cutover.md#organization-and-guest-access-from-749-to-750)
+additionally requires a protected review and an external writer hold.
+
+Run the concurrent attendance checks to verify that checkout cannot move
+between retries. Existing directory choices and original feedback text must
+survive the upgrade. Author-supplied review labels must still be pending.
+The output includes the full
 transaction time with client startup and a separate read-only measurement
 of the final catalog check. Neither measures the hosted lock duration.
 The check removes its own stack and

@@ -47,7 +47,7 @@ export function ProjectDetailsHeader({
   hostIsOrganization: boolean;
   hostVerified: boolean;
   primaryAction?: ReactNode;
-  onShare: () => void;
+  onShare?: () => void;
   /** Omit for people who manage the project. */
   onReport?: () => void;
   /** Project pages keep the h1. The landing demo passes 2, under the landing h1. */
@@ -68,14 +68,16 @@ export function ProjectDetailsHeader({
           <ProjectStatusBadge status={status} />
           <div className="flex items-center gap-2">
             {primaryAction}
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={onShare}
-              aria-label="Share project"
-            >
-              <Share2 aria-hidden="true" />
-            </Button>
+            {onShare && (
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={onShare}
+                aria-label="Share project"
+              >
+                <Share2 aria-hidden="true" />
+              </Button>
+            )}
             {onReport ? (
               <DropdownMenu>
                 <DropdownMenuTrigger

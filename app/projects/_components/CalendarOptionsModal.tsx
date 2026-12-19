@@ -181,19 +181,29 @@ export default function CalendarOptionsModal({
       // Generate iCal content based on mode
       let scheduleId: string | undefined;
 
-      if (mode === "volunteer" && signup) {
-        // For volunteer signup, use the specific schedule ID
+      if (mode === "volunteer") {
+        if (
+          !signup?.schedule_id ||
+          !["approved", "attended", "pending"].includes(signup.status)
+        )
+          throw new Error("Choose an active signup for this shift.");
         scheduleId = signup.schedule_id;
       }
 
       // Generate iCal content
-      const icalContent = generateProjectICalFile(project, scheduleId);
+      const icalContent = generateProjectICalFile(
+        project,
+        scheduleId,
+        undefined,
+        undefined,
+        mode === "volunteer" && signup?.status === "pending",
+      );
 
       // Generate filename and download
       const filename = generateICalFilename(project, scheduleId);
       downloadICalFile(icalContent, filename);
 
-      toast.success("iCal File Downloaded", {
+      toast.success("Calendar file prepared", {
         description: "Open the file to add the event to your calendar app",
       });
       onOpenChange(false);

@@ -53,6 +53,42 @@ prefix of the combined tree; this Development-only recognition changes no
 Production ledger selection or maintenance posture check. Target verification
 still requires the complete combined ledger.
 
+## Organization and guest access from 749 to 750
+
+Migration 750 restricts invitation reads, including the anonymous projection,
+and requires active membership for several existing permissions. Use this
+protected workflow before merging the [platform change](product-experience.md).
+Keep an unmarked two-parent merge for this path. The completion controller
+creates and verifies the application preview. Follow the separate hosted
+acceptance step after completion.
+
+1. Run the local [upgrade rehearsal](testing.md) and full integration checks.
+   Verify the exact candidate on a `codex/` branch, the merged private
+   gitlink, the fixed maintenance branch described below and the configured
+   environment review. Use the **inspect** phase. Expect the full 749 ledger
+   and catalog. The request guard already exists. Skip bootstrap.
+2. After the operators have actually stopped external writes, follow the
+   four-job procedure below. This transition accepts the same four job
+   definitions on the exact 749 source and the reviewed 750 target. A receipt
+   from a different ledger cannot restore the jobs. Preserve the pause
+   receipt for an abort before preparation.
+3. Prepare under the same external hold. Before creating a deployment the
+   controller rechecks the prior catalog, workers and leases. Check the fresh
+   guard response and the maintenance alias. Review the prepared receipt
+   before merging. Keep the maintenance window within four hours.
+4. Complete only after the merged Development database reaches 750. The
+   controller verifies the [750 catalog](../../scripts/production/final-schema-manifest.md#reviewed-750-catalog)
+   and restores only retention after verifying the new app. Use the recovery
+   procedure below for an interrupted cutover. Check the held alias and
+   separately approve restoring other jobs and the usual domain binding.
+
+The original shared maintenance controller stays pinned to its historical
+files. For Development 750 the controller verifies all migration bytes
+against the reviewed forward release. It performs no migration write.
+Local tests cover a stale ledger, changed SQL, a live worker, an invalid
+receipt and restoration on a disposable database. They cannot establish
+that external writers are stopped or that a hosted deployment is ready.
+
 ## Pause the existing 729 database jobs
 
 The exact 729 history already contains the request guard. Do not bootstrap it

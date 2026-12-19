@@ -1,5 +1,5 @@
 import "server-only";
-import { createClient } from "@/lib/supabase/server";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type { OrganizationMembershipRow } from "./management-access";
 import {
@@ -114,11 +114,9 @@ export async function attendanceExportResponse(
       new URL(request.url).searchParams,
       scope,
     );
-    const session = await createClient();
-    const auth = await session.auth.getUser();
-    if (auth.error || !auth.data.user || auth.data.user.is_anonymous)
-      throw new AttendanceExportError("Authentication required", 401);
-    const userId = auth.data.user.id;
+    const user = await verifiedActionUser();
+    if (!user) throw new AttendanceExportError("Authentication required", 401);
+    const userId = user.id;
     const admin = getAdminClient();
     const project = await assertAccess(admin, scope, scopeId, userId);
     const sources = await loadAttendanceExportSources(
@@ -201,15 +199,6 @@ export async function attendanceExportResponse(
           413,
         );
     }
-    // Recheck the live session and role before releasing participant contact data.
-    const currentAuth = await session.auth.getUser();
-    if (
-      currentAuth.error ||
-      currentAuth.data.user?.id !== userId ||
-      currentAuth.data.user.is_anonymous
-    )
-      throw new AttendanceExportError("Authentication required", 401);
-    await assertAccess(admin, scope, scopeId, userId);
     if (scope === "organization") {
       const currentProjects = await readAllExportPages<{ id: string }>(
         async (after, limit) => {
@@ -239,6 +228,11 @@ export async function attendanceExportResponse(
           409,
         );
     }
+    // Recheck the live session and role before releasing participant contact data.
+    const current = await verifiedActionUser();
+    if (current?.id !== userId)
+      throw new AttendanceExportError("Authentication required", 401);
+    await assertAccess(admin, scope, scopeId, userId);
     const generatedAt = new Date().toISOString();
     const body =
       filters.format === "json"

@@ -15,7 +15,7 @@ import {
   getProjectCreator,
   isOrganizationVerified,
 } from "./project-display";
-import type { ProjectWithExtras } from "./types";
+import type { DiscoveredProject } from "./types";
 
 /**
  * Who runs a project: a small avatar, the organization or creator name with
@@ -25,7 +25,7 @@ export function ProjectHost({
   project,
   className,
 }: {
-  project: ProjectWithExtras;
+  project: DiscoveredProject;
   className?: string;
 }) {
   const name = getProjectCreator(project);

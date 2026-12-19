@@ -22,6 +22,7 @@ async function runAuthenticatedRequest(options: {
   userError?: string;
   freshUserId?: string;
   freshUserMetadata?: Record<string, unknown>;
+  freshAppMetadata?: Record<string, unknown>;
   expired?: boolean;
   refreshStatus?: number;
 }) {
@@ -121,6 +122,7 @@ async function runAuthenticatedRequest(options: {
           ...user,
           id: options.freshUserId ?? actorId,
           user_metadata: options.freshUserMetadata ?? {},
+          app_metadata: options.freshAppMetadata ?? {},
           factors: options.factors ?? [],
         });
       }
@@ -338,4 +340,17 @@ test("a transient proxy auth read recovers before the report request is refused"
   assert.equal(result.response.status, 200);
   assert.equal(result.userCalls, 2);
   assert.equal(result.logoutCalls, 0);
+});
+
+test("a restriction signs the user out without sharing the staff reason in the URL", async () => {
+  const { response, logoutCalls, authorized } = await runAuthenticatedRequest({
+    freshAppMetadata: {
+      account_access: { status: "restricted", reason: "private case detail" },
+    },
+  });
+  assert.equal(authorized, false);
+  assert.equal(logoutCalls, 1);
+  const target = new URL(response.headers.get("location")!);
+  assert.equal(target.pathname, "/login");
+  assert.equal(target.search, "?error=account-restricted");
 });

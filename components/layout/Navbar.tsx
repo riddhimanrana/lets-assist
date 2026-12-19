@@ -12,7 +12,7 @@ import { toast } from "sonner";
 
 import { logout } from "@/app/logout/actions";
 import { NotificationPopover } from "@/components/notifications/NotificationPopover";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/useAuth";
 import { useUserProfile } from "@/hooks/useUserProfile";
@@ -187,10 +187,15 @@ export default function Navbar() {
             ) : (
               <>
                 <NavbarThemeMenu />
-                <Button variant="ghost" render={<Link href="/login" />}>
+                <Link
+                  href="/login"
+                  className={buttonVariants({ variant: "ghost" })}
+                >
                   Login
-                </Button>
-                <Button render={<Link href="/signup" />}>Create account</Button>
+                </Link>
+                <Link href="/signup" className={buttonVariants()}>
+                  Create account
+                </Link>
               </>
             )}
           </div>

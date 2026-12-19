@@ -45,7 +45,7 @@ export class AnonymousSignupWaiverError extends Error {
 type AdminClient = ReturnType<typeof getAdminClient>;
 
 /** A guest profile holds a handful of pending slots. More is refused. */
-const MAX_PENDING_SIGNUPS = 200;
+export const MAX_PENDING_SIGNUPS = 200;
 
 type PendingSignupRow = { id: string; project_id: string };
 
@@ -282,6 +282,11 @@ async function checkPendingWaiverEvidence(
  */
 export async function confirmAnonymousSignupWithCapacity(
   anonymousSignupId: string,
+  review?: {
+    token: string;
+    projectId: string;
+    slots: Record<string, string>;
+  },
 ): Promise<
   | { data: AnonymousSignupConfirmationResult; error: null }
   | { data: null; error: unknown }
@@ -292,15 +297,25 @@ export async function confirmAnonymousSignupWithCapacity(
     return { data: null, error: preflight.error };
   }
 
-  const { data, error } = await admin.rpc(
-    "confirm_anonymous_signup_with_capacity_checked",
-    {
-      p_anonymous_id: anonymousSignupId,
-      p_checked_signup_ids: preflight.checked.signupIds,
-      p_checked_waiver_signup_ids: preflight.checked.waiverSignupIds,
-      p_checked_signature_ids: preflight.checked.signatureIds,
-    },
-  );
+  const checked = {
+    p_anonymous_id: anonymousSignupId,
+    p_checked_signup_ids: preflight.checked.signupIds,
+    p_checked_waiver_signup_ids: preflight.checked.waiverSignupIds,
+    p_checked_signature_ids: preflight.checked.signatureIds,
+  };
+  // A guest email can be replaced while the PDF checks run. The reviewed
+  // path checks the current link and exact selection under the guest lock.
+  const { data, error } = review
+    ? await admin.rpc("confirm_reviewed_guest_signup", {
+        ...checked,
+        p_access_token: review.token,
+        p_project_id: review.projectId,
+        p_reviewed_slots: review.slots,
+      })
+    : await admin.rpc(
+        "confirm_anonymous_signup_with_capacity_checked",
+        checked,
+      );
 
   if (error) {
     return { data: null, error };

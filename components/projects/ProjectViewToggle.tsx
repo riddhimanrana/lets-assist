@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   ArrowDown,
@@ -14,7 +14,6 @@ import {
 import { ReportContentButton } from "@/components/feedback/ReportContentButton";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Card } from "@/components/ui/card";
-import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import {
   Table,
   TableBody,
@@ -25,26 +24,20 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
-import { ProjectsMapView } from "./ProjectsMapView";
 import { ProjectHost } from "./project-view/ProjectHost";
 import { ProjectReportMenu } from "./project-view/ProjectReportMenu";
 import {
   formatDateDisplay,
   formatSpots,
-  getEventScheduleSummary,
   getRemainingSpots,
-  isUpcomingProject,
 } from "./project-view/project-display";
 import {
-  PROJECT_VIEW_STORAGE_KEY,
-  VALID_PROJECT_VIEWS,
   type ProjectViewToggleProps,
-  type ProjectWithExtras,
-  type ValidProjectView,
+  type DiscoveredProject,
 } from "./project-view/types";
 
 /** Date, place, spots left: always these three, always in this order. */
-function ProjectFacts({ project }: { project: ProjectWithExtras }) {
+function ProjectFacts({ project }: { project: DiscoveredProject }) {
   return (
     <dl className="grid gap-1.5 text-sm">
       <div className="flex items-center gap-2">
@@ -55,7 +48,7 @@ function ProjectFacts({ project }: { project: ProjectWithExtras }) {
           />
           <span className="sr-only">Date</span>
         </dt>
-        <dd className="truncate">{formatDateDisplay(project)}</dd>
+        <dd className="min-w-0 text-pretty">{formatDateDisplay(project)}</dd>
       </div>
       <div className="flex items-center gap-2">
         <dt className="shrink-0">
@@ -82,27 +75,9 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
   onVolunteerSortChange,
   volunteerSort,
   view,
-  onViewChangeAction,
 }) => {
-  const [initialViewLoaded, setInitialViewLoaded] = useState(false);
   const [reportingProject, setReportingProject] =
-    useState<ProjectWithExtras | null>(null);
-
-  // Update the effect to properly handle view persistence
-  useEffect(() => {
-    if (!initialViewLoaded) {
-      const savedView = localStorage.getItem(PROJECT_VIEW_STORAGE_KEY);
-      if (
-        savedView &&
-        VALID_PROJECT_VIEWS.includes(savedView as ValidProjectView)
-      ) {
-        onViewChangeAction(savedView as ValidProjectView);
-      }
-      setInitialViewLoaded(true);
-    } else {
-      localStorage.setItem(PROJECT_VIEW_STORAGE_KEY, view);
-    }
-  }, [view, onViewChangeAction, initialViewLoaded]);
+    useState<DiscoveredProject | null>(null);
 
   // Handle volunteer sort toggle
   const handleVolunteerSortToggle = () => {
@@ -117,11 +92,6 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
     }
   };
 
-  // Filter projects - only show upcoming projects with available spots
-  const filteredProjects = projects.filter(
-    (project) => isUpcomingProject(project) && getRemainingSpots(project) > 0,
-  );
-
   const SortIcon =
     volunteerSort === "desc"
       ? ArrowDown
@@ -131,20 +101,13 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
 
   return (
     <div>
-      {filteredProjects.length === 0 && view !== "map" && (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyTitle>No projects found</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
-      )}
-
-      {view === "card" && filteredProjects.length > 0 && (
+      {view === "card" && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4">
-          {filteredProjects.map((project) => (
+          {projects.map((project) => (
             <div key={project.id} className="relative">
               <Link
                 href={`/projects/${project.id}`}
+                prefetch={false}
                 className="group/project-card focus-visible:ring-ring/50 block h-full rounded-xl outline-none focus-visible:ring-[3px]"
               >
                 <Card className="group-hover/project-card:ring-foreground/25 h-full gap-3 transition-shadow">
@@ -168,12 +131,13 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
         </div>
       )}
 
-      {view === "list" && filteredProjects.length > 0 && (
+      {view === "list" && (
         <ul className="divide-y border-y">
-          {filteredProjects.map((project) => (
+          {projects.map((project) => (
             <li key={project.id} className="relative flex items-center gap-2">
               <Link
                 href={`/projects/${project.id}`}
+                prefetch={false}
                 className="group/project-row hover:bg-muted focus-visible:ring-ring/50 -mx-2 flex min-w-0 flex-1 items-center gap-4 rounded-md px-2 py-3 outline-none focus-visible:ring-[3px]"
               >
                 <div className="grid min-w-0 flex-1 gap-1">
@@ -211,7 +175,7 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
         </ul>
       )}
 
-      {view === "table" && filteredProjects.length > 0 && (
+      {view === "table" && (
         <div className="overflow-hidden rounded-lg border">
           <Table>
             <TableHeader>
@@ -249,7 +213,7 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredProjects.map((project) => (
+              {projects.map((project) => (
                 <TableRow key={project.id}>
                   <TableCell>
                     <div className="max-w-48 sm:max-w-xs">
@@ -257,7 +221,7 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
                         {project.title}
                       </div>
                       <div className="text-muted-foreground mt-0.5 truncate text-xs sm:hidden">
-                        {getEventScheduleSummary(project)}
+                        {formatDateDisplay(project)}
                       </div>
                       <div className="text-muted-foreground truncate text-xs sm:hidden">
                         {project.location}
@@ -265,7 +229,7 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
                     </div>
                   </TableCell>
                   <TableCell className="hidden sm:table-cell">
-                    {getEventScheduleSummary(project)}
+                    {formatDateDisplay(project)}
                   </TableCell>
                   <TableCell className="hidden sm:table-cell">
                     <span className="block max-w-44 truncate">
@@ -284,6 +248,7 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
                   <TableCell className="text-right">
                     <Link
                       href={`/projects/${project.id}`}
+                      prefetch={false}
                       className={cn(
                         buttonVariants({ variant: "outline", size: "sm" }),
                       )}
@@ -296,12 +261,6 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
               ))}
             </TableBody>
           </Table>
-        </div>
-      )}
-
-      {view === "map" && (
-        <div className="h-125 w-full">
-          <ProjectsMapView initialProjects={filteredProjects} />
         </div>
       )}
 

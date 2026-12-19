@@ -2,17 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { format } from "date-fns";
-import { tz } from "@date-fns/tz";
-import { TimezoneBadge } from "@/components/shared/TimezoneBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 
 import {
-  formatScheduleSlot,
   guestSlotTiming,
+  receiptDate,
   type SlotData,
   type ReceiptProject,
 } from "./signup-schedule";
@@ -44,8 +41,6 @@ export function SlotRow({
   project,
   isProjectCancelled,
   isConfirmed,
-  waiverSignature,
-  certificateId,
   onCancel,
   onViewWaiver,
 }: {
@@ -54,39 +49,48 @@ export function SlotRow({
   project: ReceiptProject;
   isProjectCancelled: boolean;
   isConfirmed: boolean;
-  waiverSignature: SlotData["waiverSignature"];
-  certificateId?: string;
   onCancel: () => void;
   onViewWaiver: () => void | Promise<void>;
 }) {
+  const { waiverSignature, certificateId } = slot;
   const [waiverLoading, setWaiverLoading] = useState(false);
-  const { isProjectOver, hoursLeft, percent } = guestSlotTiming(slot, now);
-  const areHoursPublished = slot.published;
-  const isInPostEventWindow = hoursLeft > 0;
+  const { isProjectOver, percent } = guestSlotTiming(slot, now);
+  const areHoursPublished = slot.published && Boolean(certificateId);
+  const tracksHours = project.verification_method !== "signup-only";
+  const attended =
+    slot.status === "attended" || !!slot.check_in_time || !!slot.check_out_time;
   const isMissedEvent =
+    tracksHours &&
+    !isProjectCancelled &&
     slot.status === "approved" &&
-    !slot.check_in_time &&
+    !attended &&
     isProjectOver &&
     !areHoursPublished;
 
-  const checkedIn = slot.check_in_time ? Date.parse(slot.check_in_time) : NaN;
   const checkInTimeFormatted =
-    Number.isFinite(checkedIn) && slot.endsAt != null
-      ? format(checkedIn, "h:mm a", {
-          in: tz(project.project_timezone || "America/Los_Angeles"),
-        })
-      : "";
+    slot.endsAt != null ? receiptDate(slot.check_in_time, project, "time") : "";
 
   const canCancel =
-    (isConfirmed || slot.status === "pending") &&
-    slot.status !== "rejected" &&
+    (slot.status === "pending" ||
+      (isConfirmed && slot.status === "approved")) &&
+    !attended &&
+    !slot.published &&
     !isProjectCancelled &&
-    !isProjectOver;
-
+    !isProjectOver &&
+    slot.endsAt != null;
   const showProcessing =
-    slot.status === "attended" && isInPostEventWindow && !areHoursPublished;
+    tracksHours &&
+    attended &&
+    isProjectOver &&
+    !areHoursPublished &&
+    !isProjectCancelled;
   const showProgress =
-    slot.status === "attended" && !!checkInTimeFormatted && !areHoursPublished;
+    tracksHours &&
+    !isProjectOver &&
+    !isProjectCancelled &&
+    !!checkInTimeFormatted &&
+    !slot.check_out_time &&
+    !areHoursPublished;
   const showWaiver = project.waiver_required && waiverSignature;
 
   return (
@@ -94,11 +98,8 @@ export function SlotRow({
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-medium wrap-break-word">
-            {formatScheduleSlot(project, slot.schedule_id)}
+            {slot.scheduleLabel}
           </span>
-          {project.project_timezone && (
-            <TimezoneBadge timezone={project.project_timezone} />
-          )}
         </div>
         <SignupStatusBadge status={slot.status} />
       </div>
@@ -108,6 +109,7 @@ export function SlotRow({
           <p className="text-success text-sm font-medium">Hours published</p>
           {certificateId && (
             <Link
+              prefetch={false}
               href={`/certificates/${certificateId}`}
               className={cn(buttonVariants({ variant: "outline" }))}
             >
@@ -119,8 +121,9 @@ export function SlotRow({
 
       {showProcessing && (
         <p className="text-warning text-sm">
-          Hours being processed ({hoursLeft}{" "}
-          {hoursLeft === 1 ? "hour" : "hours"} remaining)
+          {slot.published
+            ? "We couldn’t confirm an award for this signup. Check with your organizer."
+            : "Attendance recorded. Hours are awaiting publication."}
         </p>
       )}
 
@@ -150,7 +153,7 @@ export function SlotRow({
               <span>
                 Waiver signed{" "}
                 {waiverSignature.signed_at
-                  ? format(new Date(waiverSignature.signed_at), "MMM d, yyyy")
+                  ? receiptDate(waiverSignature.signed_at, project, "date")
                   : ""}
               </span>
               <Button

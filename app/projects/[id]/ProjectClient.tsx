@@ -14,6 +14,8 @@ type Props = Pick<
   | "initialCanManageProject"
   | "initialUser"
   | "userSignupsData"
+  | "certificatesBySignup"
+  | "renderedAt"
   | "attendanceBySchedule"
 >;
 

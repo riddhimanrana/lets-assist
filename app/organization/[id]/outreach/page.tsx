@@ -8,7 +8,8 @@ import { hasActiveOrganizationAdminMembership } from "@/lib/organization/active-
 import { PageHeader } from "@/components/layout/PageHeader";
 import { getPublicOrganizationForRender } from "../server/public-organization-read";
 import { listOutreachProjects } from "./actions";
-import { outreachData } from "./outreach-form";
+import { buildMfaRedirectPath } from "@/lib/auth/mfa";
+import { adminOutreachData } from "./outreach-form";
 import { OutreachWorkspace } from "./OutreachWorkspace";
 import { projectEmailAudiences } from "@/lib/projects/outreach";
 
@@ -25,15 +26,22 @@ export default async function OrganizationOutreachPage({
 }) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const path = `/organization/${encodeURIComponent(id)}`;
-  const { user } = await getAuthUser({ sensitive: true });
-  if (!user) {
+  const { user, requiresMfa } = await getAuthUser({
+    sensitive: true,
+    checkMfa: true,
+  });
+  if (!user || requiresMfa) {
     const requested = new URLSearchParams();
     if (typeof query.project === "string")
       requested.set("project", query.project);
     for (const a of projectEmailAudiences(query.audience))
       requested.append("audience", a);
+    const destination =
+      path + "/outreach" + (requested.size ? "?" + requested : "");
     redirect(
-      `/login?redirect=${encodeURIComponent(path + "/outreach?" + requested)}`,
+      requiresMfa
+        ? buildMfaRedirectPath(destination)
+        : "/login?redirect=" + encodeURIComponent(destination),
     );
   }
   const org = await getPublicOrganizationForRender(id, "local");
@@ -46,10 +54,11 @@ export default async function OrganizationOutreachPage({
     ))
   )
     redirect(path);
+  const scope = { organizationId: org.id, expectedAccountId: user.id };
   const selected =
     typeof query.project === "string"
       ? await listOutreachProjects(
-          outreachData(org.id, { projectId: query.project }),
+          adminOutreachData(scope, { projectId: query.project }),
         )
       : null;
   const selectedProject = selected?.ok ? selected.data.projects[0] : undefined;
@@ -82,11 +91,16 @@ export default async function OrganizationOutreachPage({
         </p>
       )}
       <OutreachWorkspace
-        key={org.id + (selectedProject?.id || "")}
+        key={JSON.stringify([
+          org.id,
+          user.id,
+          selectedProject?.id,
+          projectEmailAudiences(query.audience),
+        ])}
         centsPerThousand={parseSendingRate(
           process.env.OUTREACH_ESTIMATE_USD_CENTS_PER_1000_EMAILS,
         )}
-        organizationId={org.id}
+        scope={scope}
         initialProject={selectedProject}
         initialAudiences={projectEmailAudiences(query.audience)}
       />

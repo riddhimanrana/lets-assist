@@ -1,9 +1,17 @@
 "use client";
 import { safeConsole } from "@/lib/safe-console";
 
-import { serializeCsv } from "@/lib/certificates/csv";
+import {
+  selectHistory,
+  historyFilename,
+} from "@/lib/certificates/history-selection";
+import { certificateHours } from "@/lib/projects/certificate-duration";
+import { formatHoursDuration } from "@/lib/format/hours";
+import { HoursFilters, useHoursFilters } from "./HoursFilters";
+import { certificateExportType } from "@/lib/certificates/csv";
 import {
   certificateToDashboardExport,
+  downloadCertificates,
   type CertificateRecord,
 } from "@/lib/certificates/dashboard-export";
 
@@ -14,10 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DateRangePicker,
-  formatDateRangeLabel,
-} from "@/components/ui/date-range-picker";
+import { formatDateRangeLabel } from "@/components/ui/date-range-picker";
 import {
   Table,
   TableBody,
@@ -26,8 +31,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { DateRange } from "@daypicker/react";
-import { format } from "date-fns";
 import { toast } from "sonner";
 
 interface ExportSectionProps {
@@ -39,37 +42,48 @@ export function ExportSection({
   userEmail,
   certificatesData = [],
 }: ExportSectionProps) {
-  const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
-
-  const [includeVerified, setIncludeVerified] = useState(true);
-  const [includeUnverified, setIncludeUnverified] = useState(true);
+  const [filters, setFilters] = useHoursFilters();
+  const {
+    range: dateRange,
+    includeVerified = true,
+    includeUnverified = true,
+  } = filters;
   const [previewLimit, setPreviewLimit] = useState(25);
   const [isExporting, setIsExporting] = useState(false);
   const exportIcon = useAnimatedIcon();
 
-  // Convert all certificates data to export format
-  const allExportData = useMemo(() => {
-    return certificatesData.map((cert) =>
-      certificateToDashboardExport(cert, userEmail),
-    );
-  }, [certificatesData, userEmail]);
-
-  const actualVerifiedCount = useMemo(
-    () => allExportData.reduce((n, row) => n + Number(row.isVerified), 0),
-    [allExportData],
+  // Build expensive date and time strings only for visible rows until download.
+  const selected = useMemo(
+    () => selectHistory(certificatesData, filters),
+    [certificatesData, filters],
   );
-  const actualUnverifiedCount = allExportData.length - actualVerifiedCount;
-
-  const filteredData = useMemo(() => {
-    // Use the same project-local calendar label as the exported CSV.
-    const from = dateRange?.from && format(dateRange.from, "yyyy-MM-dd");
-    const to = dateRange?.to && format(dateRange.to, "yyyy-MM-dd");
-    return allExportData.filter(
-      (item) =>
-        (item.isVerified ? includeVerified : includeUnverified) &&
-        (!from || !to || (item.date >= from && item.date <= to)),
-    );
-  }, [allExportData, dateRange, includeVerified, includeUnverified]);
+  const actualVerifiedCount = selected.reduce(
+    (count, row) =>
+      count + Number(certificateExportType(row.type) === "platform"),
+    0,
+  );
+  const actualUnverifiedCount = selected.length - actualVerifiedCount;
+  const hasUnrecognized = selected.some((row) => row.isUnrecognized);
+  const filteredData = useMemo(
+    () =>
+      selected.filter((row) =>
+        certificateExportType(row.type) === "platform"
+          ? includeVerified
+          : includeUnverified,
+      ),
+    [selected, includeVerified, includeUnverified],
+  );
+  const preview = useMemo(
+    () =>
+      filteredData
+        .slice(0, previewLimit)
+        .map((cert) => certificateToDashboardExport(cert, userEmail)),
+    [filteredData, previewLimit, userEmail],
+  );
+  const selectedHours = filteredData.reduce(
+    (sum, row) => sum + certificateHours(row, () => Number(row.hours || 0)),
+    0,
+  );
 
   const handleExport = async () => {
     if (filteredData.length === 0) {
@@ -80,69 +94,8 @@ export function ExportSection({
     setIsExporting(true);
 
     try {
-      // Build CSV with columns that match the verification modal expectations
-      const headers = [
-        "Certificate ID",
-        "Project Title",
-        "Organization Name",
-        "Project Organizer Name",
-        "Certification Status",
-        "Certificate Type",
-        "Event Start Date",
-        "Event End Date",
-        "Duration",
-        "Location",
-        "Check In Method",
-        "Volunteer Name",
-        "Volunteer Email",
-        "Issued Date",
-      ];
-
-      const rows = filteredData.map((item) => [
-        item.id, // Certificate ID
-        item.projectTitle, // Project Title
-        item.organizationName, // Organization Name
-        item.supervisorContact, // Project Organizer Name
-        item.certificationStatus, // Certification Status
-        item.type, // Certificate Type
-        item.date + " " + item.startTime, // Event Start Date with time
-        item.endDate + " " + item.endTime, // Event End Date with time
-        item.duration, // Duration
-        item.location, // Location
-        item.checkInMethod, // Check In Method
-        item.volunteerName, // Volunteer Name
-        item.volunteerEmail, // Volunteer Email
-        item.issuedDate, // Issued Date
-      ]);
-
-      // Generate CSV. The serializer escapes quotes, so names with commas,
-      // quotes, or line breaks read back exactly in the verification modal.
-      const csvContent = serializeCsv([headers, ...rows]);
-
-      // Download file
-      const blob = new Blob([csvContent], { type: "text/csv" });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-
-      // Generate filename based on date range or default to "all-time"
-      let filename;
-      if (dateRange?.from && dateRange?.to) {
-        const fromDate = format(dateRange.from, "yyyy-MM-dd");
-        const toDate = format(dateRange.to, "yyyy-MM-dd");
-        filename = `volunteer-hours-${fromDate}-to-${toDate}.csv`;
-      } else {
-        const currentDate = format(new Date(), "yyyy-MM-dd");
-        filename = `volunteer-hours-all-time-${currentDate}.csv`;
-      }
-      link.download = filename;
-
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
-
-      toast.success(`Successfully exported ${filteredData.length} entries`);
+      downloadCertificates(filteredData, userEmail, historyFilename(filters));
+      toast.success(`Prepared ${filteredData.length} entries for download`);
     } catch (error) {
       safeConsole.error("Export failed:", error);
       toast.error("Export failed. Please try again.");
@@ -154,17 +107,15 @@ export function ExportSection({
   return (
     <div className="grid gap-6">
       <SettingsSection
-        title="Date range"
-        description="Select a time period for your export, or leave blank for all-time data"
+        title="Find hours"
+        description="Choose the service records to include in your CSV."
       >
-        <DateRangePicker
-          value={dateRange}
-          onChange={(value) => {
-            setDateRange(value);
+        <HoursFilters
+          state={filters}
+          onChange={(next) => {
+            setFilters(next);
             setPreviewLimit(25);
           }}
-          className="w-full"
-          showQuickSelect={true}
         />
       </SettingsSection>
 
@@ -177,7 +128,7 @@ export function ExportSection({
             id="verified"
             checked={includeVerified}
             onCheckedChange={(checked) => {
-              setIncludeVerified(!!checked);
+              setFilters({ ...filters, includeVerified: !!checked });
               setPreviewLimit(25);
             }}
           />
@@ -192,12 +143,12 @@ export function ExportSection({
             id="unverified"
             checked={includeUnverified}
             onCheckedChange={(checked) => {
-              setIncludeUnverified(!!checked);
+              setFilters({ ...filters, includeUnverified: !!checked });
               setPreviewLimit(25);
             }}
           />
           <Label htmlFor="unverified" className="flex items-center gap-2">
-            Self-reported hours
+            {hasUnrecognized ? "Unverified hours" : "Self-reported hours"}
             <Badge variant="secondary">{actualUnverifiedCount}</Badge>
           </Label>
         </div>
@@ -208,8 +159,9 @@ export function ExportSection({
         description={
           <>
             Showing {Math.min(previewLimit, filteredData.length)} of{" "}
-            {filteredData.length} selected entries
-            {dateRange?.from && dateRange.to
+            {filteredData.length} selected entries ·{" "}
+            {formatHoursDuration(selectedHours)}
+            {dateRange?.from
               ? " · " + formatDateRangeLabel(dateRange)
               : " · All time"}
           </>
@@ -245,7 +197,7 @@ export function ExportSection({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredData.slice(0, previewLimit).map((item) => (
+                {preview.map((item, index) => (
                   <TableRow key={item.id}>
                     <TableCell className="font-mono text-xs">
                       {item.id}
@@ -253,12 +205,18 @@ export function ExportSection({
                     <TableCell>{item.projectTitle}</TableCell>
                     <TableCell>{item.organizationName}</TableCell>
                     <TableCell>{item.date}</TableCell>
-                    <TableCell>{item.duration}h</TableCell>
+                    <TableCell>
+                      {formatHoursDuration(Number(item.duration))}
+                    </TableCell>
                     <TableCell>
                       <Badge
                         variant={item.isVerified ? "secondary" : "outline"}
                       >
-                        {item.isVerified ? "Verified" : "Self-reported"}
+                        {filteredData[index].isUnrecognized
+                          ? "Unverified"
+                          : item.isVerified
+                            ? "Verified"
+                            : "Self-reported"}
                       </Badge>
                     </TableCell>
                   </TableRow>

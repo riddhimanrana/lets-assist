@@ -176,6 +176,24 @@ for (const [name, change] of [
     },
   ],
   [
+    "cancel several invitations",
+    (r) => {
+      r.approvedActions[0].exportedName = "cancelInvitations";
+    },
+  ],
+  [
+    "invitation email search",
+    (r) => {
+      r.body = JSON.stringify([
+        INVITATION_ORG_ID,
+        "pending",
+        1,
+        10,
+        "fictional",
+      ]);
+    },
+  ],
+  [
     "cancel invitation",
     (r) => {
       r.approvedActions[0].exportedName = "cancelInvitation";

@@ -5,7 +5,7 @@ const schools = readFileSync(
   new URL("./sections/schools.tsx", import.meta.url),
   "utf8",
 );
-const helpIndex = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+const helpIndex = readFileSync(new URL("./search.ts", import.meta.url), "utf8");
 
 describe("current CSF platform help", () => {
   test("directs installed chapters to the role-aware workspace guide", () => {

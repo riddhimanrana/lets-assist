@@ -11,18 +11,24 @@ import { autoSaveDraft, deleteDraft, saveProjectAsNewDraft } from "./actions";
 export function useCreationSession(
   creationSessionId: string,
   initialDraftId?: string | null,
+  initialDraftVersion?: string,
 ) {
   const mounted = useRef(false);
   const [draftSession] = useState(() =>
-    createProjectDraftSession(initialDraftId || undefined, {
-      save: autoSaveDraft,
-      copy: async (data) => {
-        const formData = new FormData();
-        formData.append("projectData", JSON.stringify(data));
-        return saveProjectAsNewDraft(formData);
+    createProjectDraftSession(
+      initialDraftId || undefined,
+      {
+        save: (data, id, version) =>
+          autoSaveDraft(data, id, version, creationSessionId),
+        copy: async (data) => {
+          const formData = new FormData();
+          formData.append("projectData", JSON.stringify(data));
+          return saveProjectAsNewDraft(formData);
+        },
+        remove: deleteDraft,
       },
-      remove: deleteDraft,
-    }),
+      initialDraftVersion,
+    ),
   );
   const updateDraftUrl = useCallback(
     (draftId?: string, initialize = false) => {

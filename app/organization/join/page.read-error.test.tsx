@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 type QueryResult = { data: unknown; error: unknown };
 type Props = Record<string, unknown>;
 
-const JOIN_CODE = "FICTIONAL-JOIN-CODE";
+const JOIN_CODE = "103139";
 const organization = {
   id: "organization-1",
   name: "Fictional Volunteers",
@@ -13,18 +13,18 @@ const organization = {
 };
 
 const state: {
-  user: { id: string } | null;
+  user: { id: string; factors?: Array<{ status: string }> } | null;
   lookup: QueryResult;
   authReads: number;
   lookups: { table: string; filter: unknown[] }[];
-  loaders: Props[];
+  reviews: Props[];
   signInCards: Props[];
 } = {
   user: { id: "viewer" },
   lookup: { data: organization, error: null },
   authReads: 0,
   lookups: [],
-  loaders: [],
+  reviews: [],
   signInCards: [],
 };
 
@@ -38,10 +38,10 @@ mock.module("next/navigation", () => ({
     },
   }),
 }));
-mock.module("./JoinLoader", () => ({
+mock.module("./JoinConfirmation", () => ({
   default: (props: Props) => {
-    state.loaders.push(props);
-    return <div data-stub="join-loader" />;
+    state.reviews.push(props);
+    return <div data-stub="join-review" />;
   },
 }));
 mock.module("./JoinSignInCard", () => ({
@@ -57,11 +57,23 @@ mock.module("@/lib/supabase/server", () => ({
         state.authReads += 1;
         return { data: { user: state.user }, error: null };
       },
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: { currentLevel: "aal1", nextLevel: "aal1" },
+          error: null,
+        }),
+      },
+    },
+    rpc: async (name: string) => {
+      if (name !== "account_deletion_pending")
+        throw new Error("Unexpected RPC");
+      return { data: false, error: null };
     },
   }),
 }));
 mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => ({
+    rpc: async () => ({ data: [{ allowed: true }], error: null }),
     from: (table: string) => ({
       select: () => ({
         eq: (...filter: unknown[]) => ({
@@ -91,7 +103,7 @@ describe("organization join lookup errors", () => {
     state.lookup = { data: organization, error: null };
     state.authReads = 0;
     state.lookups = [];
-    state.loaders = [];
+    state.reviews = [];
     state.signInCards = [];
   });
 
@@ -116,11 +128,11 @@ describe("organization join lookup errors", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain("We couldn&#x27;t check this join link");
     expect(html).toContain(">Try again</button>");
-    expect(html).not.toContain("join-loader");
+    expect(html).not.toContain("join-review");
     expect(html).not.toContain("join-sign-in-card");
     expect(html).not.toContain(JOIN_CODE);
     expect(html).not.toContain("fictional failure");
-    expect(state.loaders).toEqual([]);
+    expect(state.reviews).toEqual([]);
     expect(state.signInCards).toEqual([]);
     expect(state.lookups).toHaveLength(1);
 
@@ -130,18 +142,41 @@ describe("organization join lookup errors", () => {
     expect(diagnostics).not.toContain("fictional failure");
   });
 
-  test("a failed lookup shows the same error to a signed-out visitor", async () => {
+  test("an anonymous request does not resolve a private join code", async () => {
     state.user = null;
     state.lookup = {
       data: null,
-      error: { code: "57014", message: "fictional statement timeout" },
+      error: { code: "57014", message: "unreachable" },
     };
-
     const html = await render();
+    expect(html).toContain("join-sign-in-card");
+    expect(state.lookups).toEqual([]);
+    expect(state.reviews).toEqual([]);
+  });
 
-    expect(html).toContain("We couldn&#x27;t check this join link");
-    expect(state.loaders).toEqual([]);
-    expect(state.signInCards).toEqual([]);
+  test("a pending challenge cannot expose an organization behind a code", async () => {
+    state.user = { id: "viewer", factors: [{ status: "verified" }] };
+    const html = await render();
+    expect(html).not.toContain(organization.name);
+    expect(state.authReads).toBe(1);
+    expect(state.lookups).toEqual([]);
+    expect(state.reviews).toEqual([]);
+  });
+
+  test("a malformed or repeated code never reaches Auth or the database", async () => {
+    for (const code of [
+      "12345",
+      "1234567",
+      "11-2222",
+      "123456&next=1",
+      ["123456", "654321"],
+    ]) {
+      await expect(
+        JoinOrganizationPage({ searchParams: Promise.resolve({ code }) }),
+      ).rejects.toThrow("redirect:/organization?error=invalid-code");
+    }
+    expect(state.authReads).toBe(0);
+    expect(state.lookups).toEqual([]);
   });
 
   test("a successful lookup with no organization keeps the invalid-code redirect", async () => {
@@ -150,7 +185,7 @@ describe("organization join lookup errors", () => {
     await expect(load({ code: JOIN_CODE })).rejects.toThrow(
       "redirect:/organization?error=invalid-code",
     );
-    expect(state.loaders).toEqual([]);
+    expect(state.reviews).toEqual([]);
   });
 
   test("a missing code keeps its redirect and reads nothing", async () => {
@@ -162,14 +197,16 @@ describe("organization join lookup errors", () => {
   test("a signed-in visitor with a valid code still reaches the join step", async () => {
     const html = await render();
 
-    expect(html).toContain("join-loader");
+    expect(html).toContain("join-review");
     expect(html).not.toContain('role="alert"');
-    expect(state.loaders).toEqual([
+    expect(state.reviews).toEqual([
       {
-        organizationId: "organization-1",
-        code: JOIN_CODE,
-        userId: "viewer",
-        organization,
+        review: {
+          code: JOIN_CODE,
+          userId: "viewer",
+          email: null,
+          organization,
+        },
       },
     ]);
     expect(state.lookups).toEqual([
@@ -183,8 +220,8 @@ describe("organization join lookup errors", () => {
     const html = await render();
 
     expect(html).toContain("join-sign-in-card");
-    expect(html).not.toContain("join-loader");
-    expect(state.signInCards).toEqual([{ organization, joinCode: JOIN_CODE }]);
-    expect(state.loaders).toEqual([]);
+    expect(html).not.toContain("join-review");
+    expect(state.signInCards).toEqual([{ joinCode: JOIN_CODE }]);
+    expect(state.reviews).toEqual([]);
   });
 });

@@ -4,6 +4,8 @@ type Op = { method: string; args: unknown[] };
 type TableCall = { table: string; ops: Op[] };
 
 const tableCalls: TableCall[] = [];
+const projectPlugins: { key: string; enabled: boolean }[] = [];
+const creationHooks: { key: string; context: unknown }[] = [];
 const ACTOR = { id: "88888888-8888-4888-8888-888888888888" };
 const ATTEMPT_KEY = "99999999-9999-4999-8999-999999999999";
 const EXISTING_PROJECT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -53,6 +55,10 @@ function makeClient() {
 
       if (table === "profiles") {
         return { data: { trusted_member: true }, error: null };
+      }
+
+      if (table === "organizations") {
+        return { data: { id: opValue(ops, "eq")?.[1] }, error: null };
       }
 
       if (table === "organization_members") {
@@ -116,8 +122,17 @@ function makeClient() {
 
   return {
     from,
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (name: string) => ({
+      data: name === "account_deletion_pending" ? false : null,
+      error: null,
+    }),
     auth: {
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: { currentLevel: "aal1", nextLevel: "aal1" },
+          error: null,
+        }),
+      },
       getUser: async () => ({ data: { user: ACTOR }, error: null }),
     },
   };
@@ -134,14 +149,24 @@ mock.module("@/lib/security/html.server", () => ({
   sanitizeRichTextHtml: (value: string) => value,
 }));
 mock.module("@/lib/plugins/platform-registry", () => ({
-  hasProjectHook: () => false,
-  getPlatformPlugin: () => null,
+  hasProjectHook: (event: string) =>
+    event === "onProjectCreate" && projectPlugins.length > 0,
+  getPlatformPlugin: (key: string) => ({
+    manifest: { key },
+    lifecycle: { onProjectCreate: async () => {} },
+  }),
 }));
 mock.module("@/lib/plugins/lifecycle", () => ({
-  runProjectCreate: async () => {},
+  runProjectCreate: async (
+    plugin: { manifest: { key: string } },
+    context: unknown,
+  ) => {
+    creationHooks.push({ key: plugin.manifest.key, context });
+    return { success: true };
+  },
 }));
 mock.module("@/lib/plugins/resolve-org-plugins", () => ({
-  resolveOrganizationPlugins: async () => [],
+  resolveOrganizationPlugins: async () => projectPlugins,
 }));
 
 const { createBasicProject } = await import("./create");
@@ -185,6 +210,8 @@ function projectInsertPayloads() {
 
 beforeEach(() => {
   tableCalls.length = 0;
+  creationHooks.length = 0;
+  projectPlugins.length = 0;
   attemptLookups = [];
   attemptLookupCount = 0;
   insertError = null;
@@ -294,6 +321,7 @@ describe("staged waiver project creation is retry safe", () => {
       success: true,
       id: EXISTING_PROJECT_ID,
       reusedExistingAttempt: true,
+      alreadyPublished: true,
     });
   });
 
@@ -494,8 +522,32 @@ describe("a retried staged attempt applies the form the user sees now", () => {
     expect(stagedUpdates()).toHaveLength(0);
   });
 
+  for (const [reason, after] of [
+    ["missing", null],
+    ["still staged", STAGED_DRAFT],
+    ["unknown state", { ...STAGED_DRAFT, workflow_status: "archived" }],
+    [
+      "another project",
+      { ...STAGED_DRAFT, id: NEW_PROJECT_ID, workflow_status: "published" },
+    ],
+  ] as const) {
+    test(`a missed staged update is not success when the project is ${reason}`, async () => {
+      attemptLookups = [STAGED_DRAFT, after];
+      stagedUpdateMatches = false;
+      const result = await createBasicProject(
+        waiverProject({ creationIdempotencyKey: ATTEMPT_KEY }),
+      );
+      expect(result.error).toContain("confirm publication");
+      expect(result.success).toBeUndefined();
+      expect(projectInsertPayloads()).toHaveLength(0);
+    });
+  }
+
   test("a row published in the meantime is not asked to publish again", async () => {
-    attemptLookups = [STAGED_DRAFT];
+    attemptLookups = [
+      STAGED_DRAFT,
+      { ...STAGED_DRAFT, workflow_status: "published" },
+    ];
     stagedUpdateMatches = false;
 
     const result = await createBasicProject(
@@ -506,6 +558,7 @@ describe("a retried staged attempt applies the form the user sees now", () => {
       success: true,
       id: EXISTING_PROJECT_ID,
       reusedExistingAttempt: true,
+      alreadyPublished: true,
     });
   });
 });
@@ -520,8 +573,9 @@ function plainProject(overrides: Record<string, unknown> = {}) {
 
 const ORGANIZATION_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
-function organizationProject() {
+function organizationProject(overrides: Record<string, unknown> = {}) {
   return plainProject({
+    ...overrides,
     basicInfo: {
       title: "Beach cleanup",
       location: "Local",
@@ -540,6 +594,53 @@ function memberRow(role: string, status: string | null) {
     status,
   };
 }
+
+test("only the winning creation runs the enabled plugin with the saved organization and actor", async () => {
+  projectPlugins.push(
+    { key: "checklist", enabled: true },
+    { key: "paused", enabled: false },
+  );
+  const request = organizationProject({ creationIdempotencyKey: ATTEMPT_KEY });
+  membership = memberRow("member", "active");
+  expect((await createBasicProject(request)).error).toMatch(/admins and staff/);
+  expect(creationHooks).toHaveLength(0);
+
+  membership = memberRow("staff", "active");
+  expect(await createBasicProject(request)).toMatchObject({
+    success: true,
+    id: NEW_PROJECT_ID,
+  });
+  const published = {
+    id: NEW_PROJECT_ID,
+    workflow_status: "published",
+    organization_id: ORGANIZATION_ID,
+    waiver_required: false,
+  };
+  attemptLookups[attemptLookupCount] = published;
+  expect(await createBasicProject(request)).toMatchObject({
+    id: NEW_PROJECT_ID,
+    alreadyPublished: true,
+  });
+  expect(projectInsertPayloads()).toHaveLength(1);
+
+  // A concurrent submit can miss the first read, then lose the unique insert.
+  attemptLookups.push(null, published);
+  insertError = { code: "23505" };
+  expect(await createBasicProject(request)).toMatchObject({
+    id: NEW_PROJECT_ID,
+    alreadyPublished: true,
+  });
+  expect(creationHooks).toMatchObject([
+    {
+      key: "checklist",
+      context: {
+        actor: { id: ACTOR.id, type: "user" },
+        organization: { id: ORGANIZATION_ID, role: "staff" },
+        projectId: NEW_PROJECT_ID,
+      },
+    },
+  ]);
+});
 
 describe("only an active admin or staff membership creates organization projects", () => {
   for (const role of ["admin", "staff"]) {

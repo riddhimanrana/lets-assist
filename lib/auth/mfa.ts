@@ -1,3 +1,4 @@
+import { invitationPathFromSearch } from "./account-entry";
 import { normalizeRedirectPath } from "@/app/signup/redirect-utils";
 
 export type AuthenticatorAssuranceLevel = "aal1" | "aal2" | null;
@@ -143,6 +144,12 @@ export function deriveMfaContinuationPath(options: {
   requestedRedirect?: string | null;
   resumeSavedStaffInvitation?: boolean;
 }): string {
+  if (options.pathname === "/login" || options.pathname === "/signup") {
+    const review = invitationPathFromSearch(options.search);
+    if (review) return review;
+    if (options.pathname === "/signup")
+      return resolvePostAuthRedirectPath(options.requestedRedirect);
+  }
   if (options.pathname === "/login") {
     if (options.resumeSavedStaffInvitation) {
       const next = normalizeRedirectPath(options.requestedRedirect);
@@ -153,11 +160,7 @@ export function deriveMfaContinuationPath(options: {
     return resolvePostAuthRedirectPath(options.requestedRedirect);
   }
 
-  if (
-    options.pathname === "/" ||
-    options.pathname === "/signup" ||
-    options.pathname === "/faq"
-  ) {
+  if (options.pathname === "/" || options.pathname === "/faq") {
     return "/home";
   }
 

@@ -61,7 +61,7 @@ export function OrganizationPluginConfigDialog({
     <Dialog
       open={Boolean(activeSettingsPlugin)}
       onOpenChange={(open) => {
-        if (!open) {
+        if (!open && !settingsSaving) {
           handleCloseSettingsEditor();
         }
       }}

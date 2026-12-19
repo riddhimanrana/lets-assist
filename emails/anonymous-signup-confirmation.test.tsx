@@ -37,3 +37,12 @@ test("a verification-required signup still links to confirmation", async () => {
   expect(html).toContain(confirm);
   expect(html).toContain(fixture.projectName);
 });
+
+test("a multi-shift email asks the guest to review the pending selection", async () => {
+  const html = await render(
+    <AnonymousSignupConfirmation {...fixture} selectedSlotCount={3} />,
+  );
+  expect(html).toContain("Review shifts");
+  expect(html).toContain("then choose Confirm signup");
+  expect(html).not.toContain("will activate all");
+});

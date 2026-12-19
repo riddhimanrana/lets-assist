@@ -8,11 +8,11 @@ import { buttonVariants } from "@/components/ui/button-variants";
 const orgFeatures = [
   {
     title: "Plan your projects",
-    desc: "Set shifts, choose a signing method, and review waiver requirements across projects.",
+    desc: "Start with a cleanup, food drive, or school fair template. Edit shifts and collect waivers at signup.",
   },
   {
     title: "Reach volunteers",
-    desc: "Prepare an event email for subscribed members, past attendees, or imported contacts. Review the recipients before queuing it.",
+    desc: "Invite people who opted in to event emails. Review the recipient list before you queue an announcement.",
   },
   {
     title: "Report on service",
@@ -20,7 +20,7 @@ const orgFeatures = [
   },
   {
     title: "Manage your organization",
-    desc: "Manage member access and plugins, and sync organization projects to a shared Google Calendar.",
+    desc: "Give staff the access they need, connect a shared calendar, and enable plugins available to your group.",
   },
 ];
 
@@ -37,9 +37,8 @@ export function OrgToolingIntro({ children }: { children: ReactNode }) {
             Your organization dashboard
           </h2>
           <p className="mx-auto mt-3 max-w-2xl text-sm text-muted-foreground sm:text-base">
-            Explore a fictional organization as its admin. Choose a dashboard
-            section to see how the team plans events, reviews waivers, and
-            reaches volunteers.
+            Try running a fictional community group. Switch between projects,
+            members, and reports to see what your team can do together.
           </p>
         </div>
 
@@ -78,18 +77,37 @@ export function OrgToolingIntro({ children }: { children: ReactNode }) {
             <span>Sheets and Calendar</span>
           </div>
           <div className="flex flex-col items-start gap-1.5 sm:items-end">
-            <Link
-              href={createHref}
-              className={buttonVariants({
-                size: "lg",
-                className: "w-full gap-2 sm:w-auto",
-              })}
-            >
-              Set up an organization{" "}
-              <ArrowRight aria-hidden="true" className="size-4" />
-            </Link>
+            <div className="flex w-full flex-wrap gap-2 sm:justify-end">
+              <Link
+                href="/projects/create"
+                prefetch={false}
+                className={buttonVariants({
+                  variant: "outline",
+                  size: "lg",
+                  className: "w-full sm:w-auto",
+                })}
+              >
+                Start a project
+              </Link>
+              <Link
+                href={createHref}
+                className={buttonVariants({
+                  size: "lg",
+                  className: "w-full gap-2 sm:w-auto",
+                })}
+              >
+                Set up an organization{" "}
+                <ArrowRight aria-hidden="true" className="size-4" />
+              </Link>
+            </div>
             <p className="text-xs text-muted-foreground">
-              Requires a Trusted Member account.
+              Organization creation requires Trusted Member access.{" "}
+              <Link
+                href="/contact"
+                className="font-medium text-foreground underline underline-offset-4"
+              >
+                Ask about setup
+              </Link>
             </p>
           </div>
         </div>

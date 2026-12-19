@@ -1,26 +1,27 @@
-import { Metadata } from "next";
-import { Suspense } from "react";
+import type { Metadata } from "next";
 
-import { Skeleton } from "@/components/ui/skeleton";
-
-import ErrorClient from "./ErrorClient";
+import { AuthErrorNotice } from "@/components/auth/AuthErrorNotice";
 
 export const metadata: Metadata = {
-  title: "Error",
-  description: "An error occurred. Please try again or contact support.",
+  title: "Sign-in help",
+  description: "Try signing in again or get help with your account.",
+  robots: { index: false, follow: false },
+  referrer: "no-referrer",
 };
 
-export default function ErrorPage() {
+export default async function ErrorPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    code?: string | string[];
+    redirect?: string | string[];
+  }>;
+}) {
+  const { code, redirect } = await searchParams;
   return (
-    <Suspense
-      fallback={
-        <div className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col justify-center gap-3 px-4 sm:px-6">
-          <Skeleton className="h-8 w-56" />
-          <Skeleton className="h-4 w-full" />
-        </div>
-      }
-    >
-      <ErrorClient />
-    </Suspense>
+    <AuthErrorNotice
+      code={typeof code === "string" ? code : undefined}
+      returnTo={typeof redirect === "string" ? redirect : undefined}
+    />
   );
 }

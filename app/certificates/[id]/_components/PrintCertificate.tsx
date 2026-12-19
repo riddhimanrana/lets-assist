@@ -16,6 +16,7 @@ export interface PrintCertificateData {
   creator_name: string | null;
   is_certified: boolean;
   isSelfReported?: boolean;
+  isUnknown?: boolean;
   event_start: string;
   timeZone?: string | null;
   organization_name: string | null;
@@ -118,7 +119,7 @@ export function buildCertificatePrintHtml(data: PrintCertificateData): string {
               <div style="display:flex;align-items:center">
                 <img src="/logo.png" alt="Let's Assist Logo" width="64" height="64" style="margin-right:1rem" />
                 <div>
-                  <h1 style="font-size:1.5rem;margin:0" class="print-text">${data.isSelfReported ? "Self-reported volunteer service" : "Certificate of Volunteer Service"}</h1>
+                  <h1 style="font-size:1.5rem;margin:0" class="print-text">${data.isUnknown ? "Unverified service record" : data.isSelfReported ? "Self-reported volunteer service" : "Certificate of Volunteer Service"}</h1>
                   <p style="margin:0" class="print-text">Let's Assist</p>
                 </div>
               </div>
@@ -129,11 +130,11 @@ export function buildCertificatePrintHtml(data: PrintCertificateData): string {
             </div>
 
             <div class="print-body">
-              <p class="print-text" style="font-size:1.25rem">${data.isSelfReported ? "The volunteer reports that" : "This certifies that"}</p>
+              <p class="print-text" style="font-size:1.25rem">${data.isUnknown ? "This service record lists" : data.isSelfReported ? "The volunteer reports that" : "This certifies that"}</p>
               <h2 class="print-text print-accent" style="font-size:2rem;margin:0 0 1rem;border-bottom:2px solid #22c55e;padding-bottom:.5rem">
                 ${safeVolunteerName}
               </h2>
-              <p class="print-text" style="font-size:1.25rem;margin:1rem 0">${data.isSelfReported ? "has logged" : "has successfully completed"}</p>
+              <p class="print-text" style="font-size:1.25rem;margin:1rem 0">${data.isUnknown ? "with" : data.isSelfReported ? "has logged" : "has successfully completed"}</p>
               <p class="print-text print-accent" style="font-size:2rem;margin:0">
                 ${safeDurationText}
               </p>
@@ -173,19 +174,21 @@ export function buildCertificatePrintHtml(data: PrintCertificateData): string {
 
             <div class="print-footer">
               <div>
-                <p class="print-text" style="margin:0">${data.isSelfReported ? "Supervisor listed by volunteer:" : "Issued by:"}</p>
+                <p class="print-text" style="margin:0">${data.isUnknown ? "Listed organizer" : data.isSelfReported ? "Supervisor listed by volunteer:" : "Issued by:"}</p>
                 <p class="print-text" style="font-weight:bold;margin:.25rem 0">${safeCreatorName}</p>
                 <p class="print-text" style="margin:0;font-size:0.9rem;">Issued: ${safeIssuedDate}</p>
               </div>
               ${
-                data.isSelfReported
-                  ? `<div><strong>Self-reported hours</strong><p>Not verified by an organizer.</p></div>`
-                  : data.is_certified
-                    ? `
+                data.isUnknown
+                  ? `<div><strong>Unverified hours</strong><p>Source unknown.</p></div>`
+                  : data.isSelfReported
+                    ? `<div><strong>Self-reported hours</strong><p>Not verified by an organizer.</p></div>`
+                    : data.is_certified
+                      ? `
               <div style="display:flex;align-items:center">
                 <span class="print-text print-accent" style="font-weight:bold">OFFICIALLY VERIFIED</span>
               </div>`
-                    : ""
+                      : ""
               }
               <div style="text-align:right">
                 <p class="print-text" style="margin:0">Verify at:</p>

@@ -38,23 +38,35 @@ function client(label: string) {
     from(table: string) {
       expect(table).toBe("organization_members");
       return {
-        select(columns: string) {
+        select(columns: string, options: unknown) {
+          expect(options).toEqual({ count: "exact" });
           expect(columns).toBe(
             expectLogoProjection
-              ? "organization_id, role, organization:organizations(id, name, username, logo_url)"
-              : "organization_id, role, organization:organizations(id, name, username)",
+              ? "id,organization_id,role,organization:organizations(id,name,username,logo_url)"
+              : "id,organization_id,role,organization:organizations(id,name,username)",
           );
           const query = {
             eq(field: string, value: string) {
               calls.push({ source: label, field, value });
               return query;
             },
+            order(column: string, options: unknown) {
+              expect(column).toBe("id");
+              expect(options).toEqual({ ascending: true });
+              return query;
+            },
+            limit(n: number) {
+              expect(n).toBeGreaterThanOrEqual(2);
+              return query;
+            },
             then(resolve: (value: unknown) => unknown) {
               return Promise.resolve({
+                count: isMember ? (extraOrganization ? 2 : 1) : 0,
                 error: queryError ? { message: "Unavailable" } : null,
                 data: isMember
                   ? [
                       {
+                        id: "membership-1",
                         organization_id: `${label}-org`,
                         role: "member",
                         organization: {
@@ -69,6 +81,7 @@ function client(label: string) {
                       ...(extraOrganization
                         ? [
                             {
+                              id: "membership-2",
                               organization_id: "other-org",
                               role: "member",
                               organization: {

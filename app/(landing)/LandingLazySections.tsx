@@ -31,11 +31,15 @@ const OrgToolingDemo = dynamic(
     ssr: false,
   },
 );
-export function LandingLazySections() {
+export function LandingLazySections({
+  demoDateAnchor,
+}: {
+  demoDateAnchor: string;
+}) {
   return (
     <>
       <OrgToolingIntro>
-        <OrgToolingDemo />
+        <OrgToolingDemo demoDateAnchor={demoDateAnchor} />
       </OrgToolingIntro>
       <RealCheckIn />
       <VolunteerJourneySection />

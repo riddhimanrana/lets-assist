@@ -1,44 +1,35 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
-function readComponent(fileName: string) {
-  return readFileSync(new URL(`./${fileName}`, import.meta.url), "utf8");
-}
+import { HeroContent } from "./HeroContent";
+import { buildDemoProject } from "./demo-project";
 
-const heroSource = readComponent("HeroContent.tsx");
-const scribbleSource = readComponent("Scribble.tsx");
+describe("landing preview", () => {
+  const html = renderToStaticMarkup(
+    createElement(HeroContent, { demoDateAnchor: "2026-12-19" }),
+  );
 
-describe("landing hero", () => {
-  test("uses phone-specific heading and supporting-copy rhythm", () => {
-    expect(heroSource).toContain("text-[2.25rem]");
-    expect(heroSource).toContain("sm:leading-[0.98]");
-    expect(heroSource).toContain("text-sm leading-6");
-    expect(heroSource).toContain("sm:leading-8");
-    expect(heroSource).toContain("pt-6 sm:px-6 sm:pt-10");
-    expect(heroSource).toContain('className="mt-7 sm:mt-10"');
+  test("offers both paths and an interactive example before hydration", () => {
+    expect(html).toContain('href="/projects"');
+    expect(html).toContain('href="#org-tooling"');
+    expect(html).toContain("Interactive demo");
+    expect(html).toContain("Santa Cruz Beach Cleanup");
+    expect(html).toContain("Jan 19 - Jan 20, 2027");
+    expect(html).toContain("Explore full project");
+    expect(html).not.toContain('href="/projects/demo-');
+    expect(html).not.toContain("<form");
   });
 
-  test("the volunteer and organizer choices stack on phones and sit side by side on wider screens", () => {
-    const actions =
-      /<motion\.div[^>]+className="([^"]+)"[^>]*>\s*<MotionLinkButton href="\/projects">/u.exec(
-        heroSource,
-      );
-    expect(actions?.[1]).toContain("flex-col");
-    expect(actions?.[1]).toContain("sm:flex-row");
-  });
-
-  test("the volunteer project link uses the primary button and the dashboard link uses its outline style", () => {
-    expect(heroSource).toContain('<MotionLinkButton href="/projects">');
-    expect(heroSource).toContain(
-      '<MotionLinkButton href="#org-tooling" tone="outline">',
-    );
-    expect(heroSource).not.toContain("bg-black text-white");
-  });
-
-  test("sets handwritten notes in the handwriting font", () => {
-    expect(scribbleSource).toContain("font-cheese-milky");
-    expect(heroSource).toMatch(
-      /className="font-cheese-milky[^"]*">\s*try our interactive demo/,
-    );
+  test("the two sample shifts come from the full demo and have no live signup URL", () => {
+    const { project, days, remainingSlots } = buildDemoProject("2026-12-19");
+    expect(project.id).toStartWith("demo-");
+    expect(days).toHaveLength(2);
+    expect(Object.keys(remainingSlots)).toHaveLength(4);
+    for (const [index, day] of days.entries()) {
+      const first = day.slots[0];
+      expect(html).toContain(`aria-label="Try signup for ${first.name}"`);
+      expect(remainingSlots[`${day.date}-${index}-0`]).toBeGreaterThan(0);
+    }
   });
 });

@@ -1,3 +1,5 @@
+import * as verified from "./verified-event";
+import * as faults from "./ledger-faults";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
 
@@ -551,7 +553,7 @@ describe("signed CSF poison is quarantined rather than discarded", () => {
 
 describe("metadata is allowlisted, never content", () => {
   test("only named operational scalars are forwarded", () => {
-    const metadata = route.buildProviderEventMetadata(
+    const metadata = verified.buildProviderEventMetadata(
       {
         // Bounce detail only arrives on a bounce event, and the resolvers are
         // scoped to that envelope type for the same reason suppressionType is
@@ -607,7 +609,7 @@ describe("metadata is allowlisted, never content", () => {
   });
 
   test("string metadata is length-bounded before it reaches the ledger", () => {
-    const metadata = route.buildProviderEventMetadata(
+    const metadata = verified.buildProviderEventMetadata(
       { data: { email_id: "e".repeat(500) } },
       {
         isCsf: true,
@@ -746,14 +748,14 @@ describe("a ledger failure is logged as a bounded code, never as raw database te
   });
 
   test("a malformed SQLSTATE is dropped rather than logged as free text", () => {
-    expect(route.boundedSqlState("23505")).toBe("23505");
-    expect(route.boundedSqlState("P0001")).toBe("P0001");
+    expect(faults.boundedSqlState("23505")).toBe("23505");
+    expect(faults.boundedSqlState("P0001")).toBe("P0001");
     // Anything that is not five uppercase alphanumerics is not a SQLSTATE, and a
     // loosely typed client field is one more place unbounded text can arrive.
-    expect(route.boundedSqlState("PGRST116 " + PII_ADDRESS)).toBeNull();
-    expect(route.boundedSqlState("23505;DROP")).toBeNull();
-    expect(route.boundedSqlState(null)).toBeNull();
-    expect(route.boundedSqlState(undefined)).toBeNull();
+    expect(faults.boundedSqlState("PGRST116 " + PII_ADDRESS)).toBeNull();
+    expect(faults.boundedSqlState("23505;DROP")).toBeNull();
+    expect(faults.boundedSqlState(null)).toBeNull();
+    expect(faults.boundedSqlState(undefined)).toBeNull();
   });
 
   test("a quarantine outage logs a bounded code instead of the storage message", async () => {
@@ -822,11 +824,13 @@ describe("a ledger failure is logged as a bounded code, never as raw database te
   test("the fault kind is derived from constructor identity, not from a name string", () => {
     const spoofed = new Error("boom");
     spoofed.name = "TypeError";
-    expect(route.thrownFaultKind(spoofed)).toBe("error");
-    expect(route.thrownFaultKind(new TypeError("boom"))).toBe("type_error");
-    expect(route.thrownFaultKind(new SyntaxError("boom"))).toBe("syntax_error");
-    expect(route.thrownFaultKind("student@example.test")).toBe("non_error");
-    expect(route.thrownFaultKind({ message: "student@example.test" })).toBe(
+    expect(faults.thrownFaultKind(spoofed)).toBe("error");
+    expect(faults.thrownFaultKind(new TypeError("boom"))).toBe("type_error");
+    expect(faults.thrownFaultKind(new SyntaxError("boom"))).toBe(
+      "syntax_error",
+    );
+    expect(faults.thrownFaultKind("student@example.test")).toBe("non_error");
+    expect(faults.thrownFaultKind({ message: "student@example.test" })).toBe(
       "non_error",
     );
   });

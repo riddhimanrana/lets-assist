@@ -46,7 +46,7 @@ export const CallToAction = () => {
                   "w-full rounded-full px-6 sm:w-auto",
                 )}
               >
-                Make a difference
+                Create a volunteer account
               </Link>
 
               <Dialog open={open} onOpenChange={setOpen}>

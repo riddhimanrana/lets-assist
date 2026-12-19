@@ -592,18 +592,26 @@ describe("CSF operator documentation truthfulness guards", () => {
     expect(page).toContain("Only Trusted Members can create organizations.");
     expect(organizations).toContain('href="/organization/create"');
     expect(organizations).toContain("Create organization");
+    const profileFields = readRepositoryFile(
+      "components/organization/OrganizationProfileFields.tsx",
+    );
+    expect(form).toContain("<OrganizationProfileFields");
+    expect(form).toContain("Create organization");
     for (const label of [
-      "Organization name *",
-      "Username *",
-      "Description *",
+      "Organization name",
+      "Username",
+      "Description",
       "Website",
-      "Organization type *",
-      "Create organization",
+      "Organization type",
     ]) {
-      expect(form).toContain(label);
+      expect(profileFields).toContain(label);
     }
     expect(form).toContain("router.push(`/organization/${data.username}`)");
-    expect(actions).toContain('role: "admin"');
+    expect(actions).toContain('"create_organization_with_admin"');
+    const creationSql = readRepositoryFile(
+      "supabase/migrations/20261219022737_preserve_active_organization_administration.sql",
+    );
+    expect(creationSql).toContain("VALUES (v_id, p_actor, 'admin', 'active')");
 
     const createPath = between(
       operatorGuide,

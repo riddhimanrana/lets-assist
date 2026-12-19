@@ -14,7 +14,7 @@ import { SectionHeader } from "@/components/layout/PageHeader";
 import { StatStrip } from "@/components/layout/SettingsSection";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import {
   Empty,
@@ -43,6 +43,7 @@ export function MemberDetailsBody({
   totalHours,
   loading,
   error,
+  onRetry,
   dateRange,
   onDateRangeChange,
   isExporting,
@@ -53,6 +54,7 @@ export function MemberDetailsBody({
   totalHours: number;
   loading: boolean;
   error: string | null;
+  onRetry: () => void;
   dateRange: MemberHoursPeriod;
   onDateRangeChange: (value: MemberHoursPeriod) => void;
   isExporting: boolean;
@@ -74,7 +76,9 @@ export function MemberDetailsBody({
         items={[
           {
             label: "Hours",
-            value: loading ? (
+            value: error ? (
+              "—"
+            ) : loading ? (
               <Skeleton className="h-7 w-16" />
             ) : (
               formatHours(totalHours)
@@ -82,7 +86,13 @@ export function MemberDetailsBody({
           },
           {
             label: "Events",
-            value: loading ? <Skeleton className="h-7 w-10" /> : events.length,
+            value: error ? (
+              "—"
+            ) : loading ? (
+              <Skeleton className="h-7 w-10" />
+            ) : (
+              events.length
+            ),
           },
           {
             label: "Joined",
@@ -114,11 +124,16 @@ export function MemberDetailsBody({
 
         {error && (
           <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription>
+              {error}
+              <Button variant="outline" size="sm" onClick={onRetry}>
+                Try again
+              </Button>
+            </AlertDescription>
           </Alert>
         )}
 
-        {loading ? (
+        {error ? null : loading ? (
           <div className="flex flex-col gap-2">
             {[0, 1, 2].map((index) => (
               <Skeleton key={index} className="h-16 w-full" />
@@ -147,21 +162,16 @@ export function MemberDetailsBody({
                       Completed
                     </Badge>
                   )}
-                  <Button
-                    variant="ghost"
-                    nativeButton={false}
-                    render={
-                      <a
-                        href={`/certificates/${event.id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`View certificate for ${event.projectTitle}`}
-                      />
-                    }
+                  <a
+                    href={`/certificates/${event.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`View certificate for ${event.projectTitle}`}
+                    className={buttonVariants({ variant: "ghost" })}
                   >
                     Certificate
                     <ExternalLink data-icon="inline-end" />
-                  </Button>
+                  </a>
                 </ItemActions>
               </Item>
             ))}

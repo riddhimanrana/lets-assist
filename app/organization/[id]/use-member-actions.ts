@@ -1,15 +1,14 @@
 "use client";
-import { safeConsole } from "@/lib/safe-console";
-
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
-
 import { removeMember, updateMemberRole } from "./actions";
-import type { OrganizationMember } from "./members-shared";
+import { MEMBER_ROLE_LABELS, type OrganizationMember } from "./members-shared";
 
 export type RemovingMember = { id: string; name: string };
+export type PendingRoleChange = RemovingMember & {
+  role: OrganizationMember["role"];
+};
 
-/** Role changes and removal for the members table. */
 export function useMemberActions({
   organizationId,
   currentUserId,
@@ -21,66 +20,69 @@ export function useMemberActions({
   const [removingMember, setRemovingMember] = useState<RemovingMember | null>(
     null,
   );
+  const [pendingRole, setPendingRole] = useState<PendingRoleChange | null>(
+    null,
+  );
+  const inFlight = useRef(false);
 
-  const handleUpdateRole = async (
+  function handleUpdateRole(
     memberId: string,
     userId: string,
     userName: string,
     newRole: OrganizationMember["role"],
-  ) => {
-    if (userId === currentUserId && newRole !== "admin") {
-      toast.error(
-        "You cannot demote yourself. Another admin must change your role.",
-      );
+  ) {
+    if (inFlight.current) return;
+    if (!currentUserId || userId === currentUserId) {
+      toast.error("Ask another admin to change your role.");
       return;
     }
+    setPendingRole({ id: memberId, name: userName, role: newRole });
+  }
 
-    setProcessingMember(memberId);
+  async function confirm(change: RemovingMember | PendingRoleChange | null) {
+    if (!change || inFlight.current) return;
+    inFlight.current = true;
+    setProcessingMember(change.id);
     try {
-      const result = await updateMemberRole(organizationId, memberId, newRole);
-      if (result.error) {
-        toast.error(result.error);
-      } else {
-        toast.success(`${userName}'s role updated to ${newRole}`);
-        // The member list is a server prop, so reload to pick up the change.
-        window.location.reload();
+      const memberId = change.id;
+      const newRole = "role" in change ? change.role : null;
+      const result = newRole
+        ? await updateMemberRole(organizationId, memberId, newRole)
+        : await removeMember(organizationId, memberId);
+      if (!("success" in result) || !result.success) {
+        toast.error(result.error || "Couldn’t confirm this membership change.");
+        return;
       }
-    } catch (error) {
-      safeConsole.error("Error updating member role:", error);
-      toast.error("Failed to update member role");
-    } finally {
-      setProcessingMember(null);
-    }
-  };
-
-  const handleRemoveConfirm = async () => {
-    if (!removingMember) return;
-
-    setProcessingMember(removingMember.id);
-    try {
-      const result = await removeMember(organizationId, removingMember.id);
-      if (result.error) {
-        toast.error(result.error);
-      } else {
-        toast.success(
-          `${removingMember.name} has been removed from the organization`,
-        );
-        window.location.reload();
-      }
-    } catch (error) {
-      safeConsole.error("Error removing member:", error);
-      toast.error("Failed to remove member");
-    } finally {
-      setProcessingMember(null);
+      toast.success(
+        newRole
+          ? change.name +
+              "’s role changed to " +
+              MEMBER_ROLE_LABELS[newRole] +
+              "."
+          : change.name + " was removed from the organization.",
+      );
+      // The action refreshes the list for both the ID and username route.
+      // Preserve search, sort and filters instead of reloading the document.
       setRemovingMember(null);
+      setPendingRole(null);
+    } catch {
+      toast.error(
+        "Couldn’t confirm the change. Refresh the member list before trying again.",
+      );
+    } finally {
+      inFlight.current = false;
+      setProcessingMember(null);
     }
-  };
+  }
 
   return {
     processingMember,
     removingMember,
     setRemovingMember,
+    pendingRole,
     handleUpdateRole,
-    handleRemoveConfirm,
+    cancelRoleChange: () => setPendingRole(null),
+    handleRoleConfirm: () => confirm(pendingRole),
+    handleRemoveConfirm: () => confirm(removingMember),
   };
 }

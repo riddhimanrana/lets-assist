@@ -1,232 +1,158 @@
 "use client";
 
-import { format } from "date-fns";
-import { ArrowDown, ArrowUp, Calendar, Search, X } from "lucide-react";
-
+import { ArrowDown, ArrowUp, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Calendar as CalendarComponent } from "@/components/ui/calendar";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { cn } from "@/lib/utils";
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { recordLabels, type Filters, type SortKey } from "./certificate-hours";
 
-import type { DateFilter, SortKey } from "./certificate-hours";
-
-const DATE_FILTER_LABEL: Record<DateFilter, string> = {
-  all: "All time",
-  "6months": "Last 6 months",
-  year: "Last year",
-  custom: "Custom range",
-};
-
-const SORT_LABEL: Record<SortKey, string> = {
-  date: "Date",
-  hours: "Hours",
-  name: "Project name",
-};
-
-/** Search, date range and sort for the certificate record, on one line. */
 export function CertificatesToolbar({
-  searchTerm,
-  onSearchTermChange,
-  dateFilter,
-  onDateFilterChange,
-  startDate,
-  onStartDateChange,
-  endDate,
-  onEndDateChange,
+  filters,
+  hydrated,
+  hasUnverified,
+  onChange,
   sortBy,
-  sortDirection,
+  direction,
   onSortChange,
+  onReverse,
+  problem,
 }: {
-  searchTerm: string;
-  onSearchTermChange: (value: string) => void;
-  dateFilter: DateFilter;
-  onDateFilterChange: (value: DateFilter) => void;
-  startDate: Date | undefined;
-  onStartDateChange: (value: Date | undefined) => void;
-  endDate: Date | undefined;
-  onEndDateChange: (value: Date | undefined) => void;
+  filters: Filters;
+  hydrated: boolean;
+  hasUnverified: boolean;
+  onChange: (next: Filters) => void;
   sortBy: SortKey;
-  sortDirection: "asc" | "desc";
-  onSortChange: (value: SortKey) => void;
+  direction: "asc" | "desc";
+  onSortChange: (key: SortKey) => void;
+  onReverse: () => void;
+  problem: string | null;
 }) {
-  const SortArrow = sortDirection === "desc" ? ArrowDown : ArrowUp;
-
   return (
-    <div className="grid gap-2">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <InputGroup className="sm:max-w-sm">
+    <fieldset
+      disabled={!hydrated}
+      aria-label="Find service records"
+      className="grid min-w-0 grid-cols-1 gap-3"
+    >
+      <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,1fr)_11rem_10rem_13rem]">
+        <InputGroup className="min-w-0">
           <InputGroupAddon>
             <Search aria-hidden="true" />
           </InputGroupAddon>
           <InputGroupInput
             type="search"
-            placeholder="Search..."
+            placeholder="Project, organizer or location"
             aria-label="Search certificates"
-            value={searchTerm}
-            onChange={(event) => onSearchTermChange(event.target.value)}
+            value={filters.search}
+            onChange={(event) =>
+              onChange({ ...filters, search: event.currentTarget.value })
+            }
           />
         </InputGroup>
-        <div className="flex gap-2 sm:ml-auto">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="outline"
-                  className="flex-1 justify-start sm:flex-none"
-                  aria-label="Filter by date range"
-                >
-                  <Calendar data-icon="inline-start" aria-hidden="true" />
-                  {DATE_FILTER_LABEL[dateFilter]}
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end">
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Date range</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuRadioGroup
-                  value={dateFilter}
-                  onValueChange={(value) =>
-                    onDateFilterChange(value as DateFilter)
-                  }
-                >
-                  <DropdownMenuRadioItem value="all">
-                    All time
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="6months">
-                    Last 6 months
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="year">
-                    Last year
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="custom">
-                    Custom range
-                  </DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="outline"
-                  className="flex-1 justify-start sm:flex-none"
-                  aria-label="Sort certificates"
-                >
-                  <SortArrow data-icon="inline-start" aria-hidden="true" />
-                  {SORT_LABEL[sortBy]}
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end">
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Sort certificates</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {(Object.keys(SORT_LABEL) as SortKey[]).map((key) => (
-                  <DropdownMenuItem key={key} onClick={() => onSortChange(key)}>
-                    {SORT_LABEL[key]}
-                    {sortBy === key ? (
-                      <SortArrow className="ml-auto" aria-hidden="true" />
-                    ) : null}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
-
-      {dateFilter === "custom" && (
-        <div className="flex flex-wrap items-center gap-2">
-          <DateButton
-            label="Select start date"
-            placeholder="Start"
-            value={startDate}
-            onChange={onStartDateChange}
-          />
-          <span className="text-muted-foreground text-sm">to</span>
-          <DateButton
-            label="Select end date"
-            placeholder="End"
-            value={endDate}
-            onChange={onEndDateChange}
-          />
-          {(startDate || endDate) && (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => {
-                onStartDateChange(undefined);
-                onEndDateChange(undefined);
-              }}
-              aria-label="Clear date selection"
-            >
-              <X aria-hidden="true" />
-            </Button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function DateButton({
-  label,
-  placeholder,
-  value,
-  onChange,
-}: {
-  label: string;
-  placeholder: string;
-  value: Date | undefined;
-  onChange: (value: Date | undefined) => void;
-}) {
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
+        <NativeSelect
+          className="w-full min-w-0"
+          aria-label="Record type"
+          value={filters.kind}
+          onChange={(event) =>
+            onChange({
+              ...filters,
+              kind: event.currentTarget.value as Filters["kind"],
+            })
+          }
+        >
+          <NativeSelectOption value="all">All records</NativeSelectOption>
+          {Object.entries(recordLabels)
+            .filter(([kind]) => kind !== "unknown" || hasUnverified)
+            .map(([value, label]) => (
+              <NativeSelectOption key={value} value={value}>
+                {label}
+              </NativeSelectOption>
+            ))}
+        </NativeSelect>
+        <NativeSelect
+          className="w-full min-w-0"
+          aria-label="Filter by service date"
+          value={filters.period}
+          onChange={(event) =>
+            onChange({
+              ...filters,
+              period: event.currentTarget.value as Filters["period"],
+            })
+          }
+        >
+          <NativeSelectOption value="all">All time</NativeSelectOption>
+          <NativeSelectOption value="6months">Last 6 months</NativeSelectOption>
+          <NativeSelectOption value="year">Last 12 months</NativeSelectOption>
+          <NativeSelectOption value="custom">Custom dates</NativeSelectOption>
+        </NativeSelect>
+        <div className="flex min-w-0 gap-2">
+          <NativeSelect
+            className="min-w-0 flex-1"
+            aria-label="Sort certificates"
+            value={sortBy}
+            onChange={(event) =>
+              onSortChange(event.currentTarget.value as SortKey)
+            }
+          >
+            <NativeSelectOption value="date">Service date</NativeSelectOption>
+            <NativeSelectOption value="issued">Issue date</NativeSelectOption>
+            <NativeSelectOption value="hours">Hours</NativeSelectOption>
+            <NativeSelectOption value="name">Project name</NativeSelectOption>
+          </NativeSelect>
           <Button
             variant="outline"
-            className={cn(
-              "justify-start font-normal tabular-nums",
-              !value && "text-muted-foreground",
-            )}
-            aria-label={label}
+            size="icon"
+            aria-label={
+              direction === "asc" ? "Sort descending" : "Sort ascending"
+            }
+            onClick={onReverse}
           >
-            <Calendar data-icon="inline-start" aria-hidden="true" />
-            {value ? format(value, "MM/dd/yy") : placeholder}
+            {direction === "asc" ? (
+              <ArrowUp aria-hidden="true" />
+            ) : (
+              <ArrowDown aria-hidden="true" />
+            )}
           </Button>
-        }
-      />
-      <PopoverContent className="w-auto p-0" align="start">
-        <CalendarComponent
-          mode="single"
-          selected={value}
-          onSelect={onChange}
-          initialFocus
-        />
-      </PopoverContent>
-    </Popover>
+        </div>
+      </div>
+      {filters.period === "custom" ? (
+        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:max-w-md">
+          {(["start", "end"] as const).map((bound) => (
+            <div key={bound} className="grid min-w-0 gap-1.5">
+              <Label htmlFor={"cert-" + bound}>
+                {bound === "start" ? "Start date" : "End date"}
+              </Label>
+              <Input
+                id={"cert-" + bound}
+                className="block min-w-0 max-w-full"
+                type="date"
+                value={filters[bound]}
+                aria-describedby={problem ? "certificate-dates" : undefined}
+                onChange={(event) =>
+                  onChange({ ...filters, [bound]: event.currentTarget.value })
+                }
+              />
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {problem ? (
+        <p
+          id="certificate-dates"
+          role="alert"
+          className="text-muted-foreground text-sm"
+        >
+          {problem}
+        </p>
+      ) : null}
+    </fieldset>
   );
 }

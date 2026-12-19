@@ -32,7 +32,7 @@ export function ActivityChart({ data }: ActivityChartProps) {
       <CardHeader>
         <CardTitle>Activity chart</CardTitle>
         <CardDescription>
-          Your volunteering hours over the past 6 months.
+          Verified hours by month of service over the past 6 months.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -66,10 +66,10 @@ export function ActivityChart({ data }: ActivityChartProps) {
               <EmptyMedia variant="icon">
                 <ChartColumn aria-hidden="true" />
               </EmptyMedia>
-              <EmptyTitle>No hours yet</EmptyTitle>
+              <EmptyTitle>No verified hours in this period</EmptyTitle>
               <EmptyDescription>
-                Your hours will show here month by month once you start
-                volunteering.
+                Your records stay available in All hours, including older
+                service and self-reported hours.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

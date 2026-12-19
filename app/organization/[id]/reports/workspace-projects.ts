@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { getActiveOrganizationMembershipRole } from "@/lib/organization/active-membership";
 import { canManageProjectAccess } from "@/lib/projects/management-access";
 import { PUBLISHED_WORKFLOW_FILTER } from "@/lib/projects/published-workflow-filter";
@@ -30,7 +30,7 @@ export async function getWorkspaceProjects(
   if (!parsed.success) return { error: "Invalid project filters." };
   const { organizationId, page, search, requiredOnly } = parsed.data;
   const client = await createClient();
-  const { user } = await getAuthUser({ sensitive: true });
+  const user = await verifiedActionUser();
   if (!user) return { error: "Sign in to view organization projects." };
   const role = await getActiveOrganizationMembershipRole(
     client,

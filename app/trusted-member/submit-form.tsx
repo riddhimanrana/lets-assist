@@ -1,338 +1,175 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { z } from "zod";
+import { useRef, useState } from "react";
+import Link from "next/link";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
-import { createClient } from "@/lib/supabase/client";
-import { CheckCircle2, Clock, XCircle, ShieldCheck } from "lucide-react";
-import { useAuth } from "@/hooks/useAuth";
-import { SendIcon, useAnimatedIcon } from "@/components/icons/animated";
-
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Clock } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Field,
-  FieldLabel,
   FieldDescription,
-  FieldError as FormMessage,
+  FieldLabel,
+  FieldError,
 } from "@/components/ui/field";
-import { Controller } from "react-hook-form";
-import { submitTrustedMember } from "@/app/trusted-member/actions";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-
-const MAX = {
-  name: 50,
-  email: 100,
-  reason: 500,
-} as const;
-
-const schema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(2, "Please enter your full name (min 2 characters)")
-    .max(MAX.name, `Max ${MAX.name} characters`),
-  email: z
-    .string()
-    .trim()
-    .email("Enter a valid email")
-    .max(MAX.email, `Max ${MAX.email} characters`),
-  reason: z
-    .string()
-    .trim()
-    .min(10, "Please share a brief reason (min 10 characters)")
-    .max(MAX.reason, `Max ${MAX.reason} characters`),
-});
-
-type FormValues = z.infer<typeof schema>;
-
-type AppStatus = "none" | "pending" | "accepted" | "rejected";
+import { SettingsSection } from "@/components/layout/SettingsSection";
+import { TEXT_LINK_CLASS } from "@/lib/text-link";
+import {
+  applicationSchema,
+  applicationLimits,
+  type TrustedApplication,
+} from "./application";
+import { submitTrustedMember } from "./actions";
 
 export function SubmitTrustedMemberForm({
-  defaultName = "",
-  defaultEmail = "",
+  applicantId,
+  defaultName,
+  defaultEmail,
 }: {
-  defaultName?: string;
-  defaultEmail?: string;
+  applicantId: string;
+  defaultName: string;
+  defaultEmail: string;
 }) {
-  const { user, loading: authLoading } = useAuth(); // Use centralized auth hook
-  const [pending, startTransition] = useTransition();
-  const [serverError, setServerError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-  const [appStatus, setAppStatus] = useState<AppStatus>("none");
-  const [checkingStatus, setCheckingStatus] = useState<boolean>(true);
-
-  const form = useForm<FormValues>({
-    resolver: zodResolver(schema),
-    defaultValues: {
-      name: defaultName,
-      email: defaultEmail,
-      reason: "",
-    },
-    mode: "onChange",
+  const [error, setError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<string | null>(null);
+  const saving = useRef(false);
+  const {
+    register,
+    control,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<TrustedApplication>({
+    resolver: zodResolver(applicationSchema),
+    defaultValues: { name: defaultName, email: defaultEmail, reason: "" },
+    mode: "onBlur",
   });
-
-  const nameVal = form.watch("name");
-  const emailVal = form.watch("email");
-  const reasonVal = form.watch("reason");
-
-  // On mount, check if the user already has an application and its status
-  useEffect(() => {
-    // Wait for auth to load
-    if (authLoading) return;
-
-    let mounted = true;
-    (async () => {
-      try {
-        if (!user) {
-          if (mounted) setAppStatus("none");
-          return;
-        }
-        const supabase = createClient();
-        // First, check if profile is already trusted
-        const { data: isTrustedMember } = await supabase.rpc(
-          "is_trusted_member",
-          {
-            p_user: user.id,
-          },
+  const reason = useWatch({ control, name: "reason" });
+  async function submit(values: TrustedApplication) {
+    if (saving.current) return;
+    saving.current = true;
+    setError(null);
+    try {
+      const result = await submitTrustedMember({ ...values, applicantId });
+      if (result.error) setError(result.error);
+      else
+        setReceipt(
+          result.state === "approved"
+            ? "Your access is approved."
+            : result.existing
+              ? "Your earlier application is already under review. Your original answers are unchanged."
+              : "Your application is under review.",
         );
-        if (isTrustedMember === true) {
-          if (mounted) setAppStatus("accepted");
-          return;
-        }
-        // Then, check the trusted_member application
-        const { data: appRow } = await supabase
-          .from("trusted_member")
-          .select("status")
-          .eq("id", user.id)
-          .maybeSingle();
-        const statusVal = appRow?.status;
-        const status: AppStatus =
-          statusVal === true
-            ? "accepted"
-            : statusVal === false
-              ? "rejected"
-              : appRow
-                ? "pending"
-                : "none";
-        if (mounted) setAppStatus(status);
-      } finally {
-        if (mounted) setCheckingStatus(false);
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, [user, authLoading]); // Re-run when auth state changes
-
-  const submitIcon = useAnimatedIcon();
-
-  function onSubmit(values: FormValues) {
-    setServerError(null);
-    setSuccess(null);
-    startTransition(async () => {
-      const res = await submitTrustedMember(values);
-      if (res?.error) {
-        setServerError(res.error);
-        return;
-      }
-      setSuccess("Application submitted! We’ll email you when it’s reviewed.");
-      // Switch view to Pending status after successful submission
-      setAppStatus("pending");
-      // Optionally reset reason field only
-      // form.reset({ ...values, reason: "" });
-    });
+    } catch {
+      setError(
+        "We couldn’t confirm your application. Submit again to check its status.",
+      );
+    } finally {
+      saving.current = false;
+    }
   }
 
-  // If we detect an existing application or accepted status, render a status view instead of the form
-  if (!checkingStatus && appStatus !== "none") {
-    const StatusIcon =
-      appStatus === "accepted"
-        ? ShieldCheck
-        : appStatus === "rejected"
-          ? XCircle
-          : Clock; // pending
-    const title =
-      appStatus === "accepted"
-        ? "You’re a trusted member"
-        : appStatus === "rejected"
-          ? "Application not approved"
-          : "Application pending review";
-    const description =
-      appStatus === "accepted"
-        ? "You now have access to create projects and organizations."
-        : appStatus === "rejected"
-          ? "If you have questions, please email support@lets-assist.com."
-          : "Thanks for applying! We’ll email you once your application is reviewed.";
-
+  if (receipt)
     return (
-      <Alert
-        variant={
-          appStatus === "accepted"
-            ? "success"
-            : appStatus === "rejected"
-              ? "destructive"
-              : "info"
-        }
-      >
-        <StatusIcon aria-hidden="true" />
-        <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>{description}</AlertDescription>
+      <Alert role="status">
+        <Clock aria-hidden />
+        <AlertTitle>{receipt}</AlertTitle>
+        <AlertDescription>
+          Check this page for updates.{" "}
+          <Link className={TEXT_LINK_CLASS} href="/organization">
+            Browse organizations
+          </Link>
+        </AlertDescription>
       </Alert>
     );
-  }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Apply to be a trusted member</CardTitle>
-        <CardDescription>
-          We review applications to keep the platform safe. Please use your real
-          name and a brief description of why you need Trusted access.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form
-          onSubmit={form.handleSubmit(onSubmit)}
-          className="space-y-6"
-          noValidate
-        >
-          <Controller
-            control={form.control}
-            name="name"
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <div className="flex items-center justify-between">
-                  <FieldLabel htmlFor={field.name}>Full name</FieldLabel>
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {nameVal?.length ?? 0}/{MAX.name}
-                  </span>
-                </div>
-                <Input
-                  id={field.name}
-                  {...field}
-                  maxLength={MAX.name}
-                  placeholder="Your full name"
-                  className="w-full"
-                  aria-invalid={fieldState.invalid}
-                />
-                <FieldDescription>
-                  As it appears on official ID.
-                </FieldDescription>
-                {fieldState.invalid && (
-                  <FormMessage errors={[fieldState.error]} />
-                )}
-              </Field>
-            )}
-          />
-
-          <Controller
-            control={form.control}
-            name="email"
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <div className="flex items-center justify-between">
-                  <FieldLabel htmlFor={field.name}>Email</FieldLabel>
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {emailVal?.length ?? 0}/{MAX.email}
-                  </span>
-                </div>
-                <Input
-                  id={field.name}
-                  {...field}
-                  type="email"
-                  inputMode="email"
-                  maxLength={MAX.email}
-                  placeholder="you@example.com"
-                  className="w-full"
-                  aria-invalid={fieldState.invalid}
-                />
-                <FieldDescription>
-                  We’ll only use this to contact you about your application.
-                </FieldDescription>
-                {fieldState.invalid && (
-                  <FormMessage errors={[fieldState.error]} />
-                )}
-              </Field>
-            )}
-          />
-
-          <Controller
-            control={form.control}
-            name="reason"
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <div className="flex items-center justify-between">
-                  <FieldLabel htmlFor={field.name}>Reason</FieldLabel>
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {reasonVal?.length ?? 0}/{MAX.reason}
-                  </span>
-                </div>
-                <Textarea
-                  id={field.name}
-                  {...field}
-                  maxLength={MAX.reason}
-                  rows={5}
-                  placeholder="Tell us briefly why you need trusted member access"
-                  className="w-full"
-                  aria-invalid={fieldState.invalid}
-                />
-                <FieldDescription>
-                  Minimum 10 characters. Helpful details: what you’re building,
-                  expected usage, timelines.
-                </FieldDescription>
-                {fieldState.invalid && (
-                  <FormMessage errors={[fieldState.error]} />
-                )}
-              </Field>
-            )}
-          />
-
-          {serverError ? (
-            <Alert variant="destructive">
-              <XCircle aria-hidden="true" />
-              <AlertTitle>Submission failed</AlertTitle>
-              <AlertDescription>{serverError}</AlertDescription>
-            </Alert>
-          ) : null}
-          {success ? (
-            <Alert variant="success">
-              <CheckCircle2 aria-hidden="true" />
-              <AlertTitle>Success</AlertTitle>
-              <AlertDescription>{success}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          <div className="flex justify-end border-t pt-4">
-            <Button
-              type="submit"
-              className="w-full sm:w-auto"
-              disabled={pending || !form.formState.isValid}
-              {...submitIcon.triggerProps}
-            >
-              <SendIcon
-                ref={submitIcon.ref}
-                size={16}
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-              {pending ? "Submitting..." : "Submit application"}
-            </Button>
-            {/* {!form.formState.isValid && (
-              <span className="text-xs text-muted-foreground">Please fix the errors above to submit.</span>
-            )} */}
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+    <form noValidate onSubmit={handleSubmit(submit)} aria-busy={isSubmitting}>
+      <SettingsSection
+        title="Tell us about your plans"
+        description="Let’s Assist administrators review your application. Include only details you want them to see."
+        contentClassName="gap-5"
+        footerHint="You can check the status of your application on this page."
+        footer={
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting && <Spinner data-icon="inline-start" />}
+            {isSubmitting ? "Submitting…" : "Submit application"}
+          </Button>
+        }
+      >
+        <fieldset className="grid min-w-0 gap-5" disabled={isSubmitting}>
+          <Field data-invalid={Boolean(errors.name)}>
+            <FieldLabel htmlFor="applicant-name">Full name</FieldLabel>
+            <Input
+              {...register("name")}
+              id="applicant-name"
+              autoComplete="name"
+              maxLength={applicationLimits.name}
+              required
+              aria-invalid={Boolean(errors.name)}
+              aria-describedby={
+                errors.name ? "applicant-name-error" : undefined
+              }
+            />
+            <FieldError id="applicant-name-error" errors={[errors.name]} />
+          </Field>
+          <Field data-invalid={Boolean(errors.email)}>
+            <FieldLabel htmlFor="applicant-email">Contact email</FieldLabel>
+            <Input
+              {...register("email")}
+              id="applicant-email"
+              type="email"
+              autoComplete="email"
+              maxLength={applicationLimits.email}
+              required
+              aria-invalid={Boolean(errors.email)}
+              aria-describedby={
+                errors.email ? "applicant-email-error" : undefined
+              }
+            />
+            <FieldError id="applicant-email-error" errors={[errors.email]} />
+          </Field>
+          <Field data-invalid={Boolean(errors.reason)}>
+            <FieldLabel htmlFor="applicant-reason">
+              What would you like to organize?
+            </FieldLabel>
+            <FieldDescription id="reason-hint">
+              Describe your group, who you’ll help and what volunteers will do.
+              Leave out private information about participants.
+            </FieldDescription>
+            <Textarea
+              {...register("reason")}
+              id="applicant-reason"
+              className="min-h-32"
+              placeholder="Our neighborhood food pantry needs a team to sort donations every Saturday."
+              required
+              aria-invalid={Boolean(errors.reason)}
+              aria-describedby={
+                "reason-hint reason-count" +
+                (errors.reason ? " reason-error" : "")
+              }
+              maxLength={applicationLimits.reason}
+            />
+            <div className="flex items-start justify-between gap-3">
+              <FieldError id="reason-error" errors={[errors.reason]} />
+              <span
+                id="reason-count"
+                className="text-muted-foreground ml-auto shrink-0 text-xs tabular-nums"
+              >
+                {reason.length} / {applicationLimits.reason}
+              </span>
+            </div>
+          </Field>
+        </fieldset>
+        {error && (
+          <Alert variant="destructive" role="alert">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+      </SettingsSection>
+    </form>
   );
 }

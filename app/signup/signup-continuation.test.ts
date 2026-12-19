@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { signupContinuationDescription } from "./signup-continuation";
+import {
+  signupContinuationDescription,
+  loginContinuationDescription,
+} from "./signup-continuation";
 
 /**
  * A student arriving from a CSF class invitation was told they were finishing
@@ -36,4 +39,24 @@ describe("signupContinuationDescription", () => {
       "Sign up to continue where you left off",
     );
   });
+});
+
+test("both forms explain the next action for organizers and invitees", () => {
+  for (const [path, goal] of [
+    ["/projects/create?template=food-drive", "create a volunteer project"],
+    ["/projects/drafts", "return to your project drafts"],
+    ["/organization/create", "set up your organization"],
+    [
+      "/organization/join?code=123456",
+      "review the organization before you join",
+    ],
+    [
+      "/organization/join/invite?token=example",
+      "review your organization invitation",
+    ],
+    ["/organization/join/staff?token=example", "review your staff invitation"],
+  ]) {
+    expect(signupContinuationDescription(path)).toBe("Sign up to " + goal);
+    expect(loginContinuationDescription(path)).toBe("Sign in to " + goal);
+  }
 });

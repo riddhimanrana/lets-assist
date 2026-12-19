@@ -1,5 +1,6 @@
+import { certificateKind } from "./kind";
 import { certificateHours } from "@/lib/projects/certificate-duration";
-import { certificateExportType } from "./csv";
+import { serializeCsv, certificateExportType } from "./csv";
 import { formatCertificateDate, formatCertificateTime } from "./project-dates";
 
 export type CertificateRecord = {
@@ -17,6 +18,7 @@ export type CertificateRecord = {
   hours?: number | string | null;
   project_location?: string | null;
   is_certified?: boolean | null;
+  isUnrecognized?: boolean;
   check_in_method?: string | null;
   issued_at?: string | null;
   type?: string | null;
@@ -65,8 +67,80 @@ export function certificateToDashboardExport(
     supervisorContact: cert.creator_name || "Unknown Supervisor",
     isVerified: isVerified,
     type: isVerified ? "platform" : "self-reported", // Use lowercase to match DB values
-    certificationStatus: cert.is_certified ? "Certified" : "Participated",
+    certificationStatus:
+      certificateKind(cert) === "certified" ? "Certified" : "Participated",
     checkInMethod: cert.check_in_method || "Unknown",
     issuedDate: formatCertificateDate(cert.issued_at, timeZone),
   };
+}
+
+/** Keep one column order and encoding for both volunteer export surfaces. */
+export function certificateCsv(
+  certificates: readonly CertificateRecord[],
+  userEmail: string,
+) {
+  // Build CSV with columns that match the verification modal expectations
+  const headers = [
+    "Certificate ID",
+    "Project Title",
+    "Organization Name",
+    "Project Organizer Name",
+    "Certification Status",
+    "Certificate Type",
+    "Event Start Date",
+    "Event End Date",
+    "Duration",
+    "Location",
+    "Check In Method",
+    "Volunteer Name",
+    "Volunteer Email",
+    "Issued Date",
+  ];
+
+  const rows = certificates.map((cert) => {
+    const item = certificateToDashboardExport(cert, userEmail);
+    return [
+      item.id, // Certificate ID
+      item.projectTitle, // Project Title
+      item.organizationName, // Organization Name
+      item.supervisorContact, // Project Organizer Name
+      item.certificationStatus, // Certification Status
+      item.type, // Certificate Type
+      item.date + " " + item.startTime, // Event Start Date with time
+      item.endDate + " " + item.endTime, // Event End Date with time
+      item.duration, // Duration
+      item.location, // Location
+      item.checkInMethod, // Check In Method
+      item.volunteerName, // Volunteer Name
+      item.volunteerEmail, // Volunteer Email
+      item.issuedDate, // Issued Date
+    ];
+  });
+
+  // Generate CSV. The serializer escapes quotes, so names with commas,
+  // quotes, or line breaks read back exactly in the verification modal.
+  return serializeCsv([headers, ...rows]);
+}
+
+export function downloadCertificates(
+  certificates: readonly CertificateRecord[],
+  userEmail: string,
+  filename: string,
+) {
+  if (!certificates.length) return;
+  const csvContent = certificateCsv(certificates, userEmail);
+
+  const blob = new Blob([csvContent], { type: "text/csv" });
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+
+  link.download = filename;
+  try {
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  }
 }

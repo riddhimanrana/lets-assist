@@ -1,19 +1,23 @@
 import "server-only";
 import { format, subMonths } from "date-fns";
 import { tz } from "@date-fns/tz";
-import { certificateExportType } from "@/lib/certificates/csv";
-import { certificateHours } from "@/lib/projects/certificate-duration";
+import { certificateKind } from "@/lib/certificates/kind";
+import {
+  certificateHours,
+  legacyCertificateExportHours,
+} from "@/lib/projects/certificate-duration";
 import { safeConsole } from "@/lib/safe-console";
 import { readKeysetRows } from "@/lib/supabase/read-keyset";
 import { createClient } from "@/lib/supabase/server";
 import { withRetryableSupabaseQuery } from "@/lib/supabase/retry-query";
 import type { AuthUser } from "@/lib/supabase/types";
 import type { Project } from "@/types";
+import { buildScheduleReadIndex } from "@/lib/projects/schedule-read-index";
 import {
-  getMultiDaySlotByScheduleId,
-  getSlotDetails,
-  parseScheduleDateTime,
-} from "@/utils/project";
+  projectShiftSchedule,
+  formatShiftRange,
+} from "@/lib/projects/project-shifts";
+import { formatCertificateDate } from "@/lib/certificates/project-dates";
 import { dashboardOrganizationLogos } from "./dashboard-identity";
 import { goalSnapshot } from "./goal-snapshot";
 
@@ -57,6 +61,7 @@ type SignupProject = Pick<
   | "schedule"
   | "event_type"
   | "cover_image_url"
+  | "location"
   | "project_timezone"
   | "status"
 >;
@@ -84,7 +89,7 @@ function loadSignups(db: Client, userId: string) {
       .from("project_signups")
       .select(
         `id, schedule_id, status,
-        projects!project_signups_project_id_fkey(id,title,cover_image_url,schedule,event_type,project_timezone,status)`,
+        projects!project_signups_project_id_fkey(id,title,location,cover_image_url,schedule,event_type,project_timezone,status)`,
         after ? {} : { count: "exact" },
       )
       .eq("user_id", userId)
@@ -95,19 +100,16 @@ function loadSignups(db: Client, userId: string) {
   });
 }
 
-function legacyHours(row: Certificate) {
-  const elapsed = Date.parse(row.event_end) - Date.parse(row.event_start);
-  // Preserve the dashboard's historical tenth-hour rounding for legacy rows.
-  return Number.isFinite(elapsed) && elapsed > 0
-    ? Math.round(Math.floor(elapsed / 60_000) / 6) / 10
-    : 0;
-}
-
 function summarizeCertificates(certificates: Certificate[], now: Date) {
   const logos = dashboardOrganizationLogos(certificates);
   const organizations = new Map<
     string,
-    { name: string; hours: number; projects: number; logoUrl: string | null }
+    {
+      name: string;
+      hours: number;
+      projects: Set<string>;
+      logoUrl: string | null;
+    }
   >();
   const projects = new Set<string>();
   const months = new Map<string, number>();
@@ -118,8 +120,14 @@ function summarizeCertificates(certificates: Certificate[], now: Date) {
     (a, b) => Date.parse(b.issued_at) - Date.parse(a.issued_at),
   );
   const uiCertificates = certificates.map((row) => {
-    const hours = certificateHours(row, () => legacyHours(row));
-    const type = certificateExportType(row.type);
+    const hours = certificateHours(row, () =>
+      legacyCertificateExportHours(row),
+    );
+    const kind = certificateKind(row);
+    const type =
+      kind === "personal" || kind === "unknown"
+        ? ("self-reported" as const)
+        : ("platform" as const);
     if (type === "self-reported") {
       selfReportedHours += hours;
     } else {
@@ -130,16 +138,19 @@ function summarizeCertificates(certificates: Certificate[], now: Date) {
         const summary = organizations.get(name) ?? {
           name,
           hours: 0,
-          projects: 0,
+          projects: new Set<string>(),
           logoUrl: logos.get(name) ?? null,
         };
         summary.hours += hours;
-        summary.projects++;
+        if (row.project_id) summary.projects.add(row.project_id);
         organizations.set(name, summary);
       }
-      const issued = new Date(row.issued_at);
-      if (Number.isFinite(issued.getTime())) {
-        const month = format(issued, "yyyy-MM");
+      const serviceDate = formatCertificateDate(
+        row.event_start,
+        row.projects?.project_timezone || row.event_timezone,
+      );
+      if (serviceDate !== "Unknown Date") {
+        const month = serviceDate.slice(0, 7);
         months.set(month, (months.get(month) ?? 0) + hours);
       }
     }
@@ -152,7 +163,9 @@ function summarizeCertificates(certificates: Certificate[], now: Date) {
       project_title: row.project_title,
       project_id: row.project_id,
       creator_name: row.creator_name,
-      is_certified: row.is_certified,
+      is_certified: kind === "certified",
+      isUnrecognized: kind === "unknown",
+      canDelete: kind === "personal" && row.is_certified === false,
       event_start: row.event_start,
       event_end: row.event_end,
       event_timezone: row.event_timezone,
@@ -182,12 +195,23 @@ function summarizeCertificates(certificates: Certificate[], now: Date) {
       totalHours,
       totalProjects: projects.size,
       recentActivity,
-      organizations: [...organizations.values()],
+      organizations: [...organizations.values()]
+        .map(({ projects, ...item }) => ({ ...item, projects: projects.size }))
+        .sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name)),
     },
   };
 }
 
 function upcoming(signups: Signup[], now: Date) {
+  function indexProject(project: SignupProject) {
+    const schedule = projectShiftSchedule(project);
+    return {
+      ...schedule,
+      aliases: schedule.windows.size ? buildScheduleReadIndex(project) : null,
+    };
+  }
+  const schedules = new Map<string, ReturnType<typeof indexProject>>();
+
   return signups
     .flatMap((signup) => {
       const project = Array.isArray(signup.projects)
@@ -196,55 +220,39 @@ function upcoming(signups: Signup[], now: Date) {
       const scheduleId = signup.schedule_id;
       if (!project?.schedule || !scheduleId || project.status === "cancelled")
         return [];
-      const multi =
-        project.event_type === "multiDay"
-          ? getMultiDaySlotByScheduleId(project, scheduleId)
-          : null;
-      const details =
-        project.event_type === "multiDay"
-          ? multi?.slot
-          : getSlotDetails(project, scheduleId);
-      const date =
-        multi?.day.date ??
-        (project.event_type === "oneTime"
-          ? project.schedule.oneTime?.date
-          : project.schedule.sameDayMultiArea?.date);
-      if (!date || !details?.startTime) return [];
-      const zone = project.project_timezone || "America/Los_Angeles";
-      const start = parseScheduleDateTime(date, details.startTime, zone);
-      if (!start || start <= now) return [];
-
-      let name =
-        "name" in details && typeof details.name === "string"
-          ? details.name
-          : "";
-      if (!name && project.event_type === "oneTime") name = "Main Event";
-      if (!name) {
-        const end =
-          details.endTime && parseScheduleDateTime(date, details.endTime, zone);
-        const clock = (instant: Date) =>
-          format(instant, "h:mm a", { in: tz(zone) });
-        const day = format(start, "MMM d, yyyy", { in: tz(zone) });
-        name =
-          day + " (" + clock(start) + (end ? " - " + clock(end) : "") + ")";
+      let index = schedules.get(project.id);
+      if (!index) {
+        index = indexProject(project);
+        schedules.set(project.id, index);
       }
+      const canonical = index.aliases?.get(scheduleId);
+      if (!canonical) return [];
+      const interval = index.windows.get(canonical);
+      if (!interval || interval.end <= now) return [];
+      const { start, end } = interval;
+      const zone = index.timezone;
+      const name =
+        interval.name || format(start, "MMM d, yyyy", { in: tz(zone) });
       return [
         {
           signupId: signup.id,
           projectId: project.id,
           projectTitle: project.title,
           projectImage: project.cover_image_url ?? null,
-          scheduleId,
+          scheduleId: canonical,
+          location: project.location,
+          shiftName: interval.name,
+          inProgress: start <= now,
+          sessionEndTime: end.getTime(),
+          timeLabel: formatShiftRange(start, end, zone),
           sessionDisplayName: name,
-          sessionStartTime: start,
+          sessionStartTime: start.getTime(),
           status: signup.status,
           project_timezone: zone,
         },
       ];
     })
-    .sort(
-      (a, b) => a.sessionStartTime.getTime() - b.sessionStartTime.getTime(),
-    );
+    .sort((a, b) => a.sessionStartTime - b.sessionStartTime);
 }
 
 export async function loadVolunteerDashboardData(user: AuthUser) {

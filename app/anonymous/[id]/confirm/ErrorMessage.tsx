@@ -16,7 +16,7 @@ export function ErrorMessage({ message }: ErrorMessageProps) {
     <NoticePage
       icon={<CircleAlert aria-hidden="true" />}
       tone="destructive"
-      title="Confirmation failed"
+      title="We couldn’t confirm your signup"
       description={message || defaultMessage}
       actions={
         <AnimatedLinkButton href="/projects" icon={CompassIcon}>
@@ -25,8 +25,8 @@ export function ErrorMessage({ message }: ErrorMessageProps) {
       }
     >
       <p className="text-muted-foreground text-sm">
-        Please try signing up again or contact the project coordinator if you
-        continue to have issues.
+        Open the latest confirmation email or contact the project coordinator
+        for help.
       </p>
     </NoticePage>
   );

@@ -1,7 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { format, subMonths, startOfMonth, endOfMonth } from "date-fns";
+import {
+  format,
+  subMonths,
+  startOfMonth,
+  endOfMonth,
+  isSameDay,
+} from "date-fns";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { DateRange } from "@daypicker/react";
 
@@ -45,9 +51,15 @@ export function formatDateRangeLabel(
     return undefined;
   }
 
-  const startLabel = format(value.from, "MMM d");
+  const startLabel = format(
+    value.from,
+    (!value.to || isSameDay(value.from, value.to)) &&
+      value.from.getFullYear() !== new Date().getFullYear()
+      ? "MMM d, yyyy"
+      : "MMM d",
+  );
 
-  if (value.to && value.to.getTime() !== value.from.getTime()) {
+  if (value.to && !isSameDay(value.from, value.to)) {
     // A range that crosses a year reads as reversed without the years, and a
     // range in another year needs one to be placed at all.
     const fromYear = value.from.getFullYear();
@@ -67,158 +79,100 @@ export function formatDateRangeLabel(
     : startLabel;
 }
 
+// A preset is defined once, including the dates used to recognize a custom selection.
+export function quickDateRanges(now: Date) {
+  const year = now.getFullYear();
+  const fall = now.getMonth() >= 7;
+  const academicYear = fall ? year : year - 1;
+  const last = subMonths(now, 1);
+  return [
+    { key: "today", label: "Today", range: { from: now, to: now } },
+    {
+      key: "this-month",
+      label: "This month",
+      range: { from: startOfMonth(now), to: endOfMonth(now) },
+    },
+    {
+      key: "academic-year",
+      label: "This academic year",
+      range: {
+        from: new Date(academicYear, 7, 1),
+        to: new Date(academicYear + 1, 6, 31),
+      },
+    },
+    {
+      key: "academic-semester",
+      label: "This academic semester",
+      range: fall
+        ? { from: new Date(year, 7, 1), to: new Date(year, 11, 31) }
+        : { from: new Date(year, 0, 1), to: new Date(year, 4, 31) },
+    },
+    {
+      key: "summer",
+      label: "Summer",
+      range: { from: new Date(year, 5, 1), to: new Date(year, 7, 31) },
+    },
+    {
+      key: "last-month",
+      label: "Last month",
+      range: { from: startOfMonth(last), to: endOfMonth(last) },
+    },
+    {
+      key: "last-6-months",
+      label: "Last 6 months",
+      range: { from: subMonths(now, 6), to: now },
+    },
+    { key: "lifetime", label: "All dates", range: undefined },
+  ];
+}
+
 export function DateRangePicker({
   value,
   onChange,
   placeholder = "Select date range",
   className,
-  buttonClassName: _buttonClassName,
+  buttonClassName,
   align = "start",
   showQuickSelect = false,
 }: DateRangePickerProps) {
   const isMobile = useIsMobile();
   const [open, setOpen] = React.useState(false);
 
-  // Handle the date range selection
-  const handleSelect = (range: DateRange | undefined) => {
-    onChange?.(range);
+  const presets = showQuickSelect ? quickDateRanges(new Date()) : [];
+  const selectedPreset = presets.find(
+    ({ range }) =>
+      range &&
+      value?.from &&
+      isSameDay(value.from, range.from) &&
+      isSameDay(value.to ?? value.from, range.to),
+  );
+  const handleQuickSelect = (key: string | null) => {
+    // Recompute on selection in case the tab stayed open past midnight.
+    const preset = quickDateRanges(new Date()).find((item) => item.key === key);
+    if (preset) onChange?.(preset.range);
   };
-
-  const handleQuickSelect = (val: string | null) => {
-    if (!val) return;
-
-    const now = new Date();
-    let from: Date | undefined;
-    let to: Date | undefined;
-
-    switch (val) {
-      case "academic-year":
-        // Academic year: August 1st to July 31st
-        const currentYear = now.getFullYear();
-        const academicStartYear =
-          now.getMonth() >= 7 ? currentYear : currentYear - 1;
-        from = new Date(academicStartYear, 7, 1); // Aug 1
-        to = new Date(academicStartYear + 1, 6, 31); // July 31
-        break;
-      case "academic-semester":
-        const currentMonth = now.getMonth();
-        if (currentMonth >= 7) {
-          // Fall: Aug - Dec
-          from = new Date(now.getFullYear(), 7, 1);
-          to = new Date(now.getFullYear(), 11, 31);
-        } else {
-          // Spring: Jan - May
-          from = new Date(now.getFullYear(), 0, 1);
-          to = new Date(now.getFullYear(), 4, 31);
-        }
-        break;
-      case "summer":
-        // Summer: June 1st - August 31st
-        from = new Date(now.getFullYear(), 5, 1);
-        to = new Date(now.getFullYear(), 7, 31);
-        break;
-      case "last-month":
-        const startLastMonth = startOfMonth(subMonths(now, 1));
-        from = startLastMonth;
-        to = endOfMonth(subMonths(now, 1));
-        break;
-      case "last-6-months":
-        from = subMonths(now, 6);
-        to = now;
-        break;
-      case "lifetime":
-        from = new Date(2020, 0, 1);
-        to = now;
-        break;
-      default:
-        break;
-    }
-
-    if (from && to) {
-      onChange?.({ from, to });
-    }
-  };
-
-  // Helper to determine which preset matches the current range
-  const getSelectedPreset = (): string => {
-    if (!value?.from || !value?.to) return "";
-
-    const encodeDate = (d: Date) => format(d, "yyyy-MM-dd");
-    const vFrom = encodeDate(value.from);
-    const vTo = encodeDate(value.to);
-
-    const check = (f: Date, t: Date) =>
-      vFrom === encodeDate(f) && vTo === encodeDate(t);
-
-    const now = new Date();
-    const currentYear = now.getFullYear();
-
-    // Check Academic Year
-    const academicStartYear =
-      now.getMonth() >= 7 ? currentYear : currentYear - 1;
-    if (
-      check(
-        new Date(academicStartYear, 7, 1),
-        new Date(academicStartYear + 1, 6, 31),
-      )
-    )
-      return "academic-year";
-
-    // Semester
-    if (now.getMonth() >= 7) {
-      if (check(new Date(currentYear, 7, 1), new Date(currentYear, 11, 31)))
-        return "academic-semester";
-    } else {
-      if (check(new Date(currentYear, 0, 1), new Date(currentYear, 4, 31)))
-        return "academic-semester";
-    }
-
-    // Summer
-    if (check(new Date(currentYear, 5, 1), new Date(currentYear, 7, 31)))
-      return "summer";
-
-    // Last Month
-    if (check(startOfMonth(subMonths(now, 1)), endOfMonth(subMonths(now, 1))))
-      return "last-month";
-
-    return "";
-  };
-
-  const selectedPreset = getSelectedPreset();
 
   return (
     <div className={cn("flex flex-col sm:flex-row gap-2 w-full", className)}>
       {showQuickSelect && (
-        <Select value={selectedPreset} onValueChange={handleQuickSelect}>
+        <Select
+          value={selectedPreset?.key ?? ""}
+          onValueChange={handleQuickSelect}
+        >
           <SelectTrigger
             aria-label="Quick date range"
             className="w-full sm:w-[200px] h-9"
           >
             <SelectValue placeholder="Quick select">
-              {selectedPreset === "academic-year"
-                ? "This Academic Year"
-                : selectedPreset === "academic-semester"
-                  ? "This Academic Semester"
-                  : selectedPreset === "summer"
-                    ? "Summer"
-                    : selectedPreset === "last-month"
-                      ? "Last Month"
-                      : selectedPreset === "last-6-months"
-                        ? "Last 6 Months"
-                        : selectedPreset === "lifetime"
-                          ? "Lifetime"
-                          : "Quick select"}
+              {selectedPreset?.label ?? "Quick select"}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="academic-year">this academic year</SelectItem>
-            <SelectItem value="academic-semester">
-              this academic semester
-            </SelectItem>
-            <SelectItem value="summer">summer</SelectItem>
-            <SelectItem value="last-month">last month</SelectItem>
-            <SelectItem value="last-6-months">last 6 months</SelectItem>
-            <SelectItem value="lifetime">lifetime</SelectItem>
+            {presets.map((preset) => (
+              <SelectItem key={preset.key} value={preset.key}>
+                {preset.label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       )}
@@ -226,7 +180,6 @@ export function DateRangePicker({
         <PopoverTrigger
           render={
             <Button
-              id="date"
               aria-label={
                 value?.from
                   ? `Date range: ${formatDateRangeLabel(value)}`
@@ -234,7 +187,8 @@ export function DateRangePicker({
               }
               variant="outline"
               className={cn(
-                "justify-start text-left",
+                "min-w-0 justify-start text-left",
+                buttonClassName,
                 !value && "text-muted-foreground",
               )}
             >
@@ -247,12 +201,16 @@ export function DateRangePicker({
             </Button>
           }
         />
-        <PopoverContent className="w-auto p-0" align={align} sideOffset={4}>
+        <PopoverContent
+          className="max-w-[calc(100vw-1rem)] w-auto overflow-x-auto p-0"
+          align={align}
+          sideOffset={4}
+        >
           <Calendar
             mode="range"
             defaultMonth={value?.from}
             selected={value}
-            onSelect={handleSelect}
+            onSelect={onChange}
             numberOfMonths={isMobile ? 1 : 2}
           />
         </PopoverContent>

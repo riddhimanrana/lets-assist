@@ -25,14 +25,14 @@ const methods: AttendanceMethod[] = [
   },
   {
     title: "Automatic check-in",
-    desc: "Everyone who signed up is credited for the scheduled time, so there is nothing to do on the day. It is the least exact of the three.",
+    desc: "Start with the full scheduled time for everyone who signed up. Review the list for absences and early departures before you publish hours.",
     visual: <AutomaticAttendancePreview />,
     visualLabel:
       "Example session from 9:00 AM to 12:00 PM where four volunteers who signed up are each credited three hours.",
   },
   {
     title: "Paper sheet scanning",
-    desc: "People write their times on a printed sheet. Photograph the pages and Let's Assist reads the handwriting, matches each line to the right person, and lets you check it before anything is saved.",
+    desc: "Print a sign-in sheet for a site with limited reception. Upload a photo afterward, check the suggested names and times, then save the rows you approve.",
     visual: <PaperAttendancePreview />,
     visualLabel:
       "Phone photo of a printed sign-in sheet on a clipboard, with the event name, a QR code and handwritten times. Below it, the lines Let's Assist read from the photo: two are marked Looks right, including a walk-in who wrote their own name, and one is marked Needs a look because a time out was written as 1150.",
@@ -48,13 +48,13 @@ export function RealCheckIn() {
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
         <div className="max-w-3xl">
           <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-            Three ways to take attendance
+            Ways to take attendance
           </h2>
           <p className="mt-3 text-sm leading-6 text-muted-foreground sm:text-base">
-            Pick the one that fits each event. With any of them, you review the
-            hours before publishing and each volunteer gets a certificate by
-            email. Don&apos;t need any of this? Use signup only: volunteers just
-            sign up, and you add their hours after the event.
+            Running the welcome table? Check volunteers in and out from your
+            roster, or choose one of the methods below. Review the hours before
+            publishing certificates. Use signup only when you just need a
+            headcount.
           </p>
         </div>
 
@@ -96,10 +96,9 @@ export function RealCheckIn() {
               <Badge>AI</Badge>
             </div>
             <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
-              Upload the waiver PDF you already use. Let&apos;s Assist finds the
-              signature, date and contact fields and who fills each one in.
-              Volunteers then sign online, or upload a signed copy, before their
-              signup is complete.
+              Upload your waiver PDF and review the suggested fields for each
+              signer. Choose whether volunteers can sign online, upload a signed
+              copy, or use either option.
             </p>
           </div>
           <figure className="min-w-0 lg:col-span-2">

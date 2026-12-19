@@ -6,6 +6,7 @@ import {
   appendMigrationDigests,
   compareMigrationDigests,
   pinArguments,
+  releaseCatalogReport,
 } from "./update-generated-pins.mjs";
 
 const repositoryRoot = join(import.meta.dir, "../..");
@@ -18,6 +19,27 @@ export const migrationDigests = {
     "${digest("2")}",
 };
 `;
+
+describe("forward release pins", () => {
+  test("checks the source bytes even when the versions and catalog match", async () => {
+    const current = await releaseCatalogReport(repositoryRoot);
+    expect(current.reviewRequired).toBe(false);
+    expect(current.lines.join("\n")).toContain(
+      "complete forward migration source",
+    );
+    let changed = false;
+    const drift = await releaseCatalogReport(repositoryRoot, (path) => {
+      const sql = readFileSync(path);
+      if (changed) return sql;
+      changed = true;
+      return Buffer.concat([sql, Buffer.from("\n-- simulated prefix drift")]);
+    });
+    expect(changed).toBe(true);
+    expect(drift.reviewRequired).toBe(true);
+    expect(drift.stale).toBe(false);
+    expect(drift.lines.join("\n")).toContain("migration source differs");
+  });
+});
 
 describe("migration digest pins", () => {
   test("reports missing, drifted, and orphaned entries separately", () => {

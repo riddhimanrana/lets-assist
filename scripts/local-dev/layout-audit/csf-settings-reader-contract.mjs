@@ -5,10 +5,15 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 export const CSF_SETTINGS_ROUTE = "/organization/dvhs-csf?tab=csf-settings";
 export const CSF_SETTINGS_SOURCE_HASHES = Object.freeze({
+  "lib/auth/mfa-session-state.ts":
+    "18fe5bd6e0957c829c38d1fec9cd8efb323073974b26ce1cb3f4dbf9f4482628",
   "lib/plugins/private/plugins/dvhs-csf/actions.ts":
     "fa83726c1b058f95d17f60ca743132c940dc158023f7c3017c96864fba0cdf6e",
   "lib/plugins/private/plugins/dvhs-csf/components/CsfSettingsWorkspace.tsx":
-    "78ea409769652a13e89bc64f8f843fb97c563e38dc715b3e5fc24ac33c1e9432",
+    "9ef9a7ee470279dd23e9caa8d0b39ef9b46f62cc0a6925fd2b32af4574755a16",
+  // Settings now loads the same panels through the lazy component registry.
+  "lib/plugins/private/plugins/dvhs-csf/components/CsfDeferredWorkspaces.tsx":
+    "e78e8f6be3f8965392dd91c1003a00ad6e3470bae907cef8aca1f080e16adaf2",
   "lib/plugins/private/plugins/dvhs-csf/components/CsfGoogleSheetsConnectionPanel.tsx":
     "56371358d840057b2c0dab3e8981d9552f3eb19e905d64adb80b00dc319f0758",
   // Modules the panel renders through since private PR 669 (merged b3369ad).
@@ -63,7 +68,7 @@ export const CSF_SETTINGS_SOURCE_HASHES = Object.freeze({
   "lib/supabase/auth-errors.ts":
     "bb9be875ae8b59c9613eca5d0447949843b3f728aeefb36074b618bc176d8f4f",
   "lib/supabase/auth-helpers.ts":
-    "21c682935587b552e5059e702064e81f66d842f96810d1a5cddd1be4174dd955",
+    "de59684745f8a0e3cdf5a2aa611be52d714a248ad6f109de0fdcbc15f2764af7",
   "services/calendar.ts":
     "23c0803b8b66cd7bffb8036e24e6cf36f22d7a2b8c0dcc5738b1ca9b9a305d4d",
   "services/calendar-operations.ts":

@@ -22,7 +22,7 @@ function runProbe(assertions: string) {
       APIProvider: (props) => { providers.push({ apiKey: props.apiKey, libraries: props.libraries }); return null; },
       AdvancedMarker: () => null, Map: () => null,
       useApiLoadingStatus: () => "NOT_LOADED", useApiIsLoaded: () => false,
-      useMapsLibrary: () => null,
+      useMap: () => null, useMapsLibrary: () => null,
       APILoadingStatus: { FAILED: "FAILED", LOADED: "LOADED" },
       ColorScheme: {}, RenderingType: {}, InfoWindow: () => null,
     }));

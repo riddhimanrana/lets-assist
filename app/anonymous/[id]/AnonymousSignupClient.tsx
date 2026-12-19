@@ -5,7 +5,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import { CircleX } from "lucide-react";
 import Link from "next/link";
-import { format } from "date-fns";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -30,7 +29,7 @@ import {
 } from "./_components/LinkAccountSection";
 import { SlotRow } from "./_components/SlotRow";
 import {
-  getAutoDeletionDate,
+  receiptDate,
   type ReceiptProject,
   type SlotData,
 } from "./_components/signup-schedule";
@@ -45,6 +44,7 @@ interface AnonymousSignupClientProps {
   confirmed_at: string | null;
   created_at: string;
   project: ReceiptProject;
+  retentionDate: string | null;
   isProjectCancelled: boolean;
   slots: SlotData[];
   hasLinkedAccount: boolean;
@@ -62,6 +62,7 @@ export default function AnonymousSignupClient({
   confirmed_at,
   created_at,
   project,
+  retentionDate,
   isProjectCancelled,
   slots,
   hasLinkedAccount,
@@ -97,10 +98,7 @@ export default function AnonymousSignupClient({
     if (
       isProjectCancelled ||
       slots.every(
-        (slot) =>
-          slot.published ||
-          !slot.endsAt ||
-          slot.endsAt + 48 * 3600000 <= renderedAt,
+        (slot) => slot.published || !slot.endsAt || slot.endsAt <= renderedAt,
       )
     )
       return;
@@ -109,9 +107,8 @@ export default function AnonymousSignupClient({
   }, [isProjectCancelled, renderedAt, slots]);
 
   // Computed values
-  const createdDate = new Date(created_at);
-  const confirmedDate = confirmed_at ? new Date(confirmed_at) : null;
-  const autoDeletionDate = getAutoDeletionDate(project);
+  const createdDate = receiptDate(created_at, project);
+  const confirmedDate = receiptDate(confirmed_at, project);
   const activeSlots = slots.filter(
     (s) => !removedSlots.has(s.project_signup_id),
   );
@@ -313,8 +310,6 @@ export default function AnonymousSignupClient({
                 project={project}
                 isProjectCancelled={isProjectCancelled}
                 isConfirmed={isConfirmed}
-                waiverSignature={slot.waiverSignature}
-                certificateId={slot.certificateId}
                 onCancel={() => {
                   setCancellingSlotId(slot.project_signup_id);
                   setCancelDialogOpen(true);
@@ -347,7 +342,7 @@ export default function AnonymousSignupClient({
             <div className="grid gap-0.5">
               <dt className="text-muted-foreground">Profile created</dt>
               <dd className="font-medium">
-                {format(createdDate, "MMMM d, yyyy 'at' h:mm a")}
+                {createdDate || "Time unavailable"}
               </dd>
             </div>
             <div className="grid gap-0.5">
@@ -356,7 +351,7 @@ export default function AnonymousSignupClient({
               </dt>
               <dd className="font-medium">
                 {confirmedDate
-                  ? format(confirmedDate, "MMMM d, yyyy 'at' h:mm a")
+                  ? confirmedDate
                   : "Waiting for email confirmation"}
               </dd>
             </div>
@@ -390,20 +385,17 @@ export default function AnonymousSignupClient({
         }}
       />
 
-      {/* Auto-deletion notice */}
-      {autoDeletionDate && (
-        <Alert>
-          <AlertTitle>Data retention</AlertTitle>
-          <AlertDescription>
-            This anonymous profile will be automatically deleted on{" "}
-            <span className="text-foreground font-medium">
-              {format(autoDeletionDate, "MMMM d, yyyy")}
-            </span>
-            . Your hours and certificate links will remain available. We
-            recommend saving important details before this date.
-          </AlertDescription>
-        </Alert>
-      )}
+      <Alert>
+        <AlertTitle>Keep a copy of your records</AlertTitle>
+        <AlertDescription>
+          {retentionDate
+            ? "This guest profile is eligible for removal from " +
+              retentionDate +
+              "."
+            : "Guest profiles are eligible for removal 30 days after a project ends or is cancelled."}{" "}
+          Save any receipts and certificates you need before then.
+        </AlertDescription>
+      </Alert>
 
       <CancelSlotDialog
         open={cancelDialogOpen}

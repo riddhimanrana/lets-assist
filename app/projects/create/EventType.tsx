@@ -21,21 +21,20 @@ const EVENT_TYPES: {
     type: "oneTime",
     title: "Single event",
     description: "A one-time event on a specific date",
-    example: "Beach cleanup event on Feb 20th, 2024 from 4 PM to 9 PM",
+    example: "A park cleanup from 9 AM to 11 AM",
   },
   {
     type: "multiDay",
     title: "Multiple day event",
     description: "Event spans across multiple days with different time slots",
     example:
-      "Workshop series with morning and afternoon sessions across different days",
+      "A school fair with setup on Friday and activity booths on Saturday",
   },
   {
     type: "sameDayMultiArea",
     title: "Multi-role event",
     description: "Single day event with different volunteer roles",
-    example:
-      "Community festival needing decorators, cooks, and cleaners at different times",
+    example: "A food drive with roles for setup, sorting, and packing",
   },
 ];
 

@@ -264,6 +264,71 @@ for other schema changes. After its catalog checks pass, use the app-only
 workflow with the already accepted application SHA. Controller-only changes
 do not require another Development application deployment.
 
+#### Active organization access (749 → 750)
+
+Before the Development merge, use the [protected maintenance workflow for
+750](development-cutover.md#organization-and-guest-access-from-749-to-750).
+The change removes anonymous access to imported invitation fields and
+narrows several staff permissions. The protected workflow verifies the
+application and database in order. The following Production instructions
+apply only after separate release authorization and hosted acceptance.
+
+750 adds a separate public directory preference. Existing membership rows
+keep their prior listing eligibility. New ones must opt in. Managed hidden
+memberships stay hidden. This change needs a short table lock and preserves
+the staff roster. The account profile editor for this preference depends on
+the new column, so deploy the database change before the app.
+
+750 tightens authorization in the database. Current memberships and the
+existing removal signature remain compatible with the 749 app. An older UI
+can still offer an action that the database now rejects. Inactive staff
+and administrators lose access immediately. Admin removal requires another
+active administrator. There is no backfill, membership activation, plugin
+installation or worker change. The signup count function now uses the same
+active membership and staff delegation checks as the project read policy.
+
+Apply the database transition before the new application. It adds a
+service-only organization creation operation, a private quota check and
+a service-only join that binds the code to the reviewed organization.
+The admin notification lookup, guest confirmation and manual attendance
+actions also depend on this transition. A previous app can still confirm a
+guest on a link visit. Check email previews before restoring an older app.
+The feedback inbox reads private admin decisions only after this migration.
+Earlier review labels are author-editable, so
+the new inbox starts those submissions in Pending. The migration preserves
+all original submissions. Use the new admin queue for reviews after the
+upgrade. Decisions made in an older app will not carry over.
+
+The older app can still use the existing RLS path. Only the new operation
+creates the organization and founding membership atomically. The trusted
+member triggers restore profile protection on exit and allow the existing
+account cleanup transaction to remove applications. Retain the account
+deletion preflight and ownership handoff.
+
+1. For an authorized release, verify the same tree and exact private gitlink
+   on accepted hosted Development and the release SHA. Require full release
+   CI, open request writes, the complete 749 inventory and SQL receipts,
+   idle publication leases and disabled CSF controls. Record the previous
+   deployment identity and worker settings.
+2. Use **Apply accepted forward migrations** with the release and hosted
+   Development SHAs and `apply-forward-migrations:<release SHA>`. The
+   transaction checks the predecessor again under lock. Policy and view
+   changes can briefly queue reads. The suffix limits lock waits to one
+   second and each statement to five seconds. A timeout rolls back. Check
+   for long transactions and retry in a quieter window. For an ambiguous
+   commit, reconcile the exact ledger, SQL and catalog read-only first.
+3. Verify [750 and all 36 catalog changes](../../scripts/production/final-schema-manifest.md#reviewed-750-catalog).
+   An already accepted 750 needs no migration write. Use **Deploy accepted
+   Production app** with the same SHAs and `deploy-app-only:<release SHA>`.
+   Confirm deployment identity, smoke checks, public directory counts
+   and active administrator access using approved fixtures. Restore only
+   previously enabled workers through the audited workflow.
+
+An alias restore retains the stricter database policies. Keep 750 in place
+and forward-fix any incompatible screen or error handling. Never re-enable
+inactive access to unblock a request. An older 749 ledger cannot pass the
+app-only controller against a 750 database.
+
 #### Linked project files (748 → 749)
 
 749 does not contract access used by the 748 app. The disposable rehearsal

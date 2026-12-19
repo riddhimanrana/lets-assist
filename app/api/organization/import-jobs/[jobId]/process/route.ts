@@ -2,10 +2,9 @@ import {
   isOrganizationEnrollmentPaused,
   ENROLLMENT_PAUSED_MESSAGE,
 } from "@/lib/organization/enrollment-admission";
-import { safeConsole } from "@/lib/safe-console";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { processContactImportJobBatch } from "@/lib/organization/contact-import-jobs";
 
 function parseBatchSize(value: string | null): number | undefined {
@@ -28,7 +27,7 @@ export async function POST(
   try {
     const { jobId } = await params;
     const supabase = await createClient();
-    const { user } = await getAuthUser();
+    const user = await verifiedActionUser();
 
     if (!user) {
       return NextResponse.json(
@@ -67,10 +66,13 @@ export async function POST(
     return NextResponse.json(result, {
       status: result.success ? 200 : 400,
     });
-  } catch (error) {
-    safeConsole.error("Error processing contact import batch:", error);
+  } catch {
     return NextResponse.json(
-      { success: false, error: "Internal server error" },
+      {
+        success: false,
+        error:
+          "Couldn’t confirm this batch. Check the invitation list before resuming.",
+      },
       { status: 500 },
     );
   }

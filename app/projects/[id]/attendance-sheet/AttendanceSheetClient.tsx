@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Printer, ScanLine } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useHydrated } from "@/hooks/useHydrated";
 import type {
@@ -242,17 +242,13 @@ export function AttendanceSheetClient({
             description="Print a sign-in sheet for the event. Afterwards, photograph the pages and Let’s Assist reads the times for you to check."
             actions={
               <>
-                <Button
-                  variant="outline"
-                  render={
-                    <Link
-                      href={`/projects/${projectId}/paper-signups?mode=scan`}
-                    />
-                  }
+                <Link
+                  href={`/projects/${projectId}/paper-signups?mode=scan`}
+                  className={buttonVariants({ variant: "outline" })}
                 >
                   <ScanLine data-icon="inline-start" aria-hidden="true" />
                   Scan completed sheets
-                </Button>
+                </Link>
                 <Button
                   onClick={print}
                   disabled={

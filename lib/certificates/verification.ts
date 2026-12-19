@@ -1,3 +1,4 @@
+import { certificateKind } from "./kind";
 import { z } from "zod";
 
 type VerificationCertificate = {
@@ -43,6 +44,7 @@ export const certificateComparisonSchema = z.object({
 });
 
 export function certificateVerification(certificate: VerificationCertificate) {
+  const certified = certificateKind(certificate) === "certified";
   const elapsed =
     Date.parse(certificate.event_end) - Date.parse(certificate.event_start);
   // Match the dashboard export's completed minutes and one-decimal hours.
@@ -59,7 +61,7 @@ export function certificateVerification(certificate: VerificationCertificate) {
     exists: true,
     certificate: {
       id: certificate.id,
-      certified: certificate.is_certified,
+      certified,
       issuedAt: certificate.issued_at,
       type: certificate.type || "platform",
       recipient: {
@@ -89,7 +91,7 @@ export function certificateVerification(certificate: VerificationCertificate) {
         title: true,
         organizer: true,
         hours: duration !== null,
-        status: certificate.is_certified,
+        status: certified,
       },
     },
   };

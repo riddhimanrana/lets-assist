@@ -97,6 +97,7 @@ const VALID_SOURCE: Record<string, unknown> = {
   completed_at: "2026-01-03T00:02:00Z",
 };
 
+let writtenId: string | null = "cloned-project";
 let source: Record<string, unknown> = structuredClone(VALID_SOURCE);
 let insertedPayload: Record<string, unknown> | null = null;
 let updatedPayload: Record<string, unknown> | null = null;
@@ -116,7 +117,7 @@ mock.module("@/lib/supabase/server", () => ({
           return {
             select: () => ({
               single: async () => ({
-                data: { id: "cloned-project" },
+                data: writtenId ? { id: writtenId } : null,
                 error: null,
               }),
             }),
@@ -140,10 +141,11 @@ mock.module("@/lib/supabase/server", () => ({
   }),
 }));
 
-const { cloneProject, updateProject } =
-  await import("@/app/projects/[id]/server/lifecycle");
+const { cloneProject } = await import("./clone-project");
+const { updateProject } = await import("@/app/projects/[id]/server/lifecycle");
 
 beforeEach(() => {
+  writtenId = "cloned-project";
   source = structuredClone(VALID_SOURCE);
   insertedPayload = null;
   updatedPayload = null;
@@ -307,4 +309,19 @@ describe("cloneProject validation and identity reset", () => {
     expect(result.success).toBe(true);
     expect(updatedPayload).toEqual({ title: "Updated volunteer event" });
   });
+});
+
+test("a clone requires the requested source and a distinct confirmed draft", async () => {
+  source.id = "unexpected";
+  expect((await cloneProject("source-project")).error).toBe(
+    "Project not found",
+  );
+  expect(insertedPayload).toBeNull();
+  source.id = "source-project";
+  for (const id of [null, "source-project"]) {
+    writtenId = id;
+    const result = await cloneProject("source-project");
+    expect(result.error).toContain("Check Drafts");
+    expect(result.success).toBeUndefined();
+  }
 });

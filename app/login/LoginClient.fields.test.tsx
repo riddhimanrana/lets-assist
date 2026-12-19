@@ -2,8 +2,10 @@ import { expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as turnstile from "@/components/ui/turnstile";
 
+const query = new URLSearchParams();
 mock.module("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => query,
+  unstable_rethrow: () => {},
 }));
 mock.module("@/app/login/actions", () => ({
   applyPostLoginAffiliations: async () => ({}),
@@ -53,4 +55,29 @@ test("the login secure-check frame matches the fields and can scroll without shr
   expect(html).toContain(
     '<iframe title="Secure check fixture" width="300" height="65">',
   );
+});
+
+test("a login retry explains the next step in the form and ignores untrusted reasons", () => {
+  try {
+    query.set("reason", "untrusted instructions");
+    for (const [code, message] of [
+      ["auth-flow-expired", "Start again in this browser"],
+      ["network-timeout", "Check your connection"],
+      ["email-password-exists", "already has a password"],
+      ["google-signin-disabled", "Google sign-in is unavailable"],
+      ["account-banned", "restricted"],
+      ["account-restricted", "restricted"],
+      ["untrusted instructions", ""],
+      ["constructor", ""],
+    ]) {
+      query.set("error", code);
+      const markup = renderToStaticMarkup(<LoginClient localFixtureMode />);
+      expect(markup).not.toContain("untrusted instructions");
+      if (message) expect(markup).toContain(message);
+      else expect(markup).not.toContain('role="alert"');
+    }
+  } finally {
+    query.delete("reason");
+    query.delete("error");
+  }
 });

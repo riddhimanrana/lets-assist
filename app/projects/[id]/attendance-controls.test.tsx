@@ -39,8 +39,6 @@ test("the organizer QR preview waits for its click handler on first render", () 
         isCheckInOpen: false,
         hasQrPreview: true,
       }}
-      hasActiveUnpublishedSessions={false}
-      unpublishedSummary={null}
       onOpenQrCodes={() => {}}
     />,
   );

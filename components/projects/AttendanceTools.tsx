@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { PencilLine, Printer, ScanLine } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 
 // Phones get the short labels so the row fits beside Export without wrapping
 // three times; the hidden span is display:none, so each link keeps one name.
@@ -15,37 +15,30 @@ export function AttendanceTools({
 }) {
   return (
     <div className="flex flex-wrap gap-2" aria-label="Paper attendance tools">
-      <Button
-        variant="outline"
-        size="sm"
-        render={<Link href={`/projects/${projectId}/attendance-sheet`} />}
+      <Link
+        href={`/projects/${projectId}/attendance-sheet`}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
       >
         <Printer data-icon="inline-start" />
         <span className="sm:hidden">Print sheet</span>
         <span className="hidden sm:inline">Print attendance sheet</span>
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        render={
-          <Link href={`/projects/${projectId}/paper-signups?mode=scan`} />
-        }
+      </Link>
+      <Link
+        href={`/projects/${projectId}/paper-signups?mode=scan`}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
       >
         <ScanLine data-icon="inline-start" />
         <span className="sm:hidden">Scan sheets</span>
         <span className="hidden sm:inline">Scan completed sheets</span>
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        render={
-          <Link href={`/projects/${projectId}/paper-signups?mode=manual`} />
-        }
+      </Link>
+      <Link
+        href={`/projects/${projectId}/paper-signups?mode=manual`}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
       >
         <PencilLine data-icon="inline-start" />
         <span className="sm:hidden">Add manually</span>
         <span className="hidden sm:inline">Add attendance manually</span>
-      </Button>
+      </Link>
       {children}
     </div>
   );

@@ -1,6 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { DemoProjectHours } from "./DemoProjectDetails";
+import type { DemoProjectTotal } from "./organization-demo-data";
+import { useState, type ReactNode } from "react";
+import { examplePlugins, type DemoPlugins } from "./DemoPluginMarketplace";
 import { Activity, Cable, FileSignature, Mail, Puzzle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -32,11 +35,6 @@ const examples = {
       ["Google Calendar", "Shared project calendar"],
     ],
   },
-  plugins: {
-    title: "Plugins",
-    description: "Review the workflows installed for your organization.",
-    rows: [["City API Sync", "Example installation"]],
-  },
   email: {
     title: "Announcement review",
     description:
@@ -52,8 +50,13 @@ const examples = {
 
 export function OrganizationDashboardDemo({
   summary,
+  plugins,
+  marketplace,
 }: {
+  plugins: DemoPlugins;
+  marketplace: ReactNode;
   summary: {
+    projectTotals: DemoProjectTotal[];
     totalHours: number;
     totalProjects: number;
     completedProjects: number;
@@ -77,7 +80,31 @@ export function OrganizationDashboardDemo({
             ["Completed projects", String(summary.completedProjects)],
           ],
         }
-      : examples[active];
+      : active === "plugins"
+        ? {
+            title: "Plugins",
+            description:
+              "Try a custom workflow with sample data. Your organization’s admins can review data access before installation.",
+            rows: [
+              [
+                examplePlugins.city.title,
+                plugins.city === "paused"
+                  ? "Paused in demo"
+                  : plugins.updated
+                    ? "Updated in demo"
+                    : "Example installation",
+              ],
+              [
+                examplePlugins.welcome.title,
+                plugins.welcome === "active"
+                  ? "Enabled in demo"
+                  : plugins.welcome === "paused"
+                    ? "Paused in demo"
+                    : "Available to try",
+              ],
+            ],
+          }
+        : examples[active];
 
   return (
     <section aria-label="Example organization dashboard" className="space-y-5">
@@ -130,6 +157,10 @@ export function OrganizationDashboardDemo({
               </div>
             ))}
           </dl>
+          {active === "activity" && (
+            <DemoProjectHours projects={summary.projectTotals} />
+          )}
+          {active === "plugins" && <div className="mt-4">{marketplace}</div>}
         </div>
       </div>
     </section>

@@ -1,5 +1,7 @@
 "use server";
 
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
+
 import { createHash } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
@@ -103,14 +105,9 @@ export async function publishVolunteerHours(
   sessionId: string,
   sessionData: SessionVolunteerData[],
 ): Promise<HoursPublicationResult> {
-  const supabase = await createClient();
-
   try {
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-    if (userError || !user) {
+    const user = await verifiedActionUser();
+    if (!user) {
       return {
         outcome: "rejected",
         success: false,
@@ -295,11 +292,8 @@ export async function resendCertificateEmails(
     }
 
     // 1. Verify user authentication and permissions
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
-    if (userError || !user) {
+    const user = await verifiedActionUser();
+    if (!user) {
       return { success: false, error: "Authentication required." };
     }
 
@@ -419,12 +413,8 @@ async function saveVolunteerAttendance(
   certificateId?: string | null;
 }> {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user)
-    return { success: false, error: "Authentication required." };
+  const user = await verifiedActionUser();
+  if (!user) return { success: false, error: "Authentication required." };
   if (
     !Number.isInteger(expectedRevision) ||
     expectedRevision < 0 ||
@@ -572,12 +562,8 @@ export async function sendCorrectedCertificateEmail(
   receiptId?: string;
 }> {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user)
-    return { success: false, error: "Authentication required." };
+  const user = await verifiedActionUser();
+  if (!user) return { success: false, error: "Authentication required." };
   if (
     !Number.isInteger(expectedRevision) ||
     expectedRevision < 1 ||

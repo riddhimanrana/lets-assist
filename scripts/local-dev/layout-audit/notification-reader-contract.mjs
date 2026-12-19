@@ -3,10 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 export const NOTIFICATION_SOURCE_HASHES = Object.freeze({
+  "components/providers/notification-session.ts":
+    "97739b625b1548a1c0b6a680db5d7904069bafaf20d53c80b61ca607cb2cb73f",
   "components/providers/NotificationContext.tsx":
-    "cb7373e3520a95ccd7dfddae62a258ea81e4d6964f86073af063390032e91b6a",
+    "3822c534ef97f10b1ef7cfc94ec527b88db875ea53ab24b0097c03962ba84de7",
   "components/providers/GlobalNotificationProvider.tsx":
-    "cc6ff0741e56dde746a2c011e5a85cd00d859c57eb333bc9bd1243661daf70cd",
+    "bd4ecb01ec94b39295de4d45d12971095ff3067dc7480da00cb4baa1c1eb5251",
   "components/providers/AppProviders.tsx":
     "2aed9cfdd6717e6fdf5ac86a72f40db654caaf2303034ba266020c7ad60d18a7",
   "components/providers/notification-refresh.ts":

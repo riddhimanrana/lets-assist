@@ -3,6 +3,8 @@ import * as React from "react";
 
 let state: unknown[];
 let cursor: number;
+let hydrated = true;
+mock.module("@/hooks/useHydrated", () => ({ useHydrated: () => hydrated }));
 let publishCalls: string[];
 let deleteCalls: string[];
 
@@ -61,11 +63,8 @@ const drafts: Parameters<typeof DraftsClient>[0]["drafts"] = [
     title: "Fictional cleanup",
     description: "",
     location: "",
-    event_type: "oneTime",
-    schedule: null,
-    cover_image_url: null,
-    created_at: "2026-01-05T12:00:00.000Z",
-    workflow_status: "draft",
+    schedule: "No date set",
+    updatedAt: "2026-01-05T12:00:00.000Z",
     organization: null,
   },
 ];
@@ -77,10 +76,26 @@ function menuItems(output: unknown) {
   return nodes(output).filter((node) => node.type === DropdownMenuItem);
 }
 beforeEach(() => {
+  hydrated = true;
   state = [];
   cursor = 0;
   publishCalls = [];
   deleteCalls = [];
+});
+
+test("search and client actions wait for the interactive editor", () => {
+  for (const ready of [false, true]) {
+    hydrated = ready;
+    const elements = nodes(render());
+    expect(
+      elements.find((node) => node.props.type === "search")?.props.readOnly,
+    ).toBe(!ready);
+    expect(
+      elements.find((node) =>
+        String(node.props["aria-label"]).startsWith("Actions for"),
+      )?.props.disabled,
+    ).toBe(!ready);
+  }
 });
 
 test("Continue editing is a menu item rendered as the editor link", () => {

@@ -15,7 +15,7 @@ import {
   MessageSquareText,
   ScanText,
 } from "lucide-react";
-import { differenceInHours, format, isAfter, isBefore } from "date-fns";
+import { formatShiftStart } from "@/lib/projects/project-shifts";
 import { toast } from "sonner";
 
 import { SquarePenIcon, useAnimatedIcon } from "@/components/icons/animated";
@@ -33,7 +33,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
@@ -43,25 +44,21 @@ import {
 import { CancelProjectDialog } from "@/app/projects/_components/CancelProjectDialog";
 import CalendarOptionsModal from "@/app/projects/_components/CalendarOptionsModal";
 import type { Project } from "@/types";
-import {
-  canDeleteProject,
-  getProjectEndDateTime,
-  getProjectStartDateTime,
-} from "@/utils/project";
+import { canDeleteProject } from "@/utils/project";
 import { deleteProject } from "./actions";
-import { getActiveUnpublishedSessions } from "./creator-dashboard-sessions";
+import {
+  organizerPhase,
+  organizerSchedule,
+} from "./creator-dashboard-sessions";
 import { CreatorDashboardNotices } from "./CreatorDashboardNotices";
 import ProjectInstructionsModal from "./ProjectInstructionsModalWrapper";
-import {
-  listAttendanceSessions,
-  getQrAvailability,
-} from "@/lib/attendance/schedule";
 import { ProjectQRCodeModal } from "./ProjectQRCodeModal";
 import ProjectTimeline from "./ProjectTimeline";
 import { useCreatorDashboardActions } from "./useCreatorDashboardActions";
 
 interface Props {
   project: Project;
+  now: Date;
   attendanceBySchedule?: Record<string, number>;
   canSyncProjectCalendar?: boolean;
 }
@@ -88,7 +85,8 @@ function ToolTooltip({
 
 export default function CreatorDashboard({
   project,
-  attendanceBySchedule = {},
+  attendanceBySchedule,
+  now,
   canSyncProjectCalendar: calendarPermission = true,
 }: Props) {
   const canSyncProjectCalendar =
@@ -98,7 +96,6 @@ export default function CreatorDashboard({
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showCancelDialog, setShowCancelDialog] = useState(false);
-  const [timelineOpen, setTimelineOpen] = useState(false);
   const [qrCodeOpen, setQrCodeOpen] = useState(false);
   const [showCalendarModal, setShowCalendarModal] = useState(false);
   const {
@@ -107,7 +104,6 @@ export default function CreatorDashboard({
     setIsCalendarSynced,
     handleCancelProject,
     handleClone,
-    handleContactAllSignups,
   } = useCreatorDashboardActions({
     project,
     canSyncProjectCalendar,
@@ -140,60 +136,53 @@ export default function CreatorDashboard({
     }
   };
 
-  const qrSessions = useMemo(
-    () =>
-      project.verification_method === "qr-code"
-        ? listAttendanceSessions(project)
-        : [],
-    [project],
+  const schedule = useMemo(
+    () => organizerSchedule(project, attendanceBySchedule ?? {}),
+    [project, attendanceBySchedule],
   );
-  const now = new Date();
-  const startDateTime = getProjectStartDateTime(project);
-  const endDateTime = getProjectEndDateTime(project);
-  const hoursUntilStart = differenceInHours(startDateTime, now);
-
-  const isCancelled = project.status === "cancelled";
-
-  // --- Phases ---
-  const qrActive = qrSessions.some(
-    (session) => getQrAvailability(session, now.getTime()) === "scannable",
-  );
-  const qrInProgress = qrSessions.some(
-    (session) =>
-      session.startsAt <= now.getTime() && now.getTime() < session.endsAt,
-  );
-  const isStartingSoon = hoursUntilStart <= 24 && isBefore(now, startDateTime); // Within 24 hours but not started
-  const isInProgress =
-    qrInProgress || (isAfter(now, startDateTime) && isBefore(now, endDateTime));
-  const isCompleted =
-    !qrActive &&
-    (project.verification_method === "qr-code"
-      ? now >= endDateTime
-      : isAfter(now, endDateTime));
-  const isCheckInOpen =
-    project.verification_method === "qr-code"
-      ? qrActive
-      : hoursUntilStart <= 2 && isBefore(now, endDateTime); // Within 2 hours before start until end
-
+  const phase = organizerPhase(project, schedule, now.getTime());
+  const {
+    isCancelled,
+    isInProgress,
+    isStartingSoon,
+    isCompleted,
+    isCheckInOpen,
+    isBetween,
+    needsReview,
+  } = phase;
   const statusLabel = isCancelled
     ? "Cancelled"
-    : isInProgress
-      ? "In progress"
-      : isStartingSoon
-        ? "Starting soon"
+    : !schedule.sessions.length
+      ? "Check schedule"
+      : isInProgress
+        ? "In progress"
         : isCompleted
           ? "Completed"
-          : "Scheduled";
-
+          : isBetween
+            ? "Between shifts"
+            : isStartingSoon
+              ? "Starting soon"
+              : "Scheduled";
   const statusVariant = isCancelled
     ? "destructive"
     : isInProgress
       ? "warning"
-      : isStartingSoon
-        ? "info"
-        : isCompleted
-          ? "success"
-          : "info";
+      : isCompleted
+        ? "success"
+        : "info";
+  const showHours =
+    schedule.tracksHours &&
+    !isCancelled &&
+    schedule.sessions.some((session) => session.endsAt <= now.getTime());
+  const next = phase.current ?? phase.next;
+  const description =
+    !isCancelled && next
+      ? [
+          phase.current ? "Now" : "Next",
+          next.name,
+          formatShiftStart(new Date(next.startsAt), schedule.timezone),
+        ].join(" · ")
+      : "Manage your project, signups and event records.";
 
   const verificationLabel =
     project.verification_method === "qr-code"
@@ -204,8 +193,9 @@ export default function CreatorDashboard({
           ? "Auto check-in"
           : "Signup-only";
 
-  const checkInLabel =
-    project.verification_method === "signup-only"
+  const checkInLabel = isCancelled
+    ? "Closed"
+    : project.verification_method === "signup-only"
       ? "Not required"
       : project.verification_method === "auto"
         ? "Automatic"
@@ -215,21 +205,9 @@ export default function CreatorDashboard({
             ? "Closed"
             : "Scheduled";
 
-  const activeUnpublishedSessionsInEditingWindow = useMemo(
-    () => getActiveUnpublishedSessions(project, attendanceBySchedule, now),
-    [project, now, project.published, attendanceBySchedule],
-  );
-  const hasActiveUnpublishedSessions =
-    activeUnpublishedSessionsInEditingWindow.length > 0;
-  const unpublishedCount = activeUnpublishedSessionsInEditingWindow.length;
-  const unpublishedSummary = hasActiveUnpublishedSessions
-    ? `${unpublishedCount} session${unpublishedCount === 1 ? "" : "s"} (${activeUnpublishedSessionsInEditingWindow.reduce(
-        (acc, s) => acc + s.attendedCount,
-        0,
-      )} attended) need hours published.`
+  const unpublishedSummary = needsReview.length
+    ? `${needsReview.length} ${needsReview.length === 1 ? "shift has" : "shifts have"} recorded attendance and unpublished hours. Review the records before publishing.`
     : null;
-  const completedNoticeShowsSummary =
-    isCompleted && !isCancelled && project.verification_method !== "auto";
   const base = `/projects/${project.id}`;
 
   return (
@@ -241,9 +219,14 @@ export default function CreatorDashboard({
             <Badge variant={statusVariant}>{statusLabel}</Badge>
           </span>
         }
-        description="Manage your project, volunteers, and event logistics in one place."
+        description={<span className="wrap-anywhere">{description}</span>}
         actions={
           <>
+            <ProjectTimeline
+              project={project}
+              schedule={schedule}
+              now={now.getTime()}
+            />
             <Button
               variant="outline"
               className="flex-1 sm:flex-none"
@@ -272,13 +255,11 @@ export default function CreatorDashboard({
         items={[
           {
             label: "Starts",
-            value: format(startDateTime, "EEE, MMM d"),
-            helper: format(startDateTime, "p"),
+            ...schedule.first,
           },
           {
             label: "Ends",
-            value: format(endDateTime, "EEE, MMM d"),
-            helper: format(endDateTime, "p"),
+            ...schedule.last,
           },
           {
             label: "Check-in",
@@ -310,28 +291,20 @@ export default function CreatorDashboard({
         </Alert>
       ) : null}
 
-      {unpublishedSummary && !completedNoticeShowsSummary ? (
+      {unpublishedSummary && (
         <Alert variant="info">
           <Clock aria-hidden="true" />
-          <AlertDescription>{unpublishedSummary}</AlertDescription>
+          <AlertDescription>
+            {unpublishedSummary}{" "}
+            <Link className="underline" prefetch={false} href={base + "/hours"}>
+              Review hours
+            </Link>
+          </AlertDescription>
         </Alert>
-      ) : null}
-
+      )}
       <CreatorDashboardNotices
         project={project}
-        phase={{
-          isCancelled,
-          isStartingSoon,
-          isInProgress,
-          isCompleted,
-          isCheckInOpen,
-          hasQrPreview: qrSessions.some(
-            (session) =>
-              getQrAvailability(session, now.getTime()) === "preview",
-          ),
-        }}
-        hasActiveUnpublishedSessions={hasActiveUnpublishedSessions}
-        unpublishedSummary={unpublishedSummary}
+        phase={phase}
         onOpenQrCodes={() => setQrCodeOpen(true)}
       />
 
@@ -340,41 +313,18 @@ export default function CreatorDashboard({
         role="group"
         aria-label="Project tools"
       >
-        {hasActiveUnpublishedSessions &&
-          project.verification_method !== "auto" && (
-            <ToolTooltip
-              content={
-                <>
-                  <p>
-                    {unpublishedCount === 1
-                      ? `Editing window open for: ${activeUnpublishedSessionsInEditingWindow[0].name}`
-                      : `Editing windows open for ${unpublishedCount} sessions`}
-                  </p>
-                  <ul className="mt-1 grid gap-1">
-                    {activeUnpublishedSessionsInEditingWindow.map((session) => (
-                      <li key={session.id}>
-                        {session.name}: {session.attendedCount} attended (
-                        {session.hoursRemaining}h left)
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="mt-1">
-                    Click to review/edit hours before publishing.
-                  </p>
-                </>
-              }
-            >
-              <Button
-                variant="outline"
-                className={TOOL_BUTTON_CLASS}
-                onClick={() => router.push(`${base}/hours`)}
-              >
-                <Clock data-icon="inline-start" aria-hidden="true" />
-                Manage hours
-              </Button>
-            </ToolTooltip>
-          )}
-
+        {showHours && (
+          <Link
+            className={cn(
+              buttonVariants({ variant: "outline" }),
+              TOOL_BUTTON_CLASS,
+            )}
+            prefetch={false}
+            href={base + "/hours"}
+          >
+            <Clock data-icon="inline-start" aria-hidden="true" /> Manage hours
+          </Link>
+        )}
         {isCompleted && !isCancelled && (
           <>
             <Button
@@ -396,24 +346,17 @@ export default function CreatorDashboard({
           </>
         )}
 
-        <ToolTooltip
-          content={
-            <p>
-              Open your email client with all volunteer emails pre-populated in
-              BCC field
-            </p>
-          }
+        <Link
+          href={base + "/signups?contact=1"}
+          prefetch={false}
+          className={cn(
+            buttonVariants({ variant: "outline" }),
+            TOOL_BUTTON_CLASS,
+          )}
         >
-          <Button
-            variant="outline"
-            className={TOOL_BUTTON_CLASS}
-            onClick={handleContactAllSignups}
-            disabled={isCancelled}
-          >
-            <Mail data-icon="inline-start" aria-hidden="true" />
-            Contact all signups
-          </Button>
-        </ToolTooltip>
+          <Mail data-icon="inline-start" aria-hidden="true" />
+          Contact volunteers
+        </Link>
 
         {canSyncProjectCalendar && (
           <ToolTooltip
@@ -503,13 +446,7 @@ export default function CreatorDashboard({
         onConfirm={handleCancelProject}
       />
 
-      <ProjectTimeline
-        project={project}
-        open={timelineOpen}
-        onOpenAction={setTimelineOpen}
-      />
-
-      {project.verification_method === "qr-code" && (
+      {project.verification_method === "qr-code" && qrCodeOpen && (
         <ProjectQRCodeModal
           project={project}
           open={qrCodeOpen}
@@ -517,7 +454,7 @@ export default function CreatorDashboard({
         />
       )}
 
-      {canSyncProjectCalendar && (
+      {canSyncProjectCalendar && showCalendarModal && (
         <CalendarOptionsModal
           open={showCalendarModal}
           onOpenChange={setShowCalendarModal}

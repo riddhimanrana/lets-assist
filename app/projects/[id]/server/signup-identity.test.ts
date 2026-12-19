@@ -21,6 +21,8 @@ const tableCalls: TableCall[] = [];
 const rpcCalls: RpcCall[] = [];
 let tableHandlers: Record<string, TableHandler> = {};
 let rpcHandlers: Record<string, RpcHandler> = {};
+let pendingChallenge = false;
+let failedSession = false;
 let sessionUser: {
   id: string;
   email?: string;
@@ -109,7 +111,12 @@ mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => makeClient(),
 }));
 mock.module("@/lib/supabase/auth-helpers", () => ({
-  getAuthUser: async () => ({ user: sessionUser, error: null }),
+  getAuthUser: async () => ({
+    user: sessionUser,
+    requiresMfa: pendingChallenge,
+    signedOut: !sessionUser && !pendingChallenge && !failedSession,
+    error: failedSession ? new Error("unavailable") : null,
+  }),
 }));
 mock.module("next/cache", () => ({ revalidatePath: () => {} }));
 mock.module("next/headers", () => ({
@@ -237,6 +244,8 @@ const deleteCalls = () =>
   );
 
 beforeEach(() => {
+  pendingChallenge = false;
+  failedSession = false;
   registeredHook = false;
   eventLog.length = 0;
   tableCalls.length = 0;
@@ -269,6 +278,22 @@ afterEach(() => {
 });
 
 describe("signUpForProject actor derivation", () => {
+  test("an MFA challenge or unavailable account cannot fall back to guest signup", async () => {
+    for (const challenge of [true, false]) {
+      pendingChallenge = challenge;
+      failedSession = !challenge;
+      const result = await signUpForProject(
+        projectRecord.id as string,
+        "oneTime",
+        GUEST_PAYLOAD,
+      );
+      expect(result.error).toMatch(/sign in again/i);
+      expect(rpcCalls).toEqual([]);
+      expect(tableCalls).toEqual([]);
+      expect(sentEmails).toEqual([]);
+    }
+  });
+
   test("a signed-in caller submitting a guest payload is refused before any write", async () => {
     sessionUser = SESSION;
 
@@ -653,6 +678,7 @@ describe("signUpForProject guest flow", () => {
 
     expect(result.success).toBe(true);
     expect(result.needsConfirmation).toBe(false);
+    expect(result.anonymousSignupId).toBeUndefined();
     expect(result.confirmationDelivery).toBe("accepted");
     expect(sentEmails).toHaveLength(1);
     expect(sentEmails[0]).toMatchObject({
@@ -829,6 +855,9 @@ describe("guest confirmation delivery status", () => {
       );
       expect(result.success).toBe(true);
       expect(result.needsConfirmation).toBe(true);
+      expect(result.anonymousSignupId).toBe(
+        "55555555-5555-4555-8555-555555555555",
+      );
       expect(sentEmails).toHaveLength(1);
       expect(sentEmails[0]).toMatchObject({
         react: { props: { alreadyConfirmed: false, minimalReceipt: false } },

@@ -1,3 +1,4 @@
+import { HERO_HEADLINE_COPY_LINES } from "./(landing)/homepage-headline";
 import { safeConsole } from "@/lib/safe-console";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -156,7 +157,7 @@ export default async function Image() {
             maxWidth: 1100,
           }}
         >
-          <div style={{ display: "flex" }}>Give back to your</div>
+          <div style={{ display: "flex" }}>{HERO_HEADLINE_COPY_LINES[0]}</div>
           <div style={{ display: "flex", gap: 16 }}>
             <div
               style={{
@@ -168,9 +169,8 @@ export default async function Image() {
                 display: "flex",
               }}
             >
-              community
+              {HERO_HEADLINE_COPY_LINES[1]}
             </div>
-            <div style={{ display: "flex" }}>your way</div>
           </div>
         </div>
       </div>

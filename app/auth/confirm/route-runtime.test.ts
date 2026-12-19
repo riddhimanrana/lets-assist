@@ -296,6 +296,8 @@ describe("GET /auth/confirm (runtime)", () => {
         const url = new URL(destination);
         expect(url.origin).toBe(HOSTED);
         expect(url.pathname).toBe("/error");
+        expect(url.search).toBe("?code=verification_failed");
+        expect(destination).toEndWith("#");
       }
     } finally {
       restoreEnv();

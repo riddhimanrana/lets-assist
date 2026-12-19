@@ -4,11 +4,10 @@ import { safeConsole } from "@/lib/safe-console";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { createClient } from "@/lib/supabase/client";
 import type { Project } from "@/types";
 import { cloneProject, updateProjectStatus } from "./actions";
 
-/** Organizer actions that do not navigate: cancel, clone, email, calendar. */
+/** Organizer actions that do not navigate: cancel, clone, calendar. */
 export function useCreatorDashboardActions({
   project,
   canSyncProjectCalendar,
@@ -69,9 +68,7 @@ export function useCreatorDashboardActions({
       } else {
         const notificationStatus = result.cancellationNotifications;
         if (notificationStatus?.enqueued) {
-          toast.success(
-            "Project cancelled successfully. Approved volunteers will be emailed shortly.",
-          );
+          toast.success("Project cancelled. Email notifications queued.");
           if (notificationStatus.error) {
             toast.warning(notificationStatus.error);
           }
@@ -79,7 +76,7 @@ export function useCreatorDashboardActions({
           toast.success("Project cancelled successfully.");
           toast.warning(
             notificationStatus?.error ||
-              "We couldn't queue cancellation emails. Please try again shortly.",
+              "We couldn’t confirm cancellation emails were queued. Contact volunteers directly.",
           );
         }
         setShowCancelDialog(false);
@@ -106,77 +103,11 @@ export function useCreatorDashboardActions({
     });
   };
 
-  const handleContactAllSignups = async () => {
-    try {
-      const supabase = createClient();
-      const { data: signups, error } = await supabase
-        .from("project_signups")
-        .select(
-          `
-          user_id,
-          profiles!inner(email, full_name)
-        `,
-        )
-        .eq("project_id", project.id)
-        .not("profiles.email", "is", null);
-
-      if (error) {
-        safeConsole.log("Error fetching signups:", error);
-        safeConsole.error("Error fetching signups:", error);
-        toast.error("Failed to fetch signup emails" + error.message);
-        return;
-      }
-
-      if (!signups || signups.length === 0) {
-        toast.error("No signups found for this project");
-        return;
-      }
-
-      // Extract emails from the signups
-      const emails = signups
-        .map(
-          (signup: {
-            profiles: { email: string | null } | { email: string | null }[];
-          }) => {
-            const profile = Array.isArray(signup.profiles)
-              ? signup.profiles[0]
-              : signup.profiles;
-            return profile?.email;
-          },
-        )
-        .filter((email) => email) // Remove any null/undefined emails
-        .join(",");
-
-      if (!emails) {
-        toast.error("No valid email addresses found");
-        return;
-      }
-
-      // Create mailto link
-      const subject = encodeURIComponent(`Update regarding: ${project.title}`);
-      const body = encodeURIComponent(
-        `Dear volunteers,\n\nI hope this message finds you well. I wanted to reach out regarding the upcoming volunteer project "${project.title}".\n\n[Please add your message here]\n\nThank you for your commitment to this project!\n\nBest regards,\n[Your name]`,
-      );
-      const mailtoLink = `mailto:?bcc=${emails}&subject=${subject}&body=${body}`;
-
-      // Open email client
-      window.location.href = mailtoLink;
-
-      toast.success(
-        `Opening email client with ${signups.length} volunteer emails`,
-      );
-    } catch (_error) {
-      safeConsole.error("Error fetching signups:", _error);
-      toast.error("Failed to fetch signup emails");
-    }
-  };
-
   return {
     isCloning,
     isCalendarSynced,
     setIsCalendarSynced,
     handleCancelProject,
     handleClone,
-    handleContactAllSignups,
   };
 }

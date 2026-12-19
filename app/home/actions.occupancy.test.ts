@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+mock.module("server-only", () => ({}));
 const projectId = "11111111-1111-4111-8111-111111111111";
 const organizationId = "22222222-2222-4222-8222-222222222222";
 const viewerId = "33333333-3333-4333-8333-333333333333";
@@ -26,18 +27,29 @@ const order: string[] = [];
 let missingCounts = false;
 let discoveryFailed = false;
 let rawSignupReads = 0;
+let role: string | null = null;
+let sessionReads = 0;
+const visibility: string[][] = [];
+let publicFields = "";
+let searchFilter = "";
 class Query {
   constructor(private table: string) {}
-  select() {
+  select(selection: string) {
+    if (this.table === "project_discovery_read_model") publicFields = selection;
     return this;
   }
   eq() {
     return this;
   }
-  in() {
+  in(field: string, values: string[]) {
+    if (field === "visibility") visibility.push(values);
     return this;
   }
-  or() {
+  maybeSingle() {
+    return Promise.resolve({ data: role ? { role } : null, error: null });
+  }
+  or(filter: string) {
+    if (this.table === "project_discovery_read_model") searchFilter = filter;
     return this;
   }
   range() {
@@ -88,10 +100,13 @@ mock.module("@/lib/supabase/admin", () => ({
   }),
 }));
 mock.module("@/lib/supabase/server", () => ({
-  createClient: async () => ({
-    from,
-    auth: { getUser: async () => ({ data: { user: { id: viewerId } } }) },
-  }),
+  createClient: async () => {
+    sessionReads++;
+    return {
+      from,
+      auth: { getUser: async () => ({ data: { user: { id: viewerId } } }) },
+    };
+  },
 }));
 mock.module("@/lib/supabase/retry-query", () => ({
   withRetryableSupabaseQuery: async (query: () => unknown) => query(),
@@ -105,6 +120,9 @@ describe("project feed exact occupancy integration", () => {
     missingCounts = false;
     discoveryFailed = false;
     rawSignupReads = 0;
+    visibility.length = 0;
+    role = null;
+    sessionReads = 0;
   });
   test("public discovery requests bounded public aggregates with stable page ordering", async () => {
     const projects = await getActiveProjects();
@@ -159,4 +177,29 @@ describe("project feed exact occupancy integration", () => {
     );
     expect(calls).toEqual([]);
   });
+});
+
+test("public search uses only the list projection, with location and organization search and no session lookup", async () => {
+  sessionReads = 0;
+  await getActiveProjects(20, 0, "upcoming", undefined, undefined, {
+    searchTerm: "@riverside",
+  });
+  expect(sessionReads).toBe(0);
+  expect(publicFields).toContain("location_data");
+  expect(publicFields).not.toMatch(
+    /\*|waiver|documents|session_id|calendar|signup_form_schema/,
+  );
+  expect(searchFilter).toContain('organization_username.ilike."%riverside%"');
+  expect(searchFilter).toContain("location.ilike.");
+});
+test("the alternate group feed also respects active roles and unlisted discovery", async () => {
+  visibility.length = 0;
+  for (role of [null, "member", "staff"]) {
+    await getActiveProjects(20, 0, "upcoming", organizationId);
+  }
+  expect(visibility).toEqual([
+    ["public"],
+    ["public", "organization_only"],
+    ["public", "organization_only", "unlisted"],
+  ]);
 });

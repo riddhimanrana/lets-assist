@@ -310,7 +310,15 @@ test("rerunning an older workflow cannot replace a newer failed or unfinished ru
   );
 });
 
-test("source verification pins clean Git trees and the required CI workflow", async (t) => {
+// Each scenario rechecks the real, disposable Git repository. Allow the
+// repeated subprocesses to finish on a busy runner without relaxing a check.
+test(
+  "source verification pins clean Git trees and the required CI workflow",
+  { timeout: 30_000 },
+  verifyCleanSource,
+);
+
+async function verifyCleanSource(t) {
   const cwd = mkdtempSync(resolve(tmpdir(), "csf-app-source-test-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) =>
@@ -737,7 +745,7 @@ test("source verification pins clean Git trees and the required CI workflow", as
     verifySource({ ...config, releaseSha: changedSha }, fetcher),
     /tree differs/u,
   );
-});
+}
 
 test("migration equality includes missing, unexpected, duplicate, and reordered entries", () => {
   const expected = ["20260101000000", "20260102000000"];

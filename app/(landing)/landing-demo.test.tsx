@@ -90,5 +90,7 @@ test("email error screens do not acquire demo content", async () => {
     error_description: "fictional test error",
   });
   expect(html).toContain("Email verification error");
+  expect(html).not.toContain("fictional test error");
+  expect(html).toContain('href="/help#getting-started-account"');
   expect(html).not.toContain("data-demo-notice");
 });

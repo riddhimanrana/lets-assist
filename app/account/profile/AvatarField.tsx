@@ -1,7 +1,7 @@
 "use client";
 import { safeConsole } from "@/lib/safe-console";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -17,10 +17,11 @@ import { NoAvatar } from "@/components/shared/NoAvatar";
 import { completeOnboarding } from "./actions";
 
 interface AvatarFieldProps {
+  accountId?: string;
   url: string;
   fullName?: string | null;
   onUpload: (url: string) => void;
-  onRemove: () => void;
+  onRemove: () => Promise<void>;
 }
 
 /**
@@ -28,6 +29,7 @@ interface AvatarFieldProps {
  * save button never has to cover the photo.
  */
 export function AvatarField({
+  accountId,
   url,
   fullName,
   onUpload,
@@ -39,6 +41,13 @@ export function AvatarField({
   const [showCropper, setShowCropper] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
 
+  const [isRemoving, setIsRemoving] = useState(false);
+  useEffect(
+    () => () => {
+      if (tempImageUrl) URL.revokeObjectURL(tempImageUrl);
+    },
+    [tempImageUrl],
+  );
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     // Clear the input so picking the same file again still fires a change.
@@ -58,16 +67,19 @@ export function AvatarField({
     try {
       const formData = new FormData();
       formData.append("avatarUrl", croppedImage);
+      if (accountId) formData.set("accountId", accountId);
       const result = await completeOnboarding(formData);
       if (result?.error) {
         toast.error("Failed to upload profile picture");
         return;
       }
-      onUpload(croppedImage);
-      toast.success("Profile picture updated successfully");
-      setTimeout(() => {
-        router.refresh();
-      }, 1000);
+      if (result.avatarUrl) onUpload(result.avatarUrl);
+      if (result.metadataPending)
+        toast.warning(
+          "Profile picture saved. The sign-in photo couldn’t be updated.",
+        );
+      else toast.success("Profile picture updated");
+      router.refresh();
     } catch (error) {
       safeConsole.error("Error uploading profile picture:", error);
       toast.error("Failed to upload profile picture");
@@ -102,12 +114,12 @@ export function AvatarField({
               aria-label="Upload profile picture"
               onChange={handleUpload}
               accept="image/jpeg,image/png,image/jpg"
-              disabled={isUploading}
+              disabled={isUploading || isRemoving}
             />
             <Button
               type="button"
               variant="outline"
-              disabled={isUploading}
+              disabled={isUploading || isRemoving}
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload data-icon="inline-start" />
@@ -117,8 +129,15 @@ export function AvatarField({
               <Button
                 type="button"
                 variant="ghost"
-                onClick={onRemove}
-                disabled={isUploading}
+                onClick={async () => {
+                  setIsRemoving(true);
+                  try {
+                    await onRemove();
+                  } finally {
+                    setIsRemoving(false);
+                  }
+                }}
+                disabled={isUploading || isRemoving}
               >
                 <Trash2 data-icon="inline-start" />
                 Remove
@@ -130,7 +149,12 @@ export function AvatarField({
           </p>
         </div>
       </div>
-      <Dialog open={showCropper} onOpenChange={setShowCropper}>
+      <Dialog
+        open={showCropper}
+        onOpenChange={(open) => {
+          if (!open && !isUploading) handleCropCancel();
+        }}
+      >
         <DialogContent className="sm:max-w-[425px]">
           <DialogTitle className="sr-only">Image Cropper</DialogTitle>
           {showCropper && (

@@ -3,14 +3,17 @@ import { Project, ProjectStatus } from "@/types";
 import {
   format,
   parseISO,
-  isAfter,
   isBefore,
-  isEqual,
   addHours,
   subHours,
   isWithinInterval,
 } from "date-fns";
-import { TZDate } from "@date-fns/tz";
+import {
+  DEFAULT_PROJECT_TIMEZONE,
+  parseScheduleDateTime,
+  scheduleWindow,
+} from "@/lib/projects/schedule-time";
+export { parseScheduleDateTime } from "@/lib/projects/schedule-time";
 import { canManageProjectAccess } from "@/lib/projects/management-access";
 
 const shouldLogProjectDebug = process.env.NODE_ENV === "development";
@@ -27,91 +30,38 @@ type ProjectLifecycleWindow = {
   end: Date;
 };
 
-export function parseScheduleDateTime(
-  dateValue: string,
-  timeValue: string,
-  timezone: string,
-): Date | null {
-  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateValue);
-  const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(timeValue);
-  if (!dateMatch || !timeMatch) return null;
-
-  const [, yearValue, monthValue, dayValue] = dateMatch;
-  const [, hourValue, minuteValue] = timeMatch;
-  const year = Number(yearValue);
-  const month = Number(monthValue);
-  const day = Number(dayValue);
-  const hour = Number(hourValue);
-  const minute = Number(minuteValue);
-
-  if (
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > 31 ||
-    hour < 0 ||
-    hour > 23 ||
-    minute < 0 ||
-    minute > 59
-  ) {
-    return null;
-  }
-
-  try {
-    const result = new TZDate(year, month - 1, day, hour, minute, 0, timezone);
-    if (
-      Number.isNaN(result.getTime()) ||
-      result.getFullYear() !== year ||
-      result.getMonth() !== month - 1 ||
-      result.getDate() !== day ||
-      result.getHours() !== hour ||
-      result.getMinutes() !== minute
-    ) {
-      return null;
-    }
-
-    return result;
-  } catch {
-    return null;
-  }
-}
+export type ProjectTiming = Pick<
+  Project,
+  | "id"
+  | "event_type"
+  | "schedule"
+  | "status"
+  | "workflow_status"
+  | "project_timezone"
+>;
 
 function getProjectLifecycleWindow(
-  project: Project,
+  project: ProjectTiming,
 ): ProjectLifecycleWindow | null {
-  const timezone = project.project_timezone || "UTC";
+  if (!project.schedule) return null;
+  const timezone = project.project_timezone || DEFAULT_PROJECT_TIMEZONE;
 
   if (project.event_type === "oneTime" && project.schedule.oneTime) {
-    const start = parseScheduleDateTime(
-      project.schedule.oneTime.date,
-      project.schedule.oneTime.startTime,
-      timezone,
-    );
-    const end = parseScheduleDateTime(
-      project.schedule.oneTime.date,
-      project.schedule.oneTime.endTime,
-      timezone,
-    );
-    return start && end ? { start, end } : null;
+    const slot = project.schedule.oneTime;
+    return scheduleWindow(slot.date, slot.startTime, slot.endTime, timezone);
   }
-
   if (
     project.event_type === "sameDayMultiArea" &&
     project.schedule.sameDayMultiArea
   ) {
-    const start = parseScheduleDateTime(
-      project.schedule.sameDayMultiArea.date,
-      project.schedule.sameDayMultiArea.overallStart,
+    const event = project.schedule.sameDayMultiArea;
+    return scheduleWindow(
+      event.date,
+      event.overallStart,
+      event.overallEnd,
       timezone,
     );
-    const end = parseScheduleDateTime(
-      project.schedule.sameDayMultiArea.date,
-      project.schedule.sameDayMultiArea.overallEnd,
-      timezone,
-    );
-    return start && end ? { start, end } : null;
   }
-
   if (project.event_type !== "multiDay" || !project.schedule.multiDay) {
     return null;
   }
@@ -119,21 +69,20 @@ function getProjectLifecycleWindow(
   let start: Date | null = null;
   let end: Date | null = null;
 
+  if (!Array.isArray(project.schedule.multiDay)) return null;
   for (const scheduleDay of project.schedule.multiDay) {
+    if (!Array.isArray(scheduleDay?.slots)) continue;
     for (const slot of scheduleDay.slots) {
-      const slotStart = parseScheduleDateTime(
+      if (!slot) continue;
+      const slotWindow = scheduleWindow(
         scheduleDay.date,
         slot.startTime,
-        timezone,
-      );
-      const slotEnd = parseScheduleDateTime(
-        scheduleDay.date,
         slot.endTime,
         timezone,
       );
-
-      if (slotStart && (!start || slotStart < start)) start = slotStart;
-      if (slotEnd && (!end || slotEnd > end)) end = slotEnd;
+      if (!slotWindow) continue;
+      if (!start || slotWindow.start < start) start = slotWindow.start;
+      if (!end || slotWindow.end > end) end = slotWindow.end;
     }
   }
 
@@ -261,7 +210,9 @@ export function resolveScheduleId(
   return scheduleId;
 }
 
-export const getProjectEventDate = (project: Project): Date => {
+export const getProjectEventDate = (
+  project: Pick<Project, "event_type" | "schedule">,
+): Date => {
   switch (project.event_type) {
     case "oneTime":
       return parseISO(project.schedule.oneTime!.date);
@@ -315,74 +266,27 @@ export const getProjectEndDateTime = (project: Project): Date => {
   return getProjectLifecycleWindow(project)?.end ?? new Date(8640000000000000);
 };
 
-export const getProjectStatus = (
-  project: Project,
+/** Use one parsed schedule for both display order and the status badge. */
+export function getProjectTimeline(
+  project: ProjectTiming,
   now: Date = new Date(),
-): ProjectStatus => {
-  // If project is explicitly marked as cancelled, respect that status
-  if (project.status === "cancelled") {
-    return "cancelled";
+): { status: ProjectStatus; window: ProjectLifecycleWindow | null } {
+  const window = getProjectLifecycleWindow(project);
+  if (project.status === "cancelled") return { status: "cancelled", window };
+  if (project.workflow_status === "draft" || !window) {
+    return { status: "upcoming", window };
   }
+  // A shift is active from its start up to, but excluding, its end. It must
+  // never revert to "upcoming" at the exact end instant.
+  if (!isBefore(now, window.end)) return { status: "completed", window };
+  if (!isBefore(now, window.start)) return { status: "in-progress", window };
+  return { status: "upcoming", window };
+}
 
-  // Draft projects should always be considered upcoming
-  if (project.workflow_status === "draft") {
-    return "upcoming";
-  }
-
-  // Guard against missing schedule data to avoid parse errors
-  if (!project.schedule) {
-    return "upcoming";
-  }
-
-  if (project.event_type === "oneTime" && !project.schedule.oneTime) {
-    return "upcoming";
-  }
-
-  if (
-    project.event_type === "multiDay" &&
-    (!project.schedule.multiDay || project.schedule.multiDay.length === 0)
-  ) {
-    return "upcoming";
-  }
-
-  if (
-    project.event_type === "sameDayMultiArea" &&
-    !project.schedule.sameDayMultiArea
-  ) {
-    return "upcoming";
-  }
-
-  // Guard against unknown event_type (e.g. legacy/malformed DB rows like event_type='event')
-  const knownEventTypes = ["oneTime", "multiDay", "sameDayMultiArea"];
-  if (!knownEventTypes.includes(project.event_type)) {
-    safeConsole.warn(
-      "Application diagnostic from utils/project",
-      `[getProjectStatus] Unknown event_type: "${(project as { event_type: string }).event_type}" on project ${project.id} — treating as upcoming`,
-    );
-    return "upcoming";
-  }
-
-  const lifecycleWindow = getProjectLifecycleWindow(project);
-  if (!lifecycleWindow) return "upcoming";
-
-  const { start: startDateTime, end: endDateTime } = lifecycleWindow;
-
-  // Check if the project is completed (after end time)
-  if (isAfter(now, endDateTime)) {
-    return "completed";
-  }
-
-  // Check if the project is in progress (between start and end time)
-  if (
-    (isAfter(now, startDateTime) && isBefore(now, endDateTime)) ||
-    isEqual(now, startDateTime)
-  ) {
-    return "in-progress";
-  }
-
-  // If none of the above, the project is upcoming
-  return "upcoming";
-};
+export const getProjectStatus = (
+  project: ProjectTiming,
+  now: Date = new Date(),
+): ProjectStatus => getProjectTimeline(project, now).status;
 
 export function isForwardProjectStatusTransition(
   storedStatus: ProjectStatus,
@@ -580,22 +484,27 @@ export function isSlotAvailable(
 export function isMultiDaySlotPast(
   day: {
     date: string;
-    slots: Array<{ endTime: string }>;
+    slots: Array<{ startTime?: string; endTime: string }>;
   },
   now: Date = new Date(),
-  timezone = "UTC",
+  timezone = DEFAULT_PROJECT_TIMEZONE,
 ): boolean {
   if (!day.slots || day.slots.length === 0) return true;
 
   const validEndTimes = day.slots
-    .map((slot) => parseScheduleDateTime(day.date, slot.endTime, timezone))
+    .map((slot) =>
+      slot?.startTime
+        ? (scheduleWindow(day.date, slot.startTime, slot.endTime, timezone)
+            ?.end ?? null)
+        : parseScheduleDateTime(day.date, slot?.endTime, timezone),
+    )
     .filter((value): value is Date => value !== null);
   if (validEndTimes.length === 0) return true;
 
   const latestEndTime = validEndTimes.reduce((latest, candidate) =>
     candidate > latest ? candidate : latest,
   );
-  return isAfter(now, latestEndTime);
+  return now >= latestEndTime;
 }
 
 // Get available days for signup (filters out past days)
@@ -611,7 +520,11 @@ export function getAvailableMultiDaySlots(
     .map((day, index) => ({ day, index }))
     .filter(
       ({ day }) =>
-        !isMultiDaySlotPast(day, now, project.project_timezone || "UTC"),
+        !isMultiDaySlotPast(
+          day,
+          now,
+          project.project_timezone || DEFAULT_PROJECT_TIMEZONE,
+        ),
     )
     .map(({ index }) => index);
 }
@@ -633,15 +546,13 @@ export function isMultiDaySlotPastByScheduleId(
   if (!slotData) return true;
 
   const { day, slot } = slotData;
-  const slotEndDateTime = parseScheduleDateTime(
+  const window = scheduleWindow(
     day.date,
+    slot.startTime,
     slot.endTime,
-    _project.project_timezone || "UTC",
+    _project.project_timezone || DEFAULT_PROJECT_TIMEZONE,
   );
-  if (!slotEndDateTime) return true;
-
-  const now = new Date();
-  return isAfter(now, slotEndDateTime);
+  return !window || Date.now() >= window.end.getTime();
 }
 
 // Check if a specific slot within a sameDayMultiArea event has passed
@@ -661,15 +572,13 @@ export function isSameDayMultiAreaSlotPast(
   );
   if (!role) return false;
 
-  const slotEndDateTime = parseScheduleDateTime(
+  const window = scheduleWindow(
     project.schedule.sameDayMultiArea.date,
+    role.startTime,
     role.endTime,
-    project.project_timezone || "UTC",
+    project.project_timezone || DEFAULT_PROJECT_TIMEZONE,
   );
-  if (!slotEndDateTime) return true;
-
-  const now = new Date();
-  return isAfter(now, slotEndDateTime);
+  return !window || Date.now() >= window.end.getTime();
 }
 
 // Check if a oneTime slot has passed
@@ -678,15 +587,13 @@ export function isOneTimeSlotPast(project: Project): boolean {
     return false;
   }
 
-  const slotEndDateTime = parseScheduleDateTime(
+  const window = scheduleWindow(
     project.schedule.oneTime.date,
+    project.schedule.oneTime.startTime,
     project.schedule.oneTime.endTime,
-    project.project_timezone || "UTC",
+    project.project_timezone || DEFAULT_PROJECT_TIMEZONE,
   );
-  if (!slotEndDateTime) return true;
-
-  const now = new Date();
-  return isAfter(now, slotEndDateTime);
+  return !window || Date.now() >= window.end.getTime();
 }
 
 // Formats the date display for different project types

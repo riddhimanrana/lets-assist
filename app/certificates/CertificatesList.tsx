@@ -1,11 +1,17 @@
 "use client";
-import { certificateHours } from "@/lib/projects/certificate-duration";
 
-import { useState } from "react";
-import { Award, Printer } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { useHydrated } from "@/hooks/useHydrated";
+import { useRouter } from "next/navigation";
+import { Award, Download, Plus, Printer } from "lucide-react";
+import { toast } from "sonner";
+import { AddVolunteerHoursModal } from "@/app/dashboard/_components/AddVolunteerHoursModal";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { StatStrip } from "@/components/layout/SettingsSection";
+import { CompassIcon } from "@/components/icons/animated";
+import { AnimatedLinkButton } from "@/components/projects/AnimatedLinkButton";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,153 +30,154 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Spinner } from "@/components/ui/spinner";
-import { CompassIcon } from "@/components/icons/animated";
-import { PageHeader } from "@/components/layout/PageHeader";
-import { StatStrip } from "@/components/layout/SettingsSection";
-import { AnimatedLinkButton } from "@/components/projects/AnimatedLinkButton";
+import { downloadCertificates } from "@/lib/certificates/dashboard-export";
+import { formatHoursDuration } from "@/lib/format/hours";
 import {
-  calculateDecimalHours,
-  calculateHours,
-  formatTotalDuration,
-  isWithinDateFilter,
+  certificatePreview,
+  serviceTotals,
+  initialFilters,
+  matchingCertificates,
+  rangeError,
   type CertificatesListProps,
-  type DateFilter,
+  type CertificateWithHours,
+  type Filters,
   type SortKey,
 } from "./_components/certificate-hours";
+import { CertificatePrint } from "./_components/CertificatePrint";
 import { CertificateRow } from "./_components/CertificateRow";
 import { CertificatesToolbar } from "./_components/CertificatesToolbar";
-import { printCertificates } from "./_components/print-certificates";
 
+const PAGE_SIZE = 25;
 export function CertificatesList({
   certificates,
   user,
 }: CertificatesListProps) {
-  const [searchTerm, setSearchTerm] = useState("");
+  const router = useRouter();
+  const hydrated = useHydrated();
+  const [filters, setFilters] = useState<Filters>(initialFilters);
   const [sortBy, setSortBy] = useState<SortKey>("date");
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
-  // Date filter state: all, last 6 months, last year, or custom range
-  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
-  const [startDate, setStartDate] = useState<Date | undefined>(undefined);
-  const [endDate, setEndDate] = useState<Date | undefined>(undefined);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingTitle, setDeletingTitle] = useState<string | null>(null);
-  const [displayCertificates, setDisplayCertificates] = useState(certificates);
+  const [direction, setDirection] = useState<"asc" | "desc">("desc");
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [confirm, setConfirm] = useState<CertificateWithHours | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const busy = useRef(false);
 
-  // Handle delete of self-reported hours
-  const handleDeleteSelfReported = async (id: string) => {
-    setDeletingId(id);
-    try {
-      const res = await fetch(`/api/self-reported-hours/${id}`, {
-        method: "DELETE",
-      });
-
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Failed to delete hours");
-      }
-
-      // Remove from display
-      setDisplayCertificates((prev) => prev.filter((cert) => cert.id !== id));
-
-      toast.success("Self-reported hours deleted", {
-        description: `${deletingTitle || "Certificate"} has been removed.`,
-      });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Please try again";
-      toast.error("Failed to delete hours", {
-        description: message,
-      });
-    } finally {
-      setDeletingId(null);
-      setConfirmDeleteId(null);
-      setDeletingTitle(null);
-    }
-  };
-
-  // Add hours property to certificates
-  const certificatesWithHours = displayCertificates.map((cert) => ({
-    ...cert,
-    hours: certificateHours(cert, () =>
-      calculateHours(cert.event_start, cert.event_end),
-    ),
-  }));
-
-  // Apply search and date range filters
-  const filteredCertificates = certificatesWithHours.filter((cert) => {
-    if (searchTerm) {
-      const searchLower = searchTerm.toLowerCase();
-      if (
-        !cert.project_title.toLowerCase().includes(searchLower) &&
-        !cert.organization_name?.toLowerCase().includes(searchLower) &&
-        !cert.project_location?.toLowerCase().includes(searchLower)
-      ) {
-        return false;
-      }
-    }
-    return isWithinDateFilter(cert.issued_at, dateFilter, startDate, endDate);
-  });
-
-  // Apply sorting
-  const sortedCertificates = [...filteredCertificates].sort((a, b) => {
-    let comparison = 0;
-
-    if (sortBy === "date") {
-      comparison =
-        new Date(a.issued_at).getTime() - new Date(b.issued_at).getTime();
-    } else if (sortBy === "hours") {
-      comparison = a.hours - b.hours;
-    } else if (sortBy === "name") {
-      comparison = a.project_title.localeCompare(b.project_title);
-    }
-
-    return sortDirection === "asc" ? comparison : -comparison;
-  });
-
-  // Toggle sort direction when clicking the same sort option
-  const handleSortChange = (newSortBy: SortKey) => {
-    if (newSortBy === sortBy) {
-      setSortDirection(sortDirection === "asc" ? "desc" : "asc");
-    } else {
-      setSortBy(newSortBy);
-      setSortDirection("desc"); // Default to descending for new sort option
-    }
-  };
-
-  const header = (
-    <PageHeader
-      title="Certificates"
-      description="View and manage your earned volunteer certificates below."
-      actions={
-        certificates.length > 0 ? (
-          <Button
-            variant="outline"
-            onClick={() =>
-              printCertificates({
-                certificatesWithHours,
-                filteredCertificates,
-                dateFilter,
-                startDate,
-                endDate,
-                user,
-              })
-            }
-            aria-label="Print all certificates"
-          >
-            <Printer data-icon="inline-start" aria-hidden="true" />
-            Print
-          </Button>
-        ) : undefined
-      }
-    />
+  const records = useMemo(() => {
+    const deleted = new Set(removed);
+    return certificates
+      .filter((row) => !deleted.has(row.id))
+      .map(certificatePreview);
+  }, [certificates, removed]);
+  const selected = useMemo(
+    () => matchingCertificates(records, filters, sortBy, direction),
+    [records, filters, sortBy, direction],
   );
+  const {
+    total: minutes,
+    certified,
+    participation,
+    personal,
+    unknown,
+  } = serviceTotals(selected);
+  const reserveActionSlot = selected.some(
+    (row) => row.kind === "personal" && row.is_certified === false,
+  );
+  const filtered =
+    !!filters.search.trim() ||
+    filters.period !== "all" ||
+    filters.kind !== "all";
+  const dateProblem = rangeError(filters);
+  const chooseFilters = (next: Filters) => {
+    setFilters(next);
+    setLimit(PAGE_SIZE);
+  };
+  const clear = () => chooseFilters(initialFilters);
+  const sort = (key: SortKey) => {
+    setSortBy(key);
+    setDirection(key === "name" ? "asc" : "desc");
+    setLimit(PAGE_SIZE);
+  };
 
-  if (certificates.length === 0) {
-    return (
-      <div className="grid gap-6">
-        {header}
+  const download = () => {
+    if (!selected.length) return;
+    try {
+      const date = new Date().toISOString().slice(0, 10);
+      downloadCertificates(
+        selected,
+        user.email,
+        `volunteer-hours-${filtered ? "filtered-" : ""}${date}.csv`,
+      );
+      toast.success(
+        `Prepared ${selected.length} ${selected.length === 1 ? "record" : "records"} for download`,
+      );
+    } catch {
+      toast.error("Your CSV couldn't be prepared. Please try again.");
+    }
+  };
+
+  const remove = async () => {
+    if (
+      !confirm ||
+      confirm.type !== "self-reported" ||
+      confirm.is_certified !== false ||
+      busy.current
+    )
+      return;
+    busy.current = true;
+    setDeleting(true);
+    setProblem(null);
+    try {
+      const res = await fetch(
+        `/api/self-reported-hours/${encodeURIComponent(confirm.id)}`,
+        { method: "DELETE" },
+      );
+      const receipt = await res.json().catch(() => null);
+      if (!res.ok || receipt?.success !== true) {
+        setProblem(
+          res.status === 404
+            ? "This record is no longer available to delete. Refresh to see the latest hours."
+            : "We couldn't confirm deletion. Refresh to check your hours before trying again.",
+        );
+        return;
+      }
+      const id = confirm.id;
+      setRemoved((current) => [...current, id]);
+      setConfirm(null);
+      toast.success("Self-reported hours deleted");
+      router.refresh();
+    } catch {
+      setProblem(
+        "We couldn't confirm deletion. Refresh to check your hours before trying again.",
+      );
+    } finally {
+      busy.current = false;
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="grid min-w-0 grid-cols-1 gap-6">
+      <PageHeader
+        title="Certificates"
+        description="Find volunteer hours by service date, print a record or download a CSV."
+        actions={
+          <AddVolunteerHoursModal
+            onAdd={() => {
+              clear();
+              sort("issued");
+            }}
+            trigger={
+              <Button disabled={!hydrated} aria-label="Add self-reported hours">
+                <Plus data-icon="inline-start" aria-hidden="true" />
+                Add hours
+              </Button>
+            }
+          />
+        }
+      />
+      {!records.length ? (
         <Empty className="border">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -178,8 +185,8 @@ export function CertificatesList({
             </EmptyMedia>
             <EmptyTitle>No certificates yet</EmptyTitle>
             <EmptyDescription>
-              Your certificates will appear here once you&apos;ve completed
-              volunteer events and organizers have finalized your hours.
+              Hours appear here once organizers finalize them. You can also add
+              service you completed elsewhere.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
@@ -188,134 +195,183 @@ export function CertificatesList({
             </AnimatedLinkButton>
           </EmptyContent>
         </Empty>
-      </div>
-    );
-  }
-
-  const totalDecimalHours = filteredCertificates.reduce(
-    (sum, cert) =>
-      sum +
-      certificateHours(cert, () =>
-        calculateDecimalHours(cert.event_start, cert.event_end),
-      ),
-    0,
-  );
-  const hasSelfReported = sortedCertificates.some(
-    (cert) => cert.type === "self-reported",
-  );
-  const isFiltered = searchTerm !== "" || dateFilter !== "all";
-  const confirmingCertificate = confirmDeleteId
-    ? displayCertificates.find((cert) => cert.id === confirmDeleteId)
-    : undefined;
-
-  return (
-    <div className="grid gap-6">
-      {header}
-
-      <StatStrip
-        items={[
-          {
-            label: "Total hours",
-            value: formatTotalDuration(totalDecimalHours),
-          },
-          { label: "Certificates", value: filteredCertificates.length },
-        ]}
-      />
-
-      <div className="grid gap-3">
-        <CertificatesToolbar
-          searchTerm={searchTerm}
-          onSearchTermChange={setSearchTerm}
-          dateFilter={dateFilter}
-          onDateFilterChange={setDateFilter}
-          startDate={startDate}
-          onStartDateChange={setStartDate}
-          endDate={endDate}
-          onEndDateChange={setEndDate}
-          sortBy={sortBy}
-          sortDirection={sortDirection}
-          onSortChange={handleSortChange}
-        />
-
-        {sortedCertificates.length > 0 ? (
-          <>
-            <Card className="py-0">
-              <ul className="divide-y">
-                {sortedCertificates.map((cert) => (
-                  <CertificateRow
-                    key={cert.id}
-                    cert={cert}
-                    reserveActionSlot={hasSelfReported}
-                    isDeleting={deletingId === cert.id}
-                    onDelete={() => {
-                      setConfirmDeleteId(cert.id);
-                      setDeletingTitle(cert.project_title);
-                    }}
-                  />
-                ))}
-              </ul>
-            </Card>
-            <p className="text-muted-foreground text-sm">
-              Certified means this certificate comes from a verified
-              organization checked by the Let&apos;s Assist team.
-            </p>
-          </>
-        ) : (
-          <Empty className="border">
-            <EmptyHeader>
-              <EmptyTitle>No certificates match your search.</EmptyTitle>
-            </EmptyHeader>
-            {isFiltered ? (
-              <EmptyContent>
+      ) : (
+        <>
+          <CertificatesToolbar
+            hydrated={hydrated}
+            hasUnverified={records.some((row) => row.kind === "unknown")}
+            filters={filters}
+            onChange={chooseFilters}
+            sortBy={sortBy}
+            direction={direction}
+            onSortChange={sort}
+            onReverse={() => {
+              setLimit(PAGE_SIZE);
+              setDirection((value) => (value === "asc" ? "desc" : "asc"));
+            }}
+            problem={dateProblem}
+          />
+          <div className="grid min-w-0 grid-cols-1 gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span role="status" className="text-muted-foreground text-sm">
+                  {dateProblem
+                    ? "Choose valid dates"
+                    : `${selected.length} of ${records.length} ${records.length === 1 ? "record" : "records"}`}
+                </span>
+                {filtered ? (
+                  <Button variant="ghost" size="sm" onClick={clear}>
+                    Clear filters
+                  </Button>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-2">
                 <Button
+                  size="sm"
                   variant="outline"
-                  onClick={() => {
-                    setSearchTerm("");
-                    setDateFilter("all");
-                  }}
+                  onClick={() => window.print()}
+                  disabled={!hydrated || !selected.length || deleting}
                 >
-                  Clear filters
+                  <Printer data-icon="inline-start" aria-hidden="true" />
+                  Print
                 </Button>
-              </EmptyContent>
-            ) : null}
-          </Empty>
-        )}
-      </div>
-
-      {/* Delete confirmation for self-reported hours */}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={download}
+                  disabled={!hydrated || !selected.length || deleting}
+                >
+                  <Download data-icon="inline-start" aria-hidden="true" />
+                  Export CSV
+                </Button>
+              </div>
+            </div>
+            {selected.length ? (
+              <>
+                <StatStrip
+                  items={[
+                    {
+                      label: "Total hours",
+                      value: formatHoursDuration(minutes / 60),
+                    },
+                    {
+                      label: "Certified",
+                      value: formatHoursDuration(certified / 60),
+                    },
+                    {
+                      label: "Participation",
+                      value: formatHoursDuration(participation / 60),
+                    },
+                    {
+                      label: "Self-reported",
+                      value: formatHoursDuration(personal / 60),
+                    },
+                    ...(unknown
+                      ? [
+                          {
+                            label: "Unverified",
+                            value: formatHoursDuration(unknown / 60),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+                <Card className="min-w-0 py-0">
+                  <ul
+                    className="min-w-0 divide-y"
+                    aria-label="Volunteer service records"
+                  >
+                    {selected.slice(0, limit).map((row) => (
+                      <CertificateRow
+                        key={row.id}
+                        cert={row}
+                        reserveActionSlot={reserveActionSlot}
+                        isDeleting={deleting && confirm?.id === row.id}
+                        onDelete={() => {
+                          setProblem(null);
+                          setConfirm(row);
+                        }}
+                      />
+                    ))}
+                  </ul>
+                </Card>
+                {limit < selected.length ? (
+                  <Button
+                    variant="outline"
+                    disabled={!hydrated}
+                    onClick={() => setLimit((n) => n + PAGE_SIZE)}
+                  >
+                    Show {Math.min(PAGE_SIZE, selected.length - limit)} more
+                  </Button>
+                ) : null}
+                <p className="text-muted-foreground text-sm">
+                  Dates follow each project’s local time. Print and CSV include
+                  every matching record. Self-reported hours are entered by you.
+                </p>
+                <CertificatePrint
+                  records={selected}
+                  user={user}
+                  minutes={minutes}
+                />
+              </>
+            ) : dateProblem ? null : (
+              <Empty className="border">
+                <EmptyHeader>
+                  <EmptyTitle>No matching records</EmptyTitle>
+                  <EmptyDescription>
+                    Try another project name or widen the service dates.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
+          </div>
+        </>
+      )}
       <AlertDialog
-        open={Boolean(confirmingCertificate)}
-        onOpenChange={(open) => !open && setConfirmDeleteId(null)}
+        open={!!confirm}
+        onOpenChange={(open) => {
+          if (!open && !busy.current) setConfirm(null);
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete self-reported hours?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will permanently delete &quot;
-              {confirmingCertificate?.project_title}&quot; and its associated
-              certificate. This action cannot be undone.
+            <AlertDialogDescription className="wrap-anywhere">
+              This permanently removes “{confirm?.project_title}”
+              {confirm
+                ? ` (${formatHoursDuration(confirm.minutes / 60)} on ${confirm.dateLabel})`
+                : ""}{" "}
+              from your service record.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {problem ? (
+            <p role="alert" className="text-destructive text-sm">
+              {problem}
+            </p>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                if (confirmingCertificate) {
-                  void handleDeleteSelfReported(confirmingCertificate.id);
-                }
-              }}
-              disabled={deletingId !== null}
-            >
-              {deletingId !== null ? (
-                <>
-                  <Spinner data-icon="inline-start" aria-hidden="true" />
-                  Deleting...
-                </>
-              ) : (
-                "Delete"
-              )}
-            </AlertDialogAction>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            {problem ? (
+              <Button
+                onClick={() => {
+                  setConfirm(null);
+                  router.refresh();
+                }}
+              >
+                Refresh records
+              </Button>
+            ) : (
+              <AlertDialogAction
+                variant="destructive"
+                disabled={deleting}
+                onClick={(event) => {
+                  event.preventDefault();
+                  void remove();
+                }}
+              >
+                {deleting ? "Deleting…" : "Delete"}
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

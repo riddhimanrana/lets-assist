@@ -1,0 +1,2 @@
+export const MAX_DISCOVERY_OFFSET = 10_000;
+export const MAX_DISCOVERY_SEARCH_LENGTH = 200;

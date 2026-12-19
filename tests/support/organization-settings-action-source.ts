@@ -6,6 +6,7 @@ const SOURCE_FILES = [
   "app/organization/[id]/settings/server/profile.ts",
   "app/organization/[id]/settings/server/plugin-shared.ts",
   "app/organization/[id]/settings/server/plugin-query.ts",
+  "app/organization/[id]/settings/server/plugin-admin-access.ts",
   "app/organization/[id]/settings/server/plugin-mutations.ts",
 ] as const;
 

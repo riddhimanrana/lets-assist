@@ -38,6 +38,7 @@ export type MembersColumnContext = {
   showDirectory: boolean;
   memberHours: MemberHoursMap;
   loadingHours: boolean;
+  hoursFailed?: boolean;
   directory: MemberDirectoryMap;
   loadingDirectory: boolean;
   processingMember: string | null;
@@ -100,7 +101,7 @@ function statusLabel(status: string) {
 export function buildMemberColumns(ctx: MembersColumnContext): MemberColumn[] {
   const memberColumn: MemberColumn = {
     id: "member",
-    header: "Member",
+    header: ({ column }) => <SortableHeader column={column} label="Member" />,
     accessorFn: (row) => getMemberName(row),
     cell: ({ row }) => {
       const profile = getMemberProfile(row.original);
@@ -167,7 +168,9 @@ export function buildMemberColumns(ctx: MembersColumnContext): MemberColumn[] {
     header: ({ column }) => <SortableHeader column={column} label="Hours" />,
     accessorFn: (row) => ctx.memberHours[row.user_id]?.totalHours || 0,
     cell: ({ row }) =>
-      ctx.loadingHours ? (
+      ctx.hoursFailed ? (
+        <span aria-label="Hours unavailable">—</span>
+      ) : ctx.loadingHours ? (
         <Skeleton className="h-4 w-12" />
       ) : (
         <Button
@@ -186,7 +189,9 @@ export function buildMemberColumns(ctx: MembersColumnContext): MemberColumn[] {
     header: ({ column }) => <SortableHeader column={column} label="Events" />,
     accessorFn: (row) => ctx.memberHours[row.user_id]?.eventCount || 0,
     cell: ({ row }) =>
-      ctx.loadingHours ? (
+      ctx.hoursFailed ? (
+        <span aria-label="Hours unavailable">—</span>
+      ) : ctx.loadingHours ? (
         <Skeleton className="h-4 w-8" />
       ) : (
         <span className="text-sm tabular-nums">

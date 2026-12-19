@@ -3,16 +3,16 @@
 import Link from "next/link";
 
 import { SquarePenIcon, useAnimatedIcon } from "@/components/icons/animated";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 
 /** The owner's header action on their own profile. */
 export function ProfileEditButton() {
   const icon = useAnimatedIcon();
 
   return (
-    <Button
-      variant="outline"
-      render={<Link href="/account/profile" />}
+    <Link
+      href="/account/profile"
+      className={buttonVariants({ variant: "outline" })}
       {...icon.triggerProps}
     >
       <SquarePenIcon
@@ -22,6 +22,6 @@ export function ProfileEditButton() {
         aria-hidden="true"
       />
       Edit profile
-    </Button>
+    </Link>
   );
 }

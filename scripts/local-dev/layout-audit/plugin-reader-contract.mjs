@@ -10,16 +10,24 @@ import {
 export const PLUGIN_ROUTE =
   "/organization/local-platform-org/settings?section=plugins";
 export const PLUGIN_SOURCE_HASHES = Object.freeze({
+  "lib/auth/account-access.ts":
+    "de2d8be4b44aff234e0c5747261a524278f490cd8cdd57bc947c5a3b44e9b557",
+  "lib/auth/verified-action-user.ts":
+    "b88be26ff21712b9a02e0c589531acbe64ff6f6c507d31a191e4cce5a703a884",
+  "lib/auth/mfa-session-state.ts":
+    "18fe5bd6e0957c829c38d1fec9cd8efb323073974b26ce1cb3f4dbf9f4482628",
   "app/organization/[id]/settings/page.tsx":
     "5866cd00ad686e5920e3b71dacf21b9d54186a2fbe9e2db53fe313291d2cdd45",
   "app/organization/[id]/settings/OrganizationSettingsShell.tsx":
     "47f3bb55e2acf2a28af43427b7db1b273b1ca977e12b9cc4bf7dd8e41915492d",
   "app/organization/[id]/settings/OrganizationPluginSettings.tsx":
-    "e464d33fd0fb05b3dded835cbae1333b41bb1d35358128261ba8dfa994baaab1",
+    "dda61c0531463d380cc8502ebb59666ad623fb3e1e0ccf7c145498cfe528cb09",
+  "app/organization/[id]/settings/useOrganizationPluginSettings.ts":
+    "e6d44caf5d9f96e8ae433e64a52672fb2d0e56a95f36cf72a3da9706963ce106",
   "app/organization/[id]/settings/actions.ts":
     "39513ccf7d7b8ff1fd689adc2633b12fb7b1880edae89f7d92f0b00d008481a1",
   "app/organization/[id]/settings/server/plugin-query.ts":
-    "accfd5900d470b5cb4619f98dd8b9b5f4efe45b0d41a4b269702abf0390ad3a1",
+    "0fed9f5d1f64fb10702b12130f7d6ea7c4b26c47bf15c750adaf315c5d03481c",
   "app/organization/[id]/settings/server/plugin-shared.ts":
     "e3f1405028d8e8a504cf5375215d95fc597af5d0b21a6888bf090e745f105036",
   "lib/organization/active-membership.ts":
@@ -31,7 +39,7 @@ export const PLUGIN_SOURCE_HASHES = Object.freeze({
   "lib/supabase/auth-errors.ts":
     "bb9be875ae8b59c9613eca5d0447949843b3f728aeefb36074b618bc176d8f4f",
   "lib/supabase/auth-helpers.ts":
-    "21c682935587b552e5059e702064e81f66d842f96810d1a5cddd1be4174dd955",
+    "de59684745f8a0e3cdf5a2aa611be52d714a248ad6f109de0fdcbc15f2764af7",
   "lib/plugins/application-environment.ts":
     "604d44711e8ed5a08bee3631871842a564e9bb939923747ff72e0264a0924a7c",
   "lib/plugins/registry.ts":
@@ -48,8 +56,10 @@ export const PLUGIN_SOURCE_HASHES = Object.freeze({
     // Signed CSF 1.2.89 metadata at exact source f1164838; the getter and
     // runtime-status read sources remain unchanged and independently pinned.
     "2d8287fb9f4e3e1f62a3803d75cd2e7ce82a6dc327d598e65a2c5c03963cf01d",
+  "lib/plugins/plugin-access-description.ts":
+    "2765c0c84f0f4e2bdac379a64ce600b528fc60f5753dea3aaebfb9d6ad767cba",
   "lib/plugins/organization-plugin-settings.ts":
-    "7bfb94c51d028a83e8e62863d8ca1967df255596cad0e8ecb75fef9e48d54e90",
+    "c6dc7b37c4485de8a46cea8631455aa402dec9a596ac7d6bc3acebda8a097e8c",
   "lib/plugins/organization-plugin-access.ts":
     "21dee53402596a01cfe5fc9ad701955cf8b7a5332d99018bd01fbb9b74314680",
   "lib/plugins/plugin-uninstall-impact.ts":

@@ -2,7 +2,7 @@ import { safeConsole } from "@/lib/safe-console";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ImageResponse } from "next/og";
-import { getAdminClient } from "@/lib/supabase/admin";
+import { getPublicProfileByUsername } from "@/lib/profile/public";
 
 export const runtime = "nodejs";
 
@@ -19,16 +19,6 @@ type OgFont = {
   data: ArrayBuffer;
   weight?: OgFontWeight;
   style?: "normal" | "italic";
-};
-
-type ProfileRecord = {
-  id: string;
-  username: string;
-  full_name: string | null;
-  avatar_url: string | null;
-  created_at: string | null;
-  profile_visibility?: string | null;
-  trusted_member?: boolean | null;
 };
 
 const palette = {
@@ -83,15 +73,7 @@ async function getLogoDataUri(): Promise<string | null> {
 
 async function getProfileData(username: string) {
   try {
-    const supabase = getAdminClient();
-    const { data, error } = await supabase
-      .from("profiles")
-      .select(
-        "id,username,full_name,avatar_url,created_at,profile_visibility,trusted_member",
-      )
-      .eq("username", username)
-      .maybeSingle<ProfileRecord>();
-
+    const { data, error } = await getPublicProfileByUsername(username);
     if (error) {
       safeConsole.error("Error fetching profile for OG image:", error);
       return null;
@@ -114,11 +96,7 @@ export default async function Image({
   const { username } = await params;
   const profile = await getProfileData(username);
 
-  const visibility = (profile?.profile_visibility ?? "public")
-    .toString()
-    .trim()
-    .toLowerCase();
-  const isPublicProfile = Boolean(profile) && visibility === "public";
+  const isPublicProfile = profile?.profile_visibility === "public";
   const displayName = isPublicProfile
     ? profile?.full_name || profile?.username || "Volunteer"
     : "Profile unavailable";
@@ -129,7 +107,6 @@ export default async function Image({
   const joinedLabel = isPublicProfile
     ? formatMonthYear(profile?.created_at)
     : null;
-  const avatarUrl = isPublicProfile ? profile?.avatar_url : null;
   const initials = getInitials(displayName);
 
   const [interRegular, interBold, fallbackLogoUrl] = await Promise.all([
@@ -137,7 +114,6 @@ export default async function Image({
     loadFont("Inter-Bold.ttf"),
     getLogoDataUri(),
   ]);
-  const avatarSrc = avatarUrl ?? undefined;
   const fonts: OgFont[] = [];
   if (interRegular) {
     fonts.push({
@@ -263,48 +239,29 @@ export default async function Image({
           overflow: "hidden",
         }}
       >
-        {avatarSrc ? (
-          <div
-            style={{
-              width: "220px",
-              height: "220px",
-              borderRadius: "999px",
-              overflow: "hidden",
-              border: `1px solid ${palette.border}`,
-              backgroundColor: "#fff",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <img
-              src={avatarSrc}
-              alt={displayName}
-              width={220}
-              height={220}
-              style={{ width: "100%", height: "100%", objectFit: "cover" }}
-            />
-          </div>
-        ) : (
-          <div
-            style={{
-              width: "200px",
-              height: "200px",
-              borderRadius: "999px",
-              backgroundColor: palette.accent,
-              color: palette.accentText,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: "64px",
-              fontWeight: 700,
-            }}
-          >
-            {initials}
-          </div>
-        )}
+        {/* A social card never needs to fetch a user-provided image URL. */}
+        <div
+          style={{
+            width: "200px",
+            height: "200px",
+            borderRadius: "999px",
+            backgroundColor: palette.accent,
+            color: palette.accentText,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: "64px",
+            fontWeight: 700,
+          }}
+        >
+          {initials}
+        </div>
       </div>
     </div>,
-    { ...size, fonts: fonts.length ? fonts : undefined },
+    {
+      ...size,
+      fonts: fonts.length ? fonts : undefined,
+      headers: { "Cache-Control": "private, no-store" },
+    },
   );
 }

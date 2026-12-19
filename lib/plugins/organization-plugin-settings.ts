@@ -91,7 +91,14 @@ export function buildOrganizationPluginAdminSettings(input: {
   );
 
   return input.catalog
-    .filter((plugin) => plugin.is_active && !isArchivedPlugin(plugin.key))
+    .filter(
+      (plugin) =>
+        plugin.is_active &&
+        !isArchivedPlugin(plugin.key) &&
+        (plugin.visibility === "global" ||
+          entitledPrivateKeys.has(plugin.key) ||
+          installByKey.has(plugin.key)),
+    )
     .map((plugin) => {
       const runtimePlugin = runtimeByKey.get(plugin.key);
       const install = installByKey.get(plugin.key);
@@ -109,10 +116,10 @@ export function buildOrganizationPluginAdminSettings(input: {
 
       let blockedReason: string | null = null;
       if (!runtimePlugin) {
-        blockedReason = "Plugin package is not loaded in this deployment.";
+        blockedReason = "This plugin is waiting for a platform update.";
       } else if (!entitled) {
         blockedReason =
-          "This organization does not currently have an active entitlement.";
+          "Access has expired or been removed. Contact support to restore it.";
       }
 
       const installedVersion = coalescePluginVersion(
@@ -135,8 +142,7 @@ export function buildOrganizationPluginAdminSettings(input: {
       );
 
       if (!blockedReason && forceUpdateRequired) {
-        blockedReason =
-          "A platform-enforced update is required before this plugin can be used.";
+        blockedReason = "Update this plugin to keep using it.";
       } else if (
         !blockedReason &&
         runtimePlugin &&
@@ -146,7 +152,7 @@ export function buildOrganizationPluginAdminSettings(input: {
         )
       ) {
         blockedReason =
-          "Update this installation before using the plugin version loaded by the platform.";
+          "This version is no longer supported. Update the plugin to resume using it.";
       }
 
       return {

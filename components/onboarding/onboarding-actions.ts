@@ -2,6 +2,7 @@
 import { safeConsole } from "@/lib/safe-console";
 
 import { z } from "zod";
+import { initialOnboardingSchema as onboardingForm } from "@/schemas/onboarding-schema";
 import { createClient } from "@/lib/supabase/server";
 import { checkOffensiveLanguage } from "@/utils/moderation-helpers";
 
@@ -44,18 +45,13 @@ async function updateUserMetadataAndRefreshSession(
 
 // Schema for initial onboarding (username + phone only)
 const initialOnboardingSchema = z.object({
-  username: z
-    .string()
-    .min(3, "Username must be at least 3 characters")
-    .max(32, "Username cannot exceed 32 characters")
-    .regex(
-      /^[a-zA-Z0-9_.-]+$/,
-      "Username can only contain letters, numbers, underscores, dots and hyphens",
-    )
-    .transform((val) => val.toLowerCase()), // <-- force lowercase
+  username: onboardingForm.shape.username,
   phoneNumber: z.preprocess(
     (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
-    z.string().optional(),
+    z
+      .string()
+      .regex(/^\d{10}$/, "Enter a 10-digit phone number")
+      .optional(),
   ),
 });
 
@@ -98,7 +94,10 @@ export async function checkUsernameAvailability(
 
     if (error) {
       safeConsole.error("Error checking username:", error);
-      return { available: false, error: error.message };
+      return {
+        available: false,
+        error: "Couldn’t check this username. Try again.",
+      };
     }
 
     // If the matching username belongs to the current user, it is still available.
@@ -170,14 +169,16 @@ export async function completeInitialOnboarding(
     };
 
     if (validUsername !== undefined) updateFields.username = validUsername;
-    // Always set phone, even if null, to clear it if needed
+    // The optional phone field leaves a previously supplied number intact.
     if (validPhoneNumber !== undefined) updateFields.phone = validPhoneNumber;
 
     // Perform the update
-    const { error: updateError } = await supabase
+    const { data: changed, error: updateError } = await supabase
       .from("profiles")
       .update(updateFields)
-      .eq("id", user.id);
+      .eq("id", user.id)
+      .select("id")
+      .maybeSingle();
 
     if (updateError) {
       safeConsole.log("Error updating profile:", updateError);
@@ -193,6 +194,8 @@ export async function completeInitialOnboarding(
       return { error: "Failed to update profile" };
     }
 
+    if (changed?.id !== user.id)
+      return { error: "Your profile couldn’t be saved. Try again." };
     const metadataResult = await updateUserMetadataAndRefreshSession(
       supabase,
       user.user_metadata as Record<string, unknown> | null | undefined,

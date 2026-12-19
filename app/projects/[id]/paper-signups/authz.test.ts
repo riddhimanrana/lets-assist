@@ -182,7 +182,7 @@ describe("paper signup management access", () => {
       actionsSource.indexOf("const updateRowSchema"),
     );
 
-    expect(cleanupSource).toContain("getAuthUser()");
+    expect(cleanupSource).toContain("verifiedActionUser()");
     expect(cleanupSource).not.toContain("requirePaperScanAccess");
     expect(cleanupSource).toContain("data?.metadata?.cleanupToken");
     expect(cleanupSource).toContain('"queue_orphaned_paper_scan_uploads"');

@@ -10,6 +10,9 @@ mock.module("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 mock.module("@/app/organization/actions", () => ({
+  previewOrganizationJoin: async () => {
+    throw new Error("Rendering must not check a join code");
+  },
   joinOrganization: async () => {
     throw new Error("Rendering must not join an organization");
   },
@@ -96,7 +99,33 @@ describe("organization header", () => {
     expect(html).toContain("Nonprofit");
     expect(html).toContain("@fictional-food-bank");
     expect(html).toContain('href="https://example.org"');
-    expect(html).toContain("12 members");
+    expect(html).toContain("12 listed members");
+    expect(header({ userRole: "member" })).toContain("12 members");
+  });
+
+  test("one primary action per role, with Join as a button and New project as a link", () => {
+    for (const compact of [false, true]) {
+      for (const userRole of [null, "member", "staff", "admin"]) {
+        const html = header({ userRole, compact });
+        const primary = (html.match(/<(?:button|a)\b[^>]*>/gu) ?? []).filter(
+          (tag) => tag.includes("bg-primary "),
+        );
+        if (userRole === "member") {
+          expect(primary).toHaveLength(0);
+          continue;
+        }
+        expect(primary).toHaveLength(1);
+        if (userRole === null) {
+          expect(primary[0]).toStartWith("<button");
+          expect(html).toContain("Join");
+        } else {
+          expect(primary[0]).toStartWith("<a ");
+          expect(primary[0]).toContain('href="/projects/create?org=org-1"');
+          expect(primary[0]).not.toContain('role="button"');
+          expect(html).not.toContain(">Join<");
+        }
+      }
+    }
   });
 
   test("a visitor gets Join and Share, and no member menu", () => {
@@ -120,6 +149,7 @@ describe("organization header", () => {
   test("staff get New project but not Invite", () => {
     const html = header({ userRole: "staff" });
     expect(html).toContain('href="/projects/create?org=org-1"');
+    expect(html).not.toMatch(/<a\b[^>]*role="button"/);
     expect(html).toContain("New project");
     expect(html).not.toContain("Invite");
   });
@@ -191,29 +221,20 @@ describe("landing organization mock", () => {
     expect(usage).not.toContain("compact");
   });
 
-  // The sample organization is not a real record, so it does not borrow a
-  // real domain or the verified mark. The header itself is unchanged.
-  test("uses a reserved example domain and claims no verified status", () => {
-    const section = readFileSync(
-      new URL(
-        "../../app/(landing)/_components/organization-demo-data.ts",
-        import.meta.url,
-      ),
-      "utf8",
+  test("the example retains its fictional identity without a dead website link or verified mark", async () => {
+    const { mockOrganization: sample } =
+      await import("@/app/(landing)/_components/organization-demo-data");
+    expect(sample).toMatchObject({
+      website: null,
+      verified: false,
+      name: "San Ramon City Alliance",
+      username: "sanramon",
+      logo_url: "/logos/sanramon.jpg",
+    });
+    expect(sample.description).toContain(
+      "no connection to the City of San Ramon",
     );
-    const start = section.indexOf("const mockOrganization = {");
-    expect(start).toBeGreaterThan(-1);
-    const sample = section.slice(start, section.indexOf("\n};", start));
-
-    expect(sample).toContain('website: "https://sanramon.example/"');
-    expect(sample).toContain("verified: false");
-    expect(sample).not.toContain("verified: true");
-    expect(sample).not.toContain(".gov");
-    // The name, handle and logo are the ones the demo has always shown.
-    expect(sample).toContain('name: "San Ramon City Alliance"');
-    expect(sample).toContain('username: "sanramon"');
-    expect(sample).toContain('logo_url: "/logos/sanramon.jpg"');
-    expect(sample).toContain("this is a mock and is not affiliated");
+    expect(JSON.stringify(sample)).not.toContain(".gov");
   });
 
   test("the demo stays identifiable without the repeated fictional banner", () => {
@@ -236,6 +257,11 @@ describe("organization overview tab", () => {
     projects: Project[];
     userRole: string | null;
     projectsHref?: string;
+    currentUserId?: string;
+    organizerTools?: boolean;
+    showProjectSummary?: boolean;
+    memberCount?: number | null;
+    totalHours?: number | null;
     demoAdminToolsContent?: ReactElement;
   }) =>
     inTabs(
@@ -249,6 +275,76 @@ describe("organization overview tab", () => {
       />,
     );
 
+  test("organizers can reach setup, email and management for their own group", () => {
+    const html = overview({
+      projects: [
+        project({
+          organization_id: "org-1",
+          visibility: "unlisted",
+          pause_signups: true,
+        }),
+      ],
+      currentUserId: "viewer",
+      userRole: "admin",
+      organizerTools: true,
+    });
+    for (const path of [
+      "settings?section=plugins",
+      "settings?section=integrations",
+      "settings?section=invitations",
+      "outreach",
+    ]) {
+      expect(html).toContain(
+        `href="/organization/fictional-food-bank/${path}"`,
+      );
+    }
+    for (const path of ["attendance", "hours", "signups"])
+      expect(html).toContain(`href="/projects/project-1/${path}"`);
+    expect(html).toContain("Unlisted · Signups paused");
+    expect(html).toContain("Mar 14, 2099");
+  });
+
+  test("management is scoped to creator, admin, or eligible staff", () => {
+    const display = (
+      role: string,
+      canDelegate: boolean,
+      group = "org-1",
+      creator = "other",
+    ) =>
+      overview({
+        projects: [
+          project({
+            organization_id: group,
+            creator_id: creator,
+            can_be_managed_by_staff: canDelegate,
+          }),
+        ],
+        currentUserId: "viewer",
+        userRole: role,
+      });
+    const shortcut = "/projects/project-1/signups";
+    expect(display("staff", false)).not.toContain(shortcut);
+    expect(display("member", true)).not.toContain(shortcut);
+    expect(display("staff", true)).toContain(shortcut);
+    expect(display("member", false, "org-1", "viewer")).toContain(shortcut);
+    expect(display("admin", true, "different")).not.toContain(shortcut);
+    expect(display("admin", true)).not.toContain("Organizer tools");
+  });
+
+  test("private stats and plugin-owned project views never appear as zero", () => {
+    const html = overview({
+      projects: [],
+      showProjectSummary: false,
+      memberCount: null,
+      totalHours: null,
+      userRole: null,
+    });
+    expect(html).not.toContain(">Members<");
+    expect(html).not.toContain("0.0h");
+    expect(html).not.toContain("No projects to display");
+    expect(html).not.toContain(">Upcoming<");
+  });
+
   test("leads with the stats strip and hides Cancelled at zero", () => {
     const html = overview({
       projects: [project({})],
@@ -256,8 +352,9 @@ describe("organization overview tab", () => {
       projectsHref: "?tab=projects",
     });
     for (const label of [
-      "Members",
-      "Total hours",
+      "Listed members",
+      "Verified hours",
+      "12 months · public projects",
       "Projects",
       "Upcoming",
       "Completed",
@@ -477,7 +574,7 @@ describe("organization setup checklist", () => {
           shouldShow: true,
           isComplete: false,
           completedCount: 1,
-          totalCount: 2,
+          totalCount: 3,
           items: [
             {
               id: "details",
@@ -485,6 +582,13 @@ describe("organization setup checklist", () => {
               description: "Logo, description and type.",
               href: "/organization/fictional-food-bank/settings",
               complete: true,
+            },
+            {
+              id: "invite",
+              title: "Invite your team",
+              description: "Invite staff.",
+              href: "/organization/fictional-food-bank/settings?section=invitations",
+              complete: false,
             },
             {
               id: "project",
@@ -499,13 +603,13 @@ describe("organization setup checklist", () => {
     );
     expect(html).toContain('id="organization-setup-heading"');
     expect(html).toContain('aria-labelledby="organization-setup-heading"');
-    expect(html).toContain("1 of 2 done");
+    expect(html).toContain("1 of 3 done");
     expect(html).toContain('aria-label="Hide the setup checklist"');
     expect(html).toContain(
-      'aria-label="Setup progress: 1 of 2 steps complete"',
+      'aria-label="Setup progress: 1 of 3 steps complete"',
     );
     expect(html).toContain('href="/organization/fictional-food-bank/settings"');
-    expect(html).toContain('aria-current="step"');
+    expect(html.match(/aria-current="step"/gu)).toHaveLength(1);
     expect(html).toContain("Not started");
     expect(html).toContain("Complete");
   });

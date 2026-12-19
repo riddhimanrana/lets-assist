@@ -138,21 +138,23 @@ export function MobileNavigation({
             </>
           ) : (
             <div className="mt-3 mb-4 grid gap-2">
-              <Button
-                variant="outline"
-                className="min-h-11 w-full"
-                render={<Link href="/login" />}
+              <Link
+                href="/login"
+                className={cn(
+                  buttonVariants({ variant: "outline" }),
+                  "min-h-11 w-full",
+                )}
                 onClick={close}
               >
                 Login
-              </Button>
-              <Button
-                className="min-h-11 w-full"
-                render={<Link href="/signup" />}
+              </Link>
+              <Link
+                href="/signup"
+                className={cn(buttonVariants(), "min-h-11 w-full")}
                 onClick={close}
               >
                 Create account
-              </Button>
+              </Link>
             </div>
           )}
           <Separator className="mb-4" />

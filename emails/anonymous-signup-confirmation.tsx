@@ -85,16 +85,16 @@ export default function AnonymousSignupConfirmation({
                     <strong>{projectName}</strong>.{" "}
                     {alreadyConfirmed
                       ? "Your spot is confirmed."
-                      : "Please confirm your email to complete your registration."}
+                      : "Open the link below to review your shifts, then choose Confirm signup."}
                   </Text>
                 </>
               )}
 
               {isMultiSlotSignup && (
                 <Text style={paragraph}>
-                  You selected <strong>{selectedSlotCount} slots</strong>.
-                  Confirming once will activate all selected signups tied to
-                  this anonymous profile.
+                  You selected <strong>{selectedSlotCount} slots</strong>. The
+                  review page lists the shifts still waiting for your
+                  confirmation.
                 </Text>
               )}
 
@@ -141,7 +141,7 @@ export default function AnonymousSignupConfirmation({
                   <EmailButton href={primaryUrl}>
                     {alreadyConfirmed
                       ? "Open your guest profile"
-                      : "Confirm your signup"}
+                      : "Review shifts"}
                   </EmailButton>
                 </Column>
               </Row>

@@ -23,38 +23,37 @@ authorization for each request.
 
 ## The two sides
 
-Installing a plugin takes two different people in two different places.
-
-|                          | Who                    | Where                         | What it does                                                                       |
-| ------------------------ | ---------------------- | ----------------------------- | ---------------------------------------------------------------------------------- |
-| **Platform control**     | Super admin            | `/admin/plugins`              | Publishes the plugin to the catalog and grants an organization the right to use it |
-| **Organization install** | Organization **admin** | `/organization/[id]/settings` | Turns it on for that organization and configures it                                |
-
-Neither side can do the other's job. A super admin granting an entitlement does not install anything; an org admin cannot install a private plugin they have no entitlement for. Organization **staff** cannot manage plugins at all — `isOrganizationAdminForSettings()` requires role `admin`.
+A platform administrator manages releases and access in `/admin/plugins`.
+An active organization administrator manages the group’s installation in
+`/organization/[id]/settings?section=plugins`. Organization staff can use
+tools that their role permits. Only an active administrator can change
+the installation. The server checks that role on every change.
 
 ## Admin dashboard map
 
-The super-admin page keeps advanced controls out of the organization workflow:
+Start with **Overview** and **Organization access**. A grant makes a private
+plugin available to a group. The organization then reviews the permissions
+and chooses whether to install it.
 
-| Tab                 | Use it for                                                                                          |
-| ------------------- | --------------------------------------------------------------------------------------------------- |
-| **Catalog**         | Inspect signed versions, activate a catalog entry, select `latest_version`, or set a security floor |
-| **Access**          | Grant, expire, or force an organization's entitlement                                               |
-| **Data Boundaries** | Review and record the organization's storage and isolation posture                                  |
-| **Rollouts**        | Recover or override one exact installation after checking its release and deployment state          |
-| **Config**          | Edit validated per-organization settings that contain no secrets                                    |
+| Tab                     | Use it for                                                                |
+| ----------------------- | ------------------------------------------------------------------------- |
+| **Overview**            | Inspect releases, installations, selected runtimes and deployment health. |
+| **Organization access** | Grant, expire or review a group’s access.                                 |
+| **Data**                | Inspect the recorded data boundaries for a group and plugin.              |
+| **Plugin details**      | Edit catalog identity, active status and release policy.                  |
+| **Advanced**            | Recover a specific installation or edit its validated configuration.      |
 
-Routine work should use Catalog and Access, followed by the organization-admin
-Plugins page. Rollouts is an operator recovery surface, not the normal release
-path. Its force actions still use the same leased transition and must not be
-replaced with direct database writes.
+Use **Advanced** only for reviewed operator work. Force actions still use the
+leased transition. Never replace them with direct writes.
 
 ## Step 1 — Catalog control (super admin)
 
-`/admin/plugins` → the catalog table. Backed by `upsertPluginCatalogControl` in `app/admin/plugins/server/catalog-entitlements.ts`, writing `public.plugins`.
+Open **Plugin details** in `/admin/plugins`. The server action
+`upsertPluginCatalogControl` in `app/admin/plugins/server/catalog-entitlements.ts`
+writes to `public.plugins`.
 
 - **`is_active`** — the master switch. Inactive means the plugin is unavailable everywhere, regardless of entitlements or installs.
-- **`visibility`** — `global` makes the plugin installable by any organization. Anything else requires a per-organization entitlement.
+- **`visibility`** — a global plugin needs no private entitlement. All plugins still need a compatible published release in the current runtime.
 - **`latest_version`** — the authoritative install target. An active catalog row may reference only a complete published `plugin_versions` release, and the loaded private manifest must match it exactly at runtime.
 - **`force_update_version`** — the floor. Any organization whose `installed_version` is below this loses the plugin **entirely** at runtime until an admin updates. The value must reference a published release.
 
@@ -67,11 +66,24 @@ Required for every non-`global` plugin. `upsertOrganizationPluginEntitlement` wr
 
 `bulkUpsertOrganizationPluginEntitlements` grants to several organizations at once.
 
-There is **no self-serve request flow**. An organization cannot ask for a plugin from inside the product; entitlement is granted out of band.
+Organization administrators can use **Ask about a plugin** to open an email
+draft. Sending an email does not grant an entitlement or start an installation.
 
 ## Step 3 — Install (organization admin)
 
-`/organization/[id]/settings` → Plugins. The card lists the plugin's declared permissions — its `dataAccess` relations, `storageAccess` buckets, and `requiredScopes`, read from the manifest — behind a consent checkbox. Confirming calls `setOrganizationPluginInstallState`.
+Open **Settings** → **Plugins**. **No plugins available for this group** means
+the catalog currently offers this group no entries. The core membership,
+project and hours tools still work. **Unable to load plugins** means the read
+failed. Use **Try again** before drawing conclusions about access.
+
+1. Choose **Open plugin marketplace**. Search the descriptions, features and
+   permission labels. **Clear filters** restores the full catalog.
+2. Expand **Features and permissions**. Review what the plugin can do, the
+   data it needs and its intended uses. Private table names and storage paths
+   stay out of the description.
+3. Choose **Install** when offered. Review the confirmation, grant the
+   requested access and confirm. This calls `setOrganizationPluginInstallState`.
+   A release waiting on deployment must become available before installation.
 
 What happens then, in `transitionOrganizationPluginInstall`:
 
@@ -81,13 +93,19 @@ What happens then, in `transitionOrganizationPluginInstall`:
 4. Write `organization_plugin_installs` with an optimistic guard on `updated_at`.
 5. Write `plugin_audit_logs`.
 
-For DVHS CSF specifically, `onInstall` seeds the chapter's roles and point categories, so a fresh install lands ready to configure rather than empty.
+For DVHS CSF, the installation hook seeds the chapter’s roles and point categories.
 
 ## Step 4 — Configure
 
-`updateOrganizationPluginConfiguration` validates the submitted JSON against the plugin's config schema (Ajv) and applies defaults before writing.
+When **Configure** appears, an organization admin can edit the installed
+plugin’s settings. `updateOrganizationPluginConfiguration` checks the active
+catalog entry and installation, applies schema defaults and validates the
+result before saving. For a private plugin, **Email support about settings**
+opens a draft. Keep credentials, rosters and private evidence out of the email.
 
-> **Configuration is readable by every member of the organization.** The RLS policy on `organization_plugin_installs` admits `member`, and two private plugins deliberately read `configuration` with the member's own client. Put settings there. **Never put secrets, tokens, or authorization allowlists there** — a member can read the whole blob directly through PostgREST. If a plugin needs privileged configuration, it needs its own server-only table.
+> Members may be able to read the full installation configuration. Keep secrets,
+> tokens and permission lists out of it. Store privileged configuration in a
+> server-only table with its own authorization checks.
 
 ## Updating
 
@@ -152,13 +170,14 @@ digests, pin the private commit, and publish the verified signer evidence in
 
 ## Troubleshooting
 
-| Symptom                                          | Cause to check first                                                                                                                                                                  |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Plugin missing for everyone in the org           | `plugins.is_active`; entitlement window; `force_update_version` above the org's `installed_version`                                                                                   |
-| Plugin missing for members but visible to admins | The manifest's `minimumRole`, or a surface's `surfaceAccess` entry                                                                                                                    |
-| "You have no plugins" for everyone, suddenly     | `loadAccessibleOrganizationPluginAccess` defaults to `failureMode: "empty"` — a database outage is indistinguishable from no entitlement. Check the database before the entitlements. |
-| Install fails with a concurrency error           | A lease is held, or a lifecycle hook bumped `updated_at` mid-transition. Retry once, then check `plugin_audit_logs`.                                                                  |
-| No audit row for a config or version change      | Fixed on `development`; before that the action CHECK rejected six lifecycle values and the error was swallowed.                                                                       |
+| Symptom                                          | Cause to check first                                                                                                 |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Plugin missing for everyone in the org           | `plugins.is_active`; entitlement window; `force_update_version` above the org's `installed_version`                  |
+| Plugin missing for members but visible to admins | The manifest's `minimumRole`, or a surface's `surfaceAccess` entry                                                   |
+| **Unable to load plugins**                       | Retry the read. Check the signed-in account and active admin role, then the catalog and access query.                |
+| No marketplace button                            | Check the group’s catalog entries, active entitlement window and platform notices.                                   |
+| Install fails with a concurrency error           | A lease is held, or a lifecycle hook bumped `updated_at` mid-transition. Retry once, then check `plugin_audit_logs`. |
+| No audit row for a config or version change      | Check the saved state and any audit warning before retrying. A repeated action may have found no change to make.     |
 
 ## Related
 

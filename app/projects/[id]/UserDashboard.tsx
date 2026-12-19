@@ -1,12 +1,23 @@
 "use client";
 import { safeConsole } from "@/lib/safe-console";
 
-import { useState, useEffect, useMemo } from "react";
-import { Project, Signup } from "@/types";
 import {
-  matchVolunteerCertificate,
-  type VolunteerCertificate,
-} from "@/lib/projects/volunteer-attendance-duration";
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { formatShiftStart } from "@/lib/projects/project-shifts";
+import { DEFAULT_PROJECT_TIMEZONE } from "@/lib/projects/schedule-time";
+import { useSearchParams } from "next/navigation";
+import { Project, Signup } from "@/types";
+import { type VolunteerCertificate } from "@/lib/projects/volunteer-attendance-duration";
 import {
   Card,
   CardContent,
@@ -20,46 +31,48 @@ import {
   getProjectStartDateTime,
   getProjectEndDateTime,
 } from "@/utils/project";
-import { differenceInHours, isBefore, isAfter } from "date-fns";
 import { CheckCircle, Clock, Download, Eye, Info } from "lucide-react";
 import { QRCodeScannerModal } from "@/app/projects/_components/QRCodeScannerModal";
-import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { downloadSignedWaiver } from "@/lib/waiver/download-signed-waiver";
 import { getMyProjectFeedback, getMyWaiverSignatures } from "./actions";
 import { ProjectFeedbackDialog } from "@/components/projects/ProjectFeedbackDialog";
 import {
   Carousel,
+  type CarouselApi,
   CarouselContent,
   CarouselItem,
   CarouselNext,
   CarouselPrevious,
 } from "@/components/ui/carousel";
 import { buildScheduleReadIndex } from "@/lib/projects/schedule-read-index";
-import { getSignupStatuses, hasUnmatchedSignup } from "./user-dashboard-status";
 import {
-  UserSignupStatusCard,
-  signupStatusHasCard,
-} from "./UserSignupStatusCard";
+  initialSignupSlide,
+  type SignupStatus,
+  getSignupStatuses,
+  hasUnmatchedSignup,
+} from "./user-dashboard-status";
+import { UserSignupStatusCard } from "./UserSignupStatusCard";
 
 interface Props {
   project: Project;
-  signups: Signup[]; // Array of user's approved signups for this project
+  signups: Signup[];
+  now: Date;
+  certMap: Record<string, VolunteerCertificate>;
 }
 
-export default function UserDashboard({ project, signups }: Props) {
-  const [now, setNow] = useState(new Date());
+export default function UserDashboard({
+  project,
+  signups,
+  now,
+  certMap,
+}: Props) {
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
   const [selectedScheduleForScan, setSelectedScheduleForScan] = useState<
     string | null
   >(null);
   const [isMounted, setIsMounted] = useState(false);
 
-  // Certificate snapshots are keyed by their exact signup.
-  const [certMap, setCertMap] = useState<Record<string, VolunteerCertificate>>(
-    {},
-  );
-  const [certificateReadComplete, setCertificateReadComplete] = useState(false);
   const [waiverSignatures, setWaiverSignatures] = useState<
     Array<{ id: string; signed_at: string | null; created_at: string }>
   >([]);
@@ -107,57 +120,6 @@ export default function UserDashboard({ project, signups }: Props) {
     );
   };
 
-  // Update 'now' state every minute for countdowns
-  useEffect(() => {
-    const intervalId = setInterval(() => {
-      setNow(new Date());
-    }, 60000); // Update every 60 seconds
-    return () => clearInterval(intervalId);
-  }, []);
-
-  useEffect(() => {
-    let current = true;
-    setCertMap({});
-    setCertificateReadComplete(false);
-    const supabase = createClient();
-    supabase
-      .from("certificates")
-      .select(
-        "id, signup_id, project_id, schedule_id, type, credited_minutes, event_start, event_end",
-      )
-      .eq("project_id", project.id)
-      .or("type.eq.verified,type.is.null")
-      .order("created_at", { ascending: false })
-      .in(
-        "signup_id",
-        signups.map((s) => s.id),
-      )
-      .then(({ data, error }) => {
-        if (!current) return;
-        setCertificateReadComplete(true);
-        if (error) {
-          safeConsole.error("Could not load volunteer certificates.");
-        } else {
-          const map: Record<string, VolunteerCertificate> = {};
-          for (const cert of (data ?? []) as VolunteerCertificate[]) {
-            const signup = signups.find((item) => item.id === cert.signup_id);
-            if (
-              signup &&
-              !map[signup.id] &&
-              matchVolunteerCertificate(project, signup, cert)
-            ) {
-              map[signup.id] = cert;
-            }
-          }
-          setCertMap(map);
-        }
-      });
-    return () => {
-      current = false;
-    };
-  }, [signups, project]);
-
-  // --- ADDED: Calculate overall project phase for signup-only alerts ---
   const projectStartDateTime = useMemo(
     () => getProjectStartDateTime(project),
     [project],
@@ -167,21 +129,11 @@ export default function UserDashboard({ project, signups }: Props) {
     [project],
   );
   const isSignupOnly = project.verification_method === "signup-only";
-  const isProjectStartingSoon = useMemo(() => {
-    const hoursUntilStart = differenceInHours(projectStartDateTime, now);
-    return hoursUntilStart <= 24 && isBefore(now, projectStartDateTime);
-  }, [projectStartDateTime, now]);
-  const isProjectProgressing = useMemo(() => {
-    return (
-      isAfter(now, projectStartDateTime) && isBefore(now, projectEndDateTime)
-    );
-  }, [projectStartDateTime, projectEndDateTime, now]);
-  const isProjectCompleted = useMemo(
-    () => isAfter(now, projectEndDateTime),
-    [projectEndDateTime, now],
-  );
-  // --- END ADDED ---
-
+  const untilStart = projectStartDateTime.getTime() - now.getTime();
+  const isProjectStartingSoon = untilStart > 0 && untilStart <= 86400000;
+  const isProjectProgressing =
+    now >= projectStartDateTime && now < projectEndDateTime;
+  const isProjectCompleted = now >= projectEndDateTime;
   // --- Private post-project feedback ---
   const attendedFeedbackSignupId = useMemo(
     () => signups.find((signup) => signup.status === "attended")?.id ?? null,
@@ -220,17 +172,11 @@ export default function UserDashboard({ project, signups }: Props) {
       </AlertDescription>
     </Alert>
   ) : null;
-  const signupStatuses = useMemo(
+  const visibleStatuses = useMemo(
     () => getSignupStatuses(signups, project, now, certMap, index),
     [signups, project, now, certMap, index],
   );
 
-  const hideReminder = isSignupOnly && isProjectStartingSoon;
-  const visibleStatuses = signupStatuses.flatMap((status) =>
-    status && signupStatusHasCard(status, project, hideReminder)
-      ? [status]
-      : [],
-  );
   const openScanner = (scheduleId: string) => {
     setSelectedScheduleForScan(scheduleId);
     setIsCameraModalOpen(true);
@@ -284,14 +230,7 @@ export default function UserDashboard({ project, signups }: Props) {
     return null;
   }
 
-  /**
-   * Private post-project feedback, deliberately independent of eventCards.
-   * A signup can drop out of the carousel entirely (past the 48h hours
-   * window, 'none' render state, missing slot details) while the volunteer
-   * is still an attendee who should be able to rate the project — and the
-   * follow-up email links them here 24-96h after the event, which is
-   * exactly when the carousel tends to be empty.
-   */
+  // Feedback remains available even if a signup no longer has a status card.
   const feedbackPrompt =
     isProjectCompleted && attendedFeedbackSignupId && feedbackLoaded ? (
       <ProjectFeedbackDialog
@@ -322,8 +261,7 @@ export default function UserDashboard({ project, signups }: Props) {
       status={status}
       project={project}
       certificate={certMap[status.signup.id]}
-      certificateReadComplete={certificateReadComplete}
-      hideReminder={hideReminder}
+      certificateReadComplete
       onScan={openScanner}
     />
   ));
@@ -338,18 +276,11 @@ export default function UserDashboard({ project, signups }: Props) {
       {cards.length === 1 ? (
         cards[0]
       ) : (
-        <Carousel className="w-full" opts={{ align: "start", loop: false }}>
-          <CarouselContent className="-ml-2 md:-ml-4">
-            {cards.map((card) => (
-              <CarouselItem key={card.key} className="pl-2 md:pl-4">
-                {card}
-              </CarouselItem>
-            ))}
-          </CarouselContent>
-          {/* On phones, swipe instead of buttons that would cover the card. */}
-          <CarouselPrevious className="-left-3 hidden md:flex" />
-          <CarouselNext className="-right-3 hidden md:flex" />
-        </Carousel>
+        <SignupSessions
+          statuses={visibleStatuses}
+          cards={cards}
+          timezone={project.project_timezone || DEFAULT_PROJECT_TIMEZONE}
+        />
       )}
 
       {project.verification_method === "qr-code" && (
@@ -417,5 +348,90 @@ export default function UserDashboard({ project, signups }: Props) {
         </CardContent>
       </Card>
     </section>
+  );
+}
+
+function SignupSessions({
+  statuses,
+  cards,
+  timezone,
+}: {
+  statuses: SignupStatus[];
+  cards: ReactNode[];
+  timezone: string;
+}) {
+  const searchParams = useSearchParams();
+  const startIndex = initialSignupSlide(statuses, searchParams);
+  const [api, setApi] = useState<CarouselApi>();
+  // Keep the native picker and accessible slide in sync with touch swipes.
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      api?.on("select", notify).on("reInit", notify);
+      return () => {
+        api?.off("select", notify).off("reInit", notify);
+      };
+    },
+    [api],
+  );
+  const current = useSyncExternalStore(
+    subscribe,
+    () => api?.selectedScrollSnap() ?? startIndex,
+    () => startIndex,
+  );
+
+  return (
+    <Carousel
+      className="w-full min-w-0"
+      aria-label="Your shifts"
+      setApi={setApi}
+      opts={{
+        align: "start",
+        loop: false,
+        startIndex,
+        breakpoints: { "(prefers-reduced-motion: reduce)": { duration: 0 } },
+      }}
+    >
+      <div className="mb-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+        <CarouselPrevious
+          aria-label="Previous shift"
+          className="static translate-y-0"
+        />
+        <NativeSelect
+          aria-label="Choose a shift"
+          className="w-full min-w-0"
+          value={current}
+          disabled={!api}
+          onChange={(event) =>
+            api?.scrollTo(Number(event.currentTarget.value), true)
+          }
+        >
+          {statuses.map((status, index) => (
+            <NativeSelectOption key={status.signup.id} value={index}>
+              {index + 1} of {statuses.length} · {status.sessionDisplayName}
+              {"name" in status.slotDetails && status.slotDetails.name
+                ? " · " + formatShiftStart(status.sessionStartTime, timezone)
+                : ""}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        <CarouselNext
+          aria-label="Next shift"
+          className="static translate-y-0"
+        />
+      </div>
+      <CarouselContent className="-ml-2 md:-ml-4">
+        {cards.map((card, i) => (
+          <CarouselItem
+            key={statuses[i].signup.id}
+            className="pl-2 md:pl-4"
+            inert={i !== current}
+            aria-hidden={i !== current}
+            aria-label={`Shift ${i + 1} of ${statuses.length}`}
+          >
+            {card}
+          </CarouselItem>
+        ))}
+      </CarouselContent>
+    </Carousel>
   );
 }

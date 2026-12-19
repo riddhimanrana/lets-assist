@@ -1,50 +1,87 @@
 import { describe, expect, test } from "bun:test";
-
 import { getOrganizationCoreDataScope } from "./organization-core-data-scope";
 
 describe("organization core data scope", () => {
-  test("skips member and project payloads when a plugin hides those tabs and the header count", () => {
-    expect(
-      getOrganizationCoreDataScope({
-        canViewMembers: true,
-        navigation: {
-          hideOverviewTab: true,
-          hideMembersTab: true,
-          hideProjectsTab: true,
-          hideMemberCount: true,
-        },
-      }),
-    ).toEqual({ memberRows: false, projects: false });
-  });
+  function scope(
+    activeTab: string,
+    overrides: Partial<Parameters<typeof getOrganizationCoreDataScope>[0]> = {},
+  ) {
+    return getOrganizationCoreDataScope({
+      activeTab,
+      canViewMembers: true,
+      navigation: {},
+      ...overrides,
+    });
+  }
 
-  test("keeps full data for ordinary organization tabs", () => {
-    expect(
-      getOrganizationCoreDataScope({
-        canViewMembers: true,
-        navigation: {},
-      }),
-    ).toEqual({ memberRows: true, projects: true });
+  test("the overview gets projects and a count, never member profiles", () => {
+    expect(scope("overview")).toEqual({
+      overview: true,
+      memberCount: true,
+      memberRows: false,
+      projects: true,
+    });
   });
-
-  test("retains rows for a visible header count even when tabs are hidden", () => {
-    expect(
-      getOrganizationCoreDataScope({
-        canViewMembers: true,
-        navigation: {
-          hideOverviewTab: true,
-          hideMembersTab: true,
-          hideProjectsTab: true,
-        },
-      }),
-    ).toEqual({ memberRows: true, projects: false });
+  test("a directory is only needed in the authorized members pane", () => {
+    expect(scope("members")).toEqual({
+      overview: false,
+      memberCount: true,
+      memberRows: true,
+      projects: false,
+    });
+    for (const activeTab of ["members", "overview", "projects", "reports"]) {
+      expect(scope(activeTab, { canViewMembers: false })).toMatchObject({
+        memberCount: false,
+        memberRows: false,
+      });
+    }
   });
-
-  test("never loads a private member list for a viewer without access", () => {
+  test("reports and plugin workspaces skip unrelated payloads", () => {
+    for (const tab of ["reports", "plugin-tab"]) {
+      expect(scope(tab)).toEqual({
+        overview: false,
+        memberCount: true,
+        memberRows: false,
+        projects: false,
+      });
+    }
+    expect(scope("projects")).toEqual({
+      overview: false,
+      memberCount: true,
+      memberRows: false,
+      projects: true,
+    });
+  });
+  test("hidden and replaced core views do not load their data", () => {
+    const navigation = {
+      hideOverviewTab: true,
+      hideMembersTab: true,
+      hideProjectsTab: true,
+      hideMemberCount: true,
+    };
+    for (const tab of ["members", "overview", "projects"]) {
+      expect(scope(tab, { navigation })).toEqual({
+        overview: false,
+        memberCount: false,
+        memberRows: false,
+        projects: false,
+      });
+    }
+    const replacement = {
+      pluginKey: "fixture",
+      routePath: "directory",
+      label: "Directory",
+    };
     expect(
-      getOrganizationCoreDataScope({
-        canViewMembers: false,
-        navigation: {},
-      }),
-    ).toEqual({ memberRows: false, projects: true });
+      scope("members", {
+        navigation: { coreTabReplacements: { members: replacement } },
+      }).memberRows,
+    ).toBe(false);
+    expect(scope("overview", { projectsHidden: true }).projects).toBe(false);
+    expect(
+      scope("overview", {
+        navigation: { coreTabReplacements: { projects: replacement } },
+      }).projects,
+    ).toBe(false);
   });
 });

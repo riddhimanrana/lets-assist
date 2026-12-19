@@ -36,10 +36,13 @@ const JAVASCRIPT_ORGANIZATION_WRITERS = [
   "scripts/local-dev/seed-platform.mjs",
   "scripts/local-dev/test-dvhs-csf-scale.mjs",
   "tests/e2e/csf/account-deletion.spec.ts",
+  "tests/e2e/csf/account-profile-privacy.spec.ts",
   "tests/e2e/csf/chapter-staff-invitation.spec.ts",
   "tests/e2e/csf/home-organization-links.spec.ts",
+  "tests/e2e/csf/organization-fixture.ts",
   "tests/e2e/csf/platform-admin-queues.spec.ts",
   "tests/e2e/csf/platform-organization-invitations.spec.ts",
+  "tests/e2e/csf/platform-organization-join.spec.ts",
 ];
 
 function maskSqlComments(source: string): string {
@@ -441,6 +444,26 @@ function javascriptOrganizationUsernameFixtures(): UsernameFixture[] {
   expect(discoveredWriters).toEqual(JAVASCRIPT_ORGANIZATION_WRITERS);
 
   const fixtures: UsernameFixture[] = [];
+  // These two exercises update an existing fixture without naming a group.
+  // Pin the update shape so a future username write requires review here too.
+  for (const [file, field, count] of [
+    ["account-profile-privacy", "show_members_publicly", 3],
+    ["platform-organization-join", "join_code", 2],
+  ] as const) {
+    const source = readFileSync("tests/e2e/csf/" + file + ".spec.ts", "utf8");
+    const patches = [
+      ...source.matchAll(
+        /\.from\("organizations"\)\s*\.(insert|upsert|update)\(([^)]*)\)/gu,
+      ),
+    ];
+    expect(patches).toHaveLength(count);
+    for (const [, method, patch] of patches) {
+      expect(method).toBe("update");
+      expect(patch).toMatch(
+        new RegExp("^\\{\\s*" + field + ": \\w+\\s*\\}$", "u"),
+      );
+    }
+  }
   const cutoverSource = readFileSync(cutoverFile, "utf8");
   const expression = "const username = `cutover-${suffix}`;";
   expect(cutoverSource).toContain("const suffix = organizationId.slice(0, 8);");
@@ -587,6 +610,20 @@ function javascriptOrganizationUsernameFixtures(): UsernameFixture[] {
     file: homeFile,
     line: lineNumber(homeSource, homeSource.indexOf(homeExpression)),
     value: "home-abcdef09",
+  });
+
+  const clubFile = "tests/e2e/csf/organization-fixture.ts";
+  const clubSource = readFileSync(clubFile, "utf8");
+  const clubExpression = "const username = `riverside-${id.slice(0, 8)}`;";
+  expect(clubSource).toContain("const id = randomUUID();");
+  expect(clubSource).toContain(clubExpression);
+  expect(clubSource).toContain("const local = getCsfIsolatedSupabaseEnv();");
+  expect(clubSource).toMatch(/username,\s+name: "Riverside Service Club"/u);
+  fixtures.push({
+    expression: clubExpression,
+    file: clubFile,
+    line: lineNumber(clubSource, clubSource.indexOf(clubExpression)),
+    value: "riverside-abcdef09",
   });
 
   return fixtures;
@@ -763,7 +800,7 @@ describe("organization username fixture inventory", () => {
 
   test("every JavaScript seed and scale write satisfies the shared product schema", () => {
     const fixtures = javascriptOrganizationUsernameFixtures();
-    expect(fixtures).toHaveLength(14);
+    expect(fixtures).toHaveLength(15);
 
     const invalid = fixtures.filter(
       ({ value }) =>

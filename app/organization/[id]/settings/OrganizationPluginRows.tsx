@@ -35,7 +35,41 @@ import {
   type PluginRowActions,
 } from "./organization-plugin-helpers";
 
-/** A plugin the organization can install. */
+import {
+  getPluginStatus,
+  pluginAccessLabels,
+} from "./organization-plugin-status";
+
+function PluginDetails({ plugin }: { plugin: OrganizationPluginAdminSetting }) {
+  const permissions = pluginAccessLabels(plugin);
+  if (!plugin.capabilityHighlights.length && !permissions.length) return null;
+  return (
+    <details className="text-sm">
+      <summary className="focus-visible:ring-ring w-fit cursor-pointer rounded-sm py-2 font-medium focus-visible:ring-2">
+        Features and permissions
+      </summary>
+      {plugin.capabilityHighlights.length > 0 && (
+        <ul className="text-muted-foreground grid list-disc gap-1 pl-5">
+          {plugin.capabilityHighlights.map((feature) => (
+            <li key={feature}>{feature}</li>
+          ))}
+        </ul>
+      )}
+      {permissions.length > 0 && (
+        <>
+          <p className="mt-2 mb-1 font-medium">Access requested</p>
+          <ul className="text-muted-foreground grid list-disc gap-1 pl-5">
+            {permissions.map((entry) => (
+              <li key={entry}>{entry}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </details>
+  );
+}
+
+/** A catalog entry may still be waiting for access or a platform deployment. */
 export function AvailablePluginRow({
   plugin,
   actions,
@@ -47,18 +81,24 @@ export function AvailablePluginRow({
     actions.updatingActionId === `${plugin.key}:install`;
   const isPrivatePlugin =
     plugin.visibility === "private" || plugin.privateCodebase;
-  const canInstall = plugin.entitled && plugin.availableInRuntime;
+  const { canInstall, notice } = getPluginStatus(plugin);
+  const busy = actions.updatingActionId !== null;
 
   return (
-    <Item variant="outline" className="items-start">
-      <ItemContent className="min-w-48">
-        <ItemTitle className="line-clamp-none flex-wrap">
+    <Item
+      variant="outline"
+      className="min-w-0 flex-wrap items-start [overflow-wrap:anywhere]"
+    >
+      <ItemContent className="min-w-0 basis-56">
+        <ItemTitle className="max-w-full flex-wrap">
           {plugin.name}
-          <Badge variant="outline">{plugin.navLabel}</Badge>
+          {plugin.navLabel !== plugin.name && (
+            <Badge variant="outline">{plugin.navLabel}</Badge>
+          )}
           {isPrivatePlugin && <Badge variant="secondary">Private</Badge>}
           {plugin.isForced && <Badge variant="warning">Forced</Badge>}
         </ItemTitle>
-        <ItemDescription>
+        <ItemDescription className="line-clamp-none">
           {plugin.detailedDescription ||
             plugin.description ||
             "No description available."}
@@ -70,21 +110,16 @@ export function AvailablePluginRow({
             ? ` · ${plugin.requiredScopes.length} permission${plugin.requiredScopes.length === 1 ? "" : "s"}`
             : ""}
         </p>
-        {!plugin.entitled && plugin.blockedReason ? (
-          <p className="text-destructive text-sm">{plugin.blockedReason}</p>
-        ) : null}
-        {!plugin.availableInRuntime ? (
-          <p className="text-warning text-sm">
-            Package is still syncing with this deployment.
-          </p>
-        ) : null}
+        <PluginDetails plugin={plugin} />
+        {notice && <p className="text-warning text-sm">{notice}</p>}
       </ItemContent>
 
-      <ItemActions className="flex-wrap">
+      <ItemActions className="max-w-full flex-wrap">
         {plugin.dataDeletionAvailable ? (
           <Button
             type="button"
             variant="destructive-ghost"
+            disabled={busy}
             onClick={() => actions.onRequestDataDeletion(plugin)}
           >
             <ShieldAlert data-icon="inline-start" />
@@ -95,11 +130,14 @@ export function AvailablePluginRow({
           type="button"
           variant="outline"
           onClick={() => actions.onRequestAction(plugin, "install")}
-          disabled={isInstallUpdating || !canInstall}
+          disabled={busy || !canInstall}
         >
           {isInstallUpdating ? (
             <>
-              <Loader2 data-icon="inline-start" className="animate-spin" />
+              <Loader2
+                data-icon="inline-start"
+                className="motion-safe:animate-spin"
+              />
               Installing…
             </>
           ) : (
@@ -131,90 +169,73 @@ export function InstalledPluginRow({
   const isRuntimeUpdating =
     updatingActionId === `${plugin.key}:application-runtime`;
   const isUninstalling = updatingActionId === `${plugin.key}:uninstall`;
-  const isPrivatePlugin =
-    plugin.visibility === "private" || plugin.privateCodebase;
-  const canToggle =
-    plugin.entitled && plugin.availableInRuntime && !plugin.isForced;
-  const canUninstall = plugin.installed && !plugin.isForced;
-  const canUpdate =
-    plugin.availableInRuntime &&
-    plugin.updateDeployedInRuntime &&
-    plugin.entitled &&
-    (plugin.updateAvailable || plugin.forceUpdateRequired);
-  const applicationUpdateAvailable =
-    plugin.applicationRuntime?.enabled === true &&
-    plugin.applicationRuntime.selectedVersion !== null &&
-    plugin.applicationRuntime.selectedVersion !==
-      plugin.applicationRuntime.availableVersion;
+  const busy = updatingActionId !== null;
+  const {
+    canToggle,
+    canConfigure,
+    canUninstall,
+    canUpdate,
+    applicationUpdateAvailable,
+    canEnableApplication,
+    notice,
+  } = getPluginStatus(plugin);
 
   return (
-    <Item variant="outline" className="items-start">
-      <ItemContent className="min-w-48">
-        <ItemTitle className="line-clamp-none flex-wrap">
+    <Item
+      variant="outline"
+      className="min-w-0 flex-wrap items-start [overflow-wrap:anywhere]"
+    >
+      <ItemContent className="min-w-0 basis-56">
+        <ItemTitle className="max-w-full flex-wrap">
           {plugin.name}
           {plugin.isForced && <Badge variant="warning">Forced</Badge>}
-          {plugin.updateAvailable ? <Badge variant="info">Update</Badge> : null}
+          {applicationUpdateAvailable || plugin.updateAvailable ? (
+            <Badge variant="info">Update</Badge>
+          ) : null}
           {plugin.forceUpdateRequired ? (
             <Badge variant="destructive">Required</Badge>
           ) : null}
         </ItemTitle>
-        <ItemDescription>
+        <ItemDescription className="line-clamp-none">
           {plugin.detailedDescription ||
             plugin.description ||
             "No description available."}
         </ItemDescription>
         <p className="text-muted-foreground text-sm">
           {plugin.ownerName} · {formatOwnerTypeLabel(plugin.ownerType)} ·
-          Installed {plugin.installedVersion || plugin.latestVersion} · Updated{" "}
-          {formatLastUpdated(plugin.lastUpdatedAt)}
+          Installed {plugin.installedVersion || plugin.latestVersion}
+          {plugin.lastUpdatedAt &&
+            ` · Catalog updated ${formatLastUpdated(plugin.lastUpdatedAt)}`}
         </p>
 
-        {!plugin.availableInRuntime ? (
-          <p className="text-warning text-sm">
-            Package is not loaded in this deployment yet.
-          </p>
-        ) : null}
-
-        {(plugin.updateAvailable || plugin.forceUpdateRequired) &&
-        !plugin.updateDeployedInRuntime ? (
-          <p className="text-warning text-sm">
-            Update pending deployment. This version becomes installable after
-            the platform deployment includes its code.
-          </p>
-        ) : null}
-
-        {plugin.applicationRuntime ? (
+        {plugin.applicationRuntime && (
           <div className="flex flex-wrap items-center gap-2">
-            <Badge
-              variant={
-                plugin.applicationRuntime.enabled ? "success" : "secondary"
-              }
-            >
+            <Badge variant="secondary">
               {plugin.applicationRuntime.enabled
-                ? "Application active"
-                : "Embedded active"}
+                ? "Application selected"
+                : "Embedded version selected"}
             </Badge>
-            {applicationUpdateAvailable ? (
-              <Badge variant="info">
-                {plugin.applicationRuntime.availableVersion} available
-              </Badge>
-            ) : null}
             <span className="text-muted-foreground text-sm">
               Application {plugin.applicationRuntime.version} ·{" "}
               {plugin.applicationRuntime.deploymentHealthy
-                ? `Healthy on ${plugin.applicationRuntime.environment}`
-                : `Waiting for a healthy ${plugin.applicationRuntime.environment} deployment`}
+                ? "Health check passed"
+                : "Waiting for health check"}
             </span>
           </div>
-        ) : null}
-
-        {plugin.blockedReason &&
-        !plugin.availableInRuntime ? null : plugin.blockedReason ? (
-          <p className="text-destructive text-sm">{plugin.blockedReason}</p>
-        ) : null}
+        )}
+        {notice && <p className="text-warning text-sm">{notice}</p>}
+        <PluginDetails plugin={plugin} />
+        {plugin.visibility === "private" && plugin.entitled && (
+          <a
+            href="mailto:support@lets-assist.com?subject=Private%20plugin%20settings"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring w-fit rounded-sm py-1 text-sm underline underline-offset-4 focus-visible:ring-2"
+          >
+            Email support about settings
+          </a>
+        )}
       </ItemContent>
 
-      <ItemActions className="flex-wrap">
+      <ItemActions className="max-w-full flex-wrap">
         <label className="flex min-h-9 items-center gap-2 text-sm">
           <Switch
             checked={plugin.enabled}
@@ -222,7 +243,7 @@ export function InstalledPluginRow({
             onCheckedChange={(checked) => {
               actions.onToggle(plugin, checked);
             }}
-            disabled={isToggleUpdating || !canToggle}
+            disabled={busy || !canToggle}
           />
           <span className="text-muted-foreground">
             {isToggleUpdating
@@ -240,11 +261,14 @@ export function InstalledPluginRow({
             onClick={() => {
               actions.handleApplicationRuntime(plugin, true);
             }}
-            disabled={isRuntimeUpdating || !plugin.applicationRuntime.canEnable}
+            disabled={busy || !canEnableApplication}
           >
             {isRuntimeUpdating ? (
               <>
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <Loader2
+                  data-icon="inline-start"
+                  className="motion-safe:animate-spin"
+                />
                 Updating application…
               </>
             ) : (
@@ -260,11 +284,14 @@ export function InstalledPluginRow({
             onClick={() => {
               actions.onUpdate(plugin.key);
             }}
-            disabled={isVersionUpdating || !canUpdate}
+            disabled={busy || !canUpdate}
           >
             {isVersionUpdating ? (
               <>
-                <Loader2 data-icon="inline-start" className="animate-spin" />
+                <Loader2
+                  data-icon="inline-start"
+                  className="motion-safe:animate-spin"
+                />
                 Updating…
               </>
             ) : (
@@ -278,15 +305,17 @@ export function InstalledPluginRow({
           </Button>
         ) : null}
 
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => actions.onConfigure(plugin)}
-          disabled={!plugin.availableInRuntime || isPrivatePlugin}
-        >
-          <Settings2 data-icon="inline-start" />
-          Configure
-        </Button>
+        {canConfigure && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => actions.onConfigure(plugin)}
+            disabled={busy}
+          >
+            <Settings2 data-icon="inline-start" />
+            Configure
+          </Button>
+        )}
 
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -295,6 +324,7 @@ export function InstalledPluginRow({
                 type="button"
                 variant="ghost"
                 size="icon"
+                disabled={busy}
                 aria-label={`More actions for ${plugin.name}`}
               />
             }
@@ -312,9 +342,9 @@ export function InstalledPluginRow({
                     );
                   }}
                   disabled={
-                    isRuntimeUpdating ||
+                    busy ||
                     (!plugin.applicationRuntime.enabled &&
-                      !plugin.applicationRuntime.canEnable)
+                      !canEnableApplication)
                   }
                 >
                   {isRuntimeUpdating
@@ -329,7 +359,7 @@ export function InstalledPluginRow({
             <DropdownMenuItem
               variant="destructive"
               onClick={() => actions.onRequestAction(plugin, "uninstall")}
-              disabled={isUninstalling || !canUninstall}
+              disabled={busy || !canUninstall}
             >
               <Trash2 />
               {isUninstalling

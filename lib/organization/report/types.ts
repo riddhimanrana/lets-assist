@@ -90,6 +90,8 @@ export type CertificateRow = {
 };
 
 export type SignupRow = {
+  status?: string | null;
+  awards?: Array<Pick<CertificateRow, "project_id" | "signup_id" | "type">>;
   project_attendance_intervals?: Array<{
     check_in_time: string;
     check_out_time: string | null;

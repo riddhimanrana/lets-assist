@@ -41,7 +41,13 @@ mock.module("@/lib/supabase/server", () => ({
       const query = {
         select: () => query,
         eq: () => query,
-        order: async () => state.drafts,
+        order: () => query,
+        limit: async () => ({
+          ...state.drafts,
+          count: Array.isArray(state.drafts.data)
+            ? state.drafts.data.length
+            : null,
+        }),
       };
       return query;
     },
@@ -96,8 +102,7 @@ describe("drafts page read errors", () => {
         {
           id: "draft-a",
           title: "Fictional park cleanup",
-          draft_data: null,
-          created_at: "2026-10-01T00:00:00.000Z",
+          updated_at: "2026-10-01T00:00:00.000Z",
         },
       ],
       error: null,
@@ -111,7 +116,7 @@ describe("drafts page read errors", () => {
       expect.objectContaining({
         id: "draft-a",
         title: "Fictional park cleanup",
-        workflow_status: "draft",
+        updatedAt: "2026-10-01T00:00:00.000Z",
       }),
     ]);
   });

@@ -13,62 +13,63 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { previewOutreachImport, confirmOutreachImport } from "./actions";
-import { outreachData } from "./outreach-form";
+import { adminOutreachData } from "./outreach-form";
+import type { OutreachSession } from "./use-outreach-session";
 
 import type { OutreachImportPreview as ImportPreview } from "@/lib/organization/outreach/types";
 
-export function OutreachImport({ organizationId }: { organizationId: string }) {
+export function OutreachImport({ session }: { session: OutreachSession }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [consent, setConsent] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { pending, error, run, scope } = session;
+  const busy = !!pending;
   const [notice, setNotice] = useState("");
   const [inputKey, setInputKey] = useState(0);
-  async function stage() {
-    if (!file || busy) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const form = outreachData(organizationId);
-      form.set("csv", file);
-      const response = await previewOutreachImport(form);
-      if (response.ok) {
-        setPreview(response.data);
+  function stage() {
+    if (!file) return;
+    return run(
+      "stage",
+      () => {
+        setNotice("");
+        const form = adminOutreachData(scope);
+        form.set("csv", file);
+        return previewOutreachImport(form);
+      },
+      (result) => {
+        setPreview(result);
         setConsent(false);
-      } else setError(response.error);
-    } catch {
-      setError("Could not preview this file. Try again.");
-    } finally {
-      setBusy(false);
-    }
+      },
+    );
   }
-  async function confirm() {
-    if (!preview || !consent || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const response = await confirmOutreachImport(
-        outreachData(organizationId, {
-          importId: preview.importId,
-          consent: "true",
-        }),
-      );
-      if (response.ok) {
+
+  function discard() {
+    setPreview(null);
+    setFile(null);
+    setConsent(false);
+    setInputKey((k) => k + 1);
+    session.clearError();
+  }
+
+  function confirm() {
+    if (!preview || !consent) return;
+    return run(
+      "import",
+      () =>
+        confirmOutreachImport(
+          adminOutreachData(scope, {
+            importId: preview.importId,
+            consent: "true",
+          }),
+        ),
+      ({ importedCount }) => {
         setNotice(
-          `${response.data.importedCount} ${response.data.importedCount === 1 ? "contact" : "contacts"} imported.`,
+          `Import receipt for ${importedCount} new ${importedCount === 1 ? "contact" : "contacts"}. Existing addresses and opt-outs stay unchanged. Preview your message again to include eligible contacts.`,
         );
-        setPreview(null);
-        setFile(null);
-        setConsent(false);
-        setInputKey((k) => k + 1);
-      } else setError(response.error);
-    } catch {
-      setError("Could not confirm the import. Retry to check its status.");
-    } finally {
-      setBusy(false);
-    }
+        discard();
+        session.invalidate();
+      },
+    );
   }
   return (
     <Card>
@@ -77,11 +78,12 @@ export function OutreachImport({ organizationId }: { organizationId: string }) {
           <h2>Import marketing contacts</h2>
         </CardTitle>
         <CardDescription>
-          Upload a CSV with an email column and up to 2,000 contacts (512 KB).
-          Preview the addresses before importing.
+          Upload a CSV with one email column and up to 2,000 contacts (512 KB).
+          Import only addresses with permission to receive this organization’s
+          event emails. Importing adds no members and sends no invitations.
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-4">
+      <CardContent className="grid min-w-0 gap-4 [overflow-wrap:anywhere]">
         <div className="grid gap-2">
           <Label htmlFor="outreach-csv">Contact list</Label>
           <Input
@@ -94,14 +96,14 @@ export function OutreachImport({ organizationId }: { organizationId: string }) {
               setFile(e.target.files?.[0] || null);
               setPreview(null);
               setNotice("");
-              setError("");
+              session.clearError();
               setConsent(false);
             }}
           />
         </div>
         {preview ? (
           <>
-            <dl className="grid grid-cols-3 gap-2 rounded-lg border p-4 text-sm">
+            <dl className="grid grid-cols-3 gap-2 rounded-lg border p-3 text-sm">
               {[
                 ["Valid", preview.validCount],
                 ["Duplicates", preview.duplicateCount],
@@ -134,12 +136,15 @@ export function OutreachImport({ organizationId }: { organizationId: string }) {
               These contacts agreed to receive marketing email from this
               organization.
             </Label>
-            <div>
+            <div className="flex flex-wrap gap-2">
               <Button
                 disabled={busy || !consent || !preview.validCount}
                 onClick={confirm}
               >
                 {busy ? "Importing…" : "Confirm import"}
+              </Button>
+              <Button variant="outline" disabled={busy} onClick={discard}>
+                Discard preview
               </Button>
             </div>
           </>

@@ -8,11 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
-import {
-  calculateDecimalHours,
-  formatTotalDuration,
-  type CertificateWithHours,
-} from "./certificate-hours";
+import { recordLabels, type CertificateWithHours } from "./certificate-hours";
+import { formatHoursDuration } from "@/lib/format/hours";
 
 /**
  * One line of the hours record. The title link covers the whole row; the
@@ -29,44 +26,43 @@ export function CertificateRow({
   isDeleting: boolean;
   onDelete: () => void;
 }) {
-  const isSelfReported = cert.type === "self-reported";
+  const deletable = cert.kind === "personal" && cert.is_certified === false;
+  const issued = formatCertificateDate(
+    cert.issued_at,
+    cert.projects.project_timezone || cert.event_timezone,
+    "display",
+  );
   const meta = [
-    cert.organization_name,
-    formatCertificateDate(
-      cert.issued_at,
-      cert.projects?.project_timezone || cert.event_timezone,
-      "display",
-    ),
+    cert.organization_name || cert.creator_name,
     cert.project_location,
   ].filter(Boolean);
 
   return (
     <li className="hover:bg-muted has-[a:focus-visible]:bg-muted relative flex items-center gap-3 px-4 py-3 transition-colors">
-      <div className="grid min-w-0 flex-1 gap-1">
+      <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <Link
             href={`/certificates/${cert.id}`}
-            className="min-w-0 font-medium wrap-break-word underline-offset-4 outline-none after:absolute after:inset-0 focus-visible:underline"
+            prefetch={false}
+            className="min-w-0 font-medium wrap-anywhere underline-offset-4 outline-none after:absolute after:inset-0 focus-visible:underline"
           >
             {cert.project_title}
           </Link>
-          {cert.is_certified ? (
-            <Badge variant="success">Certified</Badge>
-          ) : null}
-          {isSelfReported ? (
-            <Badge variant="outline">Self-reported</Badge>
-          ) : null}
+          <Badge variant={cert.kind === "certified" ? "success" : "outline"}>
+            {recordLabels[cert.kind]}
+          </Badge>
         </div>
-        <p className="text-muted-foreground truncate text-sm">
-          {meta.join(" · ")}
+        <p className="text-muted-foreground text-sm wrap-anywhere">
+          {[cert.dateLabel, ...meta].join(" · ")}
         </p>
+        {issued !== cert.dateLabel ? (
+          <p className="text-muted-foreground text-xs">Issued {issued}</p>
+        ) : null}
       </div>
       <span className="shrink-0 text-right font-medium tabular-nums">
-        {formatTotalDuration(
-          calculateDecimalHours(cert.event_start, cert.event_end),
-        )}
+        {formatHoursDuration(cert.minutes / 60)}
       </span>
-      {isSelfReported ? (
+      {deletable ? (
         <Button
           variant="destructive-ghost"
           size="icon"

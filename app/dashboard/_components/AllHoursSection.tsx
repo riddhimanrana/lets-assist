@@ -1,8 +1,10 @@
 "use client";
 
+import { selectHistory } from "@/lib/certificates/history-selection";
+import { HoursFilters, useHoursFilters } from "./HoursFilters";
 import { certificateHours } from "@/lib/projects/certificate-duration";
 
-import React, { useState, useTransition } from "react";
+import React, { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   Card,
@@ -12,7 +14,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import {
   Empty,
@@ -55,6 +58,8 @@ interface Certificate {
   project_title: string;
   creator_name: string | null;
   is_certified: boolean;
+  canDelete?: boolean;
+  isUnrecognized?: boolean;
   type?: "platform" | "self-reported"; // Optional for backward compatibility
   event_start: string;
   event_end: string;
@@ -107,7 +112,11 @@ function CertificateItem({
         <div className="flex flex-wrap items-center gap-2">
           <span className="min-w-0 font-medium">{cert.project_title}</span>
           <Badge variant={isSelfReported ? "outline" : "secondary"}>
-            {isSelfReported ? "Self-reported" : "Platform"}
+            {cert.isUnrecognized
+              ? "Unverified"
+              : isSelfReported
+                ? "Self-reported"
+                : "Platform"}
           </Badge>
           {!isSelfReported && cert.is_certified && (
             <Badge>
@@ -144,36 +153,40 @@ function CertificateItem({
         </div>
       </div>
       <div className="flex w-full shrink-0 gap-2 sm:w-auto">
-        <Button asChild variant="outline" className="flex-1 sm:flex-initial">
-          <Link
-            prefetch={false}
-            href={`/certificates/${cert.id}`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <TicketCheck data-icon="inline-start" aria-hidden="true" />
-            <span className="hidden sm:inline">View</span>
-            <span className="sm:hidden">Certificate</span>
-          </Link>
-        </Button>
-        {isSelfReported && (
-          <Button
-            variant="destructive-ghost"
-            size="icon"
-            aria-label={`Delete ${cert.project_title}`}
-            onClick={() => onDelete(cert)}
-            disabled={deletingId !== null}
-          >
-            {deletingId === cert.id ? (
-              <Loader2
-                className="motion-safe:animate-spin"
-                aria-hidden="true"
-              />
-            ) : (
-              <Trash2 aria-hidden="true" />
-            )}
-          </Button>
-        )}
+        <Link
+          prefetch={false}
+          href={`/certificates/${cert.id}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(
+            buttonVariants({ variant: "outline" }),
+            "flex-1 sm:flex-initial",
+          )}
+        >
+          <TicketCheck data-icon="inline-start" aria-hidden="true" />
+          <span className="hidden sm:inline">View</span>
+          <span className="sm:hidden">Certificate</span>
+        </Link>
+        {isSelfReported &&
+          !cert.isUnrecognized &&
+          (cert.canDelete ?? cert.is_certified === false) && (
+            <Button
+              variant="destructive-ghost"
+              size="icon"
+              aria-label={`Delete ${cert.project_title}`}
+              onClick={() => onDelete(cert)}
+              disabled={deletingId !== null}
+            >
+              {deletingId === cert.id ? (
+                <Loader2
+                  className="motion-safe:animate-spin"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Trash2 aria-hidden="true" />
+              )}
+            </Button>
+          )}
       </div>
     </div>
   );
@@ -224,14 +237,31 @@ export function AllHoursSection({ certificates }: AllHoursSectionProps) {
   const [refreshing, startRefresh] = useTransition();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pending, setPending] = useState<Certificate | null>(null);
-  const verifiedCertificates = certificates.filter(
+  const [filters, setFilters] = useHoursFilters();
+  const results = useMemo(
+    () => selectHistory(certificates, filters),
+    [certificates, filters],
+  );
+  const narrowed = Boolean(filters.search.trim() || filters.range?.from);
+  const verifiedCertificates = results.filter(
     (cert) => cert.type !== "self-reported",
   );
-  const selfReportedCertificates = certificates.filter(
+  const selfReportedCertificates = results.filter(
     (cert) => cert.type === "self-reported",
   );
+  const hasUnrecognized = selfReportedCertificates.some(
+    (cert) => cert.isUnrecognized,
+  );
   const handleDeleteSelfReported = async (certificate: Certificate) => {
-    if (deletingId || refreshing) return;
+    if (
+      deletingId ||
+      refreshing ||
+      certificate.type !== "self-reported" ||
+      certificate.isUnrecognized ||
+      certificate.is_certified ||
+      certificate.canDelete === false
+    )
+      return;
     setDeletingId(certificate.id);
     try {
       const response = await fetch(
@@ -257,7 +287,15 @@ export function AllHoursSection({ certificates }: AllHoursSectionProps) {
   };
 
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 gap-6">
+      {certificates.length > 0 && (
+        <HoursFilters state={filters} onChange={setFilters} />
+      )}
+      {narrowed && (
+        <p role="status" className="text-muted-foreground text-sm">
+          {results.length} of {certificates.length} records match
+        </p>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Let&apos;s Assist platform hours</CardTitle>
@@ -271,6 +309,12 @@ export function AllHoursSection({ certificates }: AllHoursSectionProps) {
         <CardContent>
           {verifiedCertificates.length > 0 ? (
             <CertificateList
+              key={
+                "verified-" +
+                filters.search +
+                String(filters.range?.from) +
+                String(filters.range?.to)
+              }
               rows={verifiedCertificates}
               deletingId={deletingId}
               onDelete={setPending}
@@ -281,10 +325,15 @@ export function AllHoursSection({ certificates }: AllHoursSectionProps) {
                 <EmptyMedia variant="icon">
                   <FileCheck aria-hidden="true" />
                 </EmptyMedia>
-                <EmptyTitle>No verified hours yet</EmptyTitle>
+                <EmptyTitle>
+                  {narrowed
+                    ? "No verified hours match"
+                    : "No verified hours yet"}
+                </EmptyTitle>
                 <EmptyDescription>
-                  Complete Let&apos;s Assist volunteer opportunities to earn
-                  verified certificates.
+                  {narrowed
+                    ? "Try another project or service date."
+                    : "Complete a volunteer project to earn verified hours."}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -294,10 +343,13 @@ export function AllHoursSection({ certificates }: AllHoursSectionProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Self-reported hours</CardTitle>
+          <CardTitle>
+            {hasUnrecognized ? "Unverified hours" : "Self-reported hours"}
+          </CardTitle>
           <CardDescription>
-            Volunteer hours you&apos;ve added from activities outside Let&apos;s
-            Assist
+            {hasUnrecognized
+              ? "Self-reported hours and records whose source could not be verified."
+              : "Volunteer hours you’ve added from activities outside Let’s Assist"}
           </CardDescription>
           <CardAction>
             <Badge variant="secondary">{selfReportedCertificates.length}</Badge>
@@ -306,6 +358,12 @@ export function AllHoursSection({ certificates }: AllHoursSectionProps) {
         <CardContent>
           {selfReportedCertificates.length > 0 ? (
             <CertificateList
+              key={
+                "self-" +
+                filters.search +
+                String(filters.range?.from) +
+                String(filters.range?.to)
+              }
               rows={selfReportedCertificates}
               deletingId={deletingId}
               onDelete={setPending}
@@ -316,9 +374,15 @@ export function AllHoursSection({ certificates }: AllHoursSectionProps) {
                 <EmptyMedia variant="icon">
                   <Clock aria-hidden="true" />
                 </EmptyMedia>
-                <EmptyTitle>No self-reported hours yet</EmptyTitle>
+                <EmptyTitle>
+                  {narrowed
+                    ? "No self-reported hours match"
+                    : "No self-reported hours yet"}
+                </EmptyTitle>
                 <EmptyDescription>
-                  Add volunteer hours from activities outside Let&apos;s Assist.
+                  {narrowed
+                    ? "Try another project or service date."
+                    : "Add volunteer hours from activities outside Let's Assist."}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>

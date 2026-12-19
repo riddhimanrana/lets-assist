@@ -28,22 +28,30 @@ export async function acceptInvitation(
   }
   if (isOrganizationEnrollmentPaused())
     return { success: false, error: ENROLLMENT_PAUSED_MESSAGE };
-  const supabase = await createClient({ invitationToken: token });
-  const { user } = await getAuthUser();
-
-  if (!user) {
+  const { user, error, requiresMfa } = await getAuthUser({
+    sensitive: true,
+    checkMfa: true,
+  });
+  if (requiresMfa)
+    return {
+      success: false,
+      error: "Complete two-factor authentication to accept this invitation.",
+    };
+  if (error || !user) {
     return {
       success: false,
       error: "Please sign in to accept this invitation",
     };
   }
 
+  const supabase = await createClient({ invitationToken: token });
   // Get the invitation
   const { data: invitation, error: invitationReadError } = await supabase
     .from("organization_invitations")
     .select(
       `
-      *,
+      organization_id,email,status,accepted_by,import_job_id,
+      invited_full_name,invited_phone,invited_profile_data,
       organization:organizations!organization_invitations_organization_id_fkey(name, username)
     `,
     )
@@ -119,7 +127,12 @@ export async function acceptInvitation(
     invitation,
   });
 
-  const org = invitation.organization as { username: string };
+  const org = Array.isArray(invitation.organization)
+    ? invitation.organization[0]
+    : invitation.organization;
+  const organizationPath = org?.username
+    ? `/organization/${encodeURIComponent(org.username)}`
+    : "/organization";
 
   // Check if user was just created (within last 2 minutes)
   // If so, redirect to home/dashboard for onboarding first
@@ -136,7 +149,7 @@ export async function acceptInvitation(
     // If user was created less than 2 minutes ago, assume they just signed up
     if (timeDiffMinutes < 2) {
       const homeParams = new URLSearchParams();
-      homeParams.set("next", `/organization/${org.username}`);
+      homeParams.set("next", organizationPath);
       return {
         success: true,
         redirectUrl: `/home?${homeParams.toString()}`,
@@ -146,6 +159,6 @@ export async function acceptInvitation(
 
   return {
     success: true,
-    redirectUrl: `/organization/${org.username}`,
+    redirectUrl: organizationPath,
   };
 }

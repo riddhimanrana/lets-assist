@@ -54,8 +54,28 @@ export interface BulkInviteResponse {
   results: BulkInviteResult[];
 }
 
+export type InvitationListItem = Pick<
+  OrganizationInvitation,
+  | "id"
+  | "email"
+  | "role"
+  | "status"
+  | "invited_full_name"
+  | "email_delivery_status"
+  | "last_email_attempt_at"
+  | "last_email_sent_at"
+  | "created_at"
+  | "expires_at"
+>;
+
+export type InvitationAcceptancePreview = Pick<
+  OrganizationInvitationWithDetails,
+  "email" | "role" | "status" | "expires_at" | "organization"
+>;
+
 export interface OrganizationInvitationsPage {
-  invitations: OrganizationInvitationWithDetails[];
+  invitations: InvitationListItem[];
+  error?: string;
   total: number;
   page: number;
   pageSize: number;

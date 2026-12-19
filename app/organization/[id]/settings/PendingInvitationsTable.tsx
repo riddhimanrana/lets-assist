@@ -1,7 +1,6 @@
 "use client";
 
-import { Loader2, MoreHorizontal, Send, Trash2, XCircle } from "lucide-react";
-
+import { MoreHorizontal, Send, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,270 +8,197 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import {
   isInvitationDeliveryUnconfirmed,
   type InvitationDuration,
 } from "@/lib/organization/invitation-utils";
-import type { OrganizationInvitationWithDetails } from "@/types/invitation";
+import type { InvitationListItem } from "@/types/invitation";
 
-type EffectiveStatus = "pending" | "accepted" | "expired" | "cancelled";
-
-export function getEffectiveInvitationStatus(
-  invitation: OrganizationInvitationWithDetails,
-) {
-  const expired = new Date(invitation.expires_at) < new Date();
-
-  if (invitation.status === "pending" && expired) {
+export function getEffectiveInvitationStatus(invitation: InvitationListItem) {
+  if (
+    invitation.status === "pending" &&
+    Date.parse(invitation.expires_at) <= Date.now()
+  )
     return "expired";
-  }
-
   return invitation.status;
 }
 
-function formatDate(dateString: string) {
-  return new Date(dateString).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+const date = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+function displayDate(value: string) {
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? date.format(time) : "Date unavailable";
 }
 
-function InvitationStatusBadge({ status }: { status: EffectiveStatus }) {
-  if (status === "accepted") {
-    return <Badge variant="success">Accepted</Badge>;
+function delivery(invitation: InvitationListItem) {
+  if (isInvitationDeliveryUnconfirmed(invitation))
+    return "Email unconfirmed. Check delivery before resending.";
+  switch (invitation.email_delivery_status) {
+    case "sent":
+      return "Accepted for sending";
+    case "failed":
+      return "Email failed";
+    case "skipped":
+      return "Email skipped";
+    default:
+      return "No confirmed email";
   }
-  if (status === "cancelled") {
-    return <Badge variant="neutral">Cancelled</Badge>;
-  }
-  if (status === "expired") {
-    return <Badge variant="warning">Expired</Badge>;
-  }
-  return <Badge variant="secondary">Pending</Badge>;
 }
-
-function DeliveryBadge({ status }: { status: string }) {
-  if (status === "unconfirmed")
-    return <Badge variant="outline">Unconfirmed</Badge>;
-  if (status === "sent") {
-    return <Badge variant="outline">Sent</Badge>;
-  }
-  if (status === "failed") {
-    return <Badge variant="destructive">Failed</Badge>;
-  }
-  if (status === "skipped") {
-    return <Badge variant="neutral">Skipped</Badge>;
-  }
-  return <Badge variant="secondary">Pending</Badge>;
-}
-
-type PendingInvitationsTableProps = {
-  invitations: OrganizationInvitationWithDetails[];
-  selectedIds: string[];
-  busyInvitationId: string | null;
-  onSelectedIdsChange: (
-    update: string[] | ((previous: string[]) => string[]),
-  ) => void;
-  onResend: (invitationId: string, duration: InvitationDuration) => void;
-  onCancel: (invitationId: string) => void;
-  onDelete: (invitationId: string) => void;
-};
 
 export default function PendingInvitationsTable({
   invitations,
   selectedIds,
-  busyInvitationId,
+  busy,
   onSelectedIdsChange,
   onResend,
   onCancel,
-  onDelete,
-}: PendingInvitationsTableProps) {
+}: {
+  invitations: InvitationListItem[];
+  selectedIds: string[];
+  busy: boolean;
+  onSelectedIdsChange: (ids: string[]) => void;
+  onResend: (id: string, duration: InvitationDuration) => void;
+  onCancel: (id: string) => void;
+}) {
+  const pending = invitations.filter((item) => item.status === "pending");
   const allSelected =
-    invitations.length > 0 &&
-    invitations.every((invitation) => selectedIds.includes(invitation.id));
-
+    pending.length > 0 &&
+    pending.every((item) => selectedIds.includes(item.id));
   return (
-    <div className="overflow-hidden rounded-md border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-10">
-              <Checkbox
-                checked={allSelected}
-                onCheckedChange={(checked) => {
-                  if (checked === true) {
+    <div className="min-w-0 overflow-hidden rounded-lg border">
+      {pending.length > 0 && (
+        <label className="bg-muted/40 flex cursor-pointer items-center gap-3 border-b px-3 py-2 text-sm font-medium">
+          <Checkbox
+            disabled={busy}
+            checked={allSelected}
+            indeterminate={!allSelected && selectedIds.length > 0}
+            onCheckedChange={(checked) =>
+              onSelectedIdsChange(checked ? pending.map((item) => item.id) : [])
+            }
+          />
+          Select open invitations on this page
+        </label>
+      )}
+      <ul aria-label="Invitations" className="divide-y">
+        {invitations.map((invitation) => {
+          const { id, email } = invitation;
+          const status = getEffectiveInvitationStatus(invitation);
+          const canCancel = invitation.status === "pending";
+          const canResend =
+            (status === "pending" || status === "expired") &&
+            !isInvitationDeliveryUnconfirmed(invitation);
+          const activity =
+            invitation.last_email_attempt_at ?? invitation.last_email_sent_at;
+          return (
+            <li key={id} className="flex items-start gap-3 px-3 py-3">
+              {canCancel && (
+                <Checkbox
+                  className="mt-1"
+                  aria-label={`Select ${email}`}
+                  disabled={busy}
+                  checked={selectedIds.includes(id)}
+                  onCheckedChange={(checked) =>
                     onSelectedIdsChange(
-                      invitations.map((invitation) => invitation.id),
-                    );
-                    return;
+                      checked
+                        ? [...new Set([...selectedIds, id])]
+                        : selectedIds.filter((key) => key !== id),
+                    )
                   }
-
-                  onSelectedIdsChange([]);
-                }}
-                aria-label="Select all invitations on page"
-              />
-            </TableHead>
-            <TableHead>Email</TableHead>
-            <TableHead>Role</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Email status</TableHead>
-            <TableHead>Email activity</TableHead>
-            <TableHead>Expires</TableHead>
-            <TableHead className="w-12">
-              <span className="sr-only">Actions</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {invitations.map((invitation) => {
-            const effectiveStatus = getEffectiveInvitationStatus(invitation);
-            const canCancel = effectiveStatus === "pending";
-            const canResend =
-              (effectiveStatus === "pending" ||
-                effectiveStatus === "expired") &&
-              !isInvitationDeliveryUnconfirmed(invitation);
-            const isRowBusy = busyInvitationId === invitation.id;
-
-            return (
-              <TableRow key={invitation.id}>
-                <TableCell>
-                  <Checkbox
-                    checked={selectedIds.includes(invitation.id)}
-                    onCheckedChange={(checked) => {
-                      onSelectedIdsChange((previous) => {
-                        if (checked === true) {
-                          return previous.includes(invitation.id)
-                            ? previous
-                            : [...previous, invitation.id];
-                        }
-
-                        return previous.filter((id) => id !== invitation.id);
-                      });
-                    }}
-                    aria-label={`Select ${invitation.email}`}
-                  />
-                </TableCell>
-                <TableCell>
-                  <div className="grid gap-0.5">
-                    <span className="font-medium">{invitation.email}</span>
-                    {invitation.invited_full_name ? (
-                      <span className="text-muted-foreground text-xs">
-                        {invitation.invited_full_name}
-                      </span>
-                    ) : null}
-                  </div>
-                </TableCell>
-                <TableCell className="capitalize">{invitation.role}</TableCell>
-                <TableCell>
-                  <InvitationStatusBadge
-                    status={effectiveStatus as EffectiveStatus}
-                  />
-                </TableCell>
-                <TableCell>
-                  <div className="grid gap-1">
-                    <DeliveryBadge
-                      status={
-                        isInvitationDeliveryUnconfirmed(invitation)
-                          ? "unconfirmed"
-                          : invitation.email_delivery_status || "pending"
-                      }
-                    />
-                    {isInvitationDeliveryUnconfirmed(invitation) &&
-                      !invitation.email_delivery_error && (
-                        <p className="max-w-56 text-xs text-muted-foreground">
-                          Check delivery before sending another invitation.
-                        </p>
-                      )}
-                    {invitation.email_delivery_error ? (
-                      <p className="text-destructive max-w-56 truncate text-xs">
-                        {invitation.email_delivery_error}
-                      </p>
-                    ) : null}
-                  </div>
-                </TableCell>
-                <TableCell className="text-muted-foreground whitespace-nowrap">
-                  {formatDate(
-                    invitation.last_email_sent_at ||
-                      invitation.last_email_attempt_at ||
-                      invitation.created_at,
+                />
+              )}
+              <div className="grid min-w-0 flex-1 gap-1 text-sm">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="min-w-0 font-medium wrap-anywhere">
+                    {email}
+                  </span>
+                  <Badge
+                    className="capitalize"
+                    variant={
+                      status === "accepted"
+                        ? "success"
+                        : status === "expired"
+                          ? "warning"
+                          : status === "cancelled"
+                            ? "neutral"
+                            : "secondary"
+                    }
+                  >
+                    {status}
+                  </Badge>
+                </div>
+                <div className="text-muted-foreground flex flex-wrap gap-x-1 text-xs wrap-anywhere">
+                  {invitation.invited_full_name && (
+                    <span>{invitation.invited_full_name} ·</span>
                   )}
-                </TableCell>
-                <TableCell className="text-muted-foreground whitespace-nowrap">
-                  {formatDate(invitation.expires_at)}
-                </TableCell>
-                <TableCell>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          disabled={isRowBusy}
-                          aria-label={`Actions for ${invitation.email}`}
-                        >
-                          {isRowBusy ? (
-                            <Loader2 className="animate-spin" />
-                          ) : (
-                            <MoreHorizontal />
-                          )}
-                        </Button>
-                      }
-                    />
-                    <DropdownMenuContent align="end">
-                      {canResend ? (
-                        <>
-                          <DropdownMenuItem
-                            onClick={() => onResend(invitation.id, "1_week")}
-                          >
-                            <Send />
-                            Resend (1 week)
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() => onResend(invitation.id, "1_month")}
-                          >
-                            <Send />
-                            Resend (1 month)
-                          </DropdownMenuItem>
-                        </>
-                      ) : null}
-
-                      {canCancel ? (
+                  <span className="capitalize">{invitation.role}</span> ·{" "}
+                  {status === "pending"
+                    ? "Expires"
+                    : status === "expired"
+                      ? "Expired"
+                      : "Created"}{" "}
+                  {displayDate(
+                    status === "pending" || status === "expired"
+                      ? invitation.expires_at
+                      : invitation.created_at,
+                  )}
+                </div>
+                <div className="text-muted-foreground text-xs">
+                  {delivery(invitation)}
+                  {activity && <> · {displayDate(activity)}</>}
+                </div>
+              </div>
+              {(canCancel || canResend) && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        disabled={busy}
+                        aria-label={`Actions for ${email}`}
+                      >
+                        <MoreHorizontal />
+                      </Button>
+                    }
+                  />
+                  <DropdownMenuContent align="end">
+                    {canResend && (
+                      <>
                         <DropdownMenuItem
-                          onClick={() => onCancel(invitation.id)}
+                          onClick={() => onResend(id, "1_week")}
                         >
-                          <XCircle />
-                          Cancel invitation
+                          <Send />
+                          Resend for 1 week
                         </DropdownMenuItem>
-                      ) : null}
-
-                      {canResend || canCancel ? (
-                        <DropdownMenuSeparator />
-                      ) : null}
+                        <DropdownMenuItem
+                          onClick={() => onResend(id, "1_month")}
+                        >
+                          <Send />
+                          Resend for 1 month
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                    {canCancel && (
                       <DropdownMenuItem
                         variant="destructive"
-                        onClick={() => onDelete(invitation.id)}
+                        onClick={() => onCancel(id)}
                       >
-                        <Trash2 />
-                        Delete invitation
+                        <XCircle />
+                        Cancel invitation
                       </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

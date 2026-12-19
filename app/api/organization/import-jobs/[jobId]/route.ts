@@ -1,7 +1,6 @@
-import { safeConsole } from "@/lib/safe-console";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { getContactImportJobStatus } from "@/lib/organization/contact-import-jobs";
 
 export async function GET(
@@ -11,7 +10,7 @@ export async function GET(
   try {
     const { jobId } = await params;
     const supabase = await createClient();
-    const { user } = await getAuthUser();
+    const user = await verifiedActionUser();
 
     if (!user) {
       return NextResponse.json(
@@ -28,9 +27,9 @@ export async function GET(
 
     return NextResponse.json(result, {
       status: result.success ? 200 : 400,
+      headers: { "Cache-Control": "private, no-store" },
     });
-  } catch (error) {
-    safeConsole.error("Error fetching contact import job status:", error);
+  } catch {
     return NextResponse.json(
       { success: false, error: "Internal server error" },
       { status: 500 },

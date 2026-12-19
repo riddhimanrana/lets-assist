@@ -86,6 +86,59 @@ Two quotas are kept apart. A higher attempt ceiling is charged before the target
 
 `reporter_reference` is a random UUID drawn from the server-only `public.reporter_references` mapping, not a value derived from the account identifier, so holding a user UUID does not let anyone recompute it. Deleting or banning an account detaches the reporter link (`reporter_id` becomes null, in both the report and the mapping) and keeps the report and its reference. That is the retention boundary: moderation history and repeat-offender correlation survive, the personal link does not.
 
+## Organization membership and visibility
+
+Use active memberships for organization authority. A visible directory
+entry alone conveys no private profile, contact, import or plugin access.
+The membership lock serializes role changes, removal, deletion and automatic
+enrollment. An inactive administrator cannot replace the last active one.
+When a member is explicitly removed, preserve the suppression that prevents
+a subsequent domain login from immediately restoring the membership.
+
+A public directory requires the group's permission, an active membership,
+permission from the member and any additional managed visibility rules.
+Migration 750 preserves the previous audience for existing rows. New
+memberships default to unlisted. Members can change their own preference
+under **Profile and privacy** without changing their roles or leaving the
+internal roster. A private chapter roster stays private even if someone
+enables the platform directory. The public lookup does not disclose why.
+
+An organization submission has a durable creator-bound ID. A retry can
+confirm the original group. It cannot reassign the creator, reinstate a
+role or consume a second creation slot. Code-based joins check the
+organization shown at review again under lock before changing membership.
+
+## Organization invitations
+
+Use `lib/organization/invitation-preview.ts` for sign-in and signup.
+Only an exact token on a pending, unexpired invitation can return the preview.
+Anonymous database access is limited to the row and organization identifiers,
+token, email, role, status and expiry. The compatibility view keeps its column
+names and returns null for uploaded name, phone and profile data. The recipient
+address is a capability-protected field. Keep it out of account-switch links.
+
+An active administrator can manage invitation history. For other signed-in
+callers, the token must match a current, confirmed account email from
+`auth.users`. A matching recipient can recover the result of their own
+acceptance. The acceptance RPC locks and rechecks the membership before
+reporting success. Existing inactive memberships stay inactive.
+
+Reusable staff links are a separate bearer permission. Opening one or
+returning from OAuth never grants staff access. The confirmation action
+checks the current actor and MFA and the redemption transaction rechecks
+the issuing administrator, link, expiry and target membership. Preserve the
+review destination through account switches and challenges.
+
+Generating, replacing or revoking a reusable staff link requires the
+reviewed state and an active administrator. A stale settings page must
+reload before superseding a newer link. Cancelling a login, restarting a
+sign-in or resetting a password retains the validated local review path.
+Error links carry a category. They must not include provider text or a
+private staff explanation.
+
+See the [platform feedback inbox](../development/post-project-suite.md#platform-feedback-inbox)
+for the boundary between author content and private decisions.
+
 ## Evidence and imports
 
 Imports retain immutable source identity, range/tab provenance, mapping versions, and raw snapshots. Preview and reconcile are separate from commit. Spreadsheet values are treated as untrusted input and exports must prevent formula injection.

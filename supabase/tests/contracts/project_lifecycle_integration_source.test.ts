@@ -26,7 +26,7 @@ describe("combined project lifecycle source contract", () => {
     const statusAction = sliceBetween(
       lifecycle,
       "export async function updateProjectStatus(",
-      "export async function cloneProject(",
+      "export async function deleteProject(",
     );
     const statusTransaction = sliceBetween(
       repairMigration,

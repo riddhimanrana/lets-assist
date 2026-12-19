@@ -1,171 +1,154 @@
-"use client";
-
-import { format, parseISO } from "date-fns";
-import { ArrowUpDown, ChevronDown, ChevronUp } from "lucide-react";
-
+import { ArrowRight, Check, LogOut } from "lucide-react";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import type { Attendance } from "./attendance-format";
+  attendanceLabels,
+  nextAttendanceStep,
+  type AttendanceEntry,
+  type AttendanceRoster,
+} from "./attendance-format";
 
-export type AttendanceSortField = "check_in_time" | "name";
+type Props = {
+  roster: AttendanceRoster;
+  entries: AttendanceEntry[];
+  clock: (value: string | null) => string;
+  now: number;
+  busy: ReadonlySet<string>;
+  interactive: boolean;
+  record: (entry: AttendanceEntry, action: "in" | "out") => void;
+};
 
-export interface AttendanceSort {
-  field: AttendanceSortField;
-  direction: "asc" | "desc";
-}
-
-function SortableHead({
-  label,
-  field,
-  sort,
-  onSort,
-}: {
-  label: string;
-  field: AttendanceSortField;
-  sort: AttendanceSort;
-  onSort: (field: AttendanceSortField) => void;
+function AttendanceControl({
+  entry,
+  roster,
+  now,
+  busy,
+  interactive,
+  record,
+}: Pick<Props, "now" | "roster" | "busy" | "interactive" | "record"> & {
+  entry: AttendanceEntry;
 }) {
-  const active = sort.field === field;
-  const Icon = !active
-    ? ArrowUpDown
-    : sort.direction === "asc"
-      ? ChevronUp
-      : ChevronDown;
-
+  const step = nextAttendanceStep(roster, entry, now);
+  const { row, status } = entry;
+  if ("note" in step) {
+    const link =
+      !roster.closed &&
+      (status === "pending" && row.confirmed
+        ? "signups"
+        : step.note === "Review in Hours"
+          ? "hours"
+          : null);
+    return link ? (
+      <Link
+        className="inline-flex items-center gap-1 text-sm font-medium underline underline-offset-4"
+        href={`/projects/${roster.id}/${link}`}
+      >
+        {link === "signups" ? "Review signup" : step.note}
+        <ArrowRight className="size-3.5" aria-hidden="true" />
+      </Link>
+    ) : (
+      <span className="text-muted-foreground text-sm">{step.note}</span>
+    );
+  }
+  const saving = busy.has(row.id);
+  const checkIn = step.action === "in";
+  const Icon = checkIn ? Check : LogOut;
+  const late = entry.shift && now >= entry.shift.endsAt;
+  const label = checkIn ? "Check in" : late ? "Use shift end" : "Check out";
   return (
-    <TableHead
-      aria-sort={
-        active
-          ? sort.direction === "asc"
-            ? "ascending"
-            : "descending"
-          : "none"
-      }
+    <Button
+      className="max-md:h-10 max-md:w-full md:min-w-30"
+      variant={checkIn ? "default" : "outline"}
+      disabled={!interactive || saving}
+      aria-busy={saving}
+      aria-label={`${label}${late ? " for" : ""} ${row.name}`}
+      onClick={() => record(entry, step.action)}
     >
-      <Button variant="ghost" className="-ml-2.5" onClick={() => onSort(field)}>
-        {label}
-        <Icon data-icon="inline-end" aria-hidden="true" />
-      </Button>
-    </TableHead>
+      {saving ? (
+        <Spinner data-icon="inline-start" />
+      ) : (
+        <Icon data-icon="inline-start" aria-hidden="true" />
+      )}
+      {saving ? "Saving…" : label}
+    </Button>
   );
 }
 
-function TimeCell({ time, missing }: { time: string | null; missing: string }) {
-  return time ? (
-    <Badge variant="success" className="tabular-nums">
-      {format(parseISO(time), "h:mm a")}
-    </Badge>
-  ) : (
-    <span className="text-muted-foreground">{missing}</span>
-  );
-}
-
-/** One session's roster with its check-in and check-out actions. */
-export function AttendanceTable({
-  records,
-  sort,
-  onSort,
-  manualDisabled,
-  onCheckIn,
-  onCheckOut,
-}: {
-  records: Attendance[];
-  sort: AttendanceSort;
-  onSort: (field: AttendanceSortField) => void;
-  /** Automatic and sign-up only projects never check in by hand. */
-  manualDisabled: boolean;
-  onCheckIn: (signupId: string) => void;
-  onCheckOut: (signupId: string) => void;
-}) {
+export function AttendanceTable({ entries, clock, ...props }: Props) {
   return (
-    <div className="rounded-lg border">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <SortableHead
-              label="Name"
-              field="name"
-              sort={sort}
-              onSort={onSort}
-            />
-            <SortableHead
-              label="Check-in time"
-              field="check_in_time"
-              sort={sort}
-              onSort={onSort}
-            />
-            <TableHead>Check-out time</TableHead>
-            <TableHead>Contact</TableHead>
-            <TableHead className="text-right">Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {records.map((record) => {
-            const isRegistered = !!record.user_id;
-            const name = isRegistered
-              ? record.profile?.full_name
-              : record.anonymous_signup?.name;
-            const email = isRegistered
-              ? record.profile?.email
-              : record.anonymous_signup?.email;
-            const phone = isRegistered
-              ? record.profile?.phone
-              : record.anonymous_signup?.phone_number;
-
-            return (
-              <TableRow key={record.id}>
-                <TableCell className="font-medium">{name || "N/A"}</TableCell>
-                <TableCell>
-                  <TimeCell
-                    time={record.check_in_time}
-                    missing="Not checked in"
-                  />
-                </TableCell>
-                <TableCell>
-                  <TimeCell
-                    time={record.check_out_time}
-                    missing="Not checked out"
-                  />
-                </TableCell>
-                <TableCell>
-                  <div>{email}</div>
-                  {isRegistered && phone && (
-                    <div className="text-muted-foreground text-sm">
-                      {phone.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3")}
-                    </div>
-                  )}
-                </TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      variant="outline"
-                      onClick={() => onCheckIn(record.id)}
-                      disabled={!!record.check_in_time || manualDisabled}
-                    >
-                      Check in
-                    </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() => onCheckOut(record.id)}
-                      disabled={!record.check_in_time || manualDisabled}
-                    >
-                      Check out
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
+    <ul
+      aria-label="Volunteer attendance"
+      className="divide-y overflow-hidden rounded-xl border"
+    >
+      {entries.map((entry) => {
+        const { row, shift, status } = entry;
+        return (
+          <li
+            key={row.id}
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-center gap-3 p-4 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_8.5rem] lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_14rem_9rem] lg:gap-5"
+          >
+            <div className="grid min-w-0 gap-0.5 [overflow-wrap:anywhere]">
+              <p className="font-medium">
+                {row.name}
+                {row.guest && (
+                  <span className="text-muted-foreground text-xs font-normal">
+                    {" "}
+                    · Guest
+                  </span>
+                )}
+              </p>
+              {row.email && (
+                <span className="text-muted-foreground text-sm">
+                  {row.email}
+                </span>
+              )}
+              {row.phone && (
+                <span className="text-muted-foreground text-sm">
+                  {row.phone}
+                </span>
+              )}
+            </div>
+            <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
+              <span className="text-sm font-medium">
+                {shift?.label || "Unknown shift"}
+              </span>
+              {shift && (
+                <span className="text-muted-foreground text-xs leading-relaxed">
+                  {shift.range}
+                </span>
+              )}
+            </div>
+            <div className="grid min-w-0 gap-1.5 md:max-lg:col-span-2">
+              <Badge
+                variant={
+                  status === "completed"
+                    ? "success"
+                    : status === "present"
+                      ? "info"
+                      : status === "waiting"
+                        ? "neutral"
+                        : "warning"
+                }
+              >
+                {!row.confirmed ? "Not confirmed" : attendanceLabels[status]}
+              </Badge>
+              {(row.checkIn || row.checkOut) && (
+                <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs tabular-nums">
+                  <dt className="text-muted-foreground">In</dt>
+                  <dd>{clock(row.checkIn)}</dd>
+                  <dt className="text-muted-foreground">Out</dt>
+                  <dd>{clock(row.checkOut)}</dd>
+                </dl>
+              )}
+            </div>
+            <div className="md:text-right md:max-lg:col-start-3 md:max-lg:row-span-2 md:max-lg:row-start-1">
+              <AttendanceControl {...props} entry={entry} />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

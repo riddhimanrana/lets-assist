@@ -182,6 +182,9 @@ the tree calls for, and the document that says what the review must cover:
   ([dependency security](dependency-security.md));
 - the accepted release catalog in `scripts/production/app-release-catalog.mjs`
   (`scripts/production/final-schema-manifest.md`);
+- the complete ordered migration source and predecessor for a registered
+  forward release in `scripts/production/reviewed-forward-releases.mjs`
+  ([upgrading a disposable database](testing.md));
 - the source maintainability baseline in
   `scripts/source-maintainability-baseline.json`
   ([source maintenance](source-maintenance.md)).
@@ -259,10 +262,18 @@ For feedback delivery, use the required full candidate gate with
 After integration, open the authorized `development` → `main` release PR.
 It runs full `Code quality` automatically on the exact integrated SHA.
 The build includes `bun run perf:routes`, which checks estimated compressed
-entry JavaScript for 19 routes against the pinned Next.js build manifests.
+entry JavaScript for 40 routes against the pinned Next.js build manifests.
+These include the directory, joining and invitations, the embedded and
+standalone plugin screens, drafts, paper attendance, certificates, profile
+settings, trust and feedback review. Interactive plugin panels should
+load with the screens that use them. Keep authorization, targeting and data
+selection on the server.
 To reproduce a failure, run `bun run build` and then `bun run perf:routes`.
 Inspect new dependencies and lazy boundaries before raising a budget. Route
 size estimates exclude later interactions and cannot measure page speed.
+The same check limits the largest font preload total across these routes
+to 160 KiB. It counts each file once per page, using its stored size.
+Optional display faces load only where their CSS is used.
 
 Reuse immutable successful `full-quality` and
 `db-replay-validation` identities only for the same source tree and reviewed

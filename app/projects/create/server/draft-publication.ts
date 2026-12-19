@@ -6,8 +6,14 @@ import { getWaiverConfigurationError } from "@/lib/projects/waiver-validation";
 import { publishedProjectHref } from "@/lib/projects/outreach";
 import { revalidatePath } from "next/cache";
 import { parseCreateProjectPayload } from "@/schemas/project-create-schema";
-import { createBasicProject } from "./create";
+import type { AuthUser } from "@/lib/supabase/types";
+import { createProjectForUser } from "./create-for-user";
 import { normalizeIdempotencyKey } from "./create-support";
+import {
+  draftChanged,
+  readDraftVersion,
+  removeDraftVersion,
+} from "./draft-version";
 
 type ServerClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -19,9 +25,11 @@ type ServerClient = Awaited<ReturnType<typeof createClient>>;
  */
 export async function publishSavedDraft(
   supabase: ServerClient,
-  userId: string,
+  user: Pick<AuthUser, "id">,
   draftId: string,
+  version?: string,
 ) {
+  const userId = user.id;
   const attemptKey = normalizeIdempotencyKey(draftId);
   if (!attemptKey) return { error: "Draft not found" };
 
@@ -46,14 +54,23 @@ export async function publishSavedDraft(
     projectId: string,
     organizationId?: string | null,
     audiences?: unknown,
+    reviewedVersion?: string,
   ) => {
-    const { error: cleanupError } = await supabase
-      .from("project_drafts")
-      .delete()
-      .eq("id", attemptKey)
-      .eq("user_id", userId);
-    if (cleanupError) {
-      safeConsole.error("Error removing published draft:", cleanupError);
+    // Only the call that published this snapshot can remove it. A retried
+    // request has no durable proof that a remaining draft matches the project.
+    let retained = true;
+    try {
+      retained = reviewedVersion
+        ? "error" in
+          (await removeDraftVersion(
+            supabase,
+            userId,
+            attemptKey,
+            reviewedVersion,
+          ))
+        : (await readDraftVersion(supabase, userId, attemptKey)) !== null;
+    } catch (error) {
+      safeConsole.error("Could not confirm published draft removal:", error);
     }
     revalidatePath("/projects");
     revalidatePath("/projects/drafts");
@@ -71,16 +88,18 @@ export async function publishSavedDraft(
             ),
           }
         : {}),
-      ...(cleanupError
+      ...(retained
         ? {
             draftRetained: true,
             message:
-              "Project published. Its draft could not be removed; publishing it again will retry cleanup without creating another project.",
+              "Project published. Its draft could not be removed safely. Review it in My drafts before deleting it or saving a new copy.",
           }
         : {}),
     };
   };
   if (publishedAttempt && publishedAttempt.workflow_status !== "draft") {
+    if (publishedAttempt.workflow_status !== "published")
+      return attemptCheckFailed;
     return finishPublication(
       publishedAttempt.id,
       publishedAttempt.organization_id,
@@ -90,7 +109,7 @@ export async function publishSavedDraft(
   // Get the draft data
   const { data: draft, error: draftError } = await supabase
     .from("project_drafts")
-    .select("*")
+    .select("id,draft_data,updated_at")
     .eq("id", attemptKey)
     .eq("user_id", userId)
     .maybeSingle();
@@ -107,7 +126,7 @@ export async function publishSavedDraft(
     const { data: concurrentAttempt, error: concurrentError } =
       await findPublishedAttempt();
     if (concurrentError) return attemptCheckFailed;
-    if (concurrentAttempt && concurrentAttempt.workflow_status !== "draft") {
+    if (concurrentAttempt?.workflow_status === "published") {
       return finishPublication(
         concurrentAttempt.id,
         concurrentAttempt.organization_id,
@@ -115,6 +134,9 @@ export async function publishSavedDraft(
     }
     return { error: "Draft not found" };
   }
+
+  const reviewedVersion = draft.updated_at;
+  if (version !== undefined && version !== reviewedVersion) return draftChanged;
 
   // A draft is saved with relaxed rules, so it can be missing anything. It is
   // checked against the create form's rules here, and the first thing that
@@ -140,10 +162,10 @@ export async function publishSavedDraft(
     };
   }
 
-  const basicResult = await createBasicProject(
-    { ...draft.draft_data, creationIdempotencyKey: attemptKey },
-    false,
-  );
+  const basicResult = await createProjectForUser(supabase, user, {
+    ...draft.draft_data,
+    creationIdempotencyKey: attemptKey,
+  });
 
   if (basicResult.error) {
     return { error: basicResult.error };
@@ -165,5 +187,6 @@ export async function publishSavedDraft(
     basicResult.id,
     projectData.basicInfo.organizationId,
     draft.draft_data.outreachAudiences,
+    basicResult.alreadyPublished ? undefined : reviewedVersion,
   );
 }

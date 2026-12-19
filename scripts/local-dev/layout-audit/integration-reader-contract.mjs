@@ -11,22 +11,32 @@ import {
 export const INTEGRATION_ROUTE =
   "/organization/local-platform-org/settings?section=integrations";
 export const INTEGRATION_SOURCE_HASHES = Object.freeze({
+  "lib/supabase/auth-errors.ts":
+    "bb9be875ae8b59c9613eca5d0447949843b3f728aeefb36074b618bc176d8f4f",
+  "lib/auth/account-access.ts":
+    "de2d8be4b44aff234e0c5747261a524278f490cd8cdd57bc947c5a3b44e9b557",
+  "lib/auth/verified-action-user.ts":
+    "b88be26ff21712b9a02e0c589531acbe64ff6f6c507d31a191e4cce5a703a884",
+  "lib/auth/mfa-session-state.ts":
+    "18fe5bd6e0957c829c38d1fec9cd8efb323073974b26ce1cb3f4dbf9f4482628",
+  "lib/supabase/auth-helpers.ts":
+    "de59684745f8a0e3cdf5a2aa611be52d714a248ad6f109de0fdcbc15f2764af7",
   "app/organization/[id]/settings/page.tsx":
     "5866cd00ad686e5920e3b71dacf21b9d54186a2fbe9e2db53fe313291d2cdd45",
   "app/organization/[id]/settings/OrganizationSettingsShell.tsx":
     "47f3bb55e2acf2a28af43427b7db1b273b1ca977e12b9cc4bf7dd8e41915492d",
   "app/organization/[id]/settings/OrganizationCalendarSettings.tsx":
-    "d8981c7ba8ff854167f075208b113b3f8e87020459b362b92acc68fd3959e66e",
+    "ad62822f49b9f0d360b5e7ceb7ae01e01d3e8b1f964fc7b86e163e7422c2071c",
   "app/organization/[id]/settings/OrganizationSheetsSettings.tsx":
-    "dd83a2f9a70561db3b3b929975571db293c61a8a09a255fa897cf132e075e7a1",
+    "7856c2565592fcef1ddba02b1e1c03ffe80044d09e23b3b63c7d6e163d4a6178",
   "app/organization/[id]/calendar/actions.ts":
-    "cadf7ec36c60f18d215e7d62a1e0ca760e6742716d96635952f79950c242d4c8",
+    "97dc6f4c2c94e322cd6e548f17d2fbbd5c6264539d8a96e5d9b79b660f462f58",
   "app/organization/[id]/reports/sheets-actions.ts":
     "a23da493edf8cb9117445d316ea1559bff0a9efd4f503ce95dad92b22188befa",
   "app/organization/[id]/reports/server/status.ts":
     "482cf72a8486e3ffb5a3b3c4af7b948b8a26a4097ca35a71c321b990e03f5f3a",
   "app/organization/[id]/reports/server/shared.ts":
-    "2f6c9d3eeb306b61a0801c388f968274e3cdcd83b44e39d082487f8bcb302880",
+    "31df60af7d1bb1501af4eba343b53568b4302ce8507e3a6043c9899de832a04a",
   "app/organization/[id]/reports/server/destination-probe.ts":
     "5d18832a14693b9b27a6fe17f9fb5594af1fc33ccea614573790e42bbf9ba0a9",
   "app/organization/[id]/reports/sheets/useSheetSyncSetup.ts":

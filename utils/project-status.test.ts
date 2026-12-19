@@ -52,6 +52,27 @@ describe("project lifecycle status", () => {
     ).toBe("in-progress");
   });
 
+  test("a project never returns to upcoming at the end instant", () => {
+    expect(getProjectStatus(project(), new Date("2026-08-29T17:00:00Z"))).toBe(
+      "in-progress",
+    );
+    expect(getProjectStatus(project(), new Date("2026-08-29T19:00:00Z"))).toBe(
+      "completed",
+    );
+    expect(
+      getProjectStatus(
+        project({ status: "cancelled" }),
+        new Date("2026-08-29T19:00:00Z"),
+      ),
+    ).toBe("cancelled");
+    expect(
+      getProjectStatus(
+        project({ workflow_status: "draft" }),
+        new Date("2026-08-29T19:00:00Z"),
+      ),
+    ).toBe("upcoming");
+  });
+
   test("keeps a multi-day project in progress between its first and last sessions", () => {
     const fixture = project({
       event_type: "multiDay",

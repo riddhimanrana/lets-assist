@@ -91,7 +91,7 @@ const serverClient = {
 
 const adminClient = {
   async rpc(name: string, args: Row) {
-    expect(name).toBe("manage_organization_staff_invite");
+    expect(name).toBe("review_organization_staff_invite");
     rpcCalls.push(args);
     if (revokeAtRpc) membershipStatus = "inactive";
     if (membershipStatus !== "active")
@@ -100,23 +100,16 @@ const adminClient = {
         error: { code: "42501", message: "private membership detail" },
       };
     organizationWrites += args.p_operation === "get" ? 0 : 1;
+    const revoked = args.p_operation === "revoke";
     return {
-      data:
-        args.p_operation === "generate"
-          ? {
-              success: true,
-              token: "synthetic-staff-token",
-              expiresAt: "2026-11-01T00:00:00Z",
-            }
-          : args.p_operation === "revoke"
-            ? { success: true }
-            : {
-                hasToken: true,
-                token: "synthetic-staff-token",
-                createdAt: "2026-10-01T00:00:00Z",
-                expiresAt: "2026-11-01T00:00:00Z",
-                isExpired: false,
-              },
+      data: {
+        success: true,
+        state: revoked ? "none" : "active",
+        version: "received",
+        token: revoked ? null : "44444444-1111-4000-8000-333333333333",
+        createdAt: revoked ? null : "2026-10-01T00:00:00Z",
+        expiresAt: revoked ? null : "2026-11-01T00:00:00Z",
+      },
       error: null,
     };
   },
@@ -185,7 +178,7 @@ describe("organization settings active admin revalidation", () => {
   });
 
   test("staff token generation binds the token to the authenticated active admin", async () => {
-    const result = await generateStaffLink("org-1");
+    const result = await generateStaffLink("org-1", 30, "reviewed");
 
     expect(result.success).toBe(true);
     expect(rpcCalls).toEqual([
@@ -193,26 +186,49 @@ describe("organization settings active admin revalidation", () => {
         p_actor: "admin-1",
         p_organization: "org-1",
         p_operation: "generate",
+        p_version: "reviewed",
         p_expires_days: 30,
       },
     ]);
     expect(organizationPatches).toHaveLength(0);
   });
 
-  test("staff token revocation clears its issuer binding", async () => {
-    const result = await revokeStaffLink("org-1");
+  test("generating or revoking without a reviewed version cannot write", async () => {
+    expect((await generateStaffLink("org-1")).error).toContain("Review");
+    expect((await revokeStaffLink("org-1")).error).toContain("Review");
+    expect((await generateStaffLink("org-1", 366, "reviewed")).error).toContain(
+      "expiration",
+    );
+    expect(rpcCalls).toHaveLength(0);
+    expect(organizationWrites).toBe(0);
+  });
 
-    expect(result).toEqual({ success: true });
+  test("staff token revocation clears its issuer binding", async () => {
+    const result = await revokeStaffLink("org-1", "reviewed");
+
+    expect(result).toMatchObject({
+      success: true,
+      token: null,
+      hasToken: false,
+      state: "none",
+    });
     expect(rpcCalls).toEqual([
-      { p_actor: "admin-1", p_organization: "org-1", p_operation: "revoke" },
+      {
+        p_actor: "admin-1",
+        p_organization: "org-1",
+        p_operation: "revoke",
+        p_version: "reviewed",
+        p_expires_days: 30,
+      },
     ]);
     expect(organizationPatches).toHaveLength(0);
   });
 });
 
 for (const [operation, action] of [
-  ["generate", generateStaffLink],
-  ["revoke", revokeStaffLink],
+  ["generate", (id: string) => generateStaffLink(id, 30, "reviewed")],
+  ["replace", (id: string) => generateStaffLink(id, 7, "reviewed", true)],
+  ["revoke", (id: string) => revokeStaffLink(id, "reviewed")],
   ["get", getStaffLinkDetails],
 ] as const) {
   test(`revocation after the preliminary check refuses staff ${operation} through the atomic boundary`, async () => {

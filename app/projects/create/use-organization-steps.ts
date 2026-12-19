@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 import type { EventFormState } from "@/hooks/use-event-form";
 import type { createProjectDraftSession } from "@/lib/projects/draft-session";
@@ -46,7 +47,19 @@ export function useOrganizationSteps({
     let cancelled = false;
     void (async () => {
       if (draftSession.id) {
-        await draftSession.save(latestState.current());
+        try {
+          const result = await draftSession.save(latestState.current());
+          if (result?.error) {
+            if (!cancelled) toast.error(result.error);
+            return;
+          }
+        } catch {
+          if (!cancelled)
+            toast.error(
+              "Could not save the organization change. Save a new draft to keep your edits.",
+            );
+          return;
+        }
       }
       if (cancelled) return;
 

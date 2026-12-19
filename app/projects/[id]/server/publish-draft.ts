@@ -15,7 +15,7 @@ import {
   validateProjectTimezone,
   validateRecurrenceRule,
 } from "@/lib/projects/schedule-validation";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { createClient } from "@/lib/supabase/server";
 import { basicInfoSchema } from "@/schemas/event-form-schema";
 import { validateScheduleForPublication } from "@/schemas/project-create-schema";
@@ -76,8 +76,8 @@ export async function publishProjectDraft(
     // Authentication and authorization first: a caller without the right to
     // manage this project must not learn whether it exists or what is wrong
     // with it.
-    const { user, error: userError } = await getAuthUser();
-    if (userError || !user) {
+    const user = await verifiedActionUser();
+    if (!user) {
       return refuse(
         "unauthenticated",
         "You must be logged in to publish a project.",

@@ -2,11 +2,7 @@ import { safeConsole } from "@/lib/safe-console";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import {
-  applyStaffInviteForUser,
-  type StaffInviteOutcome,
-} from "@/lib/organization/staff-invite";
-import { buildStaffInviteRedirectPath } from "@/lib/organization/staff-invite-outcome";
+import { staffInvitationPath } from "@/lib/auth/account-entry";
 import {
   isRetryableAuthError,
   withRetryableAuthOperation,
@@ -32,24 +28,6 @@ import { getGoogleSigninCapRestriction } from "@/lib/security/google-cap";
 import { applyVerifiedDomainAffiliation } from "@/lib/organization/verified-domain-affiliation";
 import { isRestartableAuthFlowError } from "@/lib/auth/auth-flow-recovery";
 
-function authFlowRecoveryRedirect(input: {
-  authOrigin: string;
-  redirectAfterAuth: string | null;
-  staffToken: string | null;
-  orgUsername: string | null;
-}) {
-  const loginUrl = new URL("/login", input.authOrigin);
-  loginUrl.searchParams.set("error", "auth-flow-expired");
-
-  const continuation = normalizeRedirectPath(input.redirectAfterAuth);
-  if (continuation) loginUrl.searchParams.set("redirect", continuation);
-  if (input.staffToken)
-    loginUrl.searchParams.set("staff_token", input.staffToken);
-  if (input.orgUsername) loginUrl.searchParams.set("org", input.orgUsername);
-
-  return NextResponse.redirect(loginUrl.toString());
-}
-
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const authOrigin = resolveAuthRedirectOrigin(request.headers.get("host"));
@@ -63,13 +41,57 @@ export async function GET(request: Request) {
   const staffToken = searchParams.get("staffToken");
   const orgUsername = searchParams.get("orgUsername");
 
+  const continuation = staffToken
+    ? staffInvitationPath(staffToken, orgUsername)
+    : normalizeRedirectPath(redirectAfterAuth);
+  // Keep the intended local destination across every retry. Provider
+  // messages and private account restrictions do not belong in a URL.
+  function retrySignIn(
+    reason:
+      | "network-timeout"
+      | "auth-flow-expired"
+      | "email-password-exists"
+      | "google-signin-disabled",
+  ) {
+    const url = new URL("/login", authOrigin);
+    url.searchParams.set("error", reason);
+    if (continuation) url.searchParams.set("redirect", continuation);
+    url.hash = "#";
+    return NextResponse.redirect(url.toString());
+  }
+  function signInError() {
+    if (from === "authentication")
+      return NextResponse.redirect(
+        `${authOrigin}/account/authentication?error=linking_failed`,
+      );
+    const url = new URL("/error", authOrigin);
+    if (errorCode === "otp_expired" || error === "access_denied")
+      url.searchParams.set(
+        "code",
+        errorCode === "otp_expired" ? errorCode : "access_denied",
+      );
+    if (continuation) url.searchParams.set("redirect", continuation);
+    url.hash = "#";
+    return NextResponse.redirect(url.toString());
+  }
+
   // For password reset flow
-  if (code && type === "recovery") {
-    const resetUrl = new URL(
-      `/reset-password/${encodeURIComponent(code)}`,
-      authOrigin,
-    );
-    const continuation = normalizeRedirectPath(redirectAfterAuth);
+  if (type === "recovery") {
+    const resetUrl = new URL("/reset-password", authOrigin);
+    if (
+      code &&
+      !error &&
+      !errorCode &&
+      !error_description &&
+      searchParams.getAll("code").length === 1 &&
+      code !== "." &&
+      code !== ".." &&
+      code.length <= 2048
+    ) {
+      resetUrl.pathname += "/" + encodeURIComponent(code);
+    } else {
+      resetUrl.searchParams.set("error", "recovery-expired");
+    }
     if (continuation) resetUrl.searchParams.set("redirect", continuation);
     return NextResponse.redirect(resetUrl.toString());
   }
@@ -82,40 +104,21 @@ export async function GET(request: Request) {
         message: error_description,
       })
     ) {
-      safeConsole.info("OAuth callback requires a new auth flow", {
-        category: error,
-        code: errorCode ?? error,
-      });
+      safeConsole.info("OAuth callback requires a new auth flow");
       if (from === "authentication") {
         return NextResponse.redirect(
           `${authOrigin}/account/authentication?error=linking_failed`,
         );
       }
-      return authFlowRecoveryRedirect({
-        authOrigin,
-        redirectAfterAuth,
-        staffToken,
-        orgUsername,
-      });
+      return retrySignIn("auth-flow-expired");
     }
 
-    safeConsole.error("OAuth error:", error, error_description);
-    // Check if the error is due to existing email-password account
-    if (error_description?.includes("email already exists")) {
-      const loginUrl = new URL("/login", authOrigin);
-      loginUrl.searchParams.set("error", "email-password-exists");
-      const continuation = normalizeRedirectPath(redirectAfterAuth);
-      if (continuation) loginUrl.searchParams.set("redirect", continuation);
-      return NextResponse.redirect(loginUrl.toString());
-    }
-    const errorUrl = new URL(`${authOrigin}/error`);
-    if (error_description) {
-      errorUrl.searchParams.set("message", error_description);
-    }
-    if (error) {
-      errorUrl.searchParams.set("code", error);
-    }
-    return NextResponse.redirect(errorUrl.toString());
+    if (
+      from !== "authentication" &&
+      error_description?.includes("email already exists")
+    )
+      return retrySignIn("email-password-exists");
+    return signInError();
   }
 
   // Normal OAuth flow or email verification
@@ -146,7 +149,7 @@ export async function GET(request: Request) {
       safeConsole.error("Session exchange retry exhausted:", retryError);
 
       if (!isRetryableAuthError(retryError)) {
-        return NextResponse.redirect(`${authOrigin}/error`);
+        return signInError();
       }
 
       if (from === "authentication") {
@@ -155,23 +158,7 @@ export async function GET(request: Request) {
         );
       }
 
-      const loginUrl = new URL(`${authOrigin}/login`);
-      loginUrl.searchParams.set("error", "network-timeout");
-
-      const normalizedRedirect = normalizeRedirectPath(redirectAfterAuth);
-      if (normalizedRedirect) {
-        loginUrl.searchParams.set("redirect", normalizedRedirect);
-      }
-
-      if (staffToken) {
-        loginUrl.searchParams.set("staff_token", staffToken);
-      }
-
-      if (orgUsername) {
-        loginUrl.searchParams.set("org", orgUsername);
-      }
-
-      return NextResponse.redirect(loginUrl.toString());
+      return retrySignIn("network-timeout");
     }
 
     const { error: exchangeError } = exchangeResult;
@@ -195,7 +182,7 @@ export async function GET(request: Request) {
             );
           }
 
-          return NextResponse.redirect(`${authOrigin}/error`);
+          return signInError();
         }
 
         const accountAccess = readAccountAccessFromMetadata(
@@ -210,10 +197,6 @@ export async function GET(request: Request) {
 
           if (errorCode) {
             loginUrl.searchParams.set("error", errorCode);
-          }
-
-          if (accountAccess.reason) {
-            loginUrl.searchParams.set("reason", accountAccess.reason);
           }
 
           return NextResponse.redirect(loginUrl.toString());
@@ -236,9 +219,6 @@ export async function GET(request: Request) {
             );
           }
         }
-
-        let inviteOutcome: StaffInviteOutcome | null = null;
-        let isNewAccount = false;
 
         // Handle account linking redirection for authentication page
         if (from === "authentication") {
@@ -281,16 +261,7 @@ export async function GET(request: Request) {
         if (isGoogleOAuthLogin && googleCapRestriction.disabled) {
           await supabase.auth.signOut();
 
-          const loginUrl = new URL(`${authOrigin}/login`);
-          loginUrl.searchParams.set("error", "google-signin-disabled");
-          const continuation = normalizeRedirectPath(redirectAfterAuth);
-          if (continuation) loginUrl.searchParams.set("redirect", continuation);
-
-          if (googleCapRestriction.reason) {
-            loginUrl.searchParams.set("reason", googleCapRestriction.reason);
-          }
-
-          return NextResponse.redirect(loginUrl.toString());
+          return retrySignIn("google-signin-disabled");
         }
 
         // ONLY show verification success page for email/password signups (not OAuth)
@@ -324,8 +295,6 @@ export async function GET(request: Request) {
           .single()) as { data: Record<string, unknown> | null };
 
         if (!existingProfile) {
-          isNewAccount = true;
-
           // Get user's full name and avatar from identity data, then fallback to metadata
           const identities = (
             user as {
@@ -415,15 +384,6 @@ export async function GET(request: Request) {
               );
             }
           }
-
-          // Handle staff invite token if present
-          if (staffToken && orgUsername) {
-            inviteOutcome = await applyStaffInviteForUser({
-              userId: user.id,
-              staffToken,
-              orgUsername,
-            });
-          }
         } else {
           // Update email in case it changed
           const { error: updateError } = (await supabase
@@ -437,15 +397,6 @@ export async function GET(request: Request) {
           if (updateError) {
             safeConsole.error("Profile update error:", updateError);
             throw updateError;
-          }
-
-          // Handle staff invite token for existing users too
-          if (staffToken && orgUsername) {
-            inviteOutcome = await applyStaffInviteForUser({
-              userId: user.id,
-              staffToken,
-              orgUsername,
-            });
           }
         }
 
@@ -483,35 +434,22 @@ export async function GET(request: Request) {
           mfaFactors,
         );
 
-        // If user needs MFA, redirect to MFA challenge (preserving the intended destination)
-        if (userNeedsMfa) {
-          // Determine what the target path would be, then use it as the continuation path after MFA
-          const targetPath = inviteOutcome
-            ? buildStaffInviteRedirectPath(inviteOutcome, {
-                fallbackPath: resolvePostAuthRedirectPath(redirectAfterAuth),
-                toastPosition: isNewAccount ? "bottom-center" : undefined,
-              })
+        // OAuth proves identity. Even an older callback carrying a staff
+        // credential must lead to a review before membership changes.
+        const destinationPath =
+          staffToken && orgUsername
+            ? staffInvitationPath(staffToken, orgUsername)
             : resolvePostAuthRedirectPath(redirectAfterAuth);
-
-          const mfaRedirectPath = buildMfaRedirectPath(targetPath);
-
-          return NextResponse.redirect(`${authOrigin}${mfaRedirectPath}`);
+        if (userNeedsMfa) {
+          return NextResponse.redirect(
+            `${authOrigin}${buildMfaRedirectPath(destinationPath)}`,
+          );
         }
-
-        // Determine redirect path for OAuth or other flows
-        const finalRedirectTo = inviteOutcome
-          ? buildStaffInviteRedirectPath(inviteOutcome, {
-              fallbackPath: resolvePostAuthRedirectPath(redirectAfterAuth),
-              toastPosition: isNewAccount ? "bottom-center" : undefined,
-            })
-          : resolvePostAuthRedirectPath(redirectAfterAuth);
-
-        const destinationPath = finalRedirectTo;
 
         return NextResponse.redirect(`${authOrigin}${destinationPath}`);
       } catch (error) {
         safeConsole.error("Error in callback:", error);
-        return NextResponse.redirect(`${authOrigin}/error`);
+        return signInError();
       }
     } else {
       if (isRestartableAuthFlowError(exchangeError)) {
@@ -523,12 +461,7 @@ export async function GET(request: Request) {
             `${authOrigin}/account/authentication?error=linking_failed`,
           );
         }
-        return authFlowRecoveryRedirect({
-          authOrigin,
-          redirectAfterAuth,
-          staffToken,
-          orgUsername,
-        });
+        return retrySignIn("auth-flow-expired");
       }
 
       safeConsole.error("Session error:", exchangeError);
@@ -538,13 +471,11 @@ export async function GET(request: Request) {
         );
       }
       if (exchangeError?.message?.includes("email already exists")) {
-        return NextResponse.redirect(
-          `${authOrigin}/login?error=email-password-exists`,
-        );
+        return retrySignIn("email-password-exists");
       }
-      return NextResponse.redirect(`${authOrigin}/error`);
+      return signInError();
     }
   }
 
-  return NextResponse.redirect(`${authOrigin}/error`);
+  return signInError();
 }

@@ -72,7 +72,7 @@ test("profile form shows placeholders, not fields, while the profile loads", () 
   expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save changes/);
 });
 
-test("visibility switch is labelled and says it saves on its own", () => {
+test("visibility offers all audiences and requires an explicit save", () => {
   const html = renderToStaticMarkup(
     <VisibilitySection
       profile={profile}
@@ -84,7 +84,9 @@ test("visibility switch is labelled and says it saves on its own", () => {
   expect(html).toContain('id="profile-visibility"');
   expect(html).toContain('aria-labelledby="profile-visibility-label"');
   expect(html).toContain("Only you and organization admins");
-  expect(html).toContain("Saves automatically.");
+  expect(html).toContain("My organizations");
+  expect(html).toContain('value="organization_only"');
+  expect(html).toContain("Save visibility");
 });
 
 test("email section points sign-in changes at the security page", () => {

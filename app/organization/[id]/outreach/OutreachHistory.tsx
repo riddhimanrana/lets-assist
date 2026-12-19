@@ -13,21 +13,25 @@ import {
   CardAction,
 } from "@/components/ui/card";
 import { getOutreachHistory } from "./actions";
-import { outreachData } from "./outreach-form";
+import { adminOutreachData, type OutreachScope } from "./outreach-form";
 
 type HistoryResult = Awaited<ReturnType<typeof getOutreachHistory>>;
 
 export function OutreachHistory({
-  organizationId,
+  scope,
+  currentDraft,
+  resume,
 }: {
-  organizationId: string;
+  scope: OutreachScope;
+  currentDraft?: string;
+  resume: () => void;
 }) {
   const [result, setResult] = useState<HistoryResult | null>(null);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let current = true;
     setResult(null);
-    getOutreachHistory(outreachData(organizationId))
+    getOutreachHistory(adminOutreachData(scope))
       .then((data) => {
         if (current) setResult(data);
       })
@@ -41,7 +45,7 @@ export function OutreachHistory({
     return () => {
       current = false;
     };
-  }, [organizationId, refresh]);
+  }, [scope, refresh]);
   return (
     <Card>
       <CardHeader>
@@ -49,7 +53,9 @@ export function OutreachHistory({
           <h2>Announcement history</h2>
         </CardTitle>
         <CardDescription>
-          Track reviewed audiences, queued emails, and provider responses.
+          The last 30 previews and confirmations. Provider acceptance means the
+          provider received an email for processing. Delivery is counted
+          separately.
         </CardDescription>
         <CardAction>
           <Button
@@ -74,46 +80,68 @@ export function OutreachHistory({
             draft.
           </p>
         ) : (
-          <ul className="divide-y">
-            {result.data.campaigns.map((c) => (
-              <li
-                key={c.campaignId}
-                className="grid gap-2 py-4 first:pt-0 last:pb-0"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="break-words text-sm font-medium">
-                    {c.subject}
-                  </h3>
-                  <Badge variant={c.status === "draft" ? "neutral" : "info"}>
-                    {c.status === "draft" ? "Draft" : "Confirmed"}
-                  </Badge>
-                </div>
-                <p className="text-muted-foreground text-xs">
-                  <time dateTime={c.createdAt}>
-                    {new Date(c.createdAt).toLocaleString()}
-                  </time>{" "}
-                  · {c.recipientCount} eligible at preview
+          <>
+            {!result.data.workerEnabled &&
+              result.data.campaigns.some((c) => c.queuedCount > 0) && (
+                <p role="status" className="text-muted-foreground mb-4 text-sm">
+                  Dispatch is paused. Pending emails will wait in the queue.
                 </p>
-                {c.status === "queued" && (
-                  <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                    {[
-                      ["Queued", c.queuedCount],
-                      ["Provider accepted", c.acceptedCount],
-                      ["Delivered", c.deliveredCount],
-                      ["Suppressed", c.suppressedCount],
-                      ["Failed", c.failedCount],
-                      ["Outcome unknown", c.unknownCount],
-                    ].map(([label, count]) => (
-                      <div key={label} className="flex gap-1">
-                        <dt>{label}</dt>
-                        <dd className="font-semibold tabular-nums">{count}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-              </li>
-            ))}
-          </ul>
+              )}
+            <ul className="divide-y">
+              {result.data.campaigns.map((c) => (
+                <li
+                  key={c.campaignId}
+                  className="grid min-w-0 gap-2 py-4 first:pt-0 last:pb-0 [overflow-wrap:anywhere]"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="break-words text-sm font-medium">
+                      {c.subject}
+                    </h3>
+                    <Badge variant={c.status === "draft" ? "neutral" : "info"}>
+                      {c.status === "draft" ? "Draft" : "Confirmed"}
+                    </Badge>
+                  </div>
+                  <p className="text-muted-foreground text-xs">
+                    <time dateTime={c.createdAt}>
+                      {new Date(c.createdAt).toLocaleString()}
+                    </time>{" "}
+                    · {c.recipientCount} eligible at preview
+                  </p>
+                  {c.status === "draft" && (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <p className="text-muted-foreground text-sm">
+                        Nothing queued from this preview.
+                      </p>
+                      {c.campaignId === currentDraft && (
+                        <Button variant="outline" size="sm" onClick={resume}>
+                          Return to review
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                  {c.status === "queued" && (
+                    <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                      {[
+                        ["Pending", c.queuedCount],
+                        ["Provider accepted", c.acceptedCount],
+                        ["Delivered", c.deliveredCount],
+                        ["Suppressed", c.suppressedCount],
+                        ["Failed", c.failedCount],
+                        ["Outcome unknown", c.unknownCount],
+                      ].map(([label, count]) => (
+                        <div key={label} className="flex gap-1">
+                          <dt>{label}</dt>
+                          <dd className="font-semibold tabular-nums">
+                            {count}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </CardContent>
     </Card>

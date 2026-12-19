@@ -22,8 +22,13 @@ mock.module("server-only", () => ({}));
 mock.module("@/lib/supabase/server", () => ({
   createClient: async () => ({ from: () => query }),
 }));
+let needsChallenge = false;
+const auth = mock(async () => ({
+  user: needsChallenge ? null : actor,
+  requiresMfa: needsChallenge,
+}));
 mock.module("@/lib/supabase/auth-helpers", () => ({
-  getAuthUser: async () => ({ user: actor }),
+  getAuthUser: auth,
 }));
 mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => ({ rpc }),
@@ -40,6 +45,8 @@ beforeEach(() => {
     organization: { username: "fictional-org" },
   };
   readError = null;
+  needsChallenge = false;
+  auth.mockClear();
   rpc.mockReset();
   rpc.mockResolvedValue({
     data: { status: "accepted", joined_now: false },
@@ -49,6 +56,23 @@ beforeEach(() => {
 });
 
 describe("transactional invitation acceptance", () => {
+  test("checks the current signed-in actor and MFA before importing or accepting", async () => {
+    needsChallenge = true;
+    expect((await acceptInvitation(TOKEN)).error).toContain("two-factor");
+    expect(auth).toHaveBeenCalledWith({ sensitive: true, checkMfa: true });
+    expect(imports).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  test("the receipt works with a list-shaped or unavailable organization", async () => {
+    invitation.organization = [{ username: "group" }];
+    expect((await acceptInvitation(TOKEN)).redirectUrl).toBe(
+      "/organization/group",
+    );
+    invitation.organization = null;
+    expect((await acceptInvitation(TOKEN)).redirectUrl).toBe("/organization");
+  });
+
   test("passes only the authenticated actor and bearer token to the atomic boundary", async () => {
     expect(await acceptInvitation(TOKEN)).toEqual({
       success: true,

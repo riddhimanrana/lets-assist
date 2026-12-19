@@ -60,7 +60,7 @@ for (const width of [320, 390, 414]) {
       await expect(
         page.getByRole("heading", {
           level: 1,
-          name: "The modern way to do volunteering",
+          name: "Volunteer signups. Verified hours.",
         }),
       ).toBeVisible();
       await expect(

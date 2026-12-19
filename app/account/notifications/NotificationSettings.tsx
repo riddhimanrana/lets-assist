@@ -1,21 +1,13 @@
 "use client";
-import { safeConsole } from "@/lib/safe-console";
 
-import { Fragment, useEffect, useState } from "react";
-import { BellOff } from "lucide-react";
-import { toast } from "sonner";
-
-import { PageHeader } from "@/components/layout/PageHeader";
+import { Fragment, useRef, useState } from "react";
+import Link from "next/link";
 import { SettingsSection } from "@/components/layout/SettingsSection";
 import { Button } from "@/components/ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
+import { ReadLoadError } from "@/components/projects/ReadLoadError";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { saveNotificationPreferences } from "./actions";
+import type { StoredPreferences, SaveResult } from "./preference-store";
 import {
   Item,
   ItemActions,
@@ -29,7 +21,6 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/hooks/useAuth";
-import { createClient } from "@/lib/supabase/client";
 
 import {
   notificationPreferencesChanged,
@@ -39,41 +30,37 @@ import {
 
 type PreferenceKey = keyof NotificationPreferences;
 
-// Feedback requests is the only type the saved data ties to the email switch,
-// so it is the only row that locks when email updates are off.
 const UPDATE_TYPES: Array<{
   key: Exclude<PreferenceKey, "email_notifications">;
   id: string;
   title: string;
   description: string;
-  needsEmail?: boolean;
 }> = [
   {
     key: "project_updates",
     id: "project-updates",
     title: "Project updates",
-    description: "Changes to your volunteer projects.",
+    description:
+      "Updates about your projects and email invitations from groups you subscribe to.",
   },
   {
     key: "organization_updates",
     id: "organization-updates",
     title: "Organization updates",
     description:
-      "Posts, activities, and record updates from your organizations.",
+      "In-app notices about posts, activities and records from your groups.",
   },
   {
     key: "feedback_requests",
     id: "feedback-requests",
     title: "Feedback requests",
-    description:
-      "An optional survey about using Let's Assist after you volunteer.",
-    needsEmail: true,
+    description: "Email surveys about using Let’s Assist after you volunteer.",
   },
   {
     key: "general",
     id: "general",
     title: "General",
-    description: "Other platform updates.",
+    description: "Other optional updates in the app and by email.",
   },
 ];
 
@@ -115,188 +102,179 @@ function PreferenceRow({
   );
 }
 
-export function NotificationSettings() {
-  const { user } = useAuth(); // Use cached auth instead of getUser() calls
-  const [settings, setSettings] = useState<NotificationPreferences | null>(
-    null,
+export function NotificationSettings({
+  accountId,
+  initial,
+}: {
+  accountId: string;
+  initial: StoredPreferences;
+}) {
+  const { user, loading } = useAuth();
+  const [original, setOriginal] = useState(initial);
+  const [settings, setSettings] = useState(() =>
+    readNotificationPreferences(initial ?? {}),
   );
-  const [originalSettings, setOriginalSettings] =
-    useState<NotificationPreferences | null>(null);
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  // Bumped by "Try again" to re-run the load below.
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  const supabase = createClient();
+  const [saved, setSaved] = useState(false);
+  const [problem, setProblem] = useState<
+    Exclude<SaveResult, { ok: true }>["reason"] | null
+  >(null);
+  const pending = useRef(false);
+  const baseline = readNotificationPreferences(original ?? {});
+  const hasChanges = notificationPreferencesChanged(baseline, settings);
 
-  useEffect(() => {
-    // Skip if user is not available yet
-    if (!user?.id) return;
-
-    // Capture user id in closure to satisfy TypeScript
-    const userId = user.id;
-
-    async function loadSettings() {
-      try {
-        const { data, error } = (await supabase
-          .from("notification_settings")
-          .select("*")
-          .eq("user_id", userId)) as {
-          data: Record<string, unknown>[] | null;
-          error: { message?: string } | null;
-        };
-
-        if (error) {
-          safeConsole.error("Error loading notification settings:", error);
-          return;
-        }
-
-        const firstSetting = readNotificationPreferences(data?.[0] ?? {});
-        setSettings(firstSetting);
-        setOriginalSettings(firstSetting);
-      } catch (error) {
-        safeConsole.error("Failed to load notification settings", error);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadSettings();
-  }, [user?.id, loadAttempt]); // Re-run when user changes or on retry
-
-  const retryLoad = () => {
-    setLoading(true);
-    setLoadAttempt((attempt) => attempt + 1);
+  if (loading)
+    return (
+      <Skeleton className="h-72 w-full" aria-label="Checking your account" />
+    );
+  if (user?.id !== accountId)
+    return (
+      <ReadLoadError
+        title="Your account changed"
+        description="Reload the settings for the current account."
+      />
+    );
+  const handleChange = (key: PreferenceKey, value: boolean) => {
+    if (pending.current) return;
+    setSaved(false);
+    setSettings((current) => ({ ...current, [key]: value }));
   };
-
-  const handleChange = (field: PreferenceKey, value: boolean) => {
-    if (!settings) return;
-    setSettings({ ...settings, [field]: value });
-  };
-
-  const saveSettings = async () => {
-    if (!settings || !user?.id) return;
-
+  const blocked = problem !== null && problem !== "unavailable";
+  async function saveSettings() {
+    if (!hasChanges || pending.current || blocked) return;
+    pending.current = true;
     setSaving(true);
+    setProblem(null);
+    setSaved(false);
     try {
-      const { error } = (await supabase
-        .from("notification_settings")
-        .upsert({ user_id: user.id, ...settings }, { onConflict: "user_id" })
-        .select("user_id")
-        .single()) as { error: { message?: string } | null };
-
-      if (error) {
-        toast.error("Failed to save notification settings");
-        safeConsole.error("Error saving settings:", error);
+      const result = await saveNotificationPreferences({
+        accountId,
+        original,
+        desired: settings,
+      });
+      if (!result.ok) {
+        setProblem(result.reason);
         return;
       }
-
-      toast.success("Notification settings saved");
-      setOriginalSettings(settings);
-    } catch (error) {
-      toast.error("Failed to save notification settings");
-      safeConsole.error("Failed to save settings", error);
+      setSettings(readNotificationPreferences(result.row ?? {}));
+      setOriginal(result.row);
+      setSaved(true);
+    } catch {
+      setProblem("unavailable");
     } finally {
+      pending.current = false;
       setSaving(false);
     }
-  };
-
-  const hasChanges = notificationPreferencesChanged(originalSettings, settings);
-
+  }
+  function reset() {
+    setSettings(baseline);
+    setProblem(null);
+    setSaved(false);
+  }
   return (
-    <>
-      <PageHeader
-        title="Notifications"
-        description="Choose which updates you receive."
-      />
-
-      {loading ? (
-        <SettingsSection
-          title="Email"
-          description="Required account emails always arrive."
-        >
-          <div className="grid gap-4" aria-busy="true">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-          </div>
-        </SettingsSection>
-      ) : !settings ? (
-        <SettingsSection
-          title="Email"
-          description="Required account emails always arrive."
-        >
-          <Empty className="p-6">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <BellOff aria-hidden="true" />
-              </EmptyMedia>
-              <EmptyTitle>Could not load your settings</EmptyTitle>
-              <EmptyDescription>
-                Your preferences are unchanged. Check your connection and try
-                again.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <Button variant="outline" onClick={retryLoad}>
-                Try again
-              </Button>
-            </EmptyContent>
-          </Empty>
-        </SettingsSection>
-      ) : (
-        <SettingsSection
-          title="Email"
-          description="Required account emails always arrive."
-          contentClassName="gap-0 px-0"
-          footerHint={hasChanges ? "Unsaved changes" : "No changes to save"}
-          footer={
-            <Button
-              onClick={saveSettings}
-              disabled={saving || !hasChanges}
-              className="w-full sm:w-auto"
-            >
-              {saving ? "Saving..." : "Save changes"}
+    <SettingsSection
+      title="Update preferences"
+      description="Required account and security messages are independent of these settings."
+      contentClassName="gap-0 px-0"
+      footerHint={
+        <span role="status">
+          {saving
+            ? "Saving preferences…"
+            : hasChanges
+              ? "Unsaved changes"
+              : saved
+                ? "Notification settings saved"
+                : "No changes to save"}
+        </span>
+      }
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          {hasChanges && !problem && (
+            <Button disabled={saving} variant="outline" onClick={reset}>
+              Discard
             </Button>
-          }
-        >
-          <PreferenceRow
-            id="email-notifications"
-            title="Email updates"
-            description="Receive email for the update types enabled below."
-            checked={settings.email_notifications}
-            onCheckedChange={(checked) =>
-              handleChange("email_notifications", checked)
-            }
-          />
-          <ItemSeparator className="my-0" />
-          <h2 className="px-4 pt-4 text-sm font-medium">Update types</h2>
-          <ItemGroup className="gap-0">
-            {UPDATE_TYPES.map((type, index) => {
-              const locked =
-                Boolean(type.needsEmail) && !settings.email_notifications;
-              return (
-                <Fragment key={type.key}>
-                  {index > 0 ? <ItemSeparator className="my-0" /> : null}
-                  <PreferenceRow
-                    id={type.id}
-                    title={type.title}
-                    description={
-                      locked
-                        ? `${type.description} Turn on email updates to change this.`
-                        : type.description
-                    }
-                    checked={settings[type.key]}
-                    disabled={locked}
-                    onCheckedChange={(checked) =>
-                      handleChange(type.key, checked)
-                    }
-                  />
-                </Fragment>
-              );
-            })}
-          </ItemGroup>
-        </SettingsSection>
+          )}
+          <Button
+            onClick={saveSettings}
+            disabled={saving || blocked || !hasChanges}
+          >
+            {saving
+              ? "Saving…"
+              : problem === "unavailable"
+                ? "Try saving again"
+                : "Save changes"}
+          </Button>
+        </div>
+      }
+    >
+      <PreferenceRow
+        id="email-notifications"
+        title="Email updates"
+        description="Allow optional platform email for your selected topics."
+        checked={settings.email_notifications}
+        disabled={saving || blocked}
+        onCheckedChange={(checked) =>
+          handleChange("email_notifications", checked)
+        }
+      />
+      {!settings.email_notifications && (
+        <p role="status" className="text-muted-foreground px-4 pb-4 text-sm">
+          Optional platform email is off. Your topic choices still apply in the
+          app and will be used if you turn email back on.
+        </p>
       )}
-    </>
+      <ItemSeparator className="my-0" />
+      <h3 className="px-4 pt-4 text-sm font-medium">Update types</h3>
+      <ItemGroup className="gap-0">
+        {UPDATE_TYPES.map((type, index) => (
+          <Fragment key={type.key}>
+            {index > 0 && <ItemSeparator className="my-0" />}
+            <PreferenceRow
+              id={type.id}
+              title={type.title}
+              description={type.description}
+              checked={settings[type.key]}
+              disabled={saving || blocked}
+              onCheckedChange={(checked) => handleChange(type.key, checked)}
+            />
+          </Fragment>
+        ))}
+      </ItemGroup>
+      <p className="text-muted-foreground px-4 pt-2 text-sm">
+        To change which groups appear on Home or your dashboard, go to{" "}
+        <Link
+          className="text-primary underline underline-offset-4"
+          href="/account/plugins"
+        >
+          organization content
+        </Link>
+        .
+      </p>
+      {problem && (
+        <div className="px-4 pt-3">
+          <Alert variant="warning">
+            <AlertTitle>
+              {problem === "conflict"
+                ? "A preference changed in another session"
+                : problem === "account"
+                  ? "Your account changed"
+                  : "Your changes couldn’t be confirmed"}
+            </AlertTitle>
+            <AlertDescription>
+              {blocked
+                ? "Reload the latest preferences before saving again."
+                : "Try saving again or reload to check which changes were saved."}
+              <button
+                type="button"
+                className="w-fit font-medium underline"
+                onClick={() => window.location.reload()}
+              >
+                Reload preferences
+              </button>
+            </AlertDescription>
+          </Alert>
+        </div>
+      )}
+    </SettingsSection>
   );
 }

@@ -1,14 +1,26 @@
 "use server";
 import { safeConsole } from "@/lib/safe-console";
 
-import { chunkReportSourceIds } from "@/lib/organization/report/source-pages";
+import {
+  chunkReportSourceIds,
+  createReportSourceBudget,
+  readReportSourcePages,
+  REPORT_SOURCE_MAX_PROJECTS,
+  REPORT_SOURCE_MAX_RECORDS,
+} from "@/lib/organization/report/source-pages";
+import { getActiveOrganizationMembershipRole } from "@/lib/organization/active-membership";
+import { escapeCsvCell } from "@/lib/organization/report-output-safety";
+import {
+  formatHours,
+  getMemberProfile,
+  MAX_DIRECTORY_ROWS,
+  type OrganizationMember,
+} from "./members-shared";
 import { certificateHours } from "@/lib/projects/certificate-duration";
 
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { createClient } from "@/lib/supabase/server";
 import { parseISO, differenceInMinutes } from "date-fns";
-
-/** Rows per request when reading certificates; the API caps at 1,000. */
-const CERTIFICATE_PAGE_SIZE = 1000;
 
 interface MemberHours {
   userId: string;
@@ -36,7 +48,8 @@ interface MemberHoursExport {
   joinedDate: string;
 }
 
-type CertificateRowBase = {
+type CertificateRow = {
+  id: string;
   user_id: string;
   project_title: string;
   event_start: string;
@@ -45,10 +58,6 @@ type CertificateRowBase = {
   issued_at: string;
   is_certified: boolean;
   organization_name: string | null;
-};
-
-type CertificateRowWithId = CertificateRowBase & {
-  id: string;
 };
 
 // Helper function to calculate hours from event start/end times
@@ -64,13 +73,48 @@ function calculateHours(startTime: string, endTime: string): number {
   }
 }
 
-// Helper function to format hours as "Xh Ym"
-function formatHours(hours: number): string {
-  const h = Math.floor(hours);
-  const m = Math.round((hours - h) * 60);
-  if (h > 0 && m > 0) return `${h}h ${m}m`;
-  if (h > 0) return `${h}h`;
-  return `${m}m`;
+/** Restrict both totals and detail to the same complete project-id set. */
+async function readCertificates(
+  client: Awaited<ReturnType<typeof createClient>>,
+  organizationId: string,
+  period?: { from: Date; to: Date },
+  memberId?: string,
+) {
+  const projects = await readReportSourcePages<{ id: string }>(
+    (after, limit) => {
+      const query = client
+        .from("projects")
+        .select("id", after ? {} : { count: "exact" })
+        .eq("organization_id", organizationId);
+      if (after) query.gt("id", after);
+      return query.order("id").limit(limit);
+    },
+    createReportSourceBudget(REPORT_SOURCE_MAX_PROJECTS),
+  );
+
+  const budget = createReportSourceBudget(REPORT_SOURCE_MAX_RECORDS);
+  const certificates: CertificateRow[] = [];
+  for (const ids of chunkReportSourceIds(projects.map(({ id }) => id))) {
+    const rows = await readReportSourcePages<CertificateRow>((after, limit) => {
+      const query = client
+        .from("certificates")
+        .select(
+          "id, user_id, project_title, event_start, event_end, credited_minutes, issued_at, is_certified, organization_name",
+          after ? {} : { count: "exact" },
+        )
+        .in("project_id", ids);
+      if (memberId !== undefined) query.eq("user_id", memberId);
+      if (period) {
+        query
+          .gte("issued_at", period.from.toISOString())
+          .lt("issued_at", period.to.toISOString());
+      }
+      if (after) query.gt("id", after);
+      return query.order("id").limit(limit);
+    }, budget);
+    certificates.push(...rows);
+  }
+  return certificates;
 }
 
 export async function getMemberVolunteerHours(
@@ -84,87 +128,25 @@ export async function getMemberVolunteerHours(
 
   try {
     // Verify user permissions
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await verifiedActionUser();
     if (!user) {
       return { memberHours: {}, error: "Authentication required" };
     }
 
-    // Check if user is admin or staff of this organization
-    const { data: userMembership } = await supabase
-      .from("organization_members")
-      .select("role")
-      .eq("organization_id", organizationId)
-      .eq("user_id", user.id)
-      .single();
-
-    if (!userMembership) {
-      return {
-        memberHours: {},
-        error: "Only organization members can view hours",
-      };
+    const role = await getActiveOrganizationMembershipRole(
+      supabase,
+      organizationId,
+      user.id,
+    );
+    if (role !== "admin" && role !== "staff") {
+      return { memberHours: {}, error: "Active staff access required" };
     }
 
-    // Get all organization projects to filter certificates
-    const { data: orgProjects } = await supabase
-      .from("projects")
-      .select("id")
-      .eq("organization_id", organizationId);
-
-    if (!orgProjects || orgProjects.length === 0) {
-      return { memberHours: {} };
-    }
-
-    // A certificate belongs to this organization through its project_id, the
-    // same link the Reports tab uses. Titles are a snapshot: another
-    // organization can reuse one, and a rename leaves the old one behind.
-    const certificates: CertificateRowBase[] = [];
-    for (const projectIds of chunkReportSourceIds(
-      orgProjects.map((project) => project.id),
-    )) {
-      // The API returns at most 1,000 rows per request. A large organization passes that
-      // after a handful of large events, so read every page.
-      for (let offset = 0; ; offset += CERTIFICATE_PAGE_SIZE) {
-        let query = supabase
-          .from("certificates")
-          .select(
-            `
-          user_id,
-          project_title,
-          event_start,
-          event_end,
-          credited_minutes,
-          issued_at,
-          is_certified,
-          organization_name
-        `,
-          )
-          .in("project_id", projectIds);
-
-        // Add date range filtering if provided
-        if (dateRange) {
-          query = query
-            .gte("issued_at", dateRange.from.toISOString())
-            .lt("issued_at", dateRange.to.toISOString());
-        }
-
-        const { data, error: certsError } = (await query
-          .order("id")
-          .range(offset, offset + CERTIFICATE_PAGE_SIZE - 1)) as {
-          data: CertificateRowBase[] | null;
-          error: unknown;
-        };
-
-        if (certsError) {
-          safeConsole.error("Error fetching certificates:", certsError);
-          return { memberHours: {}, error: "Failed to fetch volunteer hours" };
-        }
-        if (data) certificates.push(...data);
-        if (!data || data.length < CERTIFICATE_PAGE_SIZE) break;
-      }
-    }
-
+    const certificates = await readCertificates(
+      supabase,
+      organizationId,
+      dateRange,
+    );
     // Calculate hours per member
     const memberHours: Record<string, MemberHours> = {};
 
@@ -214,98 +196,38 @@ export async function getMemberEventDetails(
 
   try {
     // Verify user permissions
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await verifiedActionUser();
     if (!user) {
       return { events: [], totalHours: 0, error: "Authentication required" };
     }
 
-    // Check if user can view this member's details
-    const { data: userMembership } = await supabase
-      .from("organization_members")
-      .select("role")
-      .eq("organization_id", organizationId)
-      .eq("user_id", user.id)
-      .single();
-
-    const isAdminOrStaff =
-      userMembership?.role === "admin" || userMembership?.role === "staff";
-    const isViewingSelf = user.id === memberId;
-
-    if (!isAdminOrStaff && !isViewingSelf) {
-      return { events: [], totalHours: 0, error: "Permission denied" };
+    if (!memberId || typeof memberId !== "string") {
+      return { events: [], totalHours: 0, error: "A member is required" };
     }
-
-    // Get organization projects
-    const { data: orgProjects } = await supabase
-      .from("projects")
-      .select("id")
-      .eq("organization_id", organizationId);
-
-    if (!orgProjects || orgProjects.length === 0) {
-      return { events: [], totalHours: 0 };
-    }
-
-    // Get member's certificates for organization projects, matched by
-    // project_id for the reason given in getMemberVolunteerHours.
-    const certificates: CertificateRowWithId[] = [];
-    const projectIdChunks = chunkReportSourceIds(
-      orgProjects.map((project) => project.id),
-    );
-    for (const projectIds of projectIdChunks) {
-      for (let offset = 0; ; offset += CERTIFICATE_PAGE_SIZE) {
-        let query = supabase
-          .from("certificates")
-          .select(
-            `
-            id,
-            project_title,
-            event_start,
-            event_end,
-            credited_minutes,
-            issued_at,
-            is_certified,
-            organization_name
-          `,
-          )
-          .eq("user_id", memberId)
-          .in("project_id", projectIds)
-          .order("issued_at", { ascending: false })
-          .order("id");
-
-        // Add date range filtering if provided
-        if (dateRange) {
-          query = query
-            .gte("issued_at", dateRange.from.toISOString())
-            .lt("issued_at", dateRange.to.toISOString());
-        }
-
-        const { data, error: certsError } = (await query.range(
-          offset,
-          offset + CERTIFICATE_PAGE_SIZE - 1,
-        )) as {
-          data: CertificateRowWithId[] | null;
-          error: unknown;
-        };
-
-        if (certsError) {
-          safeConsole.error("Error fetching member certificates:", certsError);
-          return {
-            events: [],
-            totalHours: 0,
-            error: "Failed to fetch event details",
-          };
-        }
-        if (data) certificates.push(...data);
-        if (!data || data.length < CERTIFICATE_PAGE_SIZE) break;
+    // Volunteers retain access to their own certificates. Viewing another
+    // person's history requires a current role in this organization.
+    if (user.id !== memberId) {
+      const role = await getActiveOrganizationMembershipRole(
+        supabase,
+        organizationId,
+        user.id,
+      );
+      if (role !== "admin" && role !== "staff") {
+        return { events: [], totalHours: 0, error: "Permission denied" };
       }
     }
-    // Each request is newest first; several requests need one merged order.
-    if (projectIdChunks.length > 1)
-      certificates.sort(
-        (a, b) => Date.parse(b.issued_at) - Date.parse(a.issued_at),
-      );
+
+    const certificates = await readCertificates(
+      supabase,
+      organizationId,
+      dateRange,
+      memberId,
+    );
+    certificates.sort(
+      (a, b) =>
+        Date.parse(b.issued_at) - Date.parse(a.issued_at) ||
+        a.id.localeCompare(b.id),
+    );
 
     let totalHours = 0;
     const events: MemberEventDetail[] = [];
@@ -348,62 +270,47 @@ export async function exportMemberHours(
 
   try {
     // Verify user is admin
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await verifiedActionUser();
     if (!user) {
       return { error: "Authentication required" };
     }
 
-    const { data: userMembership } = await supabase
-      .from("organization_members")
-      .select("role")
-      .eq("organization_id", organizationId)
-      .eq("user_id", user.id)
-      .single();
+    const role = await getActiveOrganizationMembershipRole(
+      supabase,
+      organizationId,
+      user.id,
+    );
+    if (role !== "admin") return { error: "Admin access required" };
 
-    if (userMembership?.role !== "admin") {
-      return { error: "Admin access required" };
-    }
+    const members = await readReportSourcePages<OrganizationMember>(
+      (after, limit) => {
+        const query = supabase
+          .from("organization_members")
+          .select(
+            "id, role, joined_at, user_id, profiles(id, username, full_name)",
+            after ? {} : { count: "exact" },
+          )
+          .eq("organization_id", organizationId);
+        if (after) query.gt("id", after);
+        return query.order("id").limit(limit);
+      },
+      createReportSourceBudget(MAX_DIRECTORY_ROWS),
+    );
 
-    // Get all organization members with profiles
-    const { data: members, error: membersError } = await supabase
-      .from("organization_members")
-      .select(
-        `
-        id,
-        role,
-        joined_at,
-        user_id,
-        profiles (
-          id,
-          username,
-          full_name
-        )
-      `,
-      )
-      .eq("organization_id", organizationId)
-      .order("role", { ascending: false });
-
-    if (membersError) {
-      return { error: "Failed to fetch members" };
-    }
-
-    // Get member hours
-    const { memberHours } = await getMemberVolunteerHours(
+    const { memberHours, error } = await getMemberVolunteerHours(
       organizationId,
       dateRange,
     );
+    if (error) return { error };
+    members.sort((a, b) => b.role.localeCompare(a.role));
 
     // Format export data
-    const exportData: MemberHoursExport[] = (members || []).map((member) => {
+    const exportData: MemberHoursExport[] = members.map((member) => {
       const hours = memberHours[member.user_id] || {
         totalHours: 0,
         eventCount: 0,
       };
-      const profile = Array.isArray(member.profiles)
-        ? member.profiles[0]
-        : member.profiles;
+      const profile = getMemberProfile(member);
 
       return {
         memberName: profile?.full_name || "Unknown",
@@ -432,14 +339,16 @@ export async function exportMemberHours(
 
     exportData.forEach((row) => {
       const csvRow = [
-        `"${row.memberName}"`,
+        row.memberName,
         row.username,
         row.role,
         row.totalHours,
         row.eventCount.toString(),
         row.lastActivity,
         row.joinedDate,
-      ].join(",");
+      ]
+        .map(escapeCsvCell)
+        .join(",");
       csvRows.push(csvRow);
     });
 

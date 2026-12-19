@@ -1,4 +1,10 @@
 "use server";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import {
+  orgCreationSchema,
+  type OrganizationCreationValues,
+} from "@/lib/organization/profile-fields";
 import {
   isOrganizationEnrollmentPaused,
   ENROLLMENT_PAUSED_MESSAGE,
@@ -11,6 +17,7 @@ import {
   type ImageReferenceCommit,
 } from "@/lib/storage/replace-public-image";
 
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { customAlphabet } from "nanoid";
@@ -39,22 +46,30 @@ function isJoinCodeCollision(
   );
 }
 
-type OrganizationCreationData = {
-  name: string;
-  username: string;
-  description: string;
-  website: string;
-  type: "nonprofit" | "school" | "company" | "government" | "other";
-  logoUrl: string | null;
+type OrganizationCreationData = Omit<
+  OrganizationCreationValues,
+  "showMembersPublicly"
+> & {
   createdBy: string;
   autoJoinDomain?: string;
+  requestId?: string;
+  showMembersPublicly?: boolean;
 };
+
+const creationReceipt = z.object({
+  id: z.uuid(),
+  created: z.boolean(),
+  hasLogo: z.boolean(),
+});
+
+const cannotConfirm =
+  "We couldn’t confirm creation. Submit the same details again to check for your organization.";
 
 /**
  * Check if an organization username is available
  */
 export async function checkOrgUsername(username: string): Promise<boolean> {
-  if (isReservedOrganizationSlug(username)) {
+  if (typeof username !== "string" || isReservedOrganizationSlug(username)) {
     return false;
   }
 
@@ -68,19 +83,13 @@ export async function checkOrgUsername(username: string): Promise<boolean> {
     .eq("username", username)
     .maybeSingle();
 
-  if (error) {
-    safeConsole.error("Error checking username:", error);
-    return false;
-  }
+  if (error) throw new Error("Could not check address availability.");
 
   return !data;
 }
 
-/**
- * Create a new organization ensuring the following order:
- * 1. Insert the organization.
- * 2. Add the organization admin.
- * 3. Update organization logoUrl only after the admin is added.
+/** Create the organization and its active administrator atomically.
+ * A logo is uploaded only after a confirmed first commit.
  */
 export async function createOrganization(data: OrganizationCreationData) {
   if (isOrganizationEnrollmentPaused())
@@ -88,9 +97,7 @@ export async function createOrganization(data: OrganizationCreationData) {
   const supabase = await createClient();
 
   // Verify that user is authenticated
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await verifiedActionUser();
   if (!user) {
     return { error: "You must be logged in to create an organization" };
   }
@@ -104,7 +111,7 @@ export async function createOrganization(data: OrganizationCreationData) {
     const { data: tmApp } = await supabase
       .from("trusted_member")
       .select("status")
-      .eq("id", user.id)
+      .eq("user_id", user.id)
       .maybeSingle();
     if (tmApp?.status !== true) {
       return {
@@ -114,123 +121,91 @@ export async function createOrganization(data: OrganizationCreationData) {
     }
   }
 
-  const isSuperAdmin = hasSuperAdminMetadata(user);
-  const organizationLimit = isSuperAdmin ? 2 : 1;
-
-  // Rate limiting: Check organizations created in the last 14 days
-  const fourteenDaysAgo = new Date(
-    Date.now() - 14 * 24 * 60 * 60 * 1000,
-  ).toISOString();
-  const admin = getAdminClient();
-  const { count: orgsCount, error: countError } = await admin
-    .from("organizations")
-    .select("id", { count: "exact", head: true })
-    .eq("created_by", user.id) // Assuming 'created_by' stores the user ID
-    .gte("created_at", fourteenDaysAgo);
-
-  if (countError) {
-    safeConsole.error(
-      "Error counting organizations for rate limit:",
-      countError,
-    );
-    // Decide if you want to block creation or allow if count fails. For now, allowing.
-  }
-
-  if (orgsCount !== null && orgsCount >= organizationLimit) {
-    return {
-      error: isSuperAdmin
-        ? "Super admins can create up to two organizations every 14 days."
-        : "You can only create one organization every 14 days.",
-    };
-  }
-
-  if (isReservedOrganizationSlug(data.username)) {
+  if (!data || typeof data.username !== "string")
+    return { error: "Enter a valid username." };
+  if (isReservedOrganizationSlug(data.username))
     return { error: usernameUnavailableMessage(true) };
-  }
-
-  const usernameValidation = validateOrganizationUsername(data.username);
-  if (!usernameValidation.ok) {
-    return { error: usernameValidation.error };
-  }
-
-  // Double-check username availability
-  const isUsernameAvailable = await checkOrgUsername(data.username);
-  if (!isUsernameAvailable) {
-    return { error: usernameUnavailableMessage(false) };
-  }
-
-  // New organizations are unverified. A platform review must happen before an
-  // organization can claim a domain that grants membership automatically.
   if (data.autoJoinDomain) {
     return {
       error:
         "Create the organization first, then complete Let's Assist verification before enabling automatic domain membership",
     };
   }
+  if (data.createdBy !== user.id)
+    return {
+      error: "Your signed-in account changed. Reload before creating a group.",
+    };
+  const profile = orgCreationSchema.safeParse({
+    ...data,
+    showMembersPublicly: data.showMembersPublicly ?? false,
+  });
+  if (!profile.success)
+    return {
+      error:
+        profile.error.issues[0]?.message ?? "Check the organization details.",
+    };
+  const requestId = data.requestId ?? randomUUID();
+  if (!z.uuidv4().safeParse(requestId).success)
+    return { error: "Reload the page and submit the form again." };
 
+  const values = profile.data;
   try {
-    // 1. Insert the organization and retrieve its ID
-    const insertOrganization = () =>
-      supabase
-        .from("organizations")
-        .insert({
-          name: data.name,
-          username: data.username,
-          description: data.description || null,
-          website: data.website || null,
-          type: data.type,
-          join_code: generateJoinCode(),
-          logo_url: null,
-          created_by: user.id,
-          auto_join_domain: null,
-        })
-        .select("id")
-        .single();
-
-    let createResult = await insertOrganization();
+    const admin = getAdminClient({ timeoutMs: 15_000 });
+    const provision = () =>
+      admin.rpc("create_organization_with_admin", {
+        p_actor: user.id,
+        p_request_id: requestId,
+        p_name: values.name,
+        p_username: values.username,
+        p_description: values.description,
+        p_website: values.website || null,
+        p_type: values.type,
+        p_join_code: generateJoinCode(),
+        p_show_members_publicly: values.showMembersPublicly,
+      });
+    let created = await provision();
     for (
       let attempt = 1;
-      attempt < MAX_JOIN_CODE_ATTEMPTS &&
-      isJoinCodeCollision(createResult.error);
-      attempt += 1
+      attempt < MAX_JOIN_CODE_ATTEMPTS && isJoinCodeCollision(created.error);
+      attempt++
     ) {
-      createResult = await insertOrganization();
+      created = await provision();
+    }
+    if (created.error) {
+      const { code, message } = created.error;
+      if (code === "23505" && message?.includes("organizations_username_key"))
+        return { error: usernameUnavailableMessage(false) };
+      if (code === "PT429")
+        return {
+          error: hasSuperAdminMetadata(user)
+            ? "Super admins can create up to two organizations every 14 days."
+            : "You can only create one organization every 14 days.",
+        };
+      if (code === "PT409")
+        return {
+          error:
+            "An earlier submission already created this group. Check your organizations before starting another.",
+        };
+      if (code === "42501")
+        return {
+          error: "Check your Trusted Member access and refresh the page.",
+        };
+      if (code === "23514" || code === "22023")
+        return { error: "Check the organization details and try again." };
+      return { error: cannotConfirm };
     }
 
-    const { data: organization, error: createError } = createResult;
-
-    if (createError || !organization) {
-      throw createError || new Error("Failed to create organization");
-    }
-
-    // 2. Add the creator as an admin
-    const { error: memberError } = await admin
-      .from("organization_members")
-      .insert({
-        organization_id: organization.id,
-        user_id: user.id,
-        role: "admin",
-      });
-
-    if (memberError) {
-      const { error: cleanupError } = await admin
-        .from("organizations")
-        .delete()
-        .eq("id", organization.id);
-      if (cleanupError) {
-        safeConsole.error(
-          "Failed to compensate organization creation after membership failure:",
-          cleanupError,
-        );
-      }
-      throw memberError;
-    }
-
+    const receipt = creationReceipt.safeParse(created.data);
+    if (!receipt.success) return { error: cannotConfirm };
+    const organization = receipt.data;
     let logoUrl: string | null = null;
     let logoWarning: string | undefined;
-    if (data.logoUrl) {
+    if (values.logoUrl && !organization.created && !organization.hasLogo)
+      logoWarning =
+        "Your organization exists. You can add its logo in settings.";
+    if (values.logoUrl && organization.created) {
       try {
-        const image = await preparePublicImage(data.logoUrl);
+        const image = await preparePublicImage(values.logoUrl);
         const replaced = await replacePublicImage({
           actorId: user.id,
           bucket: "organization-logos",
@@ -268,17 +243,12 @@ export async function createOrganization(data: OrganizationCreationData) {
     return {
       success: true,
       organizationId: organization.id,
+      recovered: !organization.created,
       logoUrl,
       logoWarning,
     };
-  } catch (error) {
-    safeConsole.error("Error creating organization:", error);
-    return {
-      error:
-        error instanceof Error
-          ? error.message
-          : "Failed to create organization",
-    };
+  } catch {
+    return { error: cannotConfirm };
   }
 }
 
@@ -288,9 +258,7 @@ export async function regenerateJoinCode(organizationId: string) {
   const supabase = await createClient();
 
   // Verify the user is authenticated and is an admin
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await verifiedActionUser();
   if (!user) {
     return { error: "You must be logged in" };
   }
@@ -358,9 +326,7 @@ export async function regenerateJoinCode(organizationId: string) {
 
 export async function getOrganizationJoinCode(organizationId: string) {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await verifiedActionUser();
   if (!user) return { error: "You must be logged in" };
 
   const { data: membership } = await supabase

@@ -204,5 +204,16 @@ test("attendance Server Actions require signed presence and never return stored 
   assert.match(attendanceActions, /getAnonymousSignupAccessRecord/u);
   assert.match(attendanceActions, /verifyAttendanceCheckoutCapability/u);
   assert.doesNotMatch(attendanceActions, /overrideTime/u);
-  assert.match(qrActions, /getAuthUser\(\{ sensitive: true \}\)/u);
+  assert.match(
+    qrActions,
+    /const user = await verifiedActionUser\(\);\s*if \(!user\)/u,
+  );
+  const verified = readFileSync(
+    join(process.cwd(), "lib/auth/verified-action-user.ts"),
+    "utf8",
+  );
+  assert.match(
+    verified,
+    /getAuthUser\(\{[^}]*sensitive: true,[^}]*checkMfa: true,[^}]*requireRegistered: true/u,
+  );
 });

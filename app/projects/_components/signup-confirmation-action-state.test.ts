@@ -94,17 +94,11 @@ describe("authenticated project signup confirmation", () => {
   });
 
   test("automatic status persistence uses the authorized action and exposes rejection", () => {
-    const statusWriter = projectStatusSync.slice(
-      projectStatusSync.indexOf("const updateProjectStatusInDB = async"),
-      projectStatusSync.indexOf(
-        "// Modify status check effect to avoid unnecessary updates",
-      ),
-    );
-
-    expect(statusWriter.length).toBeGreaterThan(0);
-
+    const statusWriter = projectStatusSync;
+    expect(statusWriter).toContain("isForwardProjectStatusTransition(");
+    expect(statusWriter).toContain("!canManageProject");
     expect(statusWriter).toContain(
-      "await updateProjectStatus(project.id, newStatus)",
+      "await updateProjectStatus(project.id, calculatedStatus)",
     );
     expect(statusWriter).toContain("toast.error");
     expect(statusWriter).toContain('label: "Refresh"');

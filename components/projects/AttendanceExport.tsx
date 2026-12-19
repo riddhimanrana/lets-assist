@@ -188,7 +188,7 @@ export function AttendanceExport({
           render={
             <Button variant="outline" size="sm">
               <Download data-icon="inline-start" />
-              Export
+              {scope === "organization" ? "Export hours" : "Export"}
             </Button>
           }
         />

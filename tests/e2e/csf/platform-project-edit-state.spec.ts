@@ -40,27 +40,29 @@ test("an untouched project stays pristine and a reverted edit clears the warning
     "admin",
     "/projects/10000000-0000-4000-8000-000000000020/edit",
   );
-  const save = page.getByRole("button", { name: "Save changes", exact: true });
+  // React can stage a second copy outside the active landmark during navigation.
+  const main = page.getByRole("main");
+  const save = main.getByRole("button", { name: "Save changes", exact: true });
   await expect(
-    page.getByText("No changes to save.", { exact: true }),
+    main.getByText("No changes to save.", { exact: true }),
   ).toBeVisible();
   await expect(save).toBeDisabled();
-  const title = page.getByRole("textbox", {
+  const title = main.getByRole("textbox", {
     name: "Project title",
     exact: true,
   });
   const original = await title.inputValue();
   await title.fill(`${original} revised`);
   await expect(
-    page.getByText("You have unsaved changes.", { exact: true }),
+    main.getByText("You have unsaved changes.", { exact: true }),
   ).toBeVisible();
   await expect(save).toBeEnabled();
   await title.fill(original);
   await expect(
-    page.getByText("No changes to save.", { exact: true }),
+    main.getByText("No changes to save.", { exact: true }),
   ).toBeVisible();
   await expect(save).toBeDisabled();
-  const attendeeVisibility = page.getByRole("switch", {
+  const attendeeVisibility = main.getByRole("switch", {
     name: "Show attendees publicly",
     exact: true,
   });

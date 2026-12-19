@@ -7,7 +7,7 @@ import { AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
   AlertDialog,
@@ -246,16 +246,15 @@ export default function OrganizationCalendarSettings({
           status?.connected ? (
             <>
               {calendarUrl && (
-                <Button variant="outline" asChild>
-                  <a
-                    href={calendarUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <ExternalLink data-icon="inline-start" />
-                    Open calendar
-                  </a>
-                </Button>
+                <a
+                  href={calendarUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={buttonVariants({ variant: "outline" })}
+                >
+                  <ExternalLink data-icon="inline-start" />
+                  Open calendar
+                </a>
               )}
               <Button
                 variant="outline"

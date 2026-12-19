@@ -15,12 +15,12 @@ export function ProjectEmailConfirmationDialog({
   open,
   confirmationEmailAccepted,
   onOpenChange,
-  onCopyLink,
+  onResend,
 }: {
   open: boolean;
   confirmationEmailAccepted: boolean;
   onOpenChange: (open: boolean) => void;
-  onCopyLink: () => void;
+  onResend?: () => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -33,8 +33,8 @@ export function ProjectEmailConfirmationDialog({
           </DialogTitle>
           <DialogDescription>
             {confirmationEmailAccepted
-              ? "A confirmation email has been sent. Open its link to finish signing up for this project."
-              : "Your signup is saved, but email delivery could not be confirmed. Check your inbox or request a new confirmation link from this project."}
+              ? "Open the link in your email to review your shifts and confirm your signup."
+              : "Your signup is saved, but email delivery could not be confirmed. Check your inbox before requesting another email."}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-2 text-sm">
@@ -49,7 +49,9 @@ export function ProjectEmailConfirmationDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Close
           </Button>
-          <Button onClick={onCopyLink}>Copy project link</Button>
+          {onResend && (
+            <Button onClick={onResend}>Request another email</Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

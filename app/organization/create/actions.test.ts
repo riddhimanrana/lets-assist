@@ -4,30 +4,25 @@ import sharp from "sharp";
 mock.module("server-only", () => ({}));
 mock.module("next/cache", () => ({ revalidatePath: () => {} }));
 
-/**
- * `createOrganization`/`checkOrgUsername` are the only Server Actions that
- * insert `organizations.username`. RLS ("Create org with serialized
- * cooldown") also lets a trusted member insert directly, so the database
- * constraints in `20260812100000_organization_username_reserved_slugs.sql`
- * (proven in `organization_username_reserved_slugs.test.sql`) is the real
- * backstop -- but the Server Action must still refuse the reserved
- * usernames itself, with a truthful "reserved" error instead of the
- * misleading "already taken", and without reaching the insert at all.
- */
-
+// The database independently enforces the reserved paths and creator quota.
+// The action should reject invalid requests before it starts provisioning.
 type AuthUser = { id: string; app_metadata?: Record<string, unknown> } | null;
 
 let authUser: AuthUser = { id: "user-1" };
 let profileTrustedMember: boolean | null = true;
 let trustedMemberAppStatus: boolean | null = null;
 let existingUsernames = new Set<string>();
-let rateLimitCount = 0;
-let createdId = "org-1";
+const provisionCalls: Array<Record<string, unknown>> = [];
+let provisionFault: { code: string; message: string } | null = null;
+let replays = false;
+let collisions = 0;
+let malformed = false;
+let offline = false;
+
+let createdId = "fc191000-0000-4000-8000-000000000011";
 const imageCalls: string[] = [];
 let committedLogo: string | null = null;
 let organizationsSelectCalls = 0;
-const insertedOrganizations: Array<Record<string, unknown>> = [];
-const insertedMembers: Array<Record<string, unknown>> = [];
 
 function serverClient() {
   return {
@@ -35,9 +30,6 @@ function serverClient() {
       from: () => {
         throw new Error("Browser Storage must not upload logos");
       },
-    },
-    auth: {
-      getUser: async () => ({ data: { user: authUser }, error: null }),
     },
     async rpc(name: string, args: { p_user: string }) {
       expect(name).toBe("is_trusted_member");
@@ -88,14 +80,6 @@ function serverClient() {
               }),
             }),
           }),
-          insert: (row: Record<string, unknown>) => ({
-            select: () => ({
-              single: async () => {
-                insertedOrganizations.push(row);
-                return { data: { id: createdId }, error: null };
-              },
-            }),
-          }),
         };
       }
       throw new Error(`serverClient: unexpected table ${table}`);
@@ -105,7 +89,25 @@ function serverClient() {
 
 function adminClient() {
   return {
-    rpc: async (name: string, args: { p_actor: string; p_owner: string }) => {
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name === "create_organization_with_admin") {
+        provisionCalls.push(args);
+        if (offline) throw Error("untrusted network message");
+        if (collisions-- > 0)
+          return {
+            error: {
+              code: "23505",
+              message: "organizations_join_code_unique_idx",
+            },
+          };
+        if (provisionFault) return { error: provisionFault };
+        return {
+          error: null,
+          data: malformed
+            ? { id: createdId }
+            : { id: createdId, created: !replays, hasLogo: false },
+        };
+      }
       expect(name).toBe("reserve_public_image_cleanup");
       expect(args.p_actor).toBe(authUser!.id);
       expect(args.p_owner).toBe(createdId);
@@ -128,28 +130,14 @@ function adminClient() {
       }),
     },
     from(table: string) {
-      if (table === "organizations") {
-        return {
-          select: () => ({
-            eq: () => ({
-              gte: async () => ({ count: rateLimitCount, error: null }),
-            }),
-          }),
-        };
-      }
-      if (table === "organization_members") {
-        return {
-          insert: async (row: Record<string, unknown>) => {
-            insertedMembers.push(row);
-            return { error: null };
-          },
-        };
-      }
-      throw new Error(`adminClient: unexpected table ${table}`);
+      throw new Error("Unexpected independent admin write to " + table);
     },
   };
 }
 
+mock.module("@/lib/supabase/auth-helpers", () => ({
+  getAuthUser: async () => ({ user: authUser, error: null }),
+}));
 mock.module("@/lib/supabase/server", () => ({
   createClient: async () => serverClient(),
 }));
@@ -173,13 +161,16 @@ beforeEach(() => {
   profileTrustedMember = true;
   trustedMemberAppStatus = null;
   existingUsernames = new Set();
-  rateLimitCount = 0;
-  createdId = "org-1";
+  provisionCalls.length = 0;
+  provisionFault = null;
+  replays = false;
+  collisions = 0;
+  malformed = false;
+  offline = false;
+  createdId = "fc191000-0000-4000-8000-000000000011";
   imageCalls.length = 0;
   committedLogo = null;
   organizationsSelectCalls = 0;
-  insertedOrganizations.length = 0;
-  insertedMembers.length = 0;
 });
 
 describe("checkOrgUsername", () => {
@@ -225,8 +216,7 @@ describe("createOrganization reserved-slug enforcement", () => {
       username: "acme-nonprofit",
     });
     expect(result.error).toContain("Only Trusted Members");
-    expect(insertedOrganizations).toHaveLength(0);
-    expect(insertedMembers).toHaveLength(0);
+    expect(provisionCalls).toHaveLength(0);
   });
 
   test("preserves the accepted application fallback", async () => {
@@ -237,7 +227,7 @@ describe("createOrganization reserved-slug enforcement", () => {
       username: "acme-nonprofit",
     });
     expect(result.error).toBeUndefined();
-    expect(insertedOrganizations).toHaveLength(1);
+    expect(provisionCalls).toHaveLength(1);
   });
 
   test("refuses the reserved username 'create' with a truthful error and never inserts", async () => {
@@ -249,8 +239,7 @@ describe("createOrganization reserved-slug enforcement", () => {
     expect(result).toEqual({
       error: "That username is reserved and can't be used",
     });
-    expect(insertedOrganizations).toHaveLength(0);
-    expect(insertedMembers).toHaveLength(0);
+    expect(provisionCalls).toHaveLength(0);
   });
 
   test("refuses a case/whitespace variant of a reserved username", async () => {
@@ -262,7 +251,7 @@ describe("createOrganization reserved-slug enforcement", () => {
     expect(result).toEqual({
       error: "That username is reserved and can't be used",
     });
-    expect(insertedOrganizations).toHaveLength(0);
+    expect(provisionCalls).toHaveLength(0);
   });
 
   test("does not misreport a reserved username as merely taken", async () => {
@@ -282,10 +271,14 @@ describe("createOrganization reserved-slug enforcement", () => {
     });
 
     expect(result.success).toBe(true);
-    expect(insertedOrganizations).toHaveLength(1);
-    expect(insertedOrganizations[0]?.username).toBe("acme-nonprofit");
-    expect(insertedMembers).toHaveLength(1);
-    expect(insertedMembers[0]?.role).toBe("admin");
+    expect(provisionCalls).toHaveLength(1);
+    expect(provisionCalls[0]).toMatchObject({
+      p_username: "acme-nonprofit",
+      p_show_members_publicly: false,
+      p_actor: authUser!.id,
+      p_join_code: expect.stringMatching(/^\d{6}$/u),
+    });
+    expect(result.organizationId).toBe(createdId);
   });
 
   test("a direct Server Action call rejects ASCII, length, dot, and astral violations before insert", async () => {
@@ -306,8 +299,7 @@ describe("createOrganization reserved-slug enforcement", () => {
       expect(result.error).toBeString();
       expect(result.error).not.toBe("Username is already taken");
     }
-    expect(insertedOrganizations).toHaveLength(0);
-    expect(insertedMembers).toHaveLength(0);
+    expect(provisionCalls).toHaveLength(0);
   });
 
   test("an unauthenticated caller is rejected before the reserved-slug check runs", async () => {
@@ -339,4 +331,96 @@ test("organization creation uploads a decoded logo through server Storage after 
   expect(result.logoUrl).toBe(committedLogo);
   expect(committedLogo).toContain(`${createdId}.`);
   expect(imageCalls).toEqual(["reserve", "upload", "commit"]);
+});
+
+const submitted = {
+  ...baseCreateData,
+  username: "acme-nonprofit",
+  requestId: "f0031000-0000-4000-8000-000000000001",
+};
+
+test("the provider receives one actor-bound submission with normalized fields", async () => {
+  const result = await createOrganization({
+    ...submitted,
+    website: "club.example.org",
+    showMembersPublicly: true,
+  });
+  expect(result.success).toBe(true);
+  expect(provisionCalls).toHaveLength(1);
+  expect(provisionCalls[0]).toMatchObject({
+    p_actor: "user-1",
+    p_request_id: submitted.requestId,
+    p_show_members_publicly: true,
+    p_website: "https://club.example.org",
+  });
+  expect(organizationsSelectCalls).toBe(0);
+});
+
+test("only join-code collisions get bounded retries with the identical request ID", async () => {
+  collisions = 2;
+  expect((await createOrganization(submitted)).success).toBe(true);
+  expect(provisionCalls).toHaveLength(3);
+  expect(
+    provisionCalls.every((args) => args.p_request_id === submitted.requestId),
+  ).toBe(true);
+  provisionCalls.length = 0;
+  collisions = 6;
+  expect((await createOrganization(submitted)).error).toBeTruthy();
+  expect(provisionCalls).toHaveLength(5);
+});
+
+test("a lost reply can be reconciled without repeating the logo upload or overwriting another setting", async () => {
+  offline = true;
+  const payload = {
+    ...submitted,
+    logoUrl: "data:image/png;base64,not-uploaded",
+  };
+  expect((await createOrganization(payload)).error).toContain("confirm");
+  expect(provisionCalls).toHaveLength(1);
+  offline = false;
+  replays = true;
+  const retry = await createOrganization(payload);
+  expect(retry.recovered).toBe(true);
+  expect(retry.logoWarning).toContain("settings");
+  expect(provisionCalls[1]?.p_request_id).toBe(provisionCalls[0]?.p_request_id);
+  expect(imageCalls).toEqual([]);
+});
+
+test("quota, conflict and malformed results never claim success or expose provider text", async () => {
+  for (const [code, part] of [
+    ["PT429", "14 days"],
+    ["PT409", "earlier submission"],
+    ["42501", "access"],
+    ["23505", "taken"],
+    ["unrecognized", "confirm"],
+  ]) {
+    provisionFault = {
+      code,
+      message: "organizations_username_key private-message",
+    };
+    const result = await createOrganization(submitted);
+    expect(result.error).toContain(part);
+    expect(result.error).not.toContain("private-message");
+    expect(result.success).not.toBe(true);
+  }
+  provisionFault = null;
+  malformed = true;
+  expect((await createOrganization(submitted)).error).toContain("confirm");
+  expect(provisionCalls).toHaveLength(6);
+});
+
+test("another account, unsafe website and bad submission metadata are rejected before provisioning", async () => {
+  for (const invalid of [
+    { website: "javascript:bad" },
+    { createdBy: "another" },
+    { name: " " },
+    { description: " " },
+    { requestId: "wrong" },
+    { autoJoinDomain: "example.org" },
+  ]) {
+    expect(
+      (await createOrganization({ ...submitted, ...invalid })).error,
+    ).toBeTruthy();
+  }
+  expect(provisionCalls).toHaveLength(0);
 });

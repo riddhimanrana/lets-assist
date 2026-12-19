@@ -39,7 +39,7 @@ test("hours badges require the exact schedule's own true publication flag", () =
 });
 
 describe("deduplicateVolunteerProjectCards", () => {
-  test("renders one card for multiple active schedule signups", () => {
+  test("keeps the selected signup and its own publication state", () => {
     const cards = deduplicateVolunteerProjectCards([
       {
         id: "project-1",
@@ -62,7 +62,7 @@ describe("deduplicateVolunteerProjectCards", () => {
       {
         id: "project-1",
         signupId: "latest-signup",
-        areHoursPublished: true,
+        areHoursPublished: false,
       },
       {
         id: "project-2",

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   Archive,
   Check,
@@ -13,7 +14,6 @@ import { format } from "date-fns";
 import { tz } from "@date-fns/tz";
 
 import { NoAvatar } from "@/components/shared/NoAvatar";
-import { ProfileHoverCard } from "@/components/shared/ProfileHoverCard";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,7 +24,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,24 +45,19 @@ import {
 } from "./FeedbackTabModel";
 
 export function FeedbackDetail({
-  filteredFeedback,
-  setSelectedId,
   selectedFeedback,
-  selectedIndex,
-  getModerationStatus,
+  selectByOffset,
+  canNext,
+  canPrevious,
   handleModeration,
   handleDelete,
   isActionLoading,
 }: {
-  filteredFeedback: FeedbackItem[];
-  setSelectedId: (value: string | null) => void;
   selectedFeedback: FeedbackItem | null;
-  selectedIndex: number;
-  getModerationStatus: (item: FeedbackItem) => ModerationStatus;
-  handleModeration: (
-    status: ModerationStatus,
-    moveNext?: boolean,
-  ) => Promise<void>;
+  selectByOffset: (offset: number) => void;
+  canPrevious: boolean;
+  canNext: boolean;
+  handleModeration: (status: ModerationStatus) => Promise<void>;
   handleDelete: (id: string) => Promise<void>;
   isActionLoading: boolean;
 }) {
@@ -70,9 +65,17 @@ export function FeedbackDetail({
 
   if (!selectedFeedback) {
     return (
-      <Card className="h-fit xl:sticky xl:top-4">
+      <Card className="h-fit min-w-0 xl:sticky xl:top-4">
         <CardHeader>
-          <CardTitle>Feedback details</CardTitle>
+          <CardTitle>
+            <h2
+              id="feedback-detail-heading"
+              tabIndex={-1}
+              className="scroll-mt-20 rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Feedback details
+            </h2>
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-muted-foreground text-sm">
@@ -87,16 +90,27 @@ export function FeedbackDetail({
   const selectedModerationDate = getValidDate(
     selectedFeedback.moderation_reviewed_at,
   );
-  const selectedStatus = getModerationStatus(selectedFeedback);
+  const selectedStatus = selectedFeedback.moderation_status ?? "pending";
   const submitterName =
-    selectedFeedback.profiles?.full_name || selectedFeedback.email;
+    selectedFeedback.profiles?.full_name ||
+    selectedFeedback.profiles?.username ||
+    selectedFeedback.email ||
+    "Guest";
 
   return (
-    <Card className="h-fit xl:sticky xl:top-4">
+    <Card className="h-fit min-w-0 xl:sticky xl:top-4">
       <CardHeader>
-        <CardTitle>Feedback details</CardTitle>
+        <CardTitle>
+          <h2
+            id="feedback-detail-heading"
+            tabIndex={-1}
+            className="scroll-mt-20 rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Feedback details
+          </h2>
+        </CardTitle>
       </CardHeader>
-      <CardContent className="grid gap-5">
+      <CardContent className="grid min-w-0 grid-cols-1 gap-5">
         <div className="grid gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -114,13 +128,18 @@ export function FeedbackDetail({
             </span>
           </div>
 
-          <h3 className="text-lg leading-tight font-semibold">
+          <h3 className="text-lg leading-tight font-semibold wrap-anywhere">
             {selectedFeedback.title}
             {selectedFeedback.rating ? ` · ${selectedFeedback.rating}/5` : ""}
           </h3>
-          <p className="text-sm leading-relaxed whitespace-pre-wrap">
-            {selectedFeedback.feedback}
+          <p className="max-h-80 min-w-0 overflow-y-auto text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">
+            {selectedFeedback.feedback || "Rating only"}
           </p>
+          {selectedFeedback.truncated && (
+            <p className="text-destructive text-sm">
+              Only part of this submission is visible. Approval is unavailable.
+            </p>
+          )}
         </div>
 
         <dl className="divide-y border-y text-sm">
@@ -128,38 +147,39 @@ export function FeedbackDetail({
             <dt className="text-muted-foreground">Submitted by</dt>
             <dd className="flex min-w-0 items-center gap-2">
               <Avatar className="size-6">
-                <AvatarImage
-                  src={selectedFeedback.profiles?.avatar_url || undefined}
-                  alt={submitterName}
-                />
                 <AvatarFallback>
                   <NoAvatar fullName={submitterName} />
                 </AvatarFallback>
               </Avatar>
-              <ProfileHoverCard
-                username={selectedFeedback.profiles?.username || "unknown"}
-                fullName={submitterName}
-                avatarUrl={selectedFeedback.profiles?.avatar_url || undefined}
-              >
-                <span className="cursor-pointer truncate font-medium">
-                  {submitterName}
-                </span>
-              </ProfileHoverCard>
-              {selectedFeedback.profiles?.username ? (
-                <span className="text-muted-foreground truncate text-xs">
-                  @{selectedFeedback.profiles.username}
-                </span>
-              ) : null}
+              <span className="min-w-0 truncate font-medium">
+                {submitterName}
+              </span>
             </dd>
           </div>
-          {selectedFeedback.page_path ? (
-            <div className="flex items-start justify-between gap-3 py-2.5">
-              <dt className="text-muted-foreground">Page</dt>
-              <dd className="max-w-[70%] truncate font-mono text-xs">
-                {selectedFeedback.page_path}
+          {selectedFeedback.profiles?.username && (
+            <div className="flex min-w-0 items-start justify-between gap-3 py-2.5">
+              <dt className="text-muted-foreground">Account</dt>
+              <dd className="min-w-0 text-right wrap-anywhere">
+                <Link
+                  href={`/profile/${encodeURIComponent(selectedFeedback.profiles.username)}`}
+                  prefetch={false}
+                  className="font-medium underline underline-offset-4"
+                >
+                  @{selectedFeedback.profiles.username}
+                </Link>
               </dd>
             </div>
-          ) : null}
+          )}
+          {selectedFeedback.email && (
+            <div className="flex min-w-0 items-start justify-between gap-3 py-2.5">
+              <dt className="text-muted-foreground shrink-0">
+                Submitted email
+              </dt>
+              <dd className="min-w-0 text-right wrap-anywhere">
+                {selectedFeedback.email}
+              </dd>
+            </div>
+          )}
           {selectedModerationDate ? (
             <div className="flex items-start justify-between gap-3 py-2.5">
               <dt className="text-muted-foreground">Last reviewed</dt>
@@ -173,8 +193,8 @@ export function FeedbackDetail({
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
-            onClick={() => void handleModeration("approved", true)}
-            disabled={isActionLoading}
+            onClick={() => void handleModeration("approved")}
+            disabled={isActionLoading || selectedFeedback.truncated}
           >
             {isActionLoading ? (
               <Loader2 data-icon="inline-start" className="animate-spin" />
@@ -186,7 +206,7 @@ export function FeedbackDetail({
           <Button
             type="button"
             variant="outline"
-            onClick={() => void handleModeration("flagged", true)}
+            onClick={() => void handleModeration("flagged")}
             disabled={isActionLoading}
           >
             <Flag data-icon="inline-start" />
@@ -195,7 +215,7 @@ export function FeedbackDetail({
           <Button
             type="button"
             variant="outline"
-            onClick={() => void handleModeration("archived", true)}
+            onClick={() => void handleModeration("archived")}
             disabled={isActionLoading}
           >
             <Archive data-icon="inline-start" />
@@ -207,12 +227,8 @@ export function FeedbackDetail({
           <Button
             type="button"
             variant="ghost"
-            onClick={() =>
-              setSelectedId(
-                filteredFeedback[Math.max(selectedIndex - 1, 0)]?.id ?? null,
-              )
-            }
-            disabled={filteredFeedback.length === 0}
+            onClick={() => selectByOffset(-1)}
+            disabled={isActionLoading || !canPrevious}
           >
             <ChevronLeft data-icon="inline-start" />
             Previous
@@ -220,18 +236,21 @@ export function FeedbackDetail({
           <Button
             type="button"
             variant="ghost"
-            onClick={() =>
-              setSelectedId(
-                filteredFeedback[
-                  Math.min(selectedIndex + 1, filteredFeedback.length - 1)
-                ]?.id ?? null,
-              )
-            }
-            disabled={filteredFeedback.length === 0}
+            onClick={() => selectByOffset(1)}
+            disabled={isActionLoading || !canNext}
           >
             Next
             <ChevronRight data-icon="inline-end" />
           </Button>
+          {selectedStatus !== "pending" && (
+            <Button
+              variant="ghost"
+              disabled={isActionLoading}
+              onClick={() => void handleModeration("pending")}
+            >
+              Reopen
+            </Button>
+          )}
           <Button
             type="button"
             variant="destructive-ghost"
@@ -244,6 +263,9 @@ export function FeedbackDetail({
         </div>
       </CardContent>
       <CardFooter className="text-muted-foreground flex-wrap gap-x-4 gap-y-2 text-xs">
+        <span className="basis-full">
+          Shortcuts work when a submission or the details heading has focus.
+        </span>
         <span className="flex items-center gap-1">
           Next <Kbd>J</Kbd> <Kbd>N</Kbd> <Kbd>↓</Kbd>
         </span>
@@ -265,8 +287,9 @@ export function FeedbackDetail({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove this feedback?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The submission is deleted for good and cannot be restored.
+            <AlertDialogDescription className="wrap-anywhere">
+              “{selectedFeedback.title}” will be permanently deleted. This can’t
+              be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

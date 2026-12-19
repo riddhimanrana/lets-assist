@@ -26,7 +26,11 @@ const submitCode = ts.transpileModule(submitSource, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function setup(phase: string, token?: string) {
+function setup(
+  phase: string,
+  token?: string,
+  state = { isHydrated: true, busy: false },
+) {
   const signIn = mock(async () => ({
     data: null,
     error: { message: "Invalid login credentials" },
@@ -35,6 +39,7 @@ function setup(phase: string, token?: string) {
   const loading = mock(() => {});
   const toastError = mock(() => {});
   const dependencies = {
+    ...state,
     turnstileRef: {
       current: { getResponse: () => token, reset: mock(() => {}) },
     },
@@ -73,6 +78,19 @@ describe("login challenge submission", () => {
       expect(run.signIn).not.toHaveBeenCalled();
       expect(run.loading).not.toHaveBeenCalled();
       expect(run.toastError).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  for (const state of [
+    { isHydrated: false, busy: false },
+    { isHydrated: true, busy: true },
+  ]) {
+    test(`blocks authentication before the form is ready or while another method is pending (${JSON.stringify(state)})`, async () => {
+      const run = setup("ready", "current-token", state);
+      await run.submit(credentials);
+      expect(run.createClient).not.toHaveBeenCalled();
+      expect(run.signIn).not.toHaveBeenCalled();
+      expect(run.loading).not.toHaveBeenCalled();
     });
   }
 

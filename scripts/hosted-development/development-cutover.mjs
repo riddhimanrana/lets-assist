@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { maintenanceTarget } from "../production/maintenance-preflight.mjs";
+import { activeAdministrationLedger } from "../production/organization-access-catalog.mjs";
 import { ledgerDigest } from "../production/final-schema-manifest.mjs";
 import { pauseBootstrapCron } from "./cutover-cron.mjs";
 import { runDevelopmentInspection } from "./cutover-inspection.mjs";
@@ -23,6 +23,8 @@ import {
 } from "./cutover-authority.mjs";
 import {
   developmentDatabaseTransport,
+  developmentMaintenanceTarget,
+  inspectDevelopmentDatabase,
   probeWriteBlock,
   setRetentionJob,
   setWriteBlock,
@@ -73,7 +75,7 @@ export async function runDevelopmentCutover(config, dependencies = {}) {
   const expectedDigest = ledgerDigest(
     config.phase === "bootstrap"
       ? bootstrapPlan(config.cwd).after
-      : maintenanceTarget(config.cwd),
+      : developmentMaintenanceTarget(config.cwd),
   );
   if (config.phase === "inspect")
     return runDevelopmentInspection(config, {
@@ -222,6 +224,15 @@ export async function runDevelopmentCutover(config, dependencies = {}) {
         prior.meta?.githubCommitRef === target.branch,
       "The prior Development alias must serve the current Development head.",
     );
+    if (expectedDigest === activeAdministrationLedger) {
+      // Recheck 749 and all four worker counters before any provider write.
+      // A reviewed inspection receipt alone does not establish readiness.
+      const inspection = inspectDevelopmentDatabase(config, query);
+      requireCondition(
+        inspection.databaseQuiescent,
+        "Development must be quiescent on 749 before staging maintenance.",
+      );
+    }
     verifyQuiescence(config, query);
     await refuseEarlierStage(
       config,

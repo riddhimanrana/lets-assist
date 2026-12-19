@@ -1,105 +1,54 @@
-import { safeConsole } from "@/lib/safe-console";
 import type { DateRange } from "@daypicker/react";
-import { parseISO } from "date-fns";
-
-import {
-  getProjectRemainingSpots,
-  getProjectVolunteerCapacity,
-} from "@/lib/projects/availability";
-import { getProjectStatus } from "@/utils/project";
+import { addDays, format, startOfDay } from "date-fns";
+import { findProjectOpenings } from "@/lib/projects/openings";
 import type { ProjectFeedSort, ProjectWithSignups } from "./types";
 
-const isWithinDateRange = (date: Date, range: DateRange) => {
-  if (!range.from) return true;
-  const target = new Date(date);
-  target.setHours(0, 0, 0, 0);
-  const start = new Date(range.from);
-  start.setHours(0, 0, 0, 0);
-  if (!range.to) return target.getTime() === start.getTime();
+export const dateShortcuts = ["Today", "This weekend", "Next 7 days"] as const;
 
-  const end = new Date(range.to);
-  end.setHours(0, 0, 0, 0);
-  return target >= start && target <= end;
-};
-
-const getProjectDate = (project: ProjectWithSignups): Date | null => {
-  try {
-    if (project.event_type === "oneTime" && project.schedule?.oneTime?.date) {
-      return parseISO(project.schedule.oneTime.date);
-    }
-    if (project.event_type === "multiDay") {
-      const schedule = project.schedule?.multiDay;
-      if (schedule?.length) {
-        const dates = schedule.map((day) => parseISO(day.date).getTime());
-        return new Date(Math.min(...dates));
-      }
-    }
-    if (
-      project.event_type === "sameDayMultiArea" &&
-      project.schedule?.sameDayMultiArea?.date
-    ) {
-      return parseISO(project.schedule.sameDayMultiArea.date);
-    }
-  } catch (error) {
-    safeConsole.error("Date parsing error:", error);
-  }
-  return null;
-};
-
-const isProjectInDateRange = (
-  project: ProjectWithSignups,
-  range: DateRange | undefined,
-) => {
-  if (!range?.from) return true;
-  if (project.event_type === "multiDay" && project.schedule?.multiDay?.length) {
-    return project.schedule.multiDay.some((day) =>
-      isWithinDateRange(parseISO(day.date), range),
-    );
-  }
-  const date = getProjectDate(project);
-  return date ? isWithinDateRange(date, range) : true;
-};
+export function projectDateShortcut(
+  label: (typeof dateShortcuts)[number],
+  now = new Date(),
+) {
+  const today = startOfDay(now);
+  if (label === "Today") return { from: today, to: today };
+  if (label === "Next 7 days") return { from: today, to: addDays(today, 6) };
+  const sunday = addDays(today, (7 - today.getDay()) % 7);
+  return {
+    from: today.getDay() === 0 ? today : addDays(sunday, -1),
+    to: sunday,
+  };
+}
 
 export function filterAndSortProjects({
   projects,
   dateFilter,
   volunteersSort,
   dateSort,
+  now = new Date(),
 }: {
   projects: ProjectWithSignups[];
   dateFilter?: DateRange;
-  volunteersSort: ProjectFeedSort;
-  dateSort: ProjectFeedSort;
+  volunteersSort?: ProjectFeedSort;
+  dateSort?: ProjectFeedSort;
+  now?: Date;
 }) {
-  const filtered = projects.filter((project) => {
-    const status = getProjectStatus(project);
-    return (
-      isProjectInDateRange(project, dateFilter) &&
-      getProjectRemainingSpots(project) > 0 &&
-      (status === "upcoming" || status === "in-progress")
-    );
+  const from = dateFilter?.from
+    ? format(dateFilter.from, "yyyy-MM-dd")
+    : undefined;
+  const to = dateFilter?.to ? format(dateFilter.to, "yyyy-MM-dd") : from;
+  const results = projects.flatMap((project) => {
+    const discovery = findProjectOpenings(project, from, to, now);
+    return discovery ? [{ ...project, discovery }] : [];
   });
-
   if (volunteersSort) {
-    const multiplier = volunteersSort === "desc" ? -1 : 1;
-    return [...filtered].sort(
-      (first, second) =>
-        multiplier *
-        (getProjectVolunteerCapacity(first) -
-          getProjectVolunteerCapacity(second)),
+    const direction = volunteersSort === "desc" ? -1 : 1;
+    results.sort((a, b) => direction * (a.discovery.spots - b.discovery.spots));
+  } else if (dateSort) {
+    const direction = dateSort === "desc" ? -1 : 1;
+    results.sort(
+      (a, b) =>
+        direction * (a.discovery.start.getTime() - b.discovery.start.getTime()),
     );
   }
-
-  if (dateSort) {
-    return [...filtered].sort((first, second) => {
-      const firstDate = getProjectDate(first);
-      const secondDate = getProjectDate(second);
-      if (!firstDate || !secondDate) return 0;
-      return dateSort === "desc"
-        ? firstDate.getTime() - secondDate.getTime()
-        : secondDate.getTime() - firstDate.getTime();
-    });
-  }
-
-  return filtered;
+  return results;
 }

@@ -1,3 +1,8 @@
+import {
+  isVolunteerSessionPublished,
+  matchVolunteerCertificate,
+  type VolunteerCertificate,
+} from "@/lib/projects/volunteer-attendance-duration";
 import { PlatformRatingPrompt } from "@/components/feedback/PlatformRatingPrompt";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ReadLoadError } from "@/components/projects/ReadLoadError";
@@ -30,7 +35,6 @@ import {
 import ProjectUnauthorized from "./ProjectUnauthorized";
 import { Signup } from "@/types";
 import { loadVolunteerAttendanceIntervals } from "@/lib/projects/volunteer-attendance-intervals";
-import VolunteerStatusCard from "@/app/projects/_components/VolunteerStatusCard";
 import ProjectClient from "./ProjectClient";
 import { Metadata } from "next";
 import {
@@ -105,10 +109,10 @@ export async function generateMetadata({
 
 interface PageProps {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ checkedIn?: string; schedule?: string }>; // expects checkedIn and schedule flags
 }
 
 type ApprovedSignupRow = {
+  certificates?: VolunteerCertificate[];
   id: string;
   schedule_id: string;
   status: string;
@@ -131,13 +135,10 @@ function ProjectLoadError() {
 
 export default async function ProjectPage({
   params,
-  searchParams,
 }: PageProps): Promise<React.ReactElement> {
   const supabase = await createClient();
 
-  // Destructure id from params
   const { id } = await params;
-  const { checkedIn, schedule } = await searchParams;
 
   // Get the project data
   const { project, error: projectError } = await readProject(id);
@@ -190,23 +191,6 @@ export default async function ProjectPage({
       })
     : false;
 
-  // If redirected after check-in, render the status card
-  if (checkedIn === "true" && schedule && user) {
-    const { data: signup } = await supabase
-      .from("project_signups")
-      .select("check_in_time, schedule_id")
-      .eq("project_id", project.id)
-      .eq("user_id", user.id)
-      .eq("schedule_id", schedule)
-      .single();
-    if (signup && signup.check_in_time) {
-      // Pass the full signup object
-      return (
-        <VolunteerStatusCard project={project} signup={signup as Signup} />
-      );
-    }
-  }
-
   // Only occupancy and manager counts use the admin client. Individual
   // signups still come from the viewer's RLS-scoped project and user query.
   const admin = getAdminClient();
@@ -217,7 +201,7 @@ export default async function ProjectPage({
           const query = supabase
             .from("project_signups")
             .select(
-              "id,schedule_id,status,check_in_time,check_out_time,created_at",
+              "id,schedule_id,status,check_in_time,check_out_time,created_at,certificates!certificates_signup_id_fkey(id,signup_id,project_id,schedule_id,type,credited_minutes,event_start,event_end)",
               after ? {} : { count: "exact" },
             )
             .eq("project_id", project.id)
@@ -237,7 +221,21 @@ export default async function ProjectPage({
         (a.created_at ?? "").localeCompare(b.created_at ?? "") ||
         a.id.localeCompare(b.id),
     );
-  let userSignupsData = relevantSignups as Signup[];
+  // The viewer-scoped signup join replaces an extra browser request. Never pass
+  // unmatched or self-reported certificate rows to the project component.
+  const certificatesBySignup: Record<string, VolunteerCertificate> = {};
+  let userSignupsData = relevantSignups.map(({ certificates, ...signup }) => {
+    if (
+      certificates?.length &&
+      isVolunteerSessionPublished(project, signup.schedule_id)
+    ) {
+      const award = certificates.find((cert) =>
+        matchVolunteerCertificate(project, signup, cert),
+      );
+      if (award) certificatesBySignup[signup.id] = award;
+    }
+    return signup;
+  }) as Signup[];
   if (relevantSignups.length) {
     try {
       const intervals = await loadVolunteerAttendanceIntervals(
@@ -322,6 +320,8 @@ export default async function ProjectPage({
         initialCanManageProject={canManageProject}
         initialUser={user ? { id: user.id } : null}
         userSignupsData={userSignupsData}
+        certificatesBySignup={certificatesBySignup}
+        renderedAt={Date.now()}
         attendanceBySchedule={capacity.attended}
       />
       {user && ratingContext && showRatingPrompt ? (
