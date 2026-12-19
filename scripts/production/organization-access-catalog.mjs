@@ -38,7 +38,7 @@ const linkedAssetsManifestSha256 =
 export const activeAdministrationLedger =
   "1a91be6ff24a52738e6690c527c326b086176f30b1237bd9df4ce64f8b34ed39";
 const activeAdministrationManifestSha256 =
-  "de702c2aabe772f12e9fccd752551ced1df3c912667795d3e0d33711aacdb50b";
+  "e063461455ae72b3df1757308ee77882913179efb38a2964d3da08d5d1da4941";
 
 function manifestHash(manifest) {
   return createHash("sha256")
@@ -143,7 +143,7 @@ export function organizationAccessCatalog(versions) {
         );
     }
     if (administration) {
-      // Eight functions, eleven tables and three views change. Additions
+      // Eight functions, twelve tables and three views change. Additions
       // include the private feedback store, projection and review operations.
       const changes = JSON.parse(
         readFileSync(
@@ -157,6 +157,7 @@ export function organizationAccessCatalog(versions) {
       const additions = new Set([
         "function:public.confirm_reviewed_guest_signup(p_anonymous_id uuid, p_access_token uuid, p_project_id uuid, p_reviewed_slots jsonb, p_checked_signup_ids uuid[], p_checked_waiver_signup_ids uuid[], p_checked_signature_ids uuid[])",
         "function:app_private.clear_changed_feedback_review()",
+        "function:app_private.notify_trusted_application_reviewers()",
         "function:public.admin_feedback_page(p_actor uuid, p_search text, p_type text, p_status text, p_order text, p_page integer)",
         "function:public.review_platform_feedback(p_actor uuid, p_feedback_id uuid, p_version text, p_action text, p_notes text)",
         "relation:app_private.feedback_review_targets",
@@ -171,11 +172,11 @@ export function organizationAccessCatalog(versions) {
         "function:public.create_organization_with_admin(p_actor uuid, p_request_id uuid, p_name text, p_username text, p_description text, p_website text, p_type text, p_join_code text, p_show_members_publicly boolean)",
       ]);
       if (
-        changes.length !== 36 ||
-        new Set(changes.map((row) => row.identity)).size !== 36
+        changes.length !== 38 ||
+        new Set(changes.map((row) => row.identity)).size !== 38
       )
         throw new Error(
-          "Expected thirty-six reviewed changes in the 750 catalog.",
+          "Expected thirty-eight reviewed changes in the 750 catalog.",
         );
       for (const row of changes) {
         if (byIdentity.has(row.identity) === additions.has(row.identity))

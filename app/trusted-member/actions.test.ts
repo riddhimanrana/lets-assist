@@ -15,9 +15,7 @@ let row: Row | null = null;
 let insertCount = 0;
 let insertFailure: string | null = null;
 let race: "denied" | "approved" | "pending" | null = null;
-let loseReceipt = false;
-let notifyCount = 0;
-let notifyFailed = false;
+let loseReceipt: "reply" | "reply-and-read" | null = null;
 const invalidations: string[] = [];
 const db = {
   rpc: async (name: string, args: unknown) => {
@@ -60,6 +58,7 @@ const db = {
           };
         if (row) return { error: { code: "23505" } };
         row = { status: null, created_at: "2026-01-01" };
+        if (loseReceipt === "reply-and-read") readFailed = true;
         return { error: loseReceipt ? { code: "08006" } : null };
       },
     };
@@ -72,21 +71,6 @@ mock.module("@/lib/supabase/server", () => ({ createClient: async () => db }));
 mock.module("next/cache", () => ({
   revalidatePath: (path: string) => invalidations.push(path),
 }));
-mock.module("@/services/admin-notifications", () => ({
-  notifyAdminsBatched: async (event: unknown) => {
-    notifyCount++;
-    expect(event).toEqual({
-      type: "trusted_member_application",
-      applicationId: actor,
-      applicantName: "Local Organizer",
-      applicantEmail: "person@local.test",
-    });
-    if (notifyFailed) throw new Error("Fictional notification failure");
-  },
-}));
-mock.module("@/lib/safe-console", () => ({
-  safeConsole: { error: () => undefined },
-}));
 const { submitTrustedMember } = await import("./actions");
 const { readTrustedAccess } = await import("@/lib/organization/trusted-access");
 type Client = Parameters<typeof readTrustedAccess>[0];
@@ -98,9 +82,7 @@ beforeEach(() => {
   insertCount = 0;
   insertFailure = null;
   race = null;
-  loseReceipt = false;
-  notifyCount = 0;
-  notifyFailed = false;
+  loseReceipt = null;
   invalidations.length = 0;
 });
 describe("organizer application", () => {
@@ -126,7 +108,7 @@ describe("organizer application", () => {
     }
     expect(insertCount).toBe(0);
   });
-  test("simultaneous submissions produce one application and one reviewer notification", async () => {
+  test("simultaneous submissions save one application and recover its status", async () => {
     const outcomes = await Promise.all([
       submitTrustedMember(input),
       submitTrustedMember(input),
@@ -136,7 +118,6 @@ describe("organizer application", () => {
       true,
     ]);
     expect(insertCount).toBe(2);
-    expect(notifyCount).toBe(1);
     expect(invalidations).toContain("/admin/trusted-members");
     expect(invalidations).toContain("/organization/create");
   });
@@ -150,7 +131,6 @@ describe("organizer application", () => {
       await submitTrustedMember({ ...input, name: "Replacement" }),
     ).toEqual({ success: true, state: "pending", existing: true });
     expect(insertCount).toBe(1);
-    expect(notifyCount).toBe(1);
   });
   test("the database decision wins a collision with an applicant", async () => {
     race = "approved";
@@ -160,26 +140,29 @@ describe("organizer application", () => {
     expect((await submitTrustedMember(input)).error).toContain(
       "wasn’t approved",
     );
-    expect(notifyCount).toBe(0);
   });
-  test("a lost reply is recovered by reading the existing request", async () => {
-    loseReceipt = true;
+  test("a lost reply returns the saved status without another insert", async () => {
+    loseReceipt = "reply";
+    expect(await submitTrustedMember(input)).toEqual({
+      success: true,
+      state: "pending",
+      existing: true,
+    });
+    expect(invalidations).toContain("/admin/trusted-members");
+    expect(insertCount).toBe(1);
+  });
+  test("a failed read after a lost reply leaves an honest retry path", async () => {
+    loseReceipt = "reply-and-read";
     expect((await submitTrustedMember(input)).error).toContain("confirm");
+    expect(invalidations).toEqual([]);
+    readFailed = false;
     expect((await submitTrustedMember(input)).existing).toBe(true);
     expect(insertCount).toBe(1);
-    expect(notifyCount).toBe(0);
-  });
-  test("a notification failure does not invalidate a saved application", async () => {
-    notifyFailed = true;
-    expect((await submitTrustedMember(input)).success).toBe(true);
-    expect((await submitTrustedMember(input)).existing).toBe(true);
-    expect(notifyCount).toBe(1);
   });
   test("an unrelated constraint violation or unavailable database cannot produce a receipt", async () => {
     for (insertFailure of ["23505", "42501", "23514"]) {
       expect((await submitTrustedMember(input)).error).toContain("confirm");
     }
-    expect(notifyCount).toBe(0);
     expect(invalidations).toHaveLength(0);
   });
   test("an absent application, a pending decision and a failed read stay distinct", async () => {

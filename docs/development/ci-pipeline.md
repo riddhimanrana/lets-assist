@@ -182,6 +182,9 @@ the tree calls for, and the document that says what the review must cover:
   ([dependency security](dependency-security.md));
 - the accepted release catalog in `scripts/production/app-release-catalog.mjs`
   (`scripts/production/final-schema-manifest.md`);
+- the complete ordered migration source and predecessor for a registered
+  forward release in `scripts/production/reviewed-forward-releases.mjs`
+  ([upgrading a disposable database](testing.md));
 - the source maintainability baseline in
   `scripts/source-maintainability-baseline.json`
   ([source maintenance](source-maintenance.md)).

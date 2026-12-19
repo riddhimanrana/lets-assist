@@ -8,6 +8,10 @@
     "digest": "514a44971a9ec2c35dab85c1ebf4ed5e"
   },
   {
+    "identity": "function:app_private.notify_trusted_application_reviewers()",
+    "digest": "9ceb9ad9abd5e147c9f0d2c2ae803aa1"
+  },
+  {
     "identity": "function:private.can_current_user_create_organization()",
     "digest": "d20fe8fe259e13db082cb6387ccbe1bc"
   },
@@ -142,5 +146,9 @@
   {
     "identity": "relation:public.profiles",
     "digest": "ae8d8bcc3d6652086df70b1d59878bd3"
+  },
+  {
+    "identity": "relation:public.trusted_member",
+    "digest": "66b8c308620f9c5fa00835e9e0a3c869"
   }
 ]

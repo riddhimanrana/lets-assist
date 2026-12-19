@@ -46,10 +46,11 @@ mock.module("@/lib/supabase/admin", () => ({
 const { notifyAdminsBatched, notifyAdminUserBatched } =
   await import("./admin-notifications");
 const request = {
-  type: "trusted_member_application" as const,
-  applicantName: "Local candidate",
-  applicationId: "application-id",
-  applicantEmail: "contact@local.test",
+  type: "content_report" as const,
+  reportId: "report",
+  reason: "spam",
+  contentType: "project",
+  priority: "high",
 };
 beforeEach(() => {
   fail = false;
@@ -58,7 +59,7 @@ beforeEach(() => {
   calls.length = 0;
   writes.length = 0;
 });
-test("revalidate every audience, collapse duplicates and keep applicant data out of the inbox", async () => {
+test("revalidate every audience and collapse duplicate recipients", async () => {
   recipients = [id, id];
   await notifyAdminsBatched(request);
   recipients = [other];
@@ -66,38 +67,26 @@ test("revalidate every audience, collapse duplicates and keep applicant data out
   expect(calls).toEqual([null, null]);
   expect(writes.map((row) => row.user_id)).toEqual([id, other]);
   expect(writes[0]).toMatchObject({
-    action_url: "/admin/trusted-members",
-    data: { batchKey: request.type, count: 1 },
+    action_url: "/admin/moderation",
+    data: { batchKey: "content_report:high", count: 1 },
   });
-  for (const field of [
-    request.applicantName,
-    request.applicantEmail,
-    request.applicationId,
-  ])
-    expect(JSON.stringify(writes)).not.toContain(field);
 });
-test("updating a previous application batch discards its personally identifying samples", async () => {
+test("an unread moderation batch keeps earlier samples and increments its count", async () => {
   existing = {
     id: "fixture",
-    severity: "info",
+    severity: "warning",
     created_at: "2026-01-01",
-    data: {
-      items: [request.applicantEmail],
-      latest: request.applicantName,
-      lastEvent: request,
-      count: 2,
-    },
+    data: { items: ["Earlier report"], count: 2 },
   };
   await notifyAdminsBatched(request);
   expect(writes[0]).toMatchObject({
-    data: { count: 3, lastEvent: { type: request.type } },
+    severity: "warning",
+    data: {
+      count: 3,
+      items: ["Earlier report", "spam (project)"],
+      lastEvent: request,
+    },
   });
-  for (const field of [
-    request.applicantName,
-    request.applicantEmail,
-    request.applicationId,
-  ])
-    expect(JSON.stringify(writes)).not.toContain(field);
 });
 test("targeted notices refuse a different recipient and no stale recipients survive a failed read", async () => {
   await notifyAdminUserBatched(other, request);

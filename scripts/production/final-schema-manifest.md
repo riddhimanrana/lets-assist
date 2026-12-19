@@ -192,8 +192,8 @@ commit response against the stored migration. See the
 ### Reviewed 750 catalog
 
 The [reviewed change list](final-schema-750-changes.json) replaces exactly
-22 digests from 749 and adds twelve functions, a private table and a
-private view. The complete inventory has 1,541 objects. No object is dropped.
+23 digests from 749 and adds thirteen functions, a private table and a
+private view. The complete inventory has 1,542 objects. No object is dropped.
 
 - The service-only `confirm_reviewed_guest_signup` runs with the caller's
   privileges. It locks the guest row and checks the current token, project
@@ -233,6 +233,12 @@ private view. The complete inventory has 1,541 objects. No object is dropped.
 - The service-only `admin_queue_notification_recipients` returns the
   IDs of eligible reviewers using current server-managed roles. Banned,
   deleted and closing accounts are excluded. No browser role gains access.
+- An authenticated applicant’s pending insert now records an in-app alert
+  in the same transaction. The private trigger checks each reviewer after
+  acquiring their inbox lock and rebuilds an unread 60-minute batch without
+  contact details. Staff grants, decisions and repeated inserts do not send
+  alerts. One unavailable inbox logs a warning and leaves the application
+  and other inboxes intact. Reviewers should still check the pending queue.
 - Member removal shares the role-change lock and requires another active
   administrator. Nine tables restrict access to the intended organization
   and role. The member identity trigger protects personal listing preferences.
@@ -254,7 +260,7 @@ private view. The complete inventory has 1,541 objects. No object is dropped.
   an approved member. Both triggers keep their existing invoker grants.
 
 The complete inventory SHA-256 is
-`de702c2aabe772f12e9fccd752551ced1df3c912667795d3e0d33711aacdb50b`.
+`e063461455ae72b3df1757308ee77882913179efb38a2964d3da08d5d1da4941`.
 The ledger digest is
 `1a91be6ff24a52738e6690c527c326b086176f30b1237bd9df4ce64f8b34ed39`.
 

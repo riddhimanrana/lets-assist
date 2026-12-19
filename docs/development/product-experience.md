@@ -98,8 +98,11 @@ authorization, time windows and correction paths.
   compare decisions in two tabs. Recheck access before acting on feedback,
   reported content or waivers. A stale review cannot overwrite a newer one.
 - Existing banner, notification and moderation tools retain separate
-  audiences. An application can be pending even when its reviewer alert
-  is unconfirmed. Inspect the queue before asking anyone to submit again.
+  audiences. When a volunteer applies for Trusted Member access, check the
+  pending queue and the reviewer’s inbox. Two applications within an hour
+  share an unread alert. A retry leaves the count unchanged. Opening the
+  alert takes the reviewer to the queue, which also shows submissions if
+  an inbox was unavailable.
 - Keep the [public plugin boundary](../architecture/plugins.md). The
   embedded workspace, application and service have different deployment
   requirements. Production installations and paid access never follow from

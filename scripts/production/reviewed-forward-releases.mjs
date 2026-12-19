@@ -68,7 +68,7 @@ const releases = [
     target: activeAdministrationLedger,
     predecessor: linkedAssetsLedger,
     sourceSha256:
-      "dd132704df2cd2bc377e55cb2619c36756e7ec8e29af248ac6ca9697f30b70ea",
+      "fc4aaed76fd3c7653919e63c07cde341ae2cca70a3b5b37053897e9f58478f52",
   },
 ];
 

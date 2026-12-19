@@ -323,7 +323,7 @@ async function advisoryExceptionReport(root) {
   };
 }
 
-async function releaseCatalogReport(root) {
+export async function releaseCatalogReport(root, readMigration = readFileSync) {
   const file = "scripts/production/app-release-catalog.mjs";
   const { acceptedCatalogQuery } = await import(join(root, file));
   const { expectedVersions } = await import(
@@ -357,8 +357,32 @@ async function releaseCatalogReport(root) {
       reviewRequired: true,
     };
   }
+  // The catalog pins object definitions and the ordered versions. Forward
+  // releases also bind the bytes of every source file, including the prefix.
+  const controller = "scripts/production/reviewed-forward-releases.mjs";
+  const { reviewedForwardRelease } = await import(join(root, controller));
+  let forward;
+  try {
+    forward = reviewedForwardRelease(root, versions, readMigration);
+  } catch (error) {
+    return {
+      lines: [
+        "[pins] REVIEW REQUIRED forward migration source",
+        `  file: ${controller}`,
+        `  current  ${error.message}`,
+        `  expected the exact source and predecessor for the ${versions.length}-migration release`,
+        "  Check the complete ordered migration list against the reviewed release. Never rewrite a deployed migration.",
+        "  review: scripts/production/final-schema-manifest.md, docs/development/supabase-deployment.md",
+      ],
+      stale: false,
+      reviewRequired: true,
+    };
+  }
   return {
     lines: [
+      ...(forward
+        ? ["[pins] current: complete forward migration source and predecessor"]
+        : []),
       `[pins] current: release catalog acceptance (${versions.length} migrations, ledger ${current.slice(0, 12)})`,
     ],
     stale: false,

@@ -1,13 +1,11 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { safeConsole } from "@/lib/safe-console";
 import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { createClient } from "@/lib/supabase/server";
 import {
   readTrustedAccess,
   type TrustedAccessState,
 } from "@/lib/organization/trusted-access";
-import { notifyAdminsBatched } from "@/services/admin-notifications";
 import { applicationSchema, type TrustedApplication } from "./application";
 
 type ApplicationResult =
@@ -59,31 +57,20 @@ export async function submitTrustedMember(
   if (access.state !== "new") return receipt(access.state);
 
   // The unique user_id is the final arbiter of simultaneous submissions.
-  // Only the insert winner notifies reviewers. A retry never overwrites
-  // existing answers or resets a decision that an administrator just made.
+  // Only the winning insert can trigger an in-app reviewer alert. No
+  // separate request can lose the alert on a dropped insert response.
   const { error } = await supabase.from("trusted_member").insert({
     id: user.id,
     user_id: user.id,
     ...parsed.data,
     status: null,
   });
-  if (error?.code === "23505") {
+  if (error) {
+    // Both simultaneous submissions and a lost reply can leave a saved
+    // application. Read once under the same user and never repeat the write.
     const current = await readTrustedAccess(supabase, user.id);
+    if (current.state === "pending") revalidatePath("/admin/trusted-members");
     return receipt(current.state);
-  }
-  if (error) return uncertain;
-
-  try {
-    await notifyAdminsBatched({
-      type: "trusted_member_application",
-      applicationId: user.id,
-      applicantName: parsed.data.name,
-      applicantEmail: parsed.data.email,
-    });
-  } catch {
-    safeConsole.error(
-      "Trusted member application saved. The reviewer notification could not be confirmed.",
-    );
   }
   revalidatePath("/admin/trusted-members");
   return receipt("pending", false);

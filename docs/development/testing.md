@@ -39,6 +39,9 @@ organizer's file access on 748, 749 and 750 and compares the aggregate inventory
 before linking, after linking and after removal. A deliberately broadened
 contact import policy must roll back the 750 transaction. A simulated lost
 response after a successful commit must resolve without a second write.
+Competing Trusted Member applications must share a single unread alert
+and count a repeated submission once. A waiting submission must recheck
+reviewer access after another transaction removes it.
 
 On the disposable 749 database the rehearsal also runs the Development
 pause and abort SQL. It verifies all four job identities, rejects a stale

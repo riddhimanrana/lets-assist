@@ -93,8 +93,13 @@ test("a volunteer applies once and a separate administrator reviews the account 
       .eq("action_url", "/admin/trusted-members")
       .eq("data->>batchKey", "trusted_member_application")
       .eq("read", false);
+    expect(alerts.error).toBeNull();
     expect(alerts.data).toHaveLength(1);
     notificationId = alerts.data?.[0]?.id;
+    expect(alerts.data?.[0]?.data).toMatchObject({
+      count: 1,
+      lastEvent: { type: "trusted_member_application" },
+    });
     for (const text of [name, email, contact, reason, userId])
       expect(JSON.stringify(alerts.data)).not.toContain(text);
     await loginWithEmail(reviewer, reviewerEmail, "/admin/trusted-members");

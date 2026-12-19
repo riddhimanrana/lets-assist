@@ -54,7 +54,7 @@ export const INVITATION_SOURCE_HASHES = Object.freeze({
   "lib/auth/account-entry.ts":
     "1538b27857da1c393e0447d1329b9035b41a8a789358ef0b0b7947dbb862d6bd",
   "supabase/migrations/20261219022737_preserve_active_organization_administration.sql":
-    "db10d96475047265eb31610daf0f87e62f77d452ec975f756e4448d57c802b1d",
+    "8992015f1557d2f3e8faa53a51fee2cb411e2362a112f18aa40a7d0b223eec16",
 });
 const refuse = () => {
   throw Error("Exact fictional invitation reader refused");

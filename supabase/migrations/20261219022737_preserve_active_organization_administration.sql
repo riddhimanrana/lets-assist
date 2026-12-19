@@ -499,6 +499,82 @@ REVOKE ALL ON FUNCTION public.admin_queue_notification_recipients(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admin_queue_notification_recipients(uuid) TO service_role;
 
+-- A pending application and its in-app notice normally commit together.
+-- The unique trusted_member.user_id makes retries a no-op for this AFTER
+-- INSERT trigger. Staff grants, imports and decisions never announce a signup.
+CREATE FUNCTION app_private.notify_trusted_application_reviewers()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  reviewer uuid;
+  batch_id uuid;
+  started_at timestamptz;
+  event_at timestamptz;
+  total integer;
+  payload jsonb;
+BEGIN
+  IF TG_RELID <> 'public.trusted_member'::regclass OR TG_OP <> 'INSERT'
+     OR NEW.status IS NOT NULL OR NEW.user_id IS DISTINCT FROM auth.uid()
+     OR auth.role() IS DISTINCT FROM 'authenticated' THEN
+    RETURN NEW;
+  END IF;
+
+  -- The recipient list is sorted. Serialize each inbox even when there is
+  -- no unread row yet, and recheck access after waiting for another applicant.
+  FOREACH reviewer IN ARRAY public.admin_queue_notification_recipients(NULL) LOOP
+    BEGIN
+      PERFORM pg_advisory_xact_lock(hashtextextended('lets-assist-trusted-review:' || reviewer::text, 0));
+      IF cardinality(public.admin_queue_notification_recipients(reviewer)) <> 1 THEN
+        CONTINUE;
+      END IF;
+
+      event_at := clock_timestamp();
+      SELECT n.id, n.created_at,
+        CASE WHEN n.data->>'count' ~ '^[1-9][0-9]{0,8}$' THEN (n.data->>'count')::integer ELSE 1 END
+        INTO batch_id, started_at, total
+        FROM public.notifications n
+        WHERE n.user_id = reviewer AND n.type = 'general' AND n.read IS FALSE
+          AND n.data->>'batchKey' = 'trusted_member_application'
+          AND n.created_at BETWEEN event_at - interval '60 minutes' AND event_at
+        ORDER BY n.created_at DESC, n.id DESC LIMIT 1 FOR UPDATE;
+
+      -- Rebuild the payload. Older batches can contain personal details.
+      total := coalesce(total, 0) + 1;
+      payload := jsonb_build_object(
+        'batchKey', 'trusted_member_application', 'count', total,
+        'firstEventAt', coalesce(started_at, event_at), 'lastEventAt', event_at,
+        'lastEvent', jsonb_build_object('type','trusted_member_application','occurredAt',event_at)
+      );
+      IF batch_id IS NULL THEN
+        INSERT INTO public.notifications
+          (user_id, type, title, body, severity, action_url, data, displayed, read, created_at)
+        VALUES (reviewer, 'general', 'New trusted member applications',
+          'A volunteer applied for Trusted Member access. Open the queue to review the application.',
+          'info', '/admin/trusted-members', payload, false, false, event_at);
+      ELSE
+        UPDATE public.notifications
+          SET title = format('New trusted member applications (%s)', total),
+              body = format('%s new applications in the last 60 minutes. Open the queue to review them.', total),
+              action_url = '/admin/trusted-members', data = payload
+          WHERE id = batch_id AND user_id = reviewer;
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      -- The review queue is authoritative. A broken inbox must not reject
+      -- an application or suppress notices for other reviewers. Never log
+      -- the applicant, recipient, notification contents or underlying error.
+      RAISE WARNING 'Trusted Member inbox write failed (SQLSTATE %)', SQLSTATE;
+    END;
+  END LOOP;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION app_private.notify_trusted_application_reviewers()
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION app_private.notify_trusted_application_reviewers() TO service_role;
+CREATE TRIGGER trusted_application_reviewer_notice AFTER INSERT ON public.trusted_member
+  FOR EACH ROW WHEN (NEW.status IS NULL)
+  EXECUTE FUNCTION app_private.notify_trusted_application_reviewers();
+
 -- Feedback authors can edit their own general submissions. An admin decision
 -- must never be read from the author's JSON, even on a legacy row. Leave
 -- old submissions intact and let an admin review them in the private queue.

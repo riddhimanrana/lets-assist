@@ -283,4 +283,66 @@ export async function verifyReleaseRaces(env, query) {
   console.log(
     "Concurrent organization requests preserved one group, one active admin and the original join code.",
   );
+  await verifyApplicationInboxes(env, query);
+}
+
+// Require PostgreSQL to observe the lock wait for all three outcomes. The
+// last writer changes the reviewer role after its own application is queued.
+async function verifyApplicationInboxes(env, query) {
+  const prefix = "df190011-0000-4000-8000-00000000000";
+  const submit = (number) => {
+    const id = prefix + number;
+    return `SET LOCAL request.jwt.claims='{"sub":"${id}","role":"authenticated"}';
+      SET LOCAL ROLE authenticated;
+      INSERT INTO public.trusted_member(user_id,name,email,reason)
+        VALUES ('${id}','Local applicant','review-race-${number}@local.test','A synthetic application');`;
+  };
+  const totals = () =>
+    query(`
+    SELECT count(*),coalesce(sum((data->>'count')::integer),0)
+    FROM public.notifications WHERE user_id='${actor}' AND read=false
+      AND data->>'batchKey'='trusted_member_application';`);
+  query(`INSERT INTO auth.users (id,aud,role,email,raw_app_meta_data,raw_user_meta_data)
+      SELECT ('${prefix}' || i)::uuid,'authenticated','authenticated',
+             'review-race-' || i || '@local.test','{}','{}' FROM generate_series(1,5) i;`);
+  assert.equal(totals(), "0|0");
+
+  const first = await race(env, query, submit(1), submit(2));
+  assert.equal(first.code, 0, first.error);
+  assert.equal(
+    totals(),
+    "1|2",
+    "two new applications must share one unread alert",
+  );
+
+  const duplicate = await race(env, query, submit(3), submit(3));
+  assert.equal(duplicate.code, 3, duplicate.error);
+  assert.match(duplicate.error, /duplicate key value/u);
+  assert.equal(
+    totals(),
+    "1|3",
+    "a simultaneous retry must not be counted twice",
+  );
+
+  const revoke = await race(
+    env,
+    query,
+    `${submit(4)} RESET ROLE;
+     UPDATE auth.users SET raw_app_meta_data='{}' WHERE id='${actor}';`,
+    submit(5),
+  );
+  assert.equal(revoke.code, 0, revoke.error);
+  assert.equal(
+    totals(),
+    "1|4",
+    "the waiting insert must recheck reviewer access",
+  );
+  assert.equal(
+    query(`SELECT count(*) FROM public.trusted_member
+    WHERE user_id::text LIKE '${prefix}%' AND status IS NULL`),
+    "5",
+  );
+  console.log(
+    "Concurrent applications shared one unread alert, counted a retry once and rechecked a revoked reviewer.",
+  );
 }

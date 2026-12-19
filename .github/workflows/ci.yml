@@ -945,7 +945,7 @@ jobs:
       contents: read
     env:
       CSF_ISOLATED_BASE_PORT: "25320"
-      LAYOUT_AUDIT_CODE_MANIFEST_SHA256: "dc6b95d488710e905f6a032a3129fef6aa9da9ef2d07019efed6d7c1cc3574e0"
+      LAYOUT_AUDIT_CODE_MANIFEST_SHA256: "7c3ec5cc31681226d1cd1c91124bbee9b4ab603d73abe461a2b49fede6491556"
     steps:
       - name: Require private submodule access
         env:

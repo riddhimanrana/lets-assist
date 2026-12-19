@@ -6,13 +6,6 @@ type NotificationSeverity = "info" | "warning" | "success";
 
 type AdminBatchEvent =
   | {
-      type: "trusted_member_application";
-      applicationId: string;
-      applicantName: string;
-      applicantEmail: string;
-      submittedAt?: string;
-    }
-  | {
       type: "content_report";
       reportId: string;
       reason: string;
@@ -43,7 +36,6 @@ type AdminNotificationData = {
 const MAX_SAMPLE_ITEMS = 3;
 
 const BATCH_WINDOWS_MINUTES: Record<AdminBatchEvent["type"], number> = {
-  trusted_member_application: 60,
   content_report: 30,
   flagged_content: 30,
 };
@@ -85,24 +77,6 @@ function pickHigherSeverity(a: NotificationSeverity, b: NotificationSeverity) {
 
 function formatBatchTitle(baseTitle: string, count: number) {
   return count > 1 ? `${baseTitle} (${count})` : baseTitle;
-}
-
-function buildTrustedMemberCopy(count: number, windowMinutes: number) {
-  const title = formatBatchTitle("New trusted member applications", count);
-  const body =
-    count > 1
-      ? count +
-        " new applications in the last " +
-        windowMinutes +
-        " minutes. Open the queue to review them."
-      : "A volunteer applied for Trusted Member access. Open the queue to review the application.";
-
-  return {
-    title,
-    body,
-    actionUrl: "/admin/trusted-members",
-    severity: "info" as NotificationSeverity,
-  };
 }
 
 function buildReportCopy(
@@ -164,12 +138,6 @@ function buildBatchDetails(
   const windowMinutes = BATCH_WINDOWS_MINUTES[event.type];
 
   switch (event.type) {
-    case "trusted_member_application":
-      return {
-        batchKey: "trusted_member_application",
-        windowMinutes,
-        ...buildTrustedMemberCopy(count, windowMinutes),
-      };
     case "content_report":
       return {
         batchKey: `content_report:${event.priority || "normal"}`,
@@ -197,8 +165,6 @@ function buildBatchDetails(
 
 function getEventLabel(event: AdminBatchEvent) {
   switch (event.type) {
-    case "trusted_member_application":
-      return "Trusted Member application";
     case "content_report":
       return `${event.reason} (${event.contentType})`;
     case "flagged_content":
@@ -242,11 +208,9 @@ async function createOrUpdateBatchNotification(
   const existingData = (existing?.data ?? {}) as AdminNotificationData;
   const currentCount = Number(existingData.count ?? (existing ? 1 : 0));
   const nextCount = currentCount + 1;
-  const existingItems =
-    event.type !== "trusted_member_application" &&
-    Array.isArray(existingData.items)
-      ? existingData.items
-      : [];
+  const existingItems = Array.isArray(existingData.items)
+    ? existingData.items
+    : [];
   const nextItems =
     existingItems.length < MAX_SAMPLE_ITEMS
       ? [...existingItems, latestLabel]
@@ -266,9 +230,7 @@ async function createOrUpdateBatchNotification(
     lastEventAt: nowIso,
     firstEventAt: existingData.firstEventAt ?? nowIso,
     lastEvent: {
-      ...(event.type === "trusted_member_application"
-        ? { type: event.type }
-        : event),
+      ...event,
       occurredAt: nowIso,
     },
   };

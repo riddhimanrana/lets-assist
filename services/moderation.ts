@@ -479,29 +479,3 @@ export async function notifyAdminUserReport(
     });
   }
 }
-
-/**
- * Send admin notification for new trusted member applications
- */
-export async function notifyAdminTrustedMemberApplication(
-  applicationId: string,
-  applicantName: string,
-  applicantEmail: string,
-  adminUserId: string,
-) {
-  try {
-    await notifyAdminUserBatched(adminUserId, {
-      type: "trusted_member_application",
-      applicationId,
-      applicantName,
-      applicantEmail,
-    });
-  } catch (error) {
-    logError("Failed to notify admin of trusted member application", error, {
-      application_id: applicationId,
-      applicant_name: applicantName,
-      applicant_email: applicantEmail,
-      admin_user_id: adminUserId,
-    });
-  }
-}
