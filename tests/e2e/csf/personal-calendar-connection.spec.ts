@@ -163,10 +163,17 @@ test("connected calendar protects credentials and supports local-only disconnect
     );
 
     await loginWithEmail(page, email, "/account/security");
-    await page.getByRole("button", { name: "Calendar", exact: true }).click();
+    const calendarLink = page
+      .getByRole("navigation", { name: "Account settings", exact: true })
+      .getByRole("link", { name: "Calendar", exact: true });
+    await expect(calendarLink).toHaveAttribute("href", "/account/calendar");
+    await calendarLink.focus();
+    await expect(calendarLink).toBeFocused();
+    await calendarLink.press("Enter");
     // The previous account panel may still be leaving. Only the current
     // calendar screen can prove which service is connected.
     await expect(page).toHaveURL(/\/account\/calendar(?:\?|$)/u);
+    await expect(calendarLink).toHaveAttribute("aria-current", "page");
     const calendarPanel = page.getByRole("main");
     await expect(
       calendarPanel.getByText("Connected", { exact: true }),
