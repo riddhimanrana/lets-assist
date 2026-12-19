@@ -1,4 +1,4 @@
-// Only called by the opt-in disposable database rehearsal at 748 and 749.
+// Only called by the opt-in disposable database rehearsal at 748 through 750.
 // No provider URLs, env files, or externally supplied SQL.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -145,7 +145,7 @@ export function verifyProjectStorageAccess(query, version) {
 export async function verifyReleaseRaces(env, query) {
   assert.equal(
     query("SELECT max(version) FROM supabase_migrations.schema_migrations"),
-    "20261215100108",
+    "20261219022737",
   );
   query(`BEGIN; ${fixture} COMMIT;`);
   const inventory = readFileSync(
@@ -218,5 +218,69 @@ export async function verifyReleaseRaces(env, query) {
   assert.equal(query(count), "1");
   console.log(
     "Concurrent trusted grants kept a pending application, recovered a rollback and sent one in-app notification.",
+  );
+
+  // Simulate two devices recording the same checkout. One session holds
+  // the project lock and the other must return exactly the first timestamp.
+  const signupId = "ab100000-0000-4000-8000-000000000006";
+  query(`BEGIN; SET LOCAL TIME ZONE 'UTC';
+    UPDATE public.projects SET workflow_status='published',project_timezone='UTC',
+      schedule=jsonb_build_object('oneTime',jsonb_build_object('date',to_char(now()-interval '1h','YYYY-MM-DD'),
+        'startTime',to_char(now()-interval '1h','HH24:MI'),'endTime',to_char(now()+interval '1h','HH24:MI'),'volunteers',5))
+      WHERE id='${project}';
+    INSERT INTO public.project_signups(id,project_id,user_id,status,check_in_time,schedule_id) VALUES
+    ('${signupId}','${project}','${actor}','attended',now()-interval '10 min','oneTime'); COMMIT;`);
+  const finish = `SELECT public.record_organizer_attendance('${owner}','${project}','${signupId}','check_out')`;
+  const checkedOut = await race(
+    env,
+    query,
+    `${service} ${finish};`,
+    `${service} ${finish};`,
+  );
+  assert.equal(checkedOut.code, 0, checkedOut.error);
+  const result = JSON.parse(checkedOut.output.trim());
+  assert.equal(result.outcome, "already_recorded");
+  assert.equal(result.signupId, signupId);
+  assert.equal(result.action, "check_out");
+  assert.equal(
+    result.recordedAt,
+    query(
+      `SELECT to_jsonb(check_out_time)#>>'{}' FROM public.project_signups WHERE id='${signupId}'`,
+    ),
+  );
+  console.log(
+    "Concurrent organizer checkouts returned one stored server timestamp.",
+  );
+
+  const create = (requestSuffix, username, code) => `${service}
+    SELECT public.create_organization_with_admin('${owner}',
+      'ab100000-0000-4000-8000-00000000000${requestSuffix}', 'Synthetic club',
+      '${username}', 'A local synthetic club.', NULL, 'school', '${code}', false)->>'created';`;
+  const submission = create(4, "race-founders", "920101");
+  const collision = await race(
+    env,
+    query,
+    submission,
+    create(5, "race-second", "920102"),
+  );
+  assert.equal(collision.code, 3, collision.error);
+  assert.match(collision.error, /organization creation limit reached/u);
+  const retry = await race(
+    env,
+    query,
+    submission,
+    create(4, "race-founders", "920103"),
+  );
+  assert.equal(retry.code, 0, retry.error);
+  assert.equal(retry.output, "false");
+  assert.equal(
+    query(`SELECT count(*),count(m.id),min(o.join_code)
+      FROM public.organizations o LEFT JOIN public.organization_members m ON m.organization_id=o.id
+        AND m.user_id=o.created_by AND m.role='admin' AND m.status='active'
+      WHERE o.created_by='${owner}'`),
+    "1|1|920101",
+  );
+  console.log(
+    "Concurrent organization requests preserved one group, one active admin and the original join code.",
   );
 }

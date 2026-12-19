@@ -189,6 +189,82 @@ policy and a new browser grant, confirms rollback, then verifies a lost
 commit response against the stored migration. See the
 [release procedure](../../docs/development/deployment.md#linked-project-files-748--749).
 
+### Reviewed 750 catalog
+
+The [reviewed change list](final-schema-750-changes.json) replaces exactly
+22 digests from 749 and adds twelve functions, a private table and a
+private view. The complete inventory has 1,541 objects. No object is dropped.
+
+- The service-only `confirm_reviewed_guest_signup` runs with the caller's
+  privileges. It locks the guest row and checks the current token, project
+  and pending shifts against the guest’s selection. It delegates waiver
+  and capacity checks to the existing confirmation transaction. Opening the
+  email preview is read-only. A repeated confirmation retains the receipt.
+- The new feedback queue and decision functions accept only service calls
+  with a current platform administrator. A private table and view separate
+  review state from the original submission. A trigger on `public.feedback`
+  clears the private review when the author edits the reviewed fields.
+  Existing submissions keep their content. Author-editable labels cannot
+  establish a prior decision, so these items return to pending review.
+
+- The service-only `review_organization_staff_invite` uses the existing
+  account, membership and organization locks. It checks the active admin,
+  issuer, operation and version reviewed in the open dialog. A stale
+  replacement or revocation leaves the current link intact. The version is
+  a short-lived comparison for an open page. It grants no access.
+- A pending invitation with a matching token and future expiry grants an
+  anonymous caller access to seven preview columns. The compatibility view
+  keeps its shape and returns null for uploaded fields. The authenticated
+  policy requires an active administrator or a token paired with the current
+  confirmed recipient. Only that recipient can recover their own acceptance.
+  The private identity check reads the current account. Its execution grant
+  is limited to authenticated callers, and the relation grant catalog
+  records the narrower anonymous projection.
+
+- The service-only `create_organization_with_admin` inserts the group and
+  first active administrator in one transaction. Repeating the same request
+  returns the original group. Only the database owner can call the new
+  private eligibility helper directly. The existing RLS helper checks the
+  caller and uses the same quota lock. Browser writes cannot backdate rows.
+- The service-only `join_confirmed_organization` rechecks the exact
+  organization and code under lock before calling the existing enrollment
+  operation. Reassigned codes cannot enroll visitors in a different group.
+  Existing memberships retain their status and role on retry.
+- The service-only `admin_queue_notification_recipients` returns the
+  IDs of eligible reviewers using current server-managed roles. Banned,
+  deleted and closing accounts are excluded. No browser role gains access.
+- Member removal shares the role-change lock and requires another active
+  administrator. Nine tables restrict access to the intended organization
+  and role. The member identity trigger protects personal listing preferences.
+  Both directory views and public membership policies require a visible,
+  active, opted-in membership. The private directory predicate keeps
+  protected chapter rosters out of public listings even when an organization
+  has enabled its general member list. Its only result is the public flag.
+- The service-only `record_organizer_attendance` reuses the project management
+  lock. It records a single server timestamp for a live, eligible signup.
+  Checkout is capped at the end of the shift. A retry returns the first saved
+  time. The separate correction path retains its audit and revision checks.
+- The existing service-only occupancy projection matches project visibility.
+  Active members can read aggregate counts for published member projects.
+  Inactive roles confer no access and staff delegation applies to drafts.
+  The server still supplies the authenticated viewer and validates every ID.
+- The two trusted membership triggers scope their profile write to the
+  trigger call. An application cannot leave permission open for later
+  statements. Account deletion can clear the profile for an applicant or
+  an approved member. Both triggers keep their existing invoker grants.
+
+The complete inventory SHA-256 is
+`de702c2aabe772f12e9fccd752551ced1df3c912667795d3e0d33711aacdb50b`.
+The ledger digest is
+`1a91be6ff24a52738e6690c527c326b086176f30b1237bd9df4ce64f8b34ed39`.
+
+The release rehearsal widens the import row policy inside the transaction
+and requires rollback to the exact 749 receipt. The successful run drops
+the response after commit and reconciles the saved SQL without a second
+write. See the [release procedure](../../docs/development/deployment.md#active-organization-access-749--750).
+
+### Historical release 626
+
 Release 626 keeps the same reviewed object inventory and binds it to the next
 ledger digest. Its forward migration removes a Production-only invitation DELETE
 policy that never existed in the clean replay. Browser roles already lacked the

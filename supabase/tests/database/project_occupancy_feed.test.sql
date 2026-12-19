@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT extensions.plan(31);
+SELECT extensions.plan(38);
 
 SELECT extensions.ok(has_function_privilege('service_role',
  'public.project_occupancy_for_visible_projects(uuid[],uuid,uuid)', 'EXECUTE'),
@@ -103,7 +103,7 @@ SELECT extensions.is((SELECT count(*) FROM public.project_occupancy_for_visible_
  3::bigint, 'anonymous organization discovery includes published public and unlisted projects only');
 SELECT extensions.is((SELECT count(*) FROM public.project_occupancy_for_visible_projects(
  (SELECT ids FROM occupancy_page), 'fb000000-0000-4000-8000-000000000002', 'fb100000-0000-4000-8000-000000000001')),
- 3::bigint, 'ordinary membership does not confer project staff visibility');
+ 4::bigint, 'an active member sees published organization-only counts, not drafts');
 SELECT extensions.is((SELECT count(*) FROM public.project_occupancy_for_visible_projects(
  (SELECT ids FROM occupancy_page), 'fb000000-0000-4000-8000-000000000001', 'fb100000-0000-4000-8000-000000000001')),
  5::bigint, 'the creator can read their organization projects including drafts');
@@ -144,6 +144,47 @@ SELECT extensions.is((SELECT jsonb_agg(project_id ORDER BY project_id)::text
  FROM public.project_occupancy_for_visible_projects((SELECT ids FROM occupancy_page), NULL,
  'fb100000-0000-4000-8000-000000000001')), current_setting('test.occupancy_anon_visible'),
  'anonymous organization projection agrees with the actual project RLS policy');
+
+-- Project visibility is the authority. A missing count must not break
+-- the whole member feed, and a suspended role cannot read restricted counts.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'fb000000-0000-4000-8000-000000000002', true);
+SELECT set_config('test.occupancy_member_visible', (SELECT jsonb_agg(id ORDER BY id)::text
+ FROM public.projects WHERE organization_id = 'fb100000-0000-4000-8000-000000000001'), true);
+RESET ROLE;
+SELECT extensions.is((SELECT jsonb_agg(project_id ORDER BY project_id)::text
+ FROM public.project_occupancy_for_visible_projects((SELECT ids FROM occupancy_page),
+ 'fb000000-0000-4000-8000-000000000002', 'fb100000-0000-4000-8000-000000000001')),
+ current_setting('test.occupancy_member_visible'), 'active peer counts agree with actual project RLS');
+
+UPDATE public.projects SET can_be_managed_by_staff=false
+ WHERE id='fb200000-0000-4000-8000-000000000004';
+SELECT extensions.is((SELECT count(*) FROM public.project_occupancy_for_visible_projects(
+ (SELECT ids FROM occupancy_page), 'fb000000-0000-4000-8000-000000000003', 'fb100000-0000-4000-8000-000000000001')),
+ 4::bigint, 'staff cannot read a draft without the project delegation flag');
+UPDATE public.organization_members SET status='inactive'
+ WHERE user_id='fb000000-0000-4000-8000-000000000003' AND organization_id='fb100000-0000-4000-8000-000000000001';
+SELECT extensions.is((SELECT count(*) FROM public.project_occupancy_for_visible_projects(
+ (SELECT ids FROM occupancy_page), 'fb000000-0000-4000-8000-000000000003', 'fb100000-0000-4000-8000-000000000001')),
+ 3::bigint, 'inactive staff cannot see project capacity through a stale role');
+UPDATE public.organization_members SET status='inactive'
+ WHERE user_id='fb000000-0000-4000-8000-000000000002' AND organization_id='fb100000-0000-4000-8000-000000000001';
+SELECT extensions.is((SELECT count(*) FROM public.project_occupancy_for_visible_projects(
+ (SELECT ids FROM occupancy_page), 'fb000000-0000-4000-8000-000000000002', 'fb100000-0000-4000-8000-000000000001')),
+ 3::bigint, 'inactive members cannot read member-only totals');
+INSERT INTO public.organization_members (organization_id,user_id,role,status)
+ VALUES ('fb100000-0000-4000-8000-000000000001','fb000000-0000-4000-8000-000000000005','admin','active');
+SELECT extensions.is((SELECT count(*) FROM public.project_occupancy_for_visible_projects(
+ (SELECT ids FROM occupancy_page), 'fb000000-0000-4000-8000-000000000005', 'fb100000-0000-4000-8000-000000000001')),
+ 5::bigint, 'an active admin sees a draft even without staff delegation');
+UPDATE public.organization_members SET status='inactive'
+ WHERE user_id='fb000000-0000-4000-8000-000000000005' AND organization_id='fb100000-0000-4000-8000-000000000001';
+SELECT extensions.is((SELECT count(*) FROM public.project_occupancy_for_visible_projects(
+ (SELECT ids FROM occupancy_page), 'fb000000-0000-4000-8000-000000000005', 'fb100000-0000-4000-8000-000000000001')),
+ 3::bigint, 'inactive admin authority cannot be used to read restricted totals');
+SELECT extensions.is((SELECT count(*) FROM public.project_occupancy_for_visible_projects(
+ (SELECT ids FROM occupancy_page), 'fb000000-0000-4000-8000-000000000001', 'fb100000-0000-4000-8000-000000000001')),
+ 5::bigint, 'creator access is preserved when staff management is disabled');
 
 DELETE FROM public.organization_members WHERE organization_id = 'fb100000-0000-4000-8000-000000000001'
  AND user_id = 'fb000000-0000-4000-8000-000000000003';

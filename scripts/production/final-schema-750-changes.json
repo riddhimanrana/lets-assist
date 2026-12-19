@@ -1,0 +1,146 @@
+[
+  {
+    "identity": "function:app_private.clear_changed_feedback_review()",
+    "digest": "a7a90eeefd09bcb1b0cf4040bd13a52b"
+  },
+  {
+    "identity": "function:app_private.client_relation_grant_catalog()",
+    "digest": "514a44971a9ec2c35dab85c1ebf4ed5e"
+  },
+  {
+    "identity": "function:private.can_current_user_create_organization()",
+    "digest": "d20fe8fe259e13db082cb6387ccbe1bc"
+  },
+  {
+    "identity": "function:private.is_invitation_recipient(p_email text)",
+    "digest": "f8af102ce23d36c6d8af6353d0301a7e"
+  },
+  {
+    "identity": "function:private.organization_creation_slots(p_actor uuid)",
+    "digest": "2c2a3672c8cad98b5c450b233c4df766"
+  },
+  {
+    "identity": "function:private.organization_directory_is_public(p_organization_id uuid)",
+    "digest": "55204fbcfdde3c1212c5aacaf6ff665a"
+  },
+  {
+    "identity": "function:private.protect_organization_capability_columns()",
+    "digest": "c583a4f1415ee85bb3a463ae898d767e"
+  },
+  {
+    "identity": "function:private.protect_organization_membership_identity()",
+    "digest": "ef18727a2a701d8a8338b393697eea93"
+  },
+  {
+    "identity": "function:public.admin_feedback_page(p_actor uuid, p_search text, p_type text, p_status text, p_order text, p_page integer)",
+    "digest": "3e221892ee9f4f6281abfa0a31934921"
+  },
+  {
+    "identity": "function:public.admin_queue_notification_recipients(p_recipient_id uuid)",
+    "digest": "d589713cb5ff48742600e9d2934288d3"
+  },
+  {
+    "identity": "function:public.clear_trusted_member_on_delete()",
+    "digest": "37ce9ece14ce2d3898f9f645f58cb308"
+  },
+  {
+    "identity": "function:public.confirm_reviewed_guest_signup(p_anonymous_id uuid, p_access_token uuid, p_project_id uuid, p_reviewed_slots jsonb, p_checked_signup_ids uuid[], p_checked_waiver_signup_ids uuid[], p_checked_signature_ids uuid[])",
+    "digest": "22486fa26755adc42a8ed3ab7bcc6022"
+  },
+  {
+    "identity": "function:public.create_organization_with_admin(p_actor uuid, p_request_id uuid, p_name text, p_username text, p_description text, p_website text, p_type text, p_join_code text, p_show_members_publicly boolean)",
+    "digest": "9bc5f67cc3b3c47fb0f533cf2d15d5a2"
+  },
+  {
+    "identity": "function:public.join_confirmed_organization(p_user_id uuid, p_organization_id uuid, p_join_code text)",
+    "digest": "8f7ace1179f6b8c95faaf5203459ad3b"
+  },
+  {
+    "identity": "function:public.project_occupancy_for_visible_projects(p_project_ids uuid[], p_viewer_id uuid, p_organization_id uuid)",
+    "digest": "782e2537af9e6705637c6a85cd9061c4"
+  },
+  {
+    "identity": "function:public.record_organizer_attendance(p_actor_id uuid, p_project_id uuid, p_signup_id uuid, p_action text)",
+    "digest": "64fe33015282e9aa2dc4751614f9b462"
+  },
+  {
+    "identity": "function:public.remove_organization_member_with_autojoin_suppression(p_organization_id uuid, p_membership_id uuid, p_removed_by uuid)",
+    "digest": "5a9a82af491bc10ba54f0d565382460e"
+  },
+  {
+    "identity": "function:public.review_organization_staff_invite(p_actor uuid, p_organization uuid, p_operation text, p_version text, p_expires_days integer)",
+    "digest": "7e372f594057801b88867a77846cbf7c"
+  },
+  {
+    "identity": "function:public.review_platform_feedback(p_actor uuid, p_feedback_id uuid, p_version text, p_action text, p_notes text)",
+    "digest": "ac332055ec2dd9924d5725bcf22404f4"
+  },
+  {
+    "identity": "function:public.sync_profiles_trusted_from_tm()",
+    "digest": "6bf958aa5a2ab6f963f76ea705e7bc30"
+  },
+  {
+    "identity": "relation:app_private.feedback_review_targets",
+    "digest": "d3f7997ccd2f1aec80a6248b0c701c27"
+  },
+  {
+    "identity": "relation:app_private.feedback_reviews",
+    "digest": "f701fc217a139ff9f72a36a2a1ceb05c"
+  },
+  {
+    "identity": "relation:public.feedback",
+    "digest": "befedb762334c558e28fdfe59e2f0bee"
+  },
+  {
+    "identity": "relation:public.organization_contact_import_jobs",
+    "digest": "f506b22cfd0c74758efa1419f8972ee5"
+  },
+  {
+    "identity": "relation:public.organization_contact_import_rows",
+    "digest": "91d5246edf12d3ec68d48d927080c681"
+  },
+  {
+    "identity": "relation:public.organization_invitation_acceptance_read_model",
+    "digest": "b0ed8822126eb6797d64f62b3e777a62"
+  },
+  {
+    "identity": "relation:public.organization_invitations",
+    "digest": "289dacf1eaa4f5a729d74e962d40092b"
+  },
+  {
+    "identity": "relation:public.organization_members",
+    "digest": "7b953f6a68f7904d36e410a3d7abe3ba"
+  },
+  {
+    "identity": "relation:public.organization_plugin_entitlements",
+    "digest": "eb6c7225470a6820da3794662eb87656"
+  },
+  {
+    "identity": "relation:public.organization_plugin_feature_flags",
+    "digest": "93173626e5045cd1ecb488ba053b0ef2"
+  },
+  {
+    "identity": "relation:public.organization_plugin_installs",
+    "digest": "84141ec67de5abfb858f1bc34b54f49c"
+  },
+  {
+    "identity": "relation:public.organization_plugin_routes",
+    "digest": "37c43a7dad40f530adcf845b053e8d9c"
+  },
+  {
+    "identity": "relation:public.organization_public_member_read_model",
+    "digest": "15770b04d58950dc9062add5c91faf02"
+  },
+  {
+    "identity": "relation:public.organization_public_read_model",
+    "digest": "a5da5600d2bf997d90b84c0b3d4118ec"
+  },
+  {
+    "identity": "relation:public.plugin_audit_logs",
+    "digest": "a8ce75c7c92c311474b300755b04af19"
+  },
+  {
+    "identity": "relation:public.profiles",
+    "digest": "ae8d8bcc3d6652086df70b1d59878bd3"
+  }
+]

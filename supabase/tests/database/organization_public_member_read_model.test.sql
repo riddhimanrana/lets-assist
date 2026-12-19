@@ -34,13 +34,14 @@ VALUES (
 );
 
 INSERT INTO public.organization_members (
-  id, organization_id, user_id, role, is_visible, status
+  id, organization_id, user_id, role, is_visible, public_listing_enabled, status
 )
 VALUES (
   'f7120000-0000-4000-8000-000000000001',
   'f7110000-0000-4000-8000-000000000001',
   'f7100000-0000-4000-8000-000000000001',
   'admin',
+  true,
   true,
   'active'
 );
