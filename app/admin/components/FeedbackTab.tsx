@@ -1,341 +1,258 @@
 "use client";
-import { safeConsole } from "@/lib/safe-console";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
-
-import { deleteFeedback, updateFeedbackModerationStatus } from "../actions";
 import {
-  getValidDate,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
+import { toast } from "sonner";
+import {
+  deleteFeedback,
+  getAllFeedback,
+  updateFeedbackModerationStatus,
+} from "../actions";
+import { useHydrated } from "@/hooks/useHydrated";
+import {
+  initialQuery,
   statusLabel,
-  type FeedbackItem,
-  type FeedbackTabProps,
+  type FeedbackPage,
+  type FeedbackQuery,
   type ModerationStatus,
 } from "./FeedbackTabModel";
+import { FeedbackQueue } from "./FeedbackQueue";
+import { FeedbackDetail } from "./FeedbackDetail";
 import { FeedbackTabView } from "./FeedbackTabView";
 
-export function FeedbackTab({
-  feedback,
-  onDelete,
-  onModerate,
-}: FeedbackTabProps) {
-  const [feedbackItems, setFeedbackItems] = useState<FeedbackItem[]>(feedback);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | ModerationStatus>(
-    "pending",
-  );
-  const [sortOrder, setSortOrder] = useState<
-    "pending_first" | "newest" | "oldest"
-  >("pending_first");
+type NextSelection = {
+  id?: string;
+  position?: number;
+  focus?: "detail" | "row";
+};
+const confirmWarning =
+  "We couldn’t confirm that change. Refresh the queue to check the current status.";
+
+function focusSelection(focus: NextSelection["focus"]) {
+  if (!focus) return;
+  requestAnimationFrame(() => {
+    const control =
+      focus === "detail"
+        ? document.getElementById("feedback-detail-heading")
+        : document.querySelector<HTMLElement>(
+            '[data-feedback-row][aria-current="true"]',
+          );
+    control?.focus({ preventScroll: true });
+    control?.scrollIntoView({ block: "nearest" });
+  });
+}
+
+export function FeedbackTab({ initial }: { initial: FeedbackPage }) {
+  const ready = useHydrated();
+  const [page, setPage] = useState(initial);
+  const [query, setQuery] = useState(initialQuery);
   const [selectedId, setSelectedId] = useState<string | null>(
-    feedback[0]?.id ?? null,
+    initial.data[0]?.id ?? null,
   );
-  const [isActionLoading, setIsActionLoading] = useState(false);
+  const [warning, setWarning] = useState<string>();
+  const [loadError, setLoadError] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const locked = useRef(false);
+  const sequence = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(() => {
-    setFeedbackItems(feedback);
-  }, [feedback]);
-
-  const getModerationStatus = useCallback(
-    (item: FeedbackItem): ModerationStatus =>
-      item.moderation_status || "pending",
-    [],
-  );
-
-  const filteredFeedback = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-
-    const results = feedbackItems.filter((item) => {
-      const moderation = getModerationStatus(item);
-      const searchable = [
-        item.title,
-        item.feedback,
-        item.email,
-        item.page_path || "",
-        item.profiles?.full_name || "",
-        item.profiles?.username || "",
-      ]
-        .join(" ")
-        .toLowerCase();
-
-      const matchesSearch = query.length === 0 || searchable.includes(query);
-      const matchesType = typeFilter === "all" || item.section === typeFilter;
-      const matchesStatus =
-        statusFilter === "all" || moderation === statusFilter;
-
-      return matchesSearch && matchesType && matchesStatus;
-    });
-
-    const statusRank: Record<ModerationStatus, number> = {
-      pending: 0,
-      flagged: 1,
-      approved: 2,
-      archived: 3,
-    };
-
-    return results.sort((a, b) => {
-      const dateA = getValidDate(a.created_at)?.getTime() ?? 0;
-      const dateB = getValidDate(b.created_at)?.getTime() ?? 0;
-
-      if (sortOrder === "oldest") {
-        return dateA - dateB;
-      }
-
-      if (sortOrder === "newest") {
-        return dateB - dateA;
-      }
-
-      const statusA = statusRank[getModerationStatus(a)];
-      const statusB = statusRank[getModerationStatus(b)];
-
-      if (statusA !== statusB) {
-        return statusA - statusB;
-      }
-
-      return dateB - dateA;
-    });
-  }, [
-    feedbackItems,
-    getModerationStatus,
-    searchQuery,
-    sortOrder,
-    statusFilter,
-    typeFilter,
-  ]);
-
-  useEffect(() => {
-    if (filteredFeedback.length === 0) {
-      setSelectedId(null);
-      return;
-    }
-
-    if (
-      !selectedId ||
-      !filteredFeedback.some((item) => item.id === selectedId)
-    ) {
-      setSelectedId(filteredFeedback[0].id);
-    }
-  }, [filteredFeedback, selectedId]);
-
-  const selectedIndex = filteredFeedback.findIndex(
-    (item) => item.id === selectedId,
-  );
-  const selectedFeedback =
-    selectedIndex >= 0 ? filteredFeedback[selectedIndex] : null;
-
-  const counts = useMemo(() => {
-    return feedbackItems.reduce(
-      (acc, item) => {
-        acc.total += 1;
-        acc[getModerationStatus(item)] += 1;
-        return acc;
-      },
-      {
-        total: 0,
-        pending: 0,
-        approved: 0,
-        flagged: 0,
-        archived: 0,
-      },
-    );
-  }, [feedbackItems, getModerationStatus]);
-
-  const selectByOffset = useCallback(
-    (offset: number) => {
-      if (filteredFeedback.length === 0) {
-        return;
-      }
-
-      const baseIndex = selectedIndex >= 0 ? selectedIndex : 0;
-      const nextIndex = Math.min(
-        Math.max(baseIndex + offset, 0),
-        filteredFeedback.length - 1,
-      );
-      setSelectedId(filteredFeedback[nextIndex]?.id ?? null);
-    },
-    [filteredFeedback, selectedIndex],
-  );
-
-  const updateLocalModeration = useCallback(
-    (id: string, status: ModerationStatus) => {
-      setFeedbackItems((prev) =>
-        prev.map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                moderation_status: status,
-                moderation_reviewed_at: new Date().toISOString(),
-              }
-            : item,
-        ),
-      );
+  useEffect(
+    () => () => {
+      ++sequence.current;
+      clearTimeout(timer.current);
     },
     [],
   );
 
-  const handleModeration = useCallback(
-    async (status: ModerationStatus, moveNext = true) => {
-      if (!selectedFeedback || isActionLoading) {
-        return;
-      }
-
-      const currentFeedbackId = selectedFeedback.id;
-      const fallbackIndex = Math.min(
-        selectedIndex + 1,
-        Math.max(filteredFeedback.length - 1, 0),
-      );
-      const fallbackId = filteredFeedback[fallbackIndex]?.id ?? null;
-
-      setIsActionLoading(true);
-      try {
-        const result = onModerate
-          ? await onModerate(currentFeedbackId, status)
-          : await updateFeedbackModerationStatus({
-              feedbackId: currentFeedbackId,
-              status,
-            });
-
-        if (result && "error" in result && result.error) {
-          toast.error(result.error);
-          return;
-        }
-
-        updateLocalModeration(currentFeedbackId, status);
-        toast.success(`Marked as ${statusLabel[status].toLowerCase()}`);
-
-        if (moveNext && fallbackId) {
-          setSelectedId(fallbackId);
-        }
-      } catch (error) {
-        safeConsole.error("Error updating feedback moderation:", error);
-        toast.error("Failed to update feedback moderation");
-      } finally {
-        setIsActionLoading(false);
-      }
-    },
-    [
-      filteredFeedback,
-      isActionLoading,
-      onModerate,
-      selectedFeedback,
-      selectedIndex,
-      updateLocalModeration,
-    ],
-  );
-
-  const handleDelete = useCallback(
-    async (id: string) => {
-      if (isActionLoading) {
-        return;
-      }
-
-      const listIndex = filteredFeedback.findIndex((item) => item.id === id);
-      const nextCandidate =
-        filteredFeedback[listIndex + 1]?.id ||
-        filteredFeedback[listIndex - 1]?.id ||
-        null;
-
-      setIsActionLoading(true);
-      try {
-        if (onDelete) {
-          await onDelete(id);
-        } else {
-          const result = await deleteFeedback(id);
-          if (result.error) {
-            toast.error(result.error);
+  const load = useCallback(
+    async (
+      request: FeedbackQuery,
+      selection: NextSelection = {},
+      delay = 0,
+    ) => {
+      const generation = ++sequence.current;
+      clearTimeout(timer.current);
+      setLoadError(undefined);
+      setQuery(request);
+      setLoading(true);
+      const fetchPage = async () => {
+        try {
+          const response = await getAllFeedback(request);
+          if (generation !== sequence.current) return;
+          if ("error" in response) {
+            setLoadError(response.error);
             return;
           }
+          const { data } = response;
+          const position = Math.min(selection.position ?? 0, data.length - 1);
+          setPage(response);
+          setQuery({ ...request, page: response.page });
+          setSelectedId(
+            data.find((item) => item.id === selection.id)?.id ??
+              data[position]?.id ??
+              null,
+          );
+          focusSelection(selection.focus);
+        } catch {
+          if (generation === sequence.current)
+            setLoadError("We couldn’t load feedback. Please try again.");
+        } finally {
+          if (generation === sequence.current) setLoading(false);
         }
-
-        setFeedbackItems((prev) => prev.filter((item) => item.id !== id));
-        if (selectedId === id) {
-          setSelectedId(nextCandidate);
-        }
-        toast.success("Feedback removed");
-      } catch (error) {
-        safeConsole.error("Error deleting feedback:", error);
-        toast.error("Failed to remove feedback");
-      } finally {
-        setIsActionLoading(false);
+      };
+      if (delay) {
+        timer.current = setTimeout(() => void fetchPage(), delay);
+        return;
       }
+      await fetchPage();
     },
-    [filteredFeedback, isActionLoading, onDelete, selectedId],
+    [],
   );
 
-  useEffect(() => {
-    const handleKeyboardShortcuts = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const tagName = target?.tagName?.toLowerCase();
-      const isTyping =
-        target?.isContentEditable ||
-        tagName === "input" ||
-        tagName === "textarea" ||
-        tagName === "select";
+  const selectedIndex = page.data.findIndex((item) => item.id === selectedId);
+  const current = page.data[selectedIndex] ?? null;
+  const available = ready && !loading && !writing && !loadError;
+  const hasPrevious = page.page > 1;
+  const hasNext = page.page * page.pageSize < page.matched;
 
-      if (isTyping) {
-        return;
+  function changeQuery(next: FeedbackQuery) {
+    if (locked.current) return;
+    setWarning(undefined);
+    void load(next, {}, next.search !== query.search ? 250 : 0);
+  }
+
+  function move(offset: number, focus?: NextSelection["focus"]) {
+    if (!available || locked.current) return;
+    const next = selectedIndex + offset;
+    const row = page.data[next];
+    if (row) {
+      setSelectedId(row.id);
+      focusSelection(focus);
+    } else if ((offset < 0 && hasPrevious) || (offset > 0 && hasNext)) {
+      void load(
+        { ...query, page: page.page + offset },
+        { position: offset < 0 ? page.pageSize - 1 : 0, focus },
+      );
+    }
+  }
+
+  async function act(status: ModerationStatus | "delete", id?: string) {
+    if (!available || locked.current || !current || (id && id !== current.id))
+      return;
+    if (status === "approved" && current.truncated) return;
+    locked.current = true;
+    setWriting(true);
+    setWarning(undefined);
+    let next: NextSelection = { id: current.id, position: selectedIndex };
+    const focused = document.activeElement?.hasAttribute("data-feedback-row");
+    try {
+      const result =
+        status === "delete"
+          ? await deleteFeedback(current.id, current.version)
+          : await updateFeedbackModerationStatus({
+              feedbackId: current.id,
+              version: current.version,
+              status,
+            });
+      if ("error" in result) {
+        setWarning(result.error);
+      } else {
+        toast.success(
+          status === "delete"
+            ? "Feedback removed"
+            : `Marked as ${statusLabel[status].toLowerCase()}`,
+        );
+        const nextId = page.data[selectedIndex + 1]?.id;
+        next = {
+          id: nextId,
+          position: selectedIndex,
+          focus: focused ? "row" : "detail",
+        };
       }
+    } catch {
+      setWarning(confirmWarning);
+    } finally {
+      // Decisions can change the order, page count and active filter. Let the
+      // server return the exact next page, including on a lost write response.
+      await load(query, next);
+      locked.current = false;
+      setWriting(false);
+    }
+  }
 
-      const key = event.key.toLowerCase();
+  function shortcuts(event: KeyboardEvent<HTMLDivElement>) {
+    if (
+      !available ||
+      event.defaultPrevented ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.repeat ||
+      event.nativeEvent.isComposing ||
+      !(event.target instanceof HTMLElement) ||
+      !event.target.matches("[data-feedback-row], #feedback-detail-heading")
+    )
+      return;
+    const key = event.key.toLowerCase();
+    const focus = event.target.hasAttribute("data-feedback-row")
+      ? "row"
+      : "detail";
+    if (["j", "n", "arrowdown"].includes(key)) move(1, focus);
+    else if (["k", "p", "arrowup"].includes(key)) move(-1, focus);
+    else if (key === "a") void act("approved");
+    else if (key === "f") void act("flagged");
+    else if (key === "r") void act("archived");
+    else return;
+    event.preventDefault();
+  }
 
-      if (["j", "n", "arrowdown"].includes(key)) {
-        event.preventDefault();
-        selectByOffset(1);
-        return;
-      }
-
-      if (["k", "p", "arrowup"].includes(key)) {
-        event.preventDefault();
-        selectByOffset(-1);
-        return;
-      }
-
-      if (key === "a") {
-        event.preventDefault();
-        void handleModeration("approved", true);
-        return;
-      }
-
-      if (key === "f") {
-        event.preventDefault();
-        void handleModeration("flagged", true);
-        return;
-      }
-
-      if (key === "r") {
-        event.preventDefault();
-        void handleModeration("archived", true);
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyboardShortcuts);
-    return () => {
-      window.removeEventListener("keydown", handleKeyboardShortcuts);
-    };
-  }, [handleModeration, selectByOffset]);
-
+  const navigation = {
+    selectedIndex,
+    canPrevious: selectedIndex > 0 || hasPrevious,
+    canNext: selectedIndex < page.data.length - 1 || hasNext,
+  };
   return (
     <FeedbackTabView
-      searchQuery={searchQuery}
-      setSearchQuery={setSearchQuery}
-      typeFilter={typeFilter}
-      setTypeFilter={setTypeFilter}
-      statusFilter={statusFilter}
-      setStatusFilter={setStatusFilter}
-      sortOrder={sortOrder}
-      setSortOrder={setSortOrder}
-      counts={counts}
-      filteredFeedback={filteredFeedback}
-      selectedId={selectedId}
-      setSelectedId={setSelectedId}
-      selectedFeedback={selectedFeedback}
-      selectedIndex={selectedIndex}
-      selectByOffset={selectByOffset}
-      getModerationStatus={getModerationStatus}
-      handleModeration={handleModeration}
-      handleDelete={handleDelete}
-      isActionLoading={isActionLoading}
-    />
+      query={query}
+      onChange={changeQuery}
+      page={page}
+      loading={loading}
+      writing={writing}
+      warning={warning}
+      loadError={loadError}
+    >
+      <div
+        className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]"
+        onKeyDown={shortcuts}
+      >
+        <FeedbackQueue
+          {...navigation}
+          filteredFeedback={page.data}
+          selectedId={selectedId}
+          setSelectedId={(id) => {
+            setSelectedId(id);
+            focusSelection("detail");
+          }}
+          selectByOffset={(offset) => move(offset, "row")}
+          disabled={!available}
+        />
+        <FeedbackDetail
+          {...navigation}
+          key={current?.version ?? "none"}
+          selectedFeedback={current}
+          selectByOffset={(offset) => move(offset, "detail")}
+          handleModeration={act}
+          handleDelete={(id) => act("delete", id)}
+          isActionLoading={!available}
+        />
+      </div>
+    </FeedbackTabView>
   );
 }

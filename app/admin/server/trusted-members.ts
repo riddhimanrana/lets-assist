@@ -5,65 +5,110 @@ import "server-only";
 
 import { z } from "zod";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { redirect } from "next/navigation";
+import {
+  reviewFilters,
+  TRUST_REVIEW_PAGE_SIZE,
+  type TrustReviewPage,
+  type TrustReviewRequest,
+} from "@/lib/admin/trusted-applications";
 import { readAccountAccessFromMetadata } from "@/lib/auth/account-access";
 import { checkSuperAdmin } from "./auth";
 import { readBannedUntil, type UserAccessControlResult } from "./shared";
 
-export async function getTrustedMemberApplications() {
+const reviewQuery = z
+  .object({
+    page: z.number().int().min(1).max(100_000).default(1),
+    status: z.enum(reviewFilters).default("all"),
+    search: z
+      .string()
+      .trim()
+      .max(100)
+      .refine((value) => !value.includes("*"))
+      .default(""),
+  })
+  .strict();
+
+// Quote PostgREST filter values and escape SQL pattern metacharacters.
+// Only the fixed column names below ever enter the expression.
+function containsText(term: string) {
+  return JSON.stringify("%" + term.replace(/[\\%_]/gu, "\\$&") + "%");
+}
+
+export async function getTrustedMemberApplications(
+  input: Partial<TrustReviewRequest> = {},
+): Promise<
+  (TrustReviewPage & { error?: never }) | { error: string; data?: never }
+> {
   "use server";
-  const supabase = getAdminClient();
-
   const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
-    redirect("/not-found");
-  }
-
-  const { data, error } = await supabase
-    .from("trusted_member")
-    .select(
-      `
-      id,
-      user_id,
-      name,
-      email,
-      reason,
-      status,
-      created_at
-    `,
+  if (!isAdmin) return { error: "Unauthorized" };
+  const parsed = reviewQuery.safeParse(input);
+  if (!parsed.success)
+    return {
+      error:
+        "Check the page and use a search of up to 100 characters without asterisks.",
+    };
+  const { page, status, search } = parsed.data;
+  const start = (page - 1) * TRUST_REVIEW_PAGE_SIZE;
+  const failure = {
+    error: "We couldn’t load the complete application list. Try again.",
+  };
+  try {
+    const supabase = getAdminClient();
+    let request = supabase
+      .from("trusted_member")
+      .select("id,user_id,name,email,reason,status,created_at", {
+        count: "exact",
+      });
+    if (status === "pending") request = request.is("status", null);
+    else if (status !== "all")
+      request = request.eq("status", status === "approved");
+    if (search) {
+      const pattern = containsText(search);
+      request = request.or("name.ilike." + pattern + ",email.ilike." + pattern);
+    }
+    const { data, error, count } = await request
+      .order("created_at", { ascending: status === "pending" })
+      .order("id", { ascending: true })
+      .range(start, start + TRUST_REVIEW_PAGE_SIZE - 1);
+    if (
+      error ||
+      !data ||
+      count === null ||
+      !Number.isSafeInteger(count) ||
+      count < 0 ||
+      data.length !==
+        Math.min(Math.max(count - start, 0), TRUST_REVIEW_PAGE_SIZE)
     )
-    .order("created_at", { ascending: false });
+      return failure;
+    if (!data.length) return { data: [], total: count, query: parsed.data };
 
-  if (error) {
-    safeConsole.error("Error fetching trusted member applications:", error);
-    return { error: "Failed to fetch applications" };
-  }
-
-  if (data && data.length > 0) {
-    const userIds = [...new Set(data.map((item) => item.user_id || item.id))];
-
+    const ids = data.map((row) => row.user_id);
+    if (ids.some((id) => !id) || new Set(ids).size !== ids.length)
+      return failure;
     const { data: profiles, error: profileError } = await supabase
       .from("profiles")
-      .select("id, full_name, username, avatar_url")
-      .in("id", userIds);
-
-    if (!profileError && profiles) {
-      const profileMap = new Map(profiles.map((p) => [p.id, p]));
-      const applicationsWithProfiles = data.map((item) => ({
-        ...item,
-        profiles: profileMap.get(item.user_id || item.id) || null,
-      }));
-
-      return { data: applicationsWithProfiles };
-    }
+      .select("id,full_name,email,username,avatar_url")
+      .in("id", ids);
+    if (profileError || !profiles) return failure;
+    const byUser = new Map(profiles.map((profile) => [profile.id, profile]));
+    return {
+      query: parsed.data,
+      total: count,
+      data: data.map((item) => ({
+        id: item.id,
+        user_id: item.user_id,
+        created_at: item.created_at,
+        status: item.status,
+        name: item.name || "",
+        email: item.email || "",
+        reason: item.reason || "",
+        profiles: byUser.get(item.user_id) ?? null,
+      })),
+    };
+  } catch {
+    return failure;
   }
-
-  const applicationsWithNullProfiles = (data || []).map((item) => ({
-    ...item,
-    profiles: null,
-  }));
-
-  return { data: applicationsWithNullProfiles };
 }
 
 export async function updateTrustedMemberStatus(
@@ -113,22 +158,28 @@ export async function updateTrustedMemberStatus(
 
 export async function searchUsers(query: string) {
   "use server";
-  const supabase = getAdminClient();
   const { isAdmin } = await checkSuperAdmin();
   if (!isAdmin) return { error: "Unauthorized" };
-
-  // Search in profiles table directly which is much more efficient than listUsers
-  // and allows searching by name
-  const { data: profiles, error } = await supabase
+  const term = typeof query === "string" ? query.trim() : "";
+  if (term.length < 2 || term.length > 100 || term.includes("*"))
+    return { error: "Search with 2 to 100 characters without asterisks." };
+  const pattern = containsText(term);
+  const { data: profiles, error } = await getAdminClient()
     .from("profiles")
     .select("id, full_name, username, email, avatar_url")
     .or(
-      `full_name.ilike.%${query}%,email.ilike.%${query}%,username.ilike.%${query}%`,
+      "full_name.ilike." +
+        pattern +
+        ",email.ilike." +
+        pattern +
+        ",username.ilike." +
+        pattern,
     )
+    .order("id", { ascending: true })
     .limit(5);
 
   if (error) {
-    safeConsole.error("Error searching users:", error);
+    safeConsole.error("Could not search user accounts.", { code: error.code });
     return { error: "Failed to search users" };
   }
 

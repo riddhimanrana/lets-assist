@@ -16,9 +16,19 @@ export const metadata = {
   description: "Review applications, feedback and content moderation queues",
 };
 
-export default async function AdminOverviewPage() {
+export default async function AdminOverviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string | string[] }>;
+}) {
   const { isAdmin, userId } = await checkSuperAdmin();
   if (!isAdmin || !userId) redirect("/not-found");
+
+  // Existing inbox rows and older database writers still send these links.
+  const tab = (await searchParams).tab;
+  if (tab === "trusted-members") redirect("/admin/trusted-members");
+  if (tab === "reports") redirect("/admin/moderation");
+  if (tab === "flagged") redirect("/admin/moderation?queue=flagged");
 
   const [queues, scheduleHealth, landingDemoMode] = await Promise.all([
     readAdminQueueSnapshot(userId),

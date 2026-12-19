@@ -1,5 +1,4 @@
-import { redirect } from "next/navigation";
-import { checkSuperAdmin, getAllFeedback } from "../actions";
+import { getAllFeedback } from "../actions";
 import { FeedbackTab } from "../components/FeedbackTab";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { AdminLoadError, AdminPage } from "../components/AdminPage";
@@ -10,19 +9,16 @@ export const metadata = {
 };
 
 export default async function FeedbackPage() {
-  const { isAdmin } = await checkSuperAdmin();
+  const initial = await getAllFeedback();
 
-  if (!isAdmin) {
-    redirect("/not-found");
-  }
-
-  const { data: feedback, error } = await getAllFeedback();
-
-  if (error) {
+  if ("error" in initial) {
     return (
       <AdminPage>
         <PageHeader title="User feedback" />
-        <AdminLoadError title="Error loading feedback" message={error} />
+        <AdminLoadError
+          title="Error loading feedback"
+          message={initial.error}
+        />
       </AdminPage>
     );
   }
@@ -31,9 +27,9 @@ export default async function FeedbackPage() {
     <AdminPage>
       <PageHeader
         title="User feedback"
-        description="High-speed moderation queue for user feedback, ideas, and issues."
+        description="Review ideas, issues and private ratings. Your decisions stay in the admin queue."
       />
-      <FeedbackTab feedback={feedback || []} />
+      <FeedbackTab initial={initial} />
     </AdminPage>
   );
 }

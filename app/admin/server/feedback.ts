@@ -1,286 +1,111 @@
 "use server";
-import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
-import { getAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
+import { getAdminClient } from "@/lib/supabase/admin";
 import { checkSuperAdmin } from "./auth";
+import { initialQuery } from "../components/FeedbackTabModel";
 import {
-  extractMetadataModeration,
-  isMissingFeedbackModerationTableError,
-  isObjectRecord,
-  type FeedbackModerationRow,
-  type FeedbackModerationStatus,
-} from "./shared";
+  decision,
+  filters,
+  readFeedbackPage,
+  target,
+  type FeedbackPage,
+  type FeedbackQuery,
+  type FeedbackDecision,
+} from "../feedback/contract";
 
-export async function getAllFeedback() {
-  "use server";
-  const supabase = getAdminClient();
+const unavailable = { error: "We couldn’t load feedback. Please try again." };
+const uncertain = {
+  error:
+    "We couldn’t confirm that change. Refresh the queue to check the current status.",
+};
 
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
-    redirect("/not-found");
+type PageResult = FeedbackPage | { error: string };
+type WriteResult = { success: true } | { error: string };
+
+export async function getAllFeedback(
+  input: FeedbackQuery = initialQuery,
+): Promise<PageResult> {
+  const { isAdmin, userId } = await checkSuperAdmin();
+  if (!isAdmin || !userId) redirect("/not-found");
+  const parsed = filters.safeParse(input);
+  if (!parsed.success)
+    return { error: "Choose valid filters and a shorter search." };
+  const query = parsed.data;
+  try {
+    const result = await getAdminClient().rpc("admin_feedback_page", {
+      p_actor: userId,
+      p_search: query.search,
+      p_type: query.type,
+      p_status: query.status,
+      p_order: query.order,
+      p_page: query.page,
+    });
+    if (result.error) return unavailable;
+    const page = readFeedbackPage(result.data, query);
+    return page ?? unavailable;
+  } catch {
+    return unavailable;
   }
-
-  const { data, error } = await supabase
-    .from("feedback")
-    .select(
-      `
-      id,
-      user_id,
-      section,
-      email,
-      title,
-      feedback,
-      page_path,
-      metadata,
-      rating,
-      purpose,
-      context_kind,
-      created_at
-    `,
-    )
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    safeConsole.error("Error fetching feedback:", error);
-    return { error: "Failed to fetch feedback" };
-  }
-
-  if (!data || data.length === 0) {
-    return { data: [] };
-  }
-
-  const userIds = [
-    ...new Set(
-      data
-        .map((item) => item.user_id)
-        .filter((id): id is string => typeof id === "string"),
-    ),
-  ];
-  const feedbackIds = data.map((item) => item.id);
-
-  const [
-    { data: profiles, error: profileError },
-    { data: moderationRows, error: moderationError },
-  ] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("id, full_name, username, avatar_url")
-      .in("id", userIds),
-    supabase
-      .from("feedback_moderation")
-      .select(
-        "feedback_id, status, reviewed_by, reviewed_at, notes, updated_at",
-      )
-      .in("feedback_id", feedbackIds),
-  ]);
-
-  if (profileError) {
-    safeConsole.error("Error fetching feedback profiles:", profileError);
-  }
-
-  if (
-    moderationError &&
-    !isMissingFeedbackModerationTableError(moderationError)
-  ) {
-    safeConsole.error(
-      "Error fetching feedback moderation states:",
-      moderationError,
-    );
-  }
-
-  const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
-  const moderationMap = new Map<string, FeedbackModerationRow>(
-    ((moderationRows as FeedbackModerationRow[] | null) || []).map((row) => [
-      row.feedback_id,
-      row,
-    ]),
-  );
-
-  const enrichedFeedback = data.map((item) => {
-    const metadataModeration = extractMetadataModeration(item.metadata);
-    const moderation = moderationMap.get(item.id);
-
-    return {
-      ...item,
-      profiles: profileMap.get(item.user_id) || null,
-      moderation_status: (moderation?.status ||
-        metadataModeration?.status ||
-        "pending") as FeedbackModerationStatus,
-      moderation_notes: moderation?.notes ?? metadataModeration?.notes ?? null,
-      moderation_reviewed_at:
-        moderation?.reviewed_at ?? metadataModeration?.reviewed_at ?? null,
-      moderation_reviewed_by:
-        moderation?.reviewed_by ?? metadataModeration?.reviewed_by ?? null,
-    };
-  });
-
-  return { data: enrichedFeedback };
 }
 
-export async function deleteFeedback(feedbackId: string) {
-  "use server";
-  const supabase = getAdminClient();
-
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
-    return { error: "Unauthorized" };
-  }
-
-  const { error } = await supabase
-    .from("feedback")
-    .delete()
-    .eq("id", feedbackId);
-
-  if (error) {
-    safeConsole.error("Error deleting feedback:", error);
-    return { error: "Failed to delete feedback" };
-  }
-
-  return { success: true };
-}
-
-export async function updateFeedbackModerationStatus(input: {
+async function review(input: {
   feedbackId: string;
-  status: FeedbackModerationStatus;
+  version: string;
+  status: FeedbackDecision["status"] | "delete";
   notes?: string;
-}) {
-  "use server";
-  const supabase = getAdminClient();
-  const viewerSupabase = await createClient();
-
-  const { isAdmin } = await checkSuperAdmin();
-  if (!isAdmin) {
-    return { error: "Unauthorized" };
-  }
-
-  if (!input.feedbackId) {
-    return { error: "Feedback ID is required" };
-  }
-
-  if (!["pending", "approved", "flagged", "archived"].includes(input.status)) {
-    return { error: "Invalid moderation status" };
-  }
-
-  const {
-    data: { user },
-  } = await viewerSupabase.auth.getUser();
-
-  if (input.status === "pending") {
-    const { error } = await supabase
-      .from("feedback_moderation")
-      .delete()
-      .eq("feedback_id", input.feedbackId);
-
-    if (error) {
-      if (isMissingFeedbackModerationTableError(error)) {
-        const { data: feedbackRow, error: feedbackReadError } = await supabase
-          .from("feedback")
-          .select("metadata")
-          .eq("id", input.feedbackId)
-          .maybeSingle();
-
-        if (feedbackReadError) {
-          safeConsole.error(
-            "Error loading feedback metadata fallback:",
-            feedbackReadError,
-          );
-          return { error: "Failed to reset moderation status" };
-        }
-
-        const metadata = isObjectRecord(feedbackRow?.metadata)
-          ? { ...feedbackRow.metadata }
-          : {};
-
-        delete metadata.adminModeration;
-
-        const { error: feedbackUpdateError } = await supabase
-          .from("feedback")
-          .update({ metadata })
-          .eq("id", input.feedbackId);
-
-        if (feedbackUpdateError) {
-          safeConsole.error(
-            "Error resetting metadata moderation fallback:",
-            feedbackUpdateError,
-          );
-          return { error: "Failed to reset moderation status" };
-        }
-
-        return { success: true };
-      }
-
-      safeConsole.error("Error clearing feedback moderation status:", error);
-      return { error: "Failed to reset moderation status" };
-    }
-
-    return { success: true };
-  }
-
-  const normalizedNotes = input.notes?.trim() || null;
-  const now = new Date().toISOString();
-
-  const { error } = await supabase.from("feedback_moderation").upsert(
-    {
-      feedback_id: input.feedbackId,
-      status: input.status,
-      notes: normalizedNotes,
-      reviewed_by: user?.id || null,
-      reviewed_at: now,
-      updated_at: now,
-    },
-    { onConflict: "feedback_id" },
-  );
-
-  if (error) {
-    if (isMissingFeedbackModerationTableError(error)) {
-      const { data: feedbackRow, error: feedbackReadError } = await supabase
-        .from("feedback")
-        .select("metadata")
-        .eq("id", input.feedbackId)
-        .maybeSingle();
-
-      if (feedbackReadError) {
-        safeConsole.error(
-          "Error loading feedback metadata fallback:",
-          feedbackReadError,
-        );
-        return { error: "Failed to update moderation status" };
-      }
-
-      const metadata = isObjectRecord(feedbackRow?.metadata)
-        ? { ...feedbackRow.metadata }
-        : {};
-
-      metadata.adminModeration = {
-        status: input.status,
-        notes: normalizedNotes,
-        reviewedAt: now,
-        reviewedBy: user?.id || null,
+}): Promise<WriteResult> {
+  try {
+    const { isAdmin, userId } = await checkSuperAdmin();
+    if (!isAdmin || !userId)
+      return { error: "Administrator access is required." };
+    const { data, error } = await getAdminClient().rpc(
+      "review_platform_feedback",
+      {
+        p_actor: userId,
+        p_feedback_id: input.feedbackId,
+        p_version: input.version,
+        p_action: input.status,
+        p_notes: input.notes ?? null,
+      },
+    );
+    if (error) return uncertain;
+    if (data === "changed")
+      return {
+        error:
+          "This feedback changed. Review the current submission before trying again.",
       };
-
-      const { error: feedbackUpdateError } = await supabase
-        .from("feedback")
-        .update({ metadata })
-        .eq("id", input.feedbackId);
-
-      if (feedbackUpdateError) {
-        safeConsole.error(
-          "Error updating metadata moderation fallback:",
-          feedbackUpdateError,
-        );
-        return { error: "Failed to update moderation status" };
-      }
-
-      return { success: true };
-    }
-
-    safeConsole.error("Error updating feedback moderation:", error);
-    return { error: "Failed to update moderation status" };
+    if (data === "absent")
+      return { error: "This feedback has already been removed." };
+    if (data === "truncated")
+      return {
+        error: "Only part of this submission is visible. It can’t be approved.",
+      };
+    return data === (input.status === "delete" ? "deleted" : "saved")
+      ? { success: true }
+      : uncertain;
+  } catch {
+    return uncertain;
   }
+}
 
-  return { success: true };
+export async function deleteFeedback(
+  feedbackId: string,
+  version?: string,
+): Promise<WriteResult> {
+  const parsed = target.safeParse({ feedbackId, version });
+  if (!parsed.success)
+    return { error: "Refresh the queue before removing feedback." };
+  return review({ ...parsed.data, status: "delete" });
+}
+
+export async function updateFeedbackModerationStatus(
+  input: Omit<FeedbackDecision, "version"> & { version?: string },
+): Promise<WriteResult> {
+  const parsed = decision.safeParse(input);
+  if (!parsed.success)
+    return { error: "Review a current submission and choose a valid status." };
+  return review(parsed.data);
 }

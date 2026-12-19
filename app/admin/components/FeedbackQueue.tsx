@@ -28,7 +28,6 @@ import {
   getValidDate,
   statusLabel,
   type FeedbackItem,
-  type ModerationStatus,
 } from "./FeedbackTabModel";
 
 export function FeedbackQueue({
@@ -37,20 +36,24 @@ export function FeedbackQueue({
   setSelectedId,
   selectedIndex,
   selectByOffset,
-  getModerationStatus,
+  canNext,
+  canPrevious,
+  disabled,
 }: {
   filteredFeedback: FeedbackItem[];
   selectedId: string | null;
   setSelectedId: (value: string | null) => void;
   selectedIndex: number;
   selectByOffset: (offset: number) => void;
-  getModerationStatus: (item: FeedbackItem) => ModerationStatus;
+  canNext: boolean;
+  canPrevious: boolean;
+  disabled: boolean;
 }) {
   const hydrated = useHydrated();
   const resultsSummary =
     filteredFeedback.length === 1
-      ? "1 result"
-      : `${filteredFeedback.length.toLocaleString()} results`;
+      ? "1 on this page"
+      : `${filteredFeedback.length.toLocaleString()} on this page`;
 
   const queuePosition =
     selectedIndex >= 0
@@ -58,7 +61,7 @@ export function FeedbackQueue({
       : "0 / 0";
 
   return (
-    <Card className="gap-0 pb-0">
+    <Card className="min-w-0 gap-0 pb-0">
       <CardHeader className="border-b">
         <CardTitle>Review queue</CardTitle>
         <CardDescription>{resultsSummary}</CardDescription>
@@ -68,7 +71,7 @@ export function FeedbackQueue({
             variant="ghost"
             size="icon"
             onClick={() => selectByOffset(-1)}
-            disabled={filteredFeedback.length === 0}
+            disabled={disabled || !canPrevious}
           >
             <ChevronLeft />
             <span className="sr-only">Previous feedback</span>
@@ -81,7 +84,7 @@ export function FeedbackQueue({
             variant="ghost"
             size="icon"
             onClick={() => selectByOffset(1)}
-            disabled={filteredFeedback.length === 0}
+            disabled={disabled || !canNext}
           >
             <ChevronRight />
             <span className="sr-only">Next feedback</span>
@@ -105,25 +108,31 @@ export function FeedbackQueue({
           </EmptyHeader>
         </Empty>
       ) : (
-        <ul className="max-h-[68vh] divide-y overflow-y-auto">
+        <ul
+          aria-label="Feedback submissions"
+          className="max-h-[42vh] min-w-0 divide-y overflow-y-auto xl:max-h-[68vh]"
+        >
           {filteredFeedback.map((item) => {
             const isSelected = item.id === selectedId;
-            const moderation = getModerationStatus(item);
+            const moderation = item.moderation_status ?? "pending";
             const createdAt = getValidDate(item.created_at);
 
             return (
               <li key={item.id}>
                 <button
                   type="button"
+                  data-feedback-row=""
+                  disabled={disabled}
+                  aria-controls="feedback-detail-heading"
                   onClick={() => setSelectedId(item.id)}
                   aria-current={isSelected ? "true" : undefined}
                   className={cn(
-                    "focus-visible:ring-ring/50 grid w-full gap-1 px-4 py-3 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-inset",
+                    "focus-visible:ring-ring/50 grid w-full min-w-0 grid-cols-1 gap-1 px-4 py-3 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-inset",
                     isSelected ? "bg-muted" : "hover:bg-muted/50",
                   )}
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <p className="line-clamp-1 text-sm font-medium">
+                    <p className="line-clamp-1 min-w-0 text-sm font-medium wrap-anywhere">
                       {item.title}
                       {item.rating ? ` · ${item.rating}/5` : ""}
                     </p>
@@ -140,7 +149,7 @@ export function FeedbackQueue({
                     </span>
                   </div>
 
-                  <p className="text-muted-foreground line-clamp-2 text-sm">
+                  <p className="text-muted-foreground line-clamp-2 min-w-0 text-sm wrap-anywhere">
                     {item.feedback}
                   </p>
 
@@ -151,16 +160,11 @@ export function FeedbackQueue({
                     <Badge variant={statusTone(moderation)}>
                       {statusLabel[moderation]}
                     </Badge>
-                    <span className="max-w-60 truncate">
+                    <span className="max-w-full min-w-0 truncate">
                       {item.profiles?.full_name ||
                         item.profiles?.username ||
                         item.email}
                     </span>
-                    {item.page_path ? (
-                      <span className="max-w-55 truncate font-mono">
-                        {item.page_path}
-                      </span>
-                    ) : null}
                   </div>
                 </button>
               </li>

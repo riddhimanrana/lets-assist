@@ -16,21 +16,24 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { FeedbackDetail } from "./FeedbackDetail";
-import { FeedbackQueue } from "./FeedbackQueue";
+import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { useHydrated } from "@/hooks/useHydrated";
 import {
-  type FeedbackCounts,
-  type FeedbackItem,
+  initialQuery,
+  type FeedbackPage,
+  type FeedbackQuery,
   type ModerationStatus,
 } from "./FeedbackTabModel";
 
-type SortOrder = "pending_first" | "newest" | "oldest";
+type SortOrder = FeedbackQuery["order"];
 
 // Base UI shows the raw value in the trigger unless the root knows the labels.
 const TYPE_OPTIONS = [
   { value: "all", label: "All types" },
   { value: "issue", label: "Issues" },
   { value: "idea", label: "Ideas" },
+  { value: "experience", label: "Ratings" },
   { value: "other", label: "Other" },
 ];
 
@@ -52,62 +55,52 @@ const SORT_OPTIONS: Array<{ value: SortOrder; label: string }> = [
 ];
 
 export function FeedbackTabView({
-  searchQuery,
-  setSearchQuery,
-  typeFilter,
-  setTypeFilter,
-  statusFilter,
-  setStatusFilter,
-  sortOrder,
-  setSortOrder,
-  counts,
-  filteredFeedback,
-  selectedId,
-  setSelectedId,
-  selectedFeedback,
-  selectedIndex,
-  selectByOffset,
-  getModerationStatus,
-  handleModeration,
-  handleDelete,
-  isActionLoading,
+  query,
+  page,
+  onChange,
+  loading,
+  writing,
+  warning,
+  loadError,
+  children,
 }: {
-  searchQuery: string;
-  setSearchQuery: (value: string) => void;
-  typeFilter: string;
-  setTypeFilter: (value: string) => void;
-  statusFilter: "all" | ModerationStatus;
-  setStatusFilter: (value: "all" | ModerationStatus) => void;
-  sortOrder: SortOrder;
-  setSortOrder: (value: SortOrder) => void;
-  counts: FeedbackCounts;
-  filteredFeedback: FeedbackItem[];
-  selectedId: string | null;
-  setSelectedId: (value: string | null) => void;
-  selectedFeedback: FeedbackItem | null;
-  selectedIndex: number;
-  selectByOffset: (offset: number) => void;
-  getModerationStatus: (item: FeedbackItem) => ModerationStatus;
-  handleModeration: (
-    status: ModerationStatus,
-    moveNext?: boolean,
-  ) => Promise<void>;
-  handleDelete: (id: string) => Promise<void>;
-  isActionLoading: boolean;
+  query: FeedbackQuery;
+  page: FeedbackPage;
+  onChange: (query: FeedbackQuery) => void;
+  loading: boolean;
+  writing: boolean;
+  warning?: string;
+  loadError?: string;
+  children: ReactNode;
 }) {
+  const ready = useHydrated();
+  const { counts, matched, pageSize } = page;
+  const start = (page.page - 1) * pageSize;
+  const filter = (values: Partial<FeedbackQuery>) =>
+    onChange({ ...query, ...values, page: 1 });
+  const pageDisabled = !ready || loading || writing || !!loadError;
   return (
-    <div className="grid gap-6">
-      <StatStrip
-        items={[
-          { label: "Total", value: counts.total.toLocaleString() },
-          { label: "Pending", value: counts.pending.toLocaleString() },
-          { label: "Approved", value: counts.approved.toLocaleString() },
-          { label: "Flagged", value: counts.flagged.toLocaleString() },
-          { label: "Archived", value: counts.archived.toLocaleString() },
-        ]}
-      />
+    <div className="grid min-w-0 grid-cols-1 gap-5">
+      {!loadError && (
+        <div className="min-w-0">
+          <StatStrip
+            items={[
+              { label: "Total", value: counts.total.toLocaleString() },
+              { label: "Pending", value: counts.pending.toLocaleString() },
+              { label: "Approved", value: counts.approved.toLocaleString() },
+              { label: "Flagged", value: counts.flagged.toLocaleString() },
+              { label: "Archived", value: counts.archived.toLocaleString() },
+            ]}
+          />
+          {query.search || query.type !== "all" ? (
+            <p className="text-muted-foreground mt-2 text-xs">
+              Counts include all statuses for this search and type.
+            </p>
+          ) : null}
+        </div>
+      )}
 
-      <div className="grid gap-3">
+      <div className="grid min-w-0 grid-cols-1 gap-3">
         <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
           <InputGroup className="sm:col-span-3 lg:col-span-1">
             <InputGroupAddon>
@@ -115,16 +108,22 @@ export function FeedbackTabView({
             </InputGroupAddon>
             <InputGroupInput
               aria-label="Search feedback"
-              placeholder="Search title, content, user, or page path..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              type="search"
+              readOnly={!ready || writing}
+              maxLength={120}
+              placeholder="Search feedback or people"
+              value={query.search}
+              onChange={(e) => filter({ search: e.target.value })}
             />
           </InputGroup>
 
           <Select
             items={TYPE_OPTIONS}
-            value={typeFilter}
-            onValueChange={(val) => val && setTypeFilter(val)}
+            disabled={!ready || writing}
+            value={query.type}
+            onValueChange={(val) =>
+              val && filter({ type: val as FeedbackQuery["type"] })
+            }
           >
             <SelectTrigger aria-label="Type" className="w-full lg:w-40">
               <SelectValue placeholder="Type" />
@@ -140,9 +139,10 @@ export function FeedbackTabView({
 
           <Select
             items={STATUS_OPTIONS}
-            value={statusFilter}
+            disabled={!ready || writing}
+            value={query.status}
             onValueChange={(val) =>
-              val && setStatusFilter(val as "all" | ModerationStatus)
+              val && filter({ status: val as FeedbackQuery["status"] })
             }
           >
             <SelectTrigger
@@ -162,8 +162,9 @@ export function FeedbackTabView({
 
           <Select
             items={SORT_OPTIONS}
-            value={sortOrder}
-            onValueChange={(val) => val && setSortOrder(val as SortOrder)}
+            disabled={!ready || writing}
+            value={query.order}
+            onValueChange={(val) => val && filter({ order: val as SortOrder })}
           >
             <SelectTrigger aria-label="Sort" className="w-full lg:w-44">
               <SelectValue placeholder="Sort" />
@@ -178,26 +179,82 @@ export function FeedbackTabView({
           </Select>
         </div>
 
-        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-          <FeedbackQueue
-            filteredFeedback={filteredFeedback}
-            selectedId={selectedId}
-            setSelectedId={setSelectedId}
-            selectedIndex={selectedIndex}
-            selectByOffset={selectByOffset}
-            getModerationStatus={getModerationStatus}
-          />
-          <FeedbackDetail
-            filteredFeedback={filteredFeedback}
-            setSelectedId={setSelectedId}
-            selectedFeedback={selectedFeedback}
-            selectedIndex={selectedIndex}
-            getModerationStatus={getModerationStatus}
-            handleModeration={handleModeration}
-            handleDelete={handleDelete}
-            isActionLoading={isActionLoading}
-          />
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-sm">
+          <span role="status" className="text-muted-foreground">
+            {writing
+              ? "Saving review…"
+              : loading
+                ? "Loading feedback…"
+                : loadError
+                  ? "Feedback unavailable"
+                  : matched
+                    ? `${start + 1}–${start + page.data.length} of ${matched.toLocaleString()} submissions`
+                    : "No matching feedback"}
+          </span>
+          <div className="flex flex-wrap items-center gap-1">
+            {(query.search ||
+              query.type !== "all" ||
+              query.status !== "all") && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!ready || writing}
+                onClick={() => onChange(initialQuery)}
+              >
+                Clear filters
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!ready || writing || loading}
+              onClick={() => onChange(query)}
+            >
+              Refresh queue
+            </Button>
+            {!loadError && matched > pageSize && (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pageDisabled || page.page <= 1}
+                  onClick={() => onChange({ ...query, page: page.page - 1 })}
+                >
+                  Previous page
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pageDisabled || start + pageSize >= matched}
+                  onClick={() => onChange({ ...query, page: page.page + 1 })}
+                >
+                  Next page
+                </Button>
+              </>
+            )}
+          </div>
         </div>
+        {warning && (
+          <p
+            className="border-destructive/40 text-destructive rounded-lg border p-3 text-sm"
+            role="alert"
+          >
+            {warning}
+          </p>
+        )}
+        {loadError ? (
+          <p className="text-destructive text-sm" role="alert">
+            {loadError}
+          </p>
+        ) : (
+          <div
+            aria-busy={loading || writing}
+            inert={pageDisabled}
+            className="min-w-0 aria-busy:opacity-60"
+          >
+            {children}
+          </div>
+        )}
       </div>
     </div>
   );

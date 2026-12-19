@@ -1,14 +1,12 @@
 "use server";
 
 import "server-only";
+import { withinFeedbackQuota } from "./quota";
 import { z } from "zod";
-import { headers } from "next/headers";
 
 import { safeConsole } from "@/lib/safe-console";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
-import { consumeAiQuota } from "@/lib/ai/rate-limit";
-import { getRequestIp } from "@/lib/ai/parse-project-rate-limit-config";
 import { experienceFeedbackChangeSchema } from "@/lib/feedback/experience";
 
 const contextSchema = z
@@ -24,26 +22,6 @@ const contextSchema = z
 
 const INVALID = "Check your rating or comment and try again.";
 const FAILED = "Could not save your feedback. Try again.";
-
-async function withinQuota(userId: string): Promise<boolean> {
-  try {
-    const requestIp = getRequestIp(await headers());
-    const quota = await consumeAiQuota({
-      feature: "platform-experience",
-      windowSeconds: 3600,
-      buckets: [
-        { scope: "user", identifier: userId, limit: 20 },
-        ...(requestIp
-          ? [{ scope: "ip", identifier: requestIp, limit: 60 }]
-          : []),
-      ],
-    });
-    return quota.allowed;
-  } catch (error) {
-    safeConsole.error("Platform rating rate-limit check failed:", error);
-    return false;
-  }
-}
 
 /**
  * Saves an in-app rating of Let's Assist for the signed-in user. The user id
@@ -78,7 +56,7 @@ export async function savePlatformExperience(input: unknown) {
   ) {
     return { success: false, error: INVALID };
   }
-  if (!(await withinQuota(user.id))) {
+  if (!(await withinFeedbackQuota(user.id, "platform-experience"))) {
     return {
       success: false,
       error: "Too many submissions right now. Please try again shortly.",

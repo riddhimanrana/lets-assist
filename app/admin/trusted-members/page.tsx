@@ -1,3 +1,4 @@
+import { firstPendingPage } from "@/lib/admin/trusted-applications";
 import { redirect } from "next/navigation";
 import { checkSuperAdmin, getTrustedMemberApplications } from "../actions";
 import { TrustedMembersTab } from "../components/TrustedMembersTab";
@@ -16,20 +17,23 @@ export default async function TrustedMembersPage() {
     redirect("/not-found");
   }
 
-  const { data: applications, error } = await getTrustedMemberApplications();
+  const result = await getTrustedMemberApplications(firstPendingPage);
 
-  if (error) {
+  if (!result.data) {
     return (
       <AdminPage>
         <PageHeader title="Trusted members" />
-        <AdminLoadError title="Error loading applications" message={error} />
+        <AdminLoadError
+          title="Error loading applications"
+          message={result.error}
+        />
       </AdminPage>
     );
   }
 
   return (
     <AdminPage>
-      <TrustedMembersTab trustedMembers={applications || []} />
+      <TrustedMembersTab initial={result} />
     </AdminPage>
   );
 }

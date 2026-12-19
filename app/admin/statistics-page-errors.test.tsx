@@ -77,7 +77,8 @@ mock.module("./moderation/ModerationDashboardWrapper", () => ({
   default: () => <div>SUCCESSFUL_MODERATION</div>,
 }));
 
-const { default: overview } = await import("./page");
+const { default: overviewRoute } = await import("./page");
+const overview = () => overviewRoute({ searchParams: Promise.resolve({}) });
 const { default: moderationPage } = await import("./moderation/page");
 const moderation = (queue?: string | string[]) =>
   moderationPage({ searchParams: Promise.resolve({ queue }) });
@@ -205,4 +206,33 @@ test("every authoritative overview read identifies freshness independently of it
     expect(first[0]).toMatch(/^[a-f0-9-]{36}$/);
     expect(refreshed[0]).not.toBe(first[0]);
   }
+});
+
+test("existing inbox destinations resolve to their queues after authorization, before any overview reads", async () => {
+  for (const [tab, route] of [
+    ["trusted-members", "/admin/trusted-members"],
+    ["reports", "/admin/moderation"],
+    ["flagged", "/admin/moderation?queue=flagged"],
+  ]) {
+    await expect(
+      overviewRoute({ searchParams: Promise.resolve({ tab }) }),
+    ).rejects.toThrow("REDIRECT:" + route);
+  }
+  expect(reads).toBe(0);
+  isAdmin = false;
+  await expect(
+    overviewRoute({
+      searchParams: Promise.resolve({ tab: "trusted-members" }),
+    }),
+  ).rejects.toThrow("REDIRECT:/not-found");
+});
+test("unknown or repeated tab values remain on the overview", async () => {
+  for (const tab of [
+    ["reports", "flagged"],
+    "https://example.test",
+    "constructor",
+  ]) {
+    await overviewRoute({ searchParams: Promise.resolve({ tab }) });
+  }
+  expect(reads).toBe(3);
 });
