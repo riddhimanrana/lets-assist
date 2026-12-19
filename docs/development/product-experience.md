@@ -119,7 +119,7 @@ authorization, time windows and correction paths.
 The pinned Turbopack manifest counts each shared script once per cold
 route. Two local builds on the same Mini used the preview CI settings and
 no local credentials. Compare Development revision `8d269da0` with the
-updated platform. The figures estimate initial JavaScript in KiB gzip.
+updated platform at `677af96e`. The figures estimate initial JavaScript in KiB gzip.
 
 | Route                    | Development | Updated |
 | ------------------------ | ----------: | ------: |
@@ -128,10 +128,10 @@ updated platform. The figures estimate initial JavaScript in KiB gzip.
 | Organization plugin root |       897.2 |   578.6 |
 | Volunteer home           |       507.7 |   481.6 |
 | Project search           |       510.5 |   488.4 |
-| Profile settings         |       492.8 |   499.0 |
+| Profile settings         |       492.8 |   498.9 |
 
 Of 69 comparable routes with dedicated page scripts, 22 dropped by at least
-1 KiB and five grew by at least 1 KiB. The largest increase was 6.2 KiB on
+1 KiB and five grew by at least 1 KiB. The largest increase was 6.1 KiB on
 profile settings, which now include membership visibility controls. The
 largest reduction came from loading chapter workspaces when needed. Peak
 font preloads dropped from 308.5 to 137.7 KiB.
