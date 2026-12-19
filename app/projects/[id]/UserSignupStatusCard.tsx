@@ -10,7 +10,7 @@ import { DEFAULT_PROJECT_TIMEZONE } from "@/lib/projects/schedule-time";
 import { Camera, TicketCheck } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardAction,
@@ -240,14 +240,16 @@ export function UserSignupStatusCard({
           ]}
         >
           {certificate && (
-            <Button
-              variant="outline"
-              className="justify-self-start"
-              render={<Link href={`/certificates/${certificate.id}`} />}
+            <Link
+              href={`/certificates/${certificate.id}`}
+              className={buttonVariants({
+                variant: "outline",
+                className: "justify-self-start",
+              })}
             >
               <TicketCheck data-icon="inline-start" aria-hidden="true" />
               View certificate
-            </Button>
+            </Link>
           )}
         </StatusCard>
       );
@@ -292,23 +294,21 @@ export function UserSignupStatusCard({
       );
 
     case "checkedIn": {
-      if (!("isCheckedIn" in status)) return null;
       const checkInDisplayTime = status.checkInTime
         ? formatShiftStart(status.checkInTime, timezone)
-        : "Confirmed";
+        : null;
       const checkOutDisplayTime = status.checkOutTime
         ? formatShiftStart(status.checkOutTime, timezone)
         : null;
-      // No progress once the session is over or the volunteer checked out.
-      const showProgress = !status.isSessionOver && !status.checkOutTime;
+      const inProgress =
+        checkInDisplayTime && !checkOutDisplayTime && !status.isSessionOver;
       const facts: Fact[] = [
         { label: "Session", value: status.sessionDisplayName },
         {
           label: "Status",
-          value:
-            checkInDisplayTime === "Confirmed"
-              ? "Attended"
-              : `Checked in at ${checkInDisplayTime}`,
+          value: checkInDisplayTime
+            ? `Checked in at ${checkInDisplayTime}`
+            : "Attended",
         },
       ];
       if (checkOutDisplayTime) {
@@ -322,7 +322,13 @@ export function UserSignupStatusCard({
       return (
         <StatusCard
           tone="success"
-          badge={status.checkOutTime ? "Completed" : "Checked in"}
+          badge={
+            checkOutDisplayTime
+              ? "Checked out"
+              : inProgress
+                ? "Checked in"
+                : "Attended"
+          }
           title={
             status.checkOutTime
               ? "Attendance completed"
@@ -331,7 +337,7 @@ export function UserSignupStatusCard({
           description={`Your attendance for ${project.title} is confirmed.`}
           facts={facts}
         >
-          {showProgress ? (
+          {inProgress ? (
             <div className="grid gap-2 text-sm">
               <div className="flex items-baseline justify-between gap-4">
                 <span className="text-muted-foreground">Session progress</span>
@@ -344,13 +350,22 @@ export function UserSignupStatusCard({
                 aria-label={`Session progress: ${Math.round(status.progressPercentage ?? 0)}%`}
               />
             </div>
-          ) : null}
-          {!showProgress ? (
+          ) : (
             <p className="text-muted-foreground text-sm">
-              Your time is recorded. The organizer can review it after the
-              shift.
+              {checkOutDisplayTime && checkInDisplayTime
+                ? "Your time is recorded. The organizer can review it after the shift."
+                : "Ask the organizer to confirm your times before hours are published."}
             </p>
-          ) : null}
+          )}
+          <Link
+            href="/dashboard"
+            className={buttonVariants({
+              variant: "outline",
+              className: "justify-self-start",
+            })}
+          >
+            View volunteer dashboard
+          </Link>
         </StatusCard>
       );
     }
@@ -420,7 +435,7 @@ export function UserSignupStatusCard({
           tone="info"
           badge="Upcoming"
           title="Upcoming session"
-          description={`Your scheduled session for ${project.title} is approaching.`}
+          description={`You’re signed up for ${project.title}.`}
           facts={[
             { label: "Session", value: status.sessionDisplayName },
             { label: "Starts in", value: status.timeUntilStartFormatted },
@@ -429,8 +444,10 @@ export function UserSignupStatusCard({
         >
           <p className="text-muted-foreground text-sm">
             {project.verification_method === "auto"
-              ? "Check-in will happen automatically at the start time. No action needed."
-              : "Check-in will be available 2 hours before start time."}
+              ? "Check-in will happen automatically at the start time."
+              : project.verification_method === "qr-code"
+                ? "Ask the organizer for the QR code. Scanning opens two hours before the shift."
+                : "Check in with the organizer when you arrive."}
           </p>
         </StatusCard>
       );

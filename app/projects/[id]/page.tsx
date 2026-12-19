@@ -35,7 +35,6 @@ import {
 import ProjectUnauthorized from "./ProjectUnauthorized";
 import { Signup } from "@/types";
 import { loadVolunteerAttendanceIntervals } from "@/lib/projects/volunteer-attendance-intervals";
-import VolunteerStatusCard from "@/app/projects/_components/VolunteerStatusCard";
 import ProjectClient from "./ProjectClient";
 import { Metadata } from "next";
 import {
@@ -110,7 +109,6 @@ export async function generateMetadata({
 
 interface PageProps {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ checkedIn?: string; schedule?: string }>; // expects checkedIn and schedule flags
 }
 
 type ApprovedSignupRow = {
@@ -137,13 +135,10 @@ function ProjectLoadError() {
 
 export default async function ProjectPage({
   params,
-  searchParams,
 }: PageProps): Promise<React.ReactElement> {
   const supabase = await createClient();
 
-  // Destructure id from params
   const { id } = await params;
-  const { checkedIn, schedule } = await searchParams;
 
   // Get the project data
   const { project, error: projectError } = await readProject(id);
@@ -195,23 +190,6 @@ export default async function ProjectPage({
         canBeManagedByStaff: project.can_be_managed_by_staff,
       })
     : false;
-
-  // If redirected after check-in, render the status card
-  if (checkedIn === "true" && schedule && user) {
-    const { data: signup } = await supabase
-      .from("project_signups")
-      .select("check_in_time, schedule_id")
-      .eq("project_id", project.id)
-      .eq("user_id", user.id)
-      .eq("schedule_id", schedule)
-      .single();
-    if (signup && signup.check_in_time) {
-      // Pass the full signup object
-      return (
-        <VolunteerStatusCard project={project} signup={signup as Signup} />
-      );
-    }
-  }
 
   // Only occupancy and manager counts use the admin client. Individual
   // signups still come from the viewer's RLS-scoped project and user query.

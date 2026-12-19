@@ -142,10 +142,8 @@ export function getSignupStatuses(
         renderState = "checkedIn";
       } else if (untilStart <= QR_EARLY_WINDOW_MS) {
         renderState = "checkInOpen";
-      } else if (untilStart <= 86400000) {
-        renderState = "reminder";
       } else {
-        return null;
+        renderState = "reminder";
       }
 
       const duration = checkIn ? session.endsAt - checkIn.getTime() : 0;
@@ -185,3 +183,60 @@ export function getSignupStatuses(
 export type SignupStatus = NonNullable<
   ReturnType<typeof getSignupStatuses>[number]
 >;
+
+type SessionCard = Pick<
+  SignupStatus,
+  "signup" | "renderState" | "sessionStartTime"
+>;
+
+function sessionPriority({ renderState, signup }: SessionCard) {
+  if (
+    renderState === "checkedIn" &&
+    signup.check_in_time &&
+    !signup.check_out_time
+  )
+    return 0;
+  if (renderState === "checkInOpen") return 1;
+  if (renderState === "reminder") return 2;
+  return 3;
+}
+
+/** A bookmarked link can highlight a recorded check-in. It never creates one.
+ * Otherwise prefer a live session or the next confirmed shift, keeping the
+ * volunteer’s original signup order intact. */
+export function initialSignupSlide(
+  statuses: readonly SessionCard[],
+  params: Pick<URLSearchParams, "getAll">,
+) {
+  const requests = params.getAll("checkedIn");
+  const schedules = params.getAll("schedule");
+  if (
+    requests.length === 1 &&
+    requests[0] === "true" &&
+    schedules.length === 1 &&
+    schedules[0]
+  ) {
+    const linked = statuses.findIndex(
+      ({ signup }) =>
+        signup.schedule_id === schedules[0] &&
+        (signup.status === "attended" || signup.status === "approved") &&
+        signup.check_in_time != null,
+    );
+    if (linked !== -1) return linked;
+  }
+
+  let selected = 0;
+  for (let i = 1; i < statuses.length; i++) {
+    const priority = sessionPriority(statuses[i]);
+    const best = sessionPriority(statuses[selected]);
+    if (
+      priority < best ||
+      (priority === best &&
+        priority < 3 &&
+        statuses[i].sessionStartTime < statuses[selected].sessionStartTime)
+    ) {
+      selected = i;
+    }
+  }
+  return selected;
+}

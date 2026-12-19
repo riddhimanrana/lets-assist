@@ -1,7 +1,21 @@
 "use client";
 import { safeConsole } from "@/lib/safe-console";
 
-import { useState, useEffect, useMemo } from "react";
+import {
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { formatShiftStart } from "@/lib/projects/project-shifts";
+import { DEFAULT_PROJECT_TIMEZONE } from "@/lib/projects/schedule-time";
+import { useSearchParams } from "next/navigation";
 import { Project, Signup } from "@/types";
 import { type VolunteerCertificate } from "@/lib/projects/volunteer-attendance-duration";
 import {
@@ -25,13 +39,19 @@ import { getMyProjectFeedback, getMyWaiverSignatures } from "./actions";
 import { ProjectFeedbackDialog } from "@/components/projects/ProjectFeedbackDialog";
 import {
   Carousel,
+  type CarouselApi,
   CarouselContent,
   CarouselItem,
   CarouselNext,
   CarouselPrevious,
 } from "@/components/ui/carousel";
 import { buildScheduleReadIndex } from "@/lib/projects/schedule-read-index";
-import { getSignupStatuses, hasUnmatchedSignup } from "./user-dashboard-status";
+import {
+  initialSignupSlide,
+  type SignupStatus,
+  getSignupStatuses,
+  hasUnmatchedSignup,
+} from "./user-dashboard-status";
 import { UserSignupStatusCard } from "./UserSignupStatusCard";
 
 interface Props {
@@ -256,18 +276,11 @@ export default function UserDashboard({
       {cards.length === 1 ? (
         cards[0]
       ) : (
-        <Carousel className="w-full" opts={{ align: "start", loop: false }}>
-          <CarouselContent className="-ml-2 md:-ml-4">
-            {cards.map((card) => (
-              <CarouselItem key={card.key} className="pl-2 md:pl-4">
-                {card}
-              </CarouselItem>
-            ))}
-          </CarouselContent>
-          {/* On phones, swipe instead of buttons that would cover the card. */}
-          <CarouselPrevious className="-left-3 hidden md:flex" />
-          <CarouselNext className="-right-3 hidden md:flex" />
-        </Carousel>
+        <SignupSessions
+          statuses={visibleStatuses}
+          cards={cards}
+          timezone={project.project_timezone || DEFAULT_PROJECT_TIMEZONE}
+        />
       )}
 
       {project.verification_method === "qr-code" && (
@@ -335,5 +348,90 @@ export default function UserDashboard({
         </CardContent>
       </Card>
     </section>
+  );
+}
+
+function SignupSessions({
+  statuses,
+  cards,
+  timezone,
+}: {
+  statuses: SignupStatus[];
+  cards: ReactNode[];
+  timezone: string;
+}) {
+  const searchParams = useSearchParams();
+  const startIndex = initialSignupSlide(statuses, searchParams);
+  const [api, setApi] = useState<CarouselApi>();
+  // Keep the native picker and accessible slide in sync with touch swipes.
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      api?.on("select", notify).on("reInit", notify);
+      return () => {
+        api?.off("select", notify).off("reInit", notify);
+      };
+    },
+    [api],
+  );
+  const current = useSyncExternalStore(
+    subscribe,
+    () => api?.selectedScrollSnap() ?? startIndex,
+    () => startIndex,
+  );
+
+  return (
+    <Carousel
+      className="w-full min-w-0"
+      aria-label="Your shifts"
+      setApi={setApi}
+      opts={{
+        align: "start",
+        loop: false,
+        startIndex,
+        breakpoints: { "(prefers-reduced-motion: reduce)": { duration: 0 } },
+      }}
+    >
+      <div className="mb-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+        <CarouselPrevious
+          aria-label="Previous shift"
+          className="static translate-y-0"
+        />
+        <NativeSelect
+          aria-label="Choose a shift"
+          className="w-full min-w-0"
+          value={current}
+          disabled={!api}
+          onChange={(event) =>
+            api?.scrollTo(Number(event.currentTarget.value), true)
+          }
+        >
+          {statuses.map((status, index) => (
+            <NativeSelectOption key={status.signup.id} value={index}>
+              {index + 1} of {statuses.length} · {status.sessionDisplayName}
+              {"name" in status.slotDetails && status.slotDetails.name
+                ? " · " + formatShiftStart(status.sessionStartTime, timezone)
+                : ""}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        <CarouselNext
+          aria-label="Next shift"
+          className="static translate-y-0"
+        />
+      </div>
+      <CarouselContent className="-ml-2 md:-ml-4">
+        {cards.map((card, i) => (
+          <CarouselItem
+            key={statuses[i].signup.id}
+            className="pl-2 md:pl-4"
+            inert={i !== current}
+            aria-hidden={i !== current}
+            aria-label={`Shift ${i + 1} of ${statuses.length}`}
+          >
+            {card}
+          </CarouselItem>
+        ))}
+      </CarouselContent>
+    </Carousel>
   );
 }

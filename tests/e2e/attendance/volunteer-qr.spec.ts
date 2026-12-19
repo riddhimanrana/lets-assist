@@ -171,6 +171,18 @@ test("the organizer's QR checks a volunteer in and preserves checkout on reload"
       throw new Error("Organizer QR did not encode the local event link");
 
     await dashboard.close();
+    const projectView = await volunteer.newPage();
+    const status = projectView.getByRole("region", { name: "Your signup" });
+    const shortcut = projectPath + "?checkedIn=true&schedule=oneTime";
+    // A bookmarked URL must never be enough to claim attendance.
+    await projectView.goto(shortcut);
+    await expect(
+      status.getByText("Check-in is open!", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      status.getByText("Attendance confirmed", { exact: true }),
+    ).toHaveCount(0);
+
     const phone = await volunteer.newPage();
     await phone.setContent("<a>Open scanned link</a>");
     const link = phone.getByText("Open scanned link");
@@ -187,6 +199,17 @@ test("the organizer's QR checks a volunteer in and preserves checkout on reload"
     await expect(leave).toBeVisible();
     // Allow time for cold compilation while ruling out a viewer-zone end time.
     await expect(phone.getByText(/^1h (?:2\d|30)m remaining$/)).toBeVisible();
+    await projectView.goto(projectPath);
+    const confirmed = status.getByText("Attendance confirmed", { exact: true });
+    await expect(confirmed).toBeVisible();
+    await expect(status.getByText(/^1h (?:2\d|30)m remaining$/)).toBeVisible();
+    const dashboardLink = status.getByRole("link", {
+      name: "View volunteer dashboard",
+    });
+    await expect(dashboardLink).toHaveAttribute("href", "/dashboard");
+    await projectView.goto(shortcut);
+    await expect(confirmed).toBeVisible();
+    await expect(status.getByRole("progressbar")).toBeVisible();
     await phone.reload();
     await leave.click();
     await phone
@@ -198,6 +221,23 @@ test("the organizer's QR checks a volunteer in and preserves checkout on reload"
     await phone.reload();
     await expect(completed).toBeVisible();
     await expect(leave).toHaveCount(0);
+    await projectView.reload();
+    await expect(
+      status.getByText("Attendance completed", { exact: true }),
+    ).toBeVisible();
+    await expect(status.getByText(/^Checked out at /)).toBeVisible();
+    await expect(confirmed).toHaveCount(0);
+    await expect(status.getByRole("progressbar")).toHaveCount(0);
+    await expect(dashboardLink).toBeVisible();
+    await expect
+      .poll(() =>
+        projectView.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        ),
+      )
+      .toBeLessThanOrEqual(1);
     const record = await admin
       .from("project_signups")
       .select("status,check_in_time,check_out_time")

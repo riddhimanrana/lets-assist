@@ -72,10 +72,14 @@ or customer counts.
 3. Use Signups to handle approvals and contact volunteers. A prepared
    message still needs to be sent. The printed roster should include
    the complete filtered result in the project's time zone.
-4. In Attendance, try a guest and a signed-in volunteer. Check in and
-   out on an eligible shift. Print a paper sheet, review any extracted
-   signups and resolve missing times in Hours. Repeating a checkout
-   preserves the original time. Signup-only projects do not award hours.
+4. In Attendance, try a guest and a signed-in volunteer. On the volunteer’s
+   project page, choose between upcoming shifts with a keyboard or by touch.
+   Follow a check-in link before scanning. It can select a recorded session
+   but cannot mark someone present. Check the project’s clock during a shift
+   and the recorded checkout after leaving early. Repeating a checkout
+   preserves the original time. Print a paper sheet, review any extracted
+   signups and resolve missing times in Hours. Signup-only projects do not
+   award hours.
 5. Publish reviewed hours. Check certificate history, the member's
    report and the CSV. A PDF, an email attempt and an inbox delivery
    have independent outcomes.

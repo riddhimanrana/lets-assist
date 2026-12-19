@@ -78,9 +78,6 @@ mock.module("./ProjectUnauthorized", () => ({
     return <div data-stub="project-unauthorized" />;
   },
 }));
-mock.module("@/app/projects/_components/VolunteerStatusCard", () => ({
-  default: () => <div data-stub="volunteer-status-card" />,
-}));
 mock.module("@/components/feedback/PlatformRatingPrompt", () => ({
   PlatformRatingPrompt: () => <div data-stub="rating-prompt" />,
 }));
@@ -130,7 +127,6 @@ const { default: ProjectPage } = await import("./page");
 const load = (id = PROJECT_ID) =>
   ProjectPage({
     params: Promise.resolve({ id }),
-    searchParams: Promise.resolve({}),
   });
 const render = async (id = PROJECT_ID) => renderToStaticMarkup(await load(id));
 

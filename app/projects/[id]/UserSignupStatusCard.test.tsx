@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Project, Signup } from "@/types";
 import type { VolunteerCertificate } from "@/lib/projects/volunteer-attendance-duration";
 import { UserSignupStatusCard } from "./UserSignupStatusCard";
-import { getSignupStatuses } from "./user-dashboard-status";
+import { initialSignupSlide, getSignupStatuses } from "./user-dashboard-status";
 
 const signup = {
   id: "signup",
@@ -34,10 +34,12 @@ function renderCard(
   award?: VolunteerCertificate,
   complete = true,
   volunteer = signup,
+  now = new Date("2026-09-21T12:00:00Z"),
 ) {
   const project = {
     id: "project",
     title: "Fictional volunteering",
+    project_timezone: "UTC",
     event_type: "oneTime",
     verification_method: "manual",
     published: { oneTime: published },
@@ -48,7 +50,7 @@ function renderCard(
   const [status] = getSignupStatuses(
     [volunteer],
     project,
-    new Date("2026-09-21T12:00:00Z"),
+    now,
     award ? { signup: award } : {},
   );
   expect(status).toBeDefined();
@@ -63,10 +65,160 @@ function renderCard(
   );
 }
 
+test("old check-in links select only an existing recorded session without reordering the viewer’s signups", () => {
+  const past = {
+    renderState: "postEventHours" as const,
+    sessionStartTime: new Date("2026-09-20T09:00:00Z"),
+  };
+  const cards = [
+    { ...past, signup },
+    { ...past, signup: { ...signup, id: "second", schedule_id: "Food drive" } },
+    {
+      ...past,
+      signup: {
+        ...signup,
+        id: "third",
+        schedule_id: "Welcome",
+        check_in_time: null,
+        check_out_time: null,
+      },
+    },
+  ];
+  const index = (query: string) =>
+    initialSignupSlide(cards, new URLSearchParams(query));
+  expect(index("checkedIn=true&schedule=Food+drive")).toBe(1);
+  expect(index("checkedIn=true&schedule=Welcome")).toBe(0);
+  expect(index("checkedIn=true&schedule=missing")).toBe(0);
+  expect(index("checkedIn=true&schedule=Food+drive&schedule=oneTime")).toBe(0);
+  expect(index("checkedIn=false&schedule=Food+drive")).toBe(0);
+  expect(index("checkedIn=true&checkedIn=true&schedule=Food+drive")).toBe(0);
+  expect(index("schedule=Food+drive")).toBe(0);
+  expect(cards.map(({ signup }) => signup.id)).toEqual([
+    "signup",
+    "second",
+    "third",
+  ]);
+});
+
+test("show a live check-in or the soonest confirmed shift ahead of history by default", () => {
+  const params = new URLSearchParams();
+  const next = {
+    renderState: "reminder" as const,
+    signup: {
+      ...signup,
+      status: "approved" as const,
+      check_in_time: null,
+      check_out_time: null,
+    },
+    sessionStartTime: new Date("2026-10-02T09:00:00Z"),
+  };
+  const past = {
+    renderState: "postEventHours" as const,
+    signup,
+    sessionStartTime: new Date("2026-09-20T09:00:00Z"),
+  };
+  const active = {
+    ...past,
+    renderState: "checkedIn" as const,
+    signup: { ...signup, check_out_time: null },
+  };
+  const open = { ...next, renderState: "checkInOpen" as const };
+  expect(
+    initialSignupSlide(
+      [
+        past,
+        next,
+        { ...next, sessionStartTime: new Date("2026-10-01T09:00:00Z") },
+      ],
+      params,
+    ),
+  ).toBe(2);
+  expect(initialSignupSlide([past, next, open], params)).toBe(2);
+  expect(initialSignupSlide([past, next, open, active], params)).toBe(3);
+  expect(
+    initialSignupSlide([past, next, open, { ...active, signup }], params),
+  ).toBe(2);
+});
+
+test("confirmed shifts stay visible further than a day out and use the organizer's check-in method", () => {
+  const upcoming = {
+    ...signup,
+    status: "approved" as const,
+    check_in_time: null,
+    check_out_time: null,
+    attendance_intervals: [],
+  };
+  const html = renderCard(
+    false,
+    undefined,
+    true,
+    upcoming,
+    new Date("2026-08-20T09:00:00Z"),
+  );
+  expect(html).toContain("Upcoming session");
+  expect(html).toContain("Check in with the organizer when you arrive.");
+  expect(html).not.toContain("Attendance confirmed");
+  expect(html).not.toContain("2 hours");
+  expect(html).not.toContain("Session progress");
+});
+
+const duringSession = new Date("2026-09-20T10:30:00Z");
+
+test("a current check-in shows the project clock and links to the volunteer dashboard", () => {
+  const html = renderCard(
+    false,
+    undefined,
+    true,
+    { ...signup, check_out_time: null },
+    duringSession,
+  );
+  expect(html).toContain("Attendance confirmed");
+  expect(html).toContain("1h 30m remaining");
+  expect(html).toContain("Session progress: 50%");
+  expect(html).toContain('href="/dashboard"');
+  expect(html).not.toMatch(/<a\b[^>]*role="button"/);
+  expect(html).not.toContain("Checked out at");
+});
+
+test("leaving early shows checkout and removes the running clock", () => {
+  const html = renderCard(
+    false,
+    undefined,
+    true,
+    { ...signup, check_out_time: "2026-09-20T10:00:00Z" },
+    duringSession,
+  );
+  expect(html).toContain("Attendance completed");
+  expect(html).toContain("Checked out at");
+  expect(html).not.toContain("Session progress");
+  expect(html).not.toContain("remaining");
+  expect(html).not.toContain("View certificate");
+});
+
+test("recorded attendance without timestamps does not invent an active check-in", () => {
+  const html = renderCard(
+    false,
+    undefined,
+    true,
+    {
+      ...signup,
+      check_in_time: null,
+      check_out_time: null,
+      attendance_intervals: [],
+    },
+    duringSession,
+  );
+  expect(html).toContain("Attended");
+  expect(html).not.toContain("Checked in");
+  expect(html).not.toContain("Session progress");
+  expect(html).not.toContain("Your time is recorded");
+});
+
 test("published card displays the award snapshot instead of its attendance envelope", () => {
   const html = renderCard(true, certificate);
   expect(html).toContain("1h 1m");
   expect(html).toContain("/certificates/certificate");
+  expect(html).not.toMatch(/<a\b[^>]*role="button"/);
   expect(html).not.toContain("3h");
 });
 
