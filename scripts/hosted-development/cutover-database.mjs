@@ -1,4 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { expectedVersions } from "../production/app-release-checks.mjs";
+import {
+  activeAdministrationLedger,
+  linkedAssetsLedger,
+} from "../production/organization-access-catalog.mjs";
+import { reviewedForwardRelease } from "../production/reviewed-forward-releases.mjs";
 import {
   executeMaintenanceQuery,
   maintenanceLedgerQuery,
@@ -99,11 +106,37 @@ export function verifyQuiescence(config, query = developmentQuery) {
   );
 }
 
+// The historical shared controller pins its original 741 file inventory.
+// For this Development transition, verify all filenames and bytes against
+// the same reviewed 750 source as the release rehearsal, then the catalog.
+// Do not run a release guard or apply a migration from this controller.
+export function developmentMaintenanceTarget(cwd, read = readFileSync) {
+  const versions = expectedVersions(cwd);
+  if (ledgerDigest(versions) !== activeAdministrationLedger)
+    return maintenanceTarget(cwd, read);
+  requireCondition(
+    versions.length === 750 &&
+      reviewedForwardRelease(cwd, versions, read)?.tail.length === 1,
+    "Development maintenance requires the exact 750 source.",
+  );
+  acceptedCatalogQuery("", versions);
+  return versions;
+}
+
 export function selectDevelopmentMaintenanceLedger(
   targetVersions,
   applied,
   mode,
 ) {
+  if (ledgerDigest(targetVersions) === activeAdministrationLedger) {
+    requireCondition(
+      Array.isArray(applied) &&
+        ledgerDigest(applied) ===
+          (mode === "before" ? linkedAssetsLedger : activeAdministrationLedger),
+      "Development maintenance requires 749 before preparation and 750 for completion.",
+    );
+    return selectMaintenanceLedger(targetVersions, applied, mode);
+  }
   if (
     mode === "before" &&
     targetVersions.length === 740 &&
@@ -124,7 +157,7 @@ export function selectDevelopmentMaintenanceLedger(
 
 export function inspectDevelopmentDatabase(config, query = developmentQuery) {
   validateDatabaseUrl(config.databaseUrl);
-  const targetVersions = maintenanceTarget(config.cwd);
+  const targetVersions = developmentMaintenanceTarget(config.cwd);
   const applied = JSON.parse(query(config.databaseUrl, maintenanceLedgerQuery));
   const versions = selectDevelopmentMaintenanceLedger(
     targetVersions,
@@ -184,7 +217,7 @@ export function verifyDevelopmentMaintenance(
   query = developmentQuery,
 ) {
   validateDatabaseUrl(config.databaseUrl);
-  const targetVersions = maintenanceTarget(config.cwd);
+  const targetVersions = developmentMaintenanceTarget(config.cwd);
   const applied = JSON.parse(query(config.databaseUrl, maintenanceLedgerQuery));
   const versions = selectDevelopmentMaintenanceLedger(
     targetVersions,
@@ -263,7 +296,7 @@ export function setRetentionJob(config, enabled, query = developmentQuery) {
   validateDatabaseUrl(config.databaseUrl);
   query(
     config.databaseUrl,
-    retentionTransitionSql(maintenanceTarget(config.cwd), enabled),
+    retentionTransitionSql(developmentMaintenanceTarget(config.cwd), enabled),
   );
 }
 

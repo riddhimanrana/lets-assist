@@ -1,3 +1,4 @@
+import { expectedVersions } from "../production/app-release-checks.mjs";
 import { historicalReleaseTestFixture } from "../production/historical-release-test-fixture.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -17,6 +18,9 @@ import { validateCronPauseReceipt } from "./cutover-cron-control.mjs";
 
 const historical = historicalReleaseTestFixture("20261020031605");
 process.once("exit", historical.dispose);
+const administration = historicalReleaseTestFixture("20261219022737");
+process.once("exit", administration.dispose);
+const linkedAssets = expectedVersions(administration.cwd).slice(0, -1);
 const jobs = () =>
   [
     [
@@ -54,9 +58,9 @@ const jobs = () =>
   }));
 const paused = (value) => value.map((job) => ({ ...job, active: false }));
 
-function cronFixture(phase = "pause-cron", receipt) {
+function cronFixture(phase = "pause-cron", receipt, current = false) {
   const f = controllerFixture(phase);
-  f.config.cwd = historical.cwd;
+  f.config.cwd = current ? administration.cwd : historical.cwd;
   f.state.jobs = phase === "pause-cron" ? jobs() : paused(receipt.cronBefore);
   f.state.running = 0;
   f.query = (_url, sql) => {
@@ -75,7 +79,8 @@ function cronFixture(phase = "pause-cron", receipt) {
         enabledControlRows: 0,
         publicationLeases: 0,
       });
-    if (sql.includes("json_agg(version::text")) return JSON.stringify(versions);
+    if (sql.includes("json_agg(version::text"))
+      return JSON.stringify(current ? linkedAssets : versions);
     const operation = phase === "pause-cron" ? "pause" : "resume";
     if (sql.includes(`SELECT 'development-cron-${operation}-committed'`)) {
       f.state.writes.push({ kind: operation, sql });
@@ -357,4 +362,32 @@ test("restore receipts refuse another source, target, original job or phase", as
     assert.throws(() =>
       validateCronPauseReceipt({ ...original, ...patch }, f.config, clock),
     );
+});
+
+test("the 749 job hold restores only its own flags and refuses other ledger receipts", async () => {
+  const f = cronFixture("pause-cron", undefined, true);
+  f.state.jobs[1].active = false;
+  const original = structuredClone(f.state.jobs);
+  const receipt = {
+    ...(await runDevelopmentCutover(f.config, f.dependencies)),
+    run: "99",
+  };
+  assert.equal(receipt.schema.count, 749);
+  assert.deepEqual(f.state.jobs, paused(original));
+  const resume = cronFixture("resume-cron", receipt, true);
+  const result = await runDevelopmentCutover(
+    resume.config,
+    resume.dependencies,
+  );
+  assert.deepEqual(result.cronAfter, original);
+  for (const [record, current] of [
+    [receipt, false],
+    [await pauseReceipt(), true],
+  ]) {
+    const other = cronFixture("resume-cron", record, current);
+    await assert.rejects(
+      runDevelopmentCutover(other.config, other.dependencies),
+    );
+    assert.deepEqual(other.state.writes, []);
+  }
 });

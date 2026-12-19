@@ -1,14 +1,26 @@
 import {
   maintenanceCatalogQuery,
   maintenanceLedgerQuery,
-  maintenanceTarget,
 } from "../production/maintenance-preflight.mjs";
 import { ledgerDigest } from "../production/final-schema-manifest.mjs";
 import {
   developmentQuery,
+  developmentMaintenanceTarget,
   selectDevelopmentMaintenanceLedger,
 } from "./cutover-database.mjs";
 import { requireCondition } from "./cutover-authority.mjs";
+import {
+  activeAdministrationLedger,
+  linkedAssetsLedger,
+} from "../production/organization-access-catalog.mjs";
+
+// Bind a pause and its abort receipt to the same reviewed source and target.
+export function reviewedCronSource(schema) {
+  return (
+    (schema?.count === 729 && schema.digest === development729Digest) ||
+    (schema?.count === 749 && schema.digest === linkedAssetsLedger)
+  );
+}
 
 export const development729Digest =
   "5683053e8fc69f99c841ece8d1c0f8447dba68a933369692a94ae1fc0703e90c";
@@ -114,7 +126,7 @@ export function reviewedDevelopmentCronLedger(
   config,
   query = developmentQuery,
 ) {
-  const target = maintenanceTarget(config.cwd);
+  const target = developmentMaintenanceTarget(config.cwd);
   const applied = JSON.parse(query(config.databaseUrl, maintenanceLedgerQuery));
   const versions = selectDevelopmentMaintenanceLedger(
     target,
@@ -122,21 +134,26 @@ export function reviewedDevelopmentCronLedger(
     "before",
   );
   requireCondition(
-    target.length === 740 &&
+    (target.length === 740 &&
       ledgerDigest(target) ===
         "073e908b7c1a0a2df12cfd133abe41d26cbd4ef751e9a39fc4a43528490249f7" &&
       versions.length === 729 &&
-      ledgerDigest(versions) === development729Digest,
-    "The four-job operation accepts only the exact reviewed Development 729 history and 740 target.",
+      ledgerDigest(versions) === development729Digest) ||
+      (target.length === 750 &&
+        ledgerDigest(target) === activeAdministrationLedger &&
+        versions.length === 749 &&
+        ledgerDigest(versions) === linkedAssetsLedger),
+    "The four-job operation requires an exact reviewed Development transition.",
   );
   return versions;
 }
 
 export function developmentCronChangeSql(versions, before, after, operation) {
   requireCondition(
-    versions.length === 729 &&
-      ledgerDigest(versions) === development729Digest &&
-      ["pause", "resume"].includes(operation),
+    reviewedCronSource({
+      count: versions.length,
+      digest: ledgerDigest(versions),
+    }) && ["pause", "resume"].includes(operation),
     "Cron mutation is not bound to the reviewed Development history.",
   );
   before = validateDevelopmentCronJobs(before);

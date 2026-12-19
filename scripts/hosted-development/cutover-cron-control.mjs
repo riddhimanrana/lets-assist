@@ -12,10 +12,11 @@ import {
   validateDatabaseUrl,
   probeWriteBlock,
 } from "./cutover-database.mjs";
+import { ledgerDigest } from "../production/final-schema-manifest.mjs";
 import { probeReadAvailability } from "./cutover-bootstrap.mjs";
 import { readAlias, readDomain, verifyProject } from "./cutover-vercel.mjs";
 import {
-  development729Digest,
+  reviewedCronSource,
   developmentCronChangeSql,
   readDevelopmentCronSnapshot,
   reviewedDevelopmentCronLedger,
@@ -44,8 +45,7 @@ export function validateCronPauseReceipt(receipt, config, now = Date.now()) {
       isSha(receipt.base) &&
       isSha(receipt.tree) &&
       /^dpl_[A-Za-z0-9]+$/u.test(receipt.priorAlias ?? "") &&
-      receipt.schema?.count === 729 &&
-      receipt.schema.digest === development729Digest &&
+      reviewedCronSource(receipt.schema) &&
       Number.isSafeInteger(receipt.createdAt) &&
       receipt.createdAt <= now &&
       Number.isSafeInteger(receipt.expiresAt) &&
@@ -113,7 +113,15 @@ export async function runDevelopmentCronControl(config, dependencies) {
   };
   const priorAlias = await verifyApplication();
   const versions = reviewedDevelopmentCronLedger(config, query);
+  const verifyLedger = (schema) =>
+    requireCondition(
+      schema?.count === versions.length &&
+        schema.digest === ledgerDigest(versions),
+      "Development cron inspection and pause receipt must match the reviewed source ledger.",
+    );
+  if (original) verifyLedger(original.schema);
   const schema = inspectDevelopmentDatabase(config, query);
+  verifyLedger(schema);
   requireCondition(
     schema.posture.enabledControlRows === 0 &&
       schema.posture.publicationLeases === 0,
@@ -198,7 +206,9 @@ export async function runDevelopmentCronControl(config, dependencies) {
       );
       await wait(1_000);
     }
-    receipt.schema = inspectDevelopmentDatabase(config, query);
+    const observed = inspectDevelopmentDatabase(config, query);
+    verifyLedger(observed);
+    receipt.schema = observed;
     requireCondition(
       !pause || receipt.schema.databaseQuiescent,
       "Paused jobs do not prove Development quiescence.",
