@@ -118,24 +118,50 @@ authorization, time windows and correction paths.
   checks routing and refusal without dispatch. It cannot establish delivery,
   scheduler health, provider authorization or production data quality.
 
+## What to test with first-time users
+
+Start with the two promises at the top of the page. Give people a fictional
+event and let them choose their next step without coaching. Record where
+they get stuck and whether they finish. These are proposed usability checks.
+This change adds no visitor tracking.
+
+1. **Can a volunteer tell what they signed up for?** Ask someone to try
+   a sample shift, find a real listing in the test environment, sign up and
+   find the confirmation again. Check whether they can explain the difference
+   between a reservation, a check-in and an issued certificate.
+2. **Can a new coordinator fill a shift?** Ask them to create a club, invite
+   a teammate and publish a project. Time the path to the first shareable
+   project. Check whether a second person can join the right shift and
+   whether the organizer can find and correct their hours.
+3. **Can an administrator decide whether to use a plugin?** Ask them to
+   explain which permissions it needs, who can turn it on and whether
+   hiding it personally changes access for the club. Review any wrong
+   answers before adding more installation options.
+
+Keep demos, accidental visits, retries and duplicate submissions separate
+from completed signups. For a future comparison, use eligible visitors in
+the same time window and separate volunteer and organizer outcomes. Keep
+names, addresses, tokens, attendance and free text out of measurement data.
+
 ## Local measurements
 
 The pinned Turbopack manifest counts each shared script once per cold
 route. Two local builds on the same Mini used the preview CI settings and
 no local credentials. Compare Development revision `8d269da0` with the
-updated platform at `677af96e`. The figures estimate initial JavaScript in KiB gzip.
+updated platform at `43e2213d`. The figures estimate initial JavaScript in KiB gzip.
 
 | Route                    | Development | Updated |
 | ------------------------ | ----------: | ------: |
 | Landing                  |       625.2 |   458.4 |
-| Organization             |       923.6 |   601.9 |
+| Organization             |       923.6 |   602.8 |
 | Organization plugin root |       897.2 |   578.6 |
 | Volunteer home           |       507.7 |   481.6 |
 | Project search           |       510.5 |   488.4 |
-| Profile settings         |       492.8 |   498.9 |
+| Project details          |       571.5 |   566.2 |
+| Profile settings         |       492.8 |   499.0 |
 
 Of 69 comparable routes with dedicated page scripts, 22 dropped by at least
-1 KiB and five grew by at least 1 KiB. The largest increase was 6.1 KiB on
+1 KiB and five grew by at least 1 KiB. The largest increase was 6.2 KiB on
 profile settings, which now include membership visibility controls. The
 largest reduction came from loading chapter workspaces when needed. Peak
 font preloads dropped from 308.5 to 137.7 KiB.
