@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { AlertTriangle, Lightbulb, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -82,12 +82,18 @@ export function FeedbackDialog(props: FeedbackDialogProps) {
         </DialogHeader>
         {!loading && (
           <DialogFooter>
-            <Button asChild variant="outline">
-              <a href="mailto:support@lets-assist.com">Email support</a>
-            </Button>
-            <Button asChild>
-              <Link href="/login?redirect=%2Fcontact%23support">Sign in</Link>
-            </Button>
+            <a
+              href="mailto:support@lets-assist.com"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              Email support
+            </a>
+            <Link
+              href="/login?redirect=%2Fcontact%23support"
+              className={buttonVariants()}
+            >
+              Sign in
+            </Link>
           </DialogFooter>
         )}
       </DialogContent>

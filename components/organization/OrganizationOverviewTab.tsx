@@ -5,7 +5,7 @@ import { useOrganizationPreview } from "./organization-preview";
 import Link from "next/link";
 
 import { StatStrip } from "@/components/layout/SettingsSection";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardAction,
@@ -261,17 +261,12 @@ export function OrganizationOverviewTab({
                   </EmptyHeader>
                   {canCreateProjects && !preview ? (
                     <EmptyContent>
-                      <Button
-                        variant="outline"
-                        nativeButton={false}
-                        render={
-                          <Link
-                            href={`/projects/create?org=${organization.id}`}
-                          />
-                        }
+                      <Link
+                        href={`/projects/create?org=${organization.id}`}
+                        className={buttonVariants({ variant: "outline" })}
                       >
                         New project
-                      </Button>
+                      </Link>
                     </EmptyContent>
                   ) : null}
                 </Empty>

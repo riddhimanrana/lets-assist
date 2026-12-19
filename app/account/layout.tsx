@@ -15,7 +15,7 @@ import {
   UserIcon,
   useAnimatedIcon,
 } from "@/components/icons/animated";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Drawer,
   DrawerContent,
@@ -80,25 +80,20 @@ function AccountNavLink({
   const Icon = item.icon;
 
   return (
-    <Button
-      asChild
-      variant="ghost"
-      size={size}
+    <Link
+      href={item.href}
+      aria-current={active ? "page" : undefined}
+      onClick={onNavigate}
+      {...icon.triggerProps}
       className={cn(
+        buttonVariants({ variant: "ghost", size }),
         "text-muted-foreground w-full justify-start gap-2 font-normal",
         active && "bg-muted text-foreground font-medium",
       )}
     >
-      <Link
-        href={item.href}
-        aria-current={active ? "page" : undefined}
-        onClick={onNavigate}
-        {...icon.triggerProps}
-      >
-        <Icon ref={icon.ref} size={16} aria-hidden="true" />
-        <span className="truncate">{item.title}</span>
-      </Link>
-    </Button>
+      <Icon ref={icon.ref} size={16} aria-hidden="true" />
+      <span className="truncate">{item.title}</span>
+    </Link>
   );
 }
 

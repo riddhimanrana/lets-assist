@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { DownloadIcon, useAnimatedIcon } from "@/components/icons/animated";
 import { SectionHeader } from "@/components/layout/PageHeader";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   type SortingState,
   getCoreRowModel,
@@ -243,14 +243,9 @@ export default function MembersTab({
         }
         actions={
           isAdmin ? (
-            <Button
-              variant="outline"
-              nativeButton={false}
-              render={
-                <Link
-                  href={`/organization/${organizationId}/settings?section=members`}
-                />
-              }
+            <Link
+              href={`/organization/${organizationId}/settings?section=members`}
+              className={buttonVariants({ variant: "outline" })}
               {...exportIcon.triggerProps}
             >
               <DownloadIcon
@@ -260,7 +255,7 @@ export default function MembersTab({
                 aria-hidden="true"
               />
               Export members
-            </Button>
+            </Link>
           ) : undefined
         }
       />

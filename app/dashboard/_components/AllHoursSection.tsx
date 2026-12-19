@@ -14,7 +14,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import {
   Empty,
@@ -152,18 +153,20 @@ function CertificateItem({
         </div>
       </div>
       <div className="flex w-full shrink-0 gap-2 sm:w-auto">
-        <Button asChild variant="outline" className="flex-1 sm:flex-initial">
-          <Link
-            prefetch={false}
-            href={`/certificates/${cert.id}`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <TicketCheck data-icon="inline-start" aria-hidden="true" />
-            <span className="hidden sm:inline">View</span>
-            <span className="sm:hidden">Certificate</span>
-          </Link>
-        </Button>
+        <Link
+          prefetch={false}
+          href={`/certificates/${cert.id}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(
+            buttonVariants({ variant: "outline" }),
+            "flex-1 sm:flex-initial",
+          )}
+        >
+          <TicketCheck data-icon="inline-start" aria-hidden="true" />
+          <span className="hidden sm:inline">View</span>
+          <span className="sm:hidden">Certificate</span>
+        </Link>
         {isSelfReported &&
           !cert.isUnrecognized &&
           (cert.canDelete ?? cert.is_certified === false) && (

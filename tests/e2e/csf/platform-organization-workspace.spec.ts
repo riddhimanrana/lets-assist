@@ -27,6 +27,16 @@ test("a club organizer manages the right group on desktop and phone, while visit
     const pantry = main.getByRole("link", { name: /^Pantry restock/ });
     await loginAs(page, "admin", path);
     await expect(hydrated).toBeVisible();
+    const createProject = main.getByRole("link", {
+      name: "New project",
+      exact: true,
+    });
+    await expect(createProject).toHaveAttribute(
+      "href",
+      "/projects/create?org=" + id,
+    );
+    await createProject.focus();
+    await expect(createProject).toBeFocused();
     const shortcuts = page.getByRole("navigation", { name: "Organizer tools" });
     await expect(
       shortcuts.getByRole("link", { name: "Manage plugins" }),

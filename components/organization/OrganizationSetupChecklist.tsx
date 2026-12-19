@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Check, ChevronDown, ChevronRight, X } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   Collapsible,
@@ -95,16 +95,16 @@ export default function OrganizationSetupChecklist({
             </div>
 
             {nextItem ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="order-last w-full justify-start sm:order-none sm:w-auto sm:max-w-56 lg:max-w-md"
-                nativeButton={false}
-                render={<Link href={nextItem.href} />}
+              <Link
+                href={nextItem.href}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "sm" }),
+                  "order-last w-full justify-start sm:order-none sm:w-auto sm:max-w-56 lg:max-w-md",
+                )}
               >
                 <span className="truncate">{nextItem.title}</span>
                 <ChevronRight data-icon="inline-end" aria-hidden="true" />
-              </Button>
+              </Link>
             ) : null}
             <CollapsibleTrigger
               render={

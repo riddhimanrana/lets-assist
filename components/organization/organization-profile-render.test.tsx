@@ -103,6 +103,31 @@ describe("organization header", () => {
     expect(header({ userRole: "member" })).toContain("12 members");
   });
 
+  test("one primary action per role, with Join as a button and New project as a link", () => {
+    for (const compact of [false, true]) {
+      for (const userRole of [null, "member", "staff", "admin"]) {
+        const html = header({ userRole, compact });
+        const primary = (html.match(/<(?:button|a)\b[^>]*>/gu) ?? []).filter(
+          (tag) => tag.includes("bg-primary "),
+        );
+        if (userRole === "member") {
+          expect(primary).toHaveLength(0);
+          continue;
+        }
+        expect(primary).toHaveLength(1);
+        if (userRole === null) {
+          expect(primary[0]).toStartWith("<button");
+          expect(html).toContain("Join");
+        } else {
+          expect(primary[0]).toStartWith("<a ");
+          expect(primary[0]).toContain('href="/projects/create?org=org-1"');
+          expect(primary[0]).not.toContain('role="button"');
+          expect(html).not.toContain(">Join<");
+        }
+      }
+    }
+  });
+
   test("a visitor gets Join and Share, and no member menu", () => {
     const html = header({ userRole: null });
     expect(html).toContain("Join");
@@ -124,6 +149,7 @@ describe("organization header", () => {
   test("staff get New project but not Invite", () => {
     const html = header({ userRole: "staff" });
     expect(html).toContain('href="/projects/create?org=org-1"');
+    expect(html).not.toMatch(/<a\b[^>]*role="button"/);
     expect(html).toContain("New project");
     expect(html).not.toContain("Invite");
   });

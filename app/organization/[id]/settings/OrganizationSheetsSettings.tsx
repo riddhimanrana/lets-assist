@@ -13,7 +13,7 @@ import {
 import { isSheetReportPeriod } from "@/lib/google-sheets/report-period";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   getSheetSyncStatus,
   disconnectOrganizationSheetConnection,
@@ -410,12 +410,15 @@ export default function OrganizationSheetsSettings({
     </Button>
   ) : syncConfig ? (
     <>
-      <Button variant="outline" asChild>
-        <a href={syncConfig.sheetUrl} target="_blank" rel="noopener noreferrer">
-          <ExternalLink data-icon="inline-start" />
-          Open sheet
-        </a>
-      </Button>
+      <a
+        href={syncConfig.sheetUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={buttonVariants({ variant: "outline" })}
+      >
+        <ExternalLink data-icon="inline-start" />
+        Open sheet
+      </a>
       <Button
         variant="outline"
         onClick={handleSyncNow}

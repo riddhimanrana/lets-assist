@@ -4,7 +4,8 @@ import Link from "next/link";
 import { Info, QrCode, UserCheck, Users } from "lucide-react";
 import { useHydrated } from "@/hooks/useHydrated";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { Project } from "@/types";
 import type { organizerPhase } from "./creator-dashboard-sessions";
 
@@ -82,33 +83,29 @@ export function CreatorDashboardNotices({
         <div className="mt-2 flex flex-wrap gap-2">
           {qrButton}
           {showAttendance ? (
-            <Button
-              variant="outline"
-              className="no-underline!"
-              render={
-                <Link
-                  prefetch={false}
-                  href={`/projects/${project.id}/attendance`}
-                />
-              }
+            <Link
+              prefetch={false}
+              href={`/projects/${project.id}/attendance`}
+              className={cn(
+                buttonVariants({ variant: "outline" }),
+                "no-underline!",
+              )}
             >
               <UserCheck aria-hidden data-icon="inline-start" />
               {method === "auto" ? "View attendance" : "Manage attendance"}
-            </Button>
+            </Link>
           ) : (
-            <Button
-              variant="outline"
-              className="no-underline!"
-              render={
-                <Link
-                  prefetch={false}
-                  href={`/projects/${project.id}/signups`}
-                />
-              }
+            <Link
+              prefetch={false}
+              href={`/projects/${project.id}/signups`}
+              className={cn(
+                buttonVariants({ variant: "outline" }),
+                "no-underline!",
+              )}
             >
               <Users aria-hidden data-icon="inline-start" />
               View signups
-            </Button>
+            </Link>
           )}
         </div>
       </AlertDescription>

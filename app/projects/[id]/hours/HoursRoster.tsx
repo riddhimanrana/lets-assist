@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { certificateOf, minutesLabel } from "./useHoursAttendance";
 import {
   visitLines,
@@ -125,13 +125,12 @@ export function HoursRosterRows({
             </p>
             <div className="col-span-2 row-start-3 flex flex-wrap items-center gap-2 lg:col-span-1 lg:col-start-5 lg:row-start-1 lg:justify-end">
               {certificate && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  render={<Link href={`/certificates/${certificate.id}`} />}
+                <Link
+                  href={`/certificates/${certificate.id}`}
+                  className={buttonVariants({ variant: "ghost", size: "sm" })}
                 >
                   View certificate
-                </Button>
+                </Link>
               )}
               {certificate?.canResendCorrection && (
                 <Button

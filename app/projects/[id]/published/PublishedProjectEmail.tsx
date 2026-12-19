@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { ProjectEmailAudience } from "@/lib/projects/outreach";
 import { ProjectEmailAudiences } from "../../_components/ProjectEmailAudiences";
@@ -34,12 +34,12 @@ export function PublishedProjectEmail({
           <Button type="submit" disabled={!selected.length}>
             Review email
           </Button>
-          <Button
-            variant="outline"
-            render={<Link href={`/projects/${projectId}`} />}
+          <Link
+            href={`/projects/${projectId}`}
+            className={buttonVariants({ variant: "outline" })}
           >
             View project
-          </Button>
+          </Link>
         </div>
       </form>
     </Card>

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { previewOrganizationJoin } from "@/app/organization/actions";
 import JoinConfirmation from "@/app/organization/join/JoinConfirmation";
 import type { JoinReview } from "@/app/organization/join/access";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -164,11 +164,12 @@ export function JoinOrganizationCodeDialog({
                 Cancel
               </Button>
               {requiresLogin ? (
-                <Button asChild>
-                  <Link href={"/login?redirect=" + encodeURIComponent(from)}>
-                    Sign in
-                  </Link>
-                </Button>
+                <Link
+                  href={"/login?redirect=" + encodeURIComponent(from)}
+                  className={buttonVariants()}
+                >
+                  Sign in
+                </Link>
               ) : (
                 <Button
                   type="submit"

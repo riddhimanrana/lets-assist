@@ -100,6 +100,14 @@ test("guest drawer restores narrow width, stacked auth actions and spaced groups
   expect(html.indexOf('href="/login"')).toBeLessThan(
     html.indexOf('href="/projects"'),
   );
+  for (const href of ["/login", "/signup"]) {
+    const anchor = html
+      .match(/<a\b[^>]*>/gu)
+      ?.find((tag) => tag.includes('href="' + href + '"'));
+    expect(anchor).toBeDefined();
+    expect(anchor).not.toContain('role="button"');
+    expect(anchor).toContain("min-h-11");
+  }
   expect(html).toContain('aria-label="Home sections"');
   expect(html).toContain("Theme choices");
   expect(html).not.toContain("Log out");

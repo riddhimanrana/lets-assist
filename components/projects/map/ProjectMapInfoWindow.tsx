@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   formatDateDisplay,
   formatSpots,
@@ -31,12 +31,13 @@ export function ProjectMapInfoWindow({
         </p>
       </div>
       <div className="flex items-center gap-2">
-        <Button
-          nativeButton={false}
-          render={<Link href={`/projects/${project.id}`} prefetch={false} />}
+        <Link
+          href={`/projects/${project.id}`}
+          prefetch={false}
+          className={buttonVariants()}
         >
           View shifts
-        </Button>
+        </Link>
         <Button
           variant="outline"
           size="icon"

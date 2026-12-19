@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { FileQuestion } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import {
   Empty,
   EmptyContent,
@@ -26,9 +26,12 @@ export default function OrganizationPluginRouteNotFound() {
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button variant="outline" asChild>
-            <Link href="/organization">Back to organizations</Link>
-          </Button>
+          <Link
+            href="/organization"
+            className={buttonVariants({ variant: "outline" })}
+          >
+            Back to organizations
+          </Link>
         </EmptyContent>
       </Empty>
     </div>

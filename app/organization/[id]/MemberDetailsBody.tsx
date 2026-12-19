@@ -14,7 +14,7 @@ import { SectionHeader } from "@/components/layout/PageHeader";
 import { StatStrip } from "@/components/layout/SettingsSection";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import {
   Empty,
@@ -162,21 +162,16 @@ export function MemberDetailsBody({
                       Completed
                     </Badge>
                   )}
-                  <Button
-                    variant="ghost"
-                    nativeButton={false}
-                    render={
-                      <a
-                        href={`/certificates/${event.id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`View certificate for ${event.projectTitle}`}
-                      />
-                    }
+                  <a
+                    href={`/certificates/${event.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`View certificate for ${event.projectTitle}`}
+                    className={buttonVariants({ variant: "ghost" })}
                   >
                     Certificate
                     <ExternalLink data-icon="inline-end" />
-                  </Button>
+                  </a>
                 </ItemActions>
               </Item>
             ))}

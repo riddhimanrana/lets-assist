@@ -9,7 +9,7 @@ import {
   ToggleRow,
 } from "@/app/projects/create/form-parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { formatBytes } from "@/lib/utils";
 import { SIGNED_WAIVER_RETENTION_NOTICE } from "@/lib/waiver/retention";
@@ -131,10 +131,14 @@ export function EditProjectWaiver({
                   <Eye data-icon="inline-start" aria-hidden="true" />
                   Preview
                 </Button>
-                <Button variant="outline" render={<a href={pdfUrl} download />}>
+                <a
+                  href={pdfUrl}
+                  download
+                  className={buttonVariants({ variant: "outline" })}
+                >
                   <Download data-icon="inline-start" aria-hidden="true" />
                   Download
-                </Button>
+                </a>
                 <Button
                   type="button"
                   variant="destructive-ghost"

@@ -14,7 +14,8 @@ import { PageHeader, SectionHeader } from "@/components/layout/PageHeader";
 import { EmptyStateIcon } from "@/components/organization/EmptyStateIcon";
 import { getOrganizationDirectoryEmptyActions } from "@/components/organization/organization-directory-actions";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   Empty,
   EmptyContent,
@@ -184,27 +185,35 @@ export default function OrganizationsDisplay({
               </CsvVerificationModal>
               <JoinOrganizationCodeDialog />
               {canCreate ? (
-                <Button asChild {...createIcon.triggerProps}>
-                  <Link href="/organization/create">
-                    <PlusIcon
-                      ref={createIcon.ref}
-                      size={16}
-                      data-icon="inline-start"
-                      aria-hidden="true"
-                    />
-                    Create organization
-                  </Link>
-                </Button>
+                <Link
+                  href="/organization/create"
+                  className={buttonVariants()}
+                  {...createIcon.triggerProps}
+                >
+                  <PlusIcon
+                    ref={createIcon.ref}
+                    size={16}
+                    data-icon="inline-start"
+                    aria-hidden="true"
+                  />
+                  Create organization
+                </Link>
               ) : null}
             </>
           ) : (
             <>
-              <Button asChild className={SIGN_UP_BUTTON_CLASS}>
-                <Link href={SIGN_UP_HREF}>{SIGN_UP_LABEL}</Link>
-              </Button>
-              <Button variant="outline" asChild>
-                <Link href={SIGN_IN_HREF}>Sign in</Link>
-              </Button>
+              <Link
+                href={SIGN_UP_HREF}
+                className={cn(buttonVariants(), SIGN_UP_BUTTON_CLASS)}
+              >
+                {SIGN_UP_LABEL}
+              </Link>
+              <Link
+                href={SIGN_IN_HREF}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Sign in
+              </Link>
             </>
           )}
         </div>
@@ -389,24 +398,32 @@ export default function OrganizationsDisplay({
                 primary for this view. */}
             <EmptyContent className="flex-row flex-wrap justify-center gap-2">
               {emptyActions.signUp ? (
-                <Button
-                  variant="outline"
-                  asChild
-                  className={SIGN_UP_BUTTON_CLASS}
+                <Link
+                  href={SIGN_UP_HREF}
+                  className={cn(
+                    buttonVariants({ variant: "outline" }),
+                    SIGN_UP_BUTTON_CLASS,
+                  )}
                 >
-                  <Link href={SIGN_UP_HREF}>{SIGN_UP_LABEL}</Link>
-                </Button>
+                  {SIGN_UP_LABEL}
+                </Link>
               ) : null}
               {emptyActions.signIn ? (
-                <Button variant="outline" asChild>
-                  <Link href={SIGN_IN_HREF}>Sign in</Link>
-                </Button>
+                <Link
+                  href={SIGN_IN_HREF}
+                  className={buttonVariants({ variant: "outline" })}
+                >
+                  Sign in
+                </Link>
               ) : null}
               {emptyActions.join ? <JoinOrganizationCodeDialog /> : null}
               {emptyActions.create ? (
-                <Button variant="outline" asChild>
-                  <Link href="/organization/create">Create organization</Link>
-                </Button>
+                <Link
+                  href="/organization/create"
+                  className={buttonVariants({ variant: "outline" })}
+                >
+                  Create organization
+                </Link>
               ) : null}
             </EmptyContent>
           </Empty>

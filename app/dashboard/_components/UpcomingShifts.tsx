@@ -6,7 +6,7 @@ import { CalendarDays, CalendarPlus, Compass, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { ReadLoadError } from "@/components/projects/ReadLoadError";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { DashboardAvatar } from "./DashboardAvatar";
 import type { VolunteerDashboardData } from "./dashboard-data";
@@ -146,12 +146,10 @@ export function UpcomingShifts({
               </p>
             </div>
           </div>
-          <Button asChild variant="outline">
-            <Link href="/home">
-              <Compass data-icon="inline-start" />
-              Browse opportunities
-            </Link>
-          </Button>
+          <Link href="/home" className={buttonVariants({ variant: "outline" })}>
+            <Compass data-icon="inline-start" />
+            Browse opportunities
+          </Link>
         </CardContent>
       )}
     </Card>

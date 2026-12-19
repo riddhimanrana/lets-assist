@@ -8,7 +8,7 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ProjectToolBreadcrumb } from "../ProjectToolBreadcrumb";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -406,11 +406,12 @@ export function PaperSignupsClient({
                         ? "Retrying…"
                         : "Retry certificate issuance"}
                     </Button>
-                    <Button asChild type="button" variant="outline">
-                      <Link href={`/projects/${projectId}/hours`}>
-                        Open Hours
-                      </Link>
-                    </Button>
+                    <Link
+                      href={`/projects/${projectId}/hours`}
+                      className={buttonVariants({ variant: "outline" })}
+                    >
+                      Open Hours
+                    </Link>
                   </div>
                 </AlertDescription>
               </Alert>
@@ -430,9 +431,12 @@ export function PaperSignupsClient({
               </Alert>
             )}
             <div className="flex flex-col gap-2 pt-2 sm:flex-row">
-              <Button asChild>
-                <Link href={`/projects/${projectId}/hours`}>View hours</Link>
-              </Button>
+              <Link
+                href={`/projects/${projectId}/hours`}
+                className={buttonVariants()}
+              >
+                View hours
+              </Link>
               <Button
                 variant="outline"
                 onClick={() => {

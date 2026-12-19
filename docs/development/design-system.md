@@ -36,6 +36,12 @@ Rules that follow from the tiers:
 | `link`              | Inline text navigation.                                             | Flat           |
 
 - One filled primary per view, and at most one per card.
+- Use `Link` for a page or `a` for a download, external link or email address.
+  Give a prominent destination its usual button styling with `buttonVariants`
+  from `@/components/ui/button-variants`. Wrapping a link in `Button` gives
+  it button semantics and changes its keyboard behavior.
+- Use `Button` to submit a form, open a dialog or change the current view.
+  A menu item that navigates still needs the menu’s focus and keyboard handling.
 - Destructive actions confirm in an `AlertDialog` with Cancel (outline) and a destructive button.
 - Labels are sentence case: "Save changes", not "Save Changes".
 - Do not restyle a variant with `bg-*`, `hover:bg-*`, or `shadow-*`. Pick the right variant.

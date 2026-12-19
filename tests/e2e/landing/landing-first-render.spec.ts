@@ -424,6 +424,31 @@ for (const width of [390, 1440]) {
         page.locator("[data-organization-tabs-hydrated]"),
       ).toHaveAttribute("data-organization-tabs-hydrated", "true");
 
+      const nav = page.getByRole("navigation", {
+        name: "Primary",
+        exact: true,
+      });
+      const mobile = width < 1024;
+      if (mobile)
+        await nav
+          .getByRole("button", { name: "Open menu", exact: true })
+          .click();
+      const account = mobile
+        ? page.getByRole("dialog", { name: "Menu", exact: true })
+        : nav;
+      for (const [name, href] of [
+        ["Login", "/login"],
+        ["Create account", "/signup"],
+      ]) {
+        const link = account.getByRole("link", { name, exact: true });
+        await expect(link).toHaveAttribute("href", href);
+        await link.focus();
+        await expect(link).toBeFocused();
+      }
+      if (mobile) {
+        await page.keyboard.press("Escape");
+        await expect(account).toBeHidden();
+      }
       const main = page.getByRole("main");
       for (const [name, href] of [
         ["Find a volunteer project", "/projects"],

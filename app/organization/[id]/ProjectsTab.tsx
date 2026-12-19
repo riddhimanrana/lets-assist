@@ -11,7 +11,7 @@ import { Plus, Search } from "lucide-react";
 import { PlusIcon, useAnimatedIcon } from "@/components/icons/animated";
 import { EmptyStateIcon } from "@/components/organization/EmptyStateIcon";
 import { SectionHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardAction,
@@ -182,9 +182,9 @@ export default function ProjectsTab({
                 />
               )}
               {canCreateProjects && showCreateAction ? (
-                <Button
-                  nativeButton={false}
-                  render={<Link href={createHref} />}
+                <Link
+                  href={createHref}
+                  className={buttonVariants()}
                   {...createIcon.triggerProps}
                 >
                   <PlusIcon
@@ -194,7 +194,7 @@ export default function ProjectsTab({
                     aria-hidden="true"
                   />
                   New project
-                </Button>
+                </Link>
               ) : null}
             </>
           ) : undefined
@@ -363,10 +363,10 @@ export default function ProjectsTab({
           statusFilter !== "cancelled" &&
           !trimmedSearch ? (
             <EmptyContent>
-              <Button nativeButton={false} render={<Link href={createHref} />}>
+              <Link href={createHref} className={buttonVariants()}>
                 <Plus data-icon="inline-start" aria-hidden="true" />
                 New project
-              </Button>
+              </Link>
             </EmptyContent>
           ) : null}
         </Empty>

@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Building2 } from "lucide-react";
 import { SettingsSection } from "@/components/layout/SettingsSection";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import OrganizationProfileFields from "@/components/organization/OrganizationProfileFields";
@@ -139,9 +139,12 @@ export default function OrganizationCreator({ userId }: { userId: string }) {
           footerHint="You’ll be the first administrator. You can invite people and publish a project next."
           footer={
             <>
-              <Button variant="ghost" asChild>
-                <Link href="/organization">Cancel</Link>
-              </Button>
+              <Link
+                href="/organization"
+                className={buttonVariants({ variant: "ghost" })}
+              >
+                Cancel
+              </Link>
               <Button type="submit" disabled={status !== "idle"}>
                 {status !== "idle" && <Spinner data-icon="inline-start" />}
                 {status === "creating"

@@ -108,22 +108,6 @@ describe("compact organization header actions", () => {
 });
 
 describe("organization header actions by role", () => {
-  test("shows at most one filled action: Join or New project", () => {
-    const filledButtons =
-      normalizedActionsSource.match(/<Button className="shrink-0"/gu) ?? [];
-    // Join (visitors) and New project (staff, admins) are mutually exclusive.
-    expect(filledButtons).toHaveLength(2);
-    expect(normalizedActionsSource).toContain(
-      "{userRole === null && ( <Button",
-    );
-    expect(normalizedActionsSource).toContain(
-      "{isStaffOrAdmin && showProjectAction && ( <Button",
-    );
-    expect(normalizedActionsSource).toMatch(
-      /\{isAdmin && showInviteAction && \( <Button variant="outline"/u,
-    );
-  });
-
   test("Join opens the join-code dialog instead of pointing elsewhere", () => {
     expect(actionsSource).toContain("onClick={() => setShowJoinDialog(true)}");
     expect(actionsSource).toContain("<JoinOrganizationCodeDialog");

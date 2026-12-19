@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { ReadLoadError } from "@/components/projects/ReadLoadError";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { InviteCard, InviteShell } from "./InviteCard";
 import JoinSignInCard from "./JoinSignInCard";
 import JoinConfirmation from "./JoinConfirmation";
@@ -45,9 +45,12 @@ export default async function JoinOrganizationPage({
       ) : (
         <InviteCard
           footer={
-            <Button asChild variant="outline">
-              <Link href="/organization">Back to organizations</Link>
-            </Button>
+            <Link
+              href="/organization"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              Back to organizations
+            </Link>
           }
         >
           <p className="text-center text-sm" role="alert">

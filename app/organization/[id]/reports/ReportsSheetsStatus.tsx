@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import { RefreshCw } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   Item,
@@ -136,9 +136,12 @@ export function ReportsSheetsStatus({
           <ItemActions className="flex-wrap">
             {syncConfig ? (
               <>
-                <Button variant="ghost" asChild>
-                  <Link href={settingsHref}>Manage</Link>
-                </Button>
+                <Link
+                  href={settingsHref}
+                  className={buttonVariants({ variant: "ghost" })}
+                >
+                  Manage
+                </Link>
                 <Button
                   variant="outline"
                   onClick={onSyncNow}
@@ -154,9 +157,12 @@ export function ReportsSheetsStatus({
                 </Button>
               </>
             ) : (
-              <Button variant="outline" asChild>
-                <Link href={settingsHref}>Set up Sheets sync</Link>
-              </Button>
+              <Link
+                href={settingsHref}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Set up Sheets sync
+              </Link>
             )}
           </ItemActions>
         ) : null}
