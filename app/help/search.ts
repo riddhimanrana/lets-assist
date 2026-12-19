@@ -80,5 +80,9 @@ export function searchHelp(query: string) {
     words.filter((word) => name.includes(word)).length;
   return topics
     .filter((item) => words.every((word) => item.text.includes(word)))
-    .sort((a, b) => score(b.name) - score(a.name));
+    .sort(
+      (a, b) =>
+        score(b.name) - score(a.name) ||
+        Number(b.text.includes(phrase)) - Number(a.text.includes(phrase)),
+    );
 }

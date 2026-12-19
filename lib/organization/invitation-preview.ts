@@ -1,5 +1,5 @@
 import "server-only";
-import { createClient } from "@/lib/supabase/server";
+import { createInvitationPreviewClient } from "@/lib/supabase/invitation-client";
 import { isInvitationToken } from "./invitation-utils";
 import type { InvitationAcceptancePreview } from "@/types/invitation";
 
@@ -9,7 +9,7 @@ export async function readInvitationPreview(
   token: string,
 ): Promise<InvitationAcceptancePreview | null> {
   if (!isInvitationToken(token)) return null;
-  const supabase = await createClient({ invitationToken: token });
+  const supabase = createInvitationPreviewClient(token);
   const { data, error } = await supabase
     .from("organization_invitations")
     .select(

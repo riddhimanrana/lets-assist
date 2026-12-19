@@ -32,9 +32,9 @@ const query = {
   },
   maybeSingle: async () => ({ data, error }),
 };
-const connect = mock(async () => ({ from: () => query }));
+const connect = mock(() => ({ from: () => query }));
 mock.module("server-only", () => ({}));
-mock.module("@/lib/supabase/server", () => ({ createClient: connect }));
+mock.module("@supabase/supabase-js", () => ({ createClient: connect }));
 const { readInvitationPreview, accountEntryEmail } =
   await import("./invitation-preview");
 
@@ -52,7 +52,19 @@ test("a fresh scoped invitation returns just its preview", async () => {
     expires_at,
     organization: example.organization[0],
   });
-  expect(connect).toHaveBeenCalledWith({ invitationToken: token });
+  expect(connect).toHaveBeenCalledWith(
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    {
+      db: { retry: false },
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+      global: { headers: { "x-invitation-token": token } },
+    },
+  );
   expect(filters).toEqual([
     ["token", token],
     ["status", "pending"],

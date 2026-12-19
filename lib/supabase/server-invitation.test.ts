@@ -25,7 +25,7 @@ const token = "10000000-0000-4000-8000-000000000001";
 
 beforeEach(() => configurations.splice(0));
 
-test("invitation reads carry the exact token and retain request cookies", async () => {
+test("invitation acceptance carries the exact token and retains request cookies", async () => {
   await create({ invitationToken: token });
   expect(configurations[0].global?.headers?.["x-invitation-token"]).toBe(token);
   expect(configurations[0].cookies.getAll()).toEqual(cookieValues);
@@ -65,7 +65,7 @@ test("malformed invitation tokens fail before creating a database client", async
   expect(configurations).toHaveLength(0);
 });
 
-test("both invitation lookup and acceptance request the scoped token client", () => {
+test("only invitation acceptance uses the authenticated token client", () => {
   const base = `${process.cwd()}/app/organization/[id]/admin/server`;
   const action = readFileSync(`${base}/invitations.ts`, "utf8").split(
     "export async function getInvitationByToken",
@@ -76,8 +76,9 @@ test("both invitation lookup and acceptance request the scoped token client", ()
     "utf8",
   );
   const acceptance = readFileSync(`${base}/acceptance.ts`, "utf8");
+  expect(lookup).toContain("createInvitationPreviewClient(token)");
+  expect(acceptance).toContain("createClient({ invitationToken: token })");
   for (const source of [lookup, acceptance]) {
-    expect(source).toContain("createClient({ invitationToken: token })");
     expect(source).toContain("isInvitationToken(token)");
     expect(source).toContain('.eq("token", token)');
   }

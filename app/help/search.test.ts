@@ -31,6 +31,10 @@ describe("help navigation", () => {
     expect(searchHelp("late checkout")[0].id).toBe("projects-live-attendance");
     expect(searchHelp("góogle calendar")[0].id).toBe("projects-calendar");
     expect(searchHelp("6-digit")[0].id).toBe("organizations-volunteers");
+    expect(searchHelp("invitation wrong account")[0].id).toBe(
+      "organizations-volunteers",
+    );
+    expect(searchHelp("switch account")[0].id).toBe("organizations-volunteers");
     expect(
       searchHelp("signup only").some((item) => item.id === "projects-creating"),
     ).toBe(true);

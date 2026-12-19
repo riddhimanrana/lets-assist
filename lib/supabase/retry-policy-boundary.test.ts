@@ -10,6 +10,7 @@ const factoryFiles = [
   "proxy.ts",
   "server.ts",
   "recovery-client.ts",
+  "invitation-client.ts",
 ];
 
 test("Supabase factories preserve the application-owned retry boundary", () => {

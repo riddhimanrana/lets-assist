@@ -232,7 +232,7 @@ export const articles = [
     keywords: "join organization club team email six digit 6-digit link",
     steps: [
       "Sign in, open Organizations and choose Join with code. Enter the six digits from the administrator, check the group and account, then choose Join organization. A join link opens the same review.",
-      "For an invitation by email, open the invitation link and sign in with the invited address. Check the organization and role before accepting.",
+      "Open your email invitation and sign in with the invited address. If you’re signed in to the wrong account, choose Switch account. This signs you out of this browser and brings you back to the invitation after sign-in. Check the organization and role before accepting.",
       "Ask an administrator for a new invitation if the link has expired. Joining a group does not sign you up for its projects.",
     ],
     action: ["Open organizations", "/organization"],

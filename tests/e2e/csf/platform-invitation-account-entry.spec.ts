@@ -172,6 +172,142 @@ test.describe("organization invitation review", () => {
     );
   });
 
+  for (const { title, failSignOut } of [
+    {
+      title:
+        "a different signed-in account can switch locally and return to a private invitation review",
+      failSignOut: false,
+    },
+    {
+      title:
+        "an unconfirmed sign-out preserves the invitation and allows the recipient to sign in",
+      failSignOut: true,
+    },
+  ]) {
+    test(title, async ({ page }) => {
+      await withInvitee(
+        page,
+        async ({ club, admin, account, organizer, memberships }) => {
+          const token = randomUUID();
+          const review = "/organization/join/invite?token=" + token;
+          const wrongEmail = localActors.outsider.email;
+          const { error } = await admin
+            .from("organization_invitations")
+            .insert({
+              token,
+              email: account.email,
+              organization_id: club.id,
+              role: "member",
+              invited_by: organizer,
+              invited_full_name: "Private organizer import",
+              invited_phone: "5550100877",
+              invited_profile_data: { note: "local-preview-private" },
+              expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+            });
+          expect(error).toBeNull();
+          const main = page.getByRole("main");
+          const accept = main.getByRole("button", {
+            name: "Accept Invitation",
+          });
+          await page.goto("/login");
+          await login(page, wrongEmail);
+          await page.waitForURL((url) => url.pathname === "/home");
+          await page.goto(review);
+
+          const switchAccount = main.getByRole("button", {
+            name: "Switch account",
+            exact: true,
+          });
+          await expect(switchAccount).toBeVisible();
+          await expect(main.getByText("Invitation Not Found")).toHaveCount(0);
+          await expect(accept).toHaveCount(0);
+          await expect(main).toContainText(wrongEmail);
+          await expect(main).toContainText(account.email);
+          expect(await page.content()).not.toMatch(
+            /Private organizer import|5550100877|local-preview-private/,
+          );
+          await expectNoHorizontalOverflow(page);
+
+          const pending = async () => {
+            const receipt = await admin
+              .from("organization_invitations")
+              .select("status,accepted_by")
+              .eq("token", token)
+              .single();
+            expect(receipt.error).toBeNull();
+            expect(receipt.data).toEqual({
+              status: "pending",
+              accepted_by: null,
+            });
+            expect(await memberships()).toEqual([]);
+          };
+          await pending();
+
+          if (failSignOut) {
+            await page.route(
+              (url) => url.pathname === "/auth/v1/logout",
+              (route) =>
+                route.fulfill({
+                  status: 400,
+                  json: { message: "Fictional sign-out failure" },
+                }),
+              { times: 1 },
+            );
+          }
+          const signOut = page.waitForRequest(
+            (request) =>
+              request.method() === "POST" &&
+              new URL(request.url()).pathname === "/auth/v1/logout",
+          );
+          await switchAccount.focus();
+          await switchAccount.press("Enter");
+          expect(new URL((await signOut).url()).searchParams.get("scope")).toBe(
+            "local",
+          );
+          if (failSignOut) {
+            // Supabase clears the local session even when revocation is unconfirmed.
+            await expect(
+              main.getByText("We couldn’t confirm sign-out with the server."),
+            ).toBeVisible();
+            await expect(switchAccount).toHaveCount(0);
+            await expect(accept).toHaveCount(0);
+            await expect(main).not.toContainText(wrongEmail);
+            await expectNoHorizontalOverflow(page);
+            await pending();
+            await main
+              .getByRole("link", { name: "Sign in", exact: true })
+              .click();
+          }
+          await page.waitForURL(
+            (url) =>
+              url.pathname === "/login" &&
+              url.searchParams.get("invite_token") === token,
+          );
+          expect(new URL(page.url()).searchParams.has("email")).toBe(false);
+          await login(page, account.email, true);
+          await expect(accept).toBeVisible();
+          await expect(switchAccount).toHaveCount(0);
+          expect(new URL(page.url()).searchParams.get("token")).toBe(token);
+          await pending();
+          await accept.click();
+          await expect
+            .poll(memberships)
+            .toEqual([{ role: "member", status: "active" }]);
+          const accepted = await admin
+            .from("organization_invitations")
+            .select("status,accepted_by")
+            .eq("token", token)
+            .single();
+          expect(accepted.error).toBeNull();
+          expect(accepted.data).toEqual({
+            status: "accepted",
+            accepted_by: account.id,
+          });
+        },
+      );
+    });
+  }
+
   test("an expired or canceled link never pre-fills an address or profile", async ({
     page,
   }) => {
@@ -201,6 +337,11 @@ test.describe("organization invitation review", () => {
             ).error,
           ).toBeNull();
         }
+        await page.goto("/organization/join/invite?token=" + token);
+        await expect(
+          page.getByRole("heading", { name: "Invitation Not Found" }),
+        ).toBeVisible();
+        expect(await page.content()).not.toContain(account.email);
         await page.goto("/signup?member_token=" + token);
         await expect(
           page.getByRole("main").getByLabel("Email", { exact: true }),
