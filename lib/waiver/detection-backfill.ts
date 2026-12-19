@@ -1,3 +1,4 @@
+import type { WaiverFieldType } from "@/types/waiver-definitions";
 import type { CandidateArea } from "./candidate-detection";
 import {
   detectCheckboxCandidates,
@@ -7,20 +8,9 @@ import { getRelevantSignerRole } from "./signer-role-match";
 import type { DetectedLabel } from "./label-detection";
 import type { PdfTextExtractionResult, PdfTextItem } from "./pdf-text-extract";
 
-/** Same shape as the analysis route's normalized field (PDF points). */
+/** Normalized field in PDF points, measured from the lower left of its page. */
 export interface DetectedWaiverField {
-  fieldType:
-    | "signature"
-    | "name"
-    | "date"
-    | "email"
-    | "phone"
-    | "address"
-    | "text"
-    | "checkbox"
-    | "radio"
-    | "dropdown"
-    | "initial";
+  fieldType: WaiverFieldType;
   label: string;
   signerRole: string;
   pageIndex: number;

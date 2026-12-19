@@ -1,3 +1,5 @@
+import * as verified from "./verified-event";
+import * as faults from "./ledger-faults";
 import { describe, expect, mock, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -107,17 +109,14 @@ const rpcCallerCodes = sqlLiterals(
 ).sort();
 
 describe("quarantine reason vocabulary is identical across the route and the SQL", () => {
-  const route =
-    require("./implementation") as typeof import("./implementation");
-
   // Widened to string[] on purpose: these are compared against text parsed out of
   // the migration, which TypeScript cannot know anything about. Keeping the
   // literal union here would only prove the constant matches itself.
   const routeCodes: string[] = [
-    ...route.CSF_ROUTE_QUARANTINE_REASON_CODES,
+    ...faults.CSF_ROUTE_QUARANTINE_REASON_CODES,
   ].sort();
   const rpcAuthoredCodes: string[] = [
-    ...route.CSF_RPC_AUTHORED_QUARANTINE_REASON_CODES,
+    ...faults.CSF_RPC_AUTHORED_QUARANTINE_REASON_CODES,
   ].sort();
 
   test("quarantine coordinate surrogates satisfy the database's exact bound", () => {
@@ -143,8 +142,11 @@ describe("quarantine reason vocabulary is identical across the route and the SQL
     expect(messageMaximum).toBe(255);
 
     const raw = `opaque-provider-coordinate-${"x".repeat(1_000)}`;
-    const eventCoordinate = route.quarantineCoordinate("provider_event", raw)!;
-    const messageCoordinate = route.quarantineCoordinate(
+    const eventCoordinate = verified.quarantineCoordinate(
+      "provider_event",
+      raw,
+    )!;
+    const messageCoordinate = verified.quarantineCoordinate(
       "provider_message",
       raw,
     )!;
@@ -155,7 +157,7 @@ describe("quarantine reason vocabulary is identical across the route and the SQL
     expect(messageCoordinate).toMatch(/^qmsg_sha256_[0-9a-f]{64}$/);
     expect(eventCoordinate).not.toContain(raw);
     expect(messageCoordinate).not.toContain(raw);
-    expect(route.quarantineCoordinate("provider_event", raw)).toBe(
+    expect(verified.quarantineCoordinate("provider_event", raw)).toBe(
       eventCoordinate,
     );
   });
@@ -188,7 +190,7 @@ describe("quarantine reason vocabulary is identical across the route and the SQL
     for (const code of rpcAuthoredCodes) {
       expect(checkCodes).toContain(code);
       expect(rpcCallerCodes).not.toContain(code);
-      expect(route.isQuarantineReasonCode(code)).toBe(false);
+      expect(faults.isQuarantineReasonCode(code)).toBe(false);
     }
   });
 
@@ -200,7 +202,7 @@ describe("quarantine reason vocabulary is identical across the route and the SQL
     expect(routeCodes).not.toContain("unclassified_ledger_failure");
     expect(rpcCallerCodes).not.toContain("unclassified_ledger_failure");
     expect(checkCodes).not.toContain("unclassified_ledger_failure");
-    expect(route.isQuarantineReasonCode("unclassified_ledger_failure")).toBe(
+    expect(faults.isQuarantineReasonCode("unclassified_ledger_failure")).toBe(
       false,
     );
   });
@@ -240,8 +242,8 @@ describe("quarantine reason vocabulary is identical across the route and the SQL
 
     for (const fault of permanentFaults) {
       const error = { message: fault.marker, code: fault.sqlstate };
-      expect(route.ledgerFailureClass(error)).toBe("permanent");
-      expect(routeCodes).toContain(route.ledgerReasonCode(error));
+      expect(faults.ledgerFailureClass(error)).toBe("permanent");
+      expect(routeCodes).toContain(faults.ledgerReasonCode(error));
     }
   });
 
@@ -360,9 +362,6 @@ describe("quarantine reason vocabulary is identical across the route and the SQL
  * RAISE a decision somebody has to make rather than a silent 503 loop.
  */
 describe("every ledger fault reachable from the record path is classified", () => {
-  const route =
-    require("./implementation") as typeof import("./implementation");
-
   /**
    * The transitive record path. `csf_record_communication_provider_event` is the
    * RPC the route calls, and it calls the resolver in the same transaction, so a
@@ -411,7 +410,7 @@ describe("every ledger fault reachable from the record path is classified", () =
   });
 
   test("each raise is permanent-with-a-quarantine-code or retryable by design", () => {
-    const retryable = [...route.CSF_RETRYABLE_LEDGER_FAULT_MARKERS];
+    const retryable = [...faults.CSF_RETRYABLE_LEDGER_FAULT_MARKERS];
     expect(retryable.length).toBeGreaterThan(0);
 
     const unclassified: string[] = [];
@@ -444,7 +443,7 @@ describe("every ledger fault reachable from the record path is classified", () =
         examined += 1;
 
         const error = { message, code };
-        const permanent = route.ledgerFailureClass(error) === "permanent";
+        const permanent = faults.ledgerFailureClass(error) === "permanent";
         const byDesign = retryable.some((marker) => message.includes(marker));
 
         if (permanent && byDesign) {
@@ -456,9 +455,9 @@ describe("every ledger fault reachable from the record path is classified", () =
         if (permanent) {
           // Permanence and a durable code are the same fact; prove the second.
           expect(
-            [...route.CSF_ROUTE_QUARANTINE_REASON_CODES] as string[],
+            [...faults.CSF_ROUTE_QUARANTINE_REASON_CODES] as string[],
             `no admitted quarantine code for "${message.slice(0, 70)}"`,
-          ).toContain(route.ledgerReasonCode(error));
+          ).toContain(faults.ledgerReasonCode(error));
           continue;
         }
         if (!byDesign) {
@@ -483,7 +482,7 @@ describe("every ledger fault reachable from the record path is classified", () =
     // by adding any sentence to the retryable list, whether or not the migration
     // raises it.
     const bodies = RECORD_PATH_FUNCTIONS.map(functionBody).join("\n");
-    for (const marker of route.CSF_RETRYABLE_LEDGER_FAULT_MARKERS) {
+    for (const marker of faults.CSF_RETRYABLE_LEDGER_FAULT_MARKERS) {
       expect(
         bodies,
         `no raise carries the retryable marker: ${marker}`,
@@ -492,7 +491,7 @@ describe("every ledger fault reachable from the record path is classified", () =
       // SQLSTATEs the permanent table uses.
       for (const sqlstate of ["22004", "22023", "23503", "23505", "23514"]) {
         expect(
-          route.ledgerFailureClass({ message: marker, code: sqlstate }),
+          faults.ledgerFailureClass({ message: marker, code: sqlstate }),
         ).toBe("retryable");
       }
     }

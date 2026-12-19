@@ -1,3 +1,4 @@
+import * as verified from "./verified-event";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 mock.module("server-only", () => ({}));
@@ -168,19 +169,19 @@ describe("email.bounced carries only reviewed, bounded tokens", () => {
   }
 
   function metadataFor(event: unknown) {
-    return route.buildProviderEventMetadata(
+    return verified.buildProviderEventMetadata(
       event,
-      route.extractCsfRouting(event),
+      verified.extractCsfRouting(event),
     );
   }
 
   test("each documented bounce type survives exactly", () => {
     for (const type of ["Permanent", "Transient", "Undetermined"]) {
-      expect(`${type}=${route.resolveBounceType(bouncedEvent({ type }))}`).toBe(
-        `${type}=${type}`,
-      );
+      expect(
+        `${type}=${verified.resolveBounceType(bouncedEvent({ type }))}`,
+      ).toBe(`${type}=${type}`);
     }
-    expect([...route.RESEND_BOUNCE_TYPES]).toEqual([
+    expect([...verified.RESEND_BOUNCE_TYPES]).toEqual([
       "Permanent",
       "Transient",
       "Undetermined",
@@ -211,7 +212,7 @@ describe("email.bounced carries only reviewed, bounded tokens", () => {
     ];
 
     for (const [label, type] of mutations) {
-      const resolved = route.resolveBounceType(bouncedEvent({ type }));
+      const resolved = verified.resolveBounceType(bouncedEvent({ type }));
       // The invariant: nothing here becomes a reviewed literal, so nothing here
       // can reach the permanent-block branch in SQL.
       expect(`${label}=${resolved}`).toBe(`${label}=Unknown`);
@@ -229,7 +230,7 @@ describe("email.bounced carries only reviewed, bounded tokens", () => {
       ["type empty", bouncedEvent({ type: "" })],
     ];
     for (const [label, event] of cases) {
-      expect(`${label}=${route.resolveBounceType(event)}`).toBe(
+      expect(`${label}=${verified.resolveBounceType(event)}`).toBe(
         `${label}=Unknown`,
       );
     }
@@ -251,7 +252,7 @@ describe("email.bounced carries only reviewed, bounded tokens", () => {
     ];
 
     for (const [label, subType] of hostile) {
-      const resolved = route.resolveBounceSubtype(
+      const resolved = verified.resolveBounceSubtype(
         bouncedEvent({ type: "Permanent", subType }),
       );
       expect(`${label}=${resolved}`).toBe(`${label}=Unknown`);
@@ -263,7 +264,7 @@ describe("email.bounced carries only reviewed, bounded tokens", () => {
     // to decide anything, so keeping the provider's exact word costs nothing.
     for (const subType of ["General", "NoEmail", "Suppressed", "MailboxFull"]) {
       expect(
-        route.resolveBounceSubtype(
+        verified.resolveBounceSubtype(
           bouncedEvent({ type: "Transient", subType }),
         ),
       ).toBe(subType);
@@ -360,9 +361,9 @@ describe("email.suppressed carries only a bounded subtype token", () => {
   }
 
   function metadataFor(event: unknown) {
-    return route.buildProviderEventMetadata(
+    return verified.buildProviderEventMetadata(
       event,
-      route.extractCsfRouting(event),
+      verified.extractCsfRouting(event),
     );
   }
 
@@ -372,12 +373,12 @@ describe("email.suppressed carries only a bounded subtype token", () => {
       type: "OnAccountSuppressionList",
     });
 
-    expect(route.resolveSuppressionType(event)).toBe(
+    expect(verified.resolveSuppressionType(event)).toBe(
       "OnAccountSuppressionList",
     );
     expect(metadataFor(event).suppressionType).toBe("OnAccountSuppressionList");
     // The exported constant and the behaviour agree, so a typo in either fails.
-    expect(route.RESEND_ACCOUNT_SUPPRESSION_TYPE).toBe(
+    expect(verified.RESEND_ACCOUNT_SUPPRESSION_TYPE).toBe(
       "OnAccountSuppressionList",
     );
   });
@@ -414,7 +415,7 @@ describe("email.suppressed carries only a bounded subtype token", () => {
     ];
 
     for (const [label, event] of wrongPaths) {
-      expect(`${label}=${route.resolveSuppressionType(event)}`).toBe(
+      expect(`${label}=${verified.resolveSuppressionType(event)}`).toBe(
         `${label}=Unknown`,
       );
     }
@@ -447,7 +448,7 @@ describe("email.suppressed carries only a bounded subtype token", () => {
     ];
 
     for (const [label, event] of cases) {
-      expect(`${label}=${route.resolveSuppressionType(event)}`).toBe(
+      expect(`${label}=${verified.resolveSuppressionType(event)}`).toBe(
         `${label}=Unknown`,
       );
     }
@@ -478,7 +479,9 @@ describe("email.suppressed carries only a bounded subtype token", () => {
     ];
 
     for (const [label, type] of mutations) {
-      const resolved = route.resolveSuppressionType(suppressedEvent({ type }));
+      const resolved = verified.resolveSuppressionType(
+        suppressedEvent({ type }),
+      );
 
       // THE INVARIANT: whatever is persisted, it is not the documented literal,
       // so the SQL exact comparison cannot grant an address-level block.
@@ -498,7 +501,7 @@ describe("email.suppressed carries only a bounded subtype token", () => {
     // 'onaccountsuppressionlist' IS a well-formed token, so it is persisted as
     // itself and an operator can see exactly what the provider sent. SQL still
     // refuses it, because the comparison is exact and never case-folds.
-    const resolved = route.resolveSuppressionType(
+    const resolved = verified.resolveSuppressionType(
       suppressedEvent({ type: "onaccountsuppressionlist" }),
     );
     expect(resolved).toBe("onaccountsuppressionlist");
@@ -513,8 +516,8 @@ describe("email.suppressed carries only a bounded subtype token", () => {
 
     // The message contains the documented token verbatim. Classification does
     // not care, because it never reads that field.
-    expect(route.resolveSuppressionType(event)).toBe("SomeFutureSubtype");
-    expect(route.resolveSuppressionType(event)).not.toBe(
+    expect(verified.resolveSuppressionType(event)).toBe("SomeFutureSubtype");
+    expect(verified.resolveSuppressionType(event)).not.toBe(
       "OnAccountSuppressionList",
     );
   });
