@@ -36,7 +36,11 @@ mock.module("react-hook-form", () => ({
   }) => render({ field: { name }, fieldState: { invalid: false } }),
 }));
 mock.module("next/navigation", () => ({
-  useRouter: () => ({ push: (path: string) => navigations.push(path) }),
+  unstable_rethrow: () => {},
+  useRouter: () => ({
+    push: (path: string) => navigations.push(path),
+    replace: (path: string) => navigations.push(path),
+  }),
   useSearchParams: () => new URLSearchParams(),
   redirect: (path: string) => {
     throw new Error(`redirect:${path}`);
@@ -71,6 +75,7 @@ mock.module("@/app/reset-password/[token]/actions", () => ({
 mock.module("@/hooks/useBotVerification", () => ({
   useBotVerification: () => ({
     token: "synthetic-challenge",
+    phase: "ready",
     reset: () => {},
     isReady: true,
   }),
@@ -198,4 +203,41 @@ test("server pages discard repeated and external redirect parameters", async () 
     await submit({ password: "synthetic-new-password" });
     expect(navigations.at(-1)).toBe("/login");
   }
+});
+
+test("before hydration neither recovery form can submit private values in a URL", () => {
+  const request = renderToStaticMarkup(<ResetPasswordClient />);
+  const update = renderToStaticMarkup(
+    <ResetPasswordForm token="never-visible" />,
+  );
+  for (const html of [request, update]) {
+    expect(html).toMatch(/<form[^>]*method="post"/iu);
+    expect(html).toContain('data-hydrated="false"');
+    expect(html).not.toContain("never-visible");
+    const fields = html.match(/<input[^>]*>/gu) ?? [];
+    expect(fields.length).toBeGreaterThan(0);
+    for (const field of fields) expect(field).toContain("disabled");
+  }
+  expect(update.match(/autoComplete="new-password"/giu)).toHaveLength(2);
+});
+test("recovery pages protect an existing session and ignore arbitrary URL copy", async () => {
+  const html = renderToStaticMarkup(
+    await ResetPasswordPage({
+      searchParams: Promise.resolve({ error: "Use this fake help link" }),
+    }),
+  );
+  expect(html).not.toContain("fake help link");
+  const expired = renderToStaticMarkup(
+    await ResetPasswordPage({
+      searchParams: Promise.resolve({ error: "recovery-expired" }),
+    }),
+  );
+  expect(expired).toContain("has expired");
+  claims = { sub: "active" };
+  await expect(
+    ResetPasswordTokenPage({
+      params: Promise.resolve({ token: "fixture" }),
+      searchParams: Promise.resolve({}),
+    }),
+  ).rejects.toThrow("redirect:/account/security");
 });

@@ -277,6 +277,34 @@ describe("GET /auth/callback (runtime)", () => {
     }
   });
 
+  test("ambiguous and expired recovery callbacks retain only a safe return path", async () => {
+    try {
+      for (const suffix of [
+        "code=one&code=two",
+        "code=gone&error=access_denied&error_description=private",
+        "error_code=expired",
+        "code=..",
+        "",
+      ]) {
+        const response = await GET(
+          request(
+            "/auth/callback?type=recovery&redirectAfterAuth=%2Fcertificates&" +
+              suffix,
+            { host: EVIL_HOST },
+          ),
+        );
+        const url = location(response);
+        expect(url.origin).toBe(HOSTED);
+        expect(url.pathname).toBe("/reset-password");
+        expect(Object.fromEntries(url.searchParams)).toEqual({
+          error: "recovery-expired",
+          redirect: "/certificates",
+        });
+      }
+    } finally {
+      restoreEnv();
+    }
+  });
   test("recovery: redirects to the trusted origin's reset-password page, never the evil Host", async () => {
     try {
       const response = await GET(
@@ -316,7 +344,7 @@ describe("GET /auth/callback (runtime)", () => {
     }
   });
 
-  test("OAuth error: redirects to /error on the trusted origin with the message preserved", async () => {
+  test("OAuth errors offer retry on the trusted origin without provider text", async () => {
     try {
       const response = await GET(
         request(
@@ -327,8 +355,47 @@ describe("GET /auth/callback (runtime)", () => {
       const url = location(response);
       expect(url.origin).toBe(HOSTED);
       expect(url.pathname).toBe("/error");
-      expect(url.searchParams.get("message")).toBe("User denied access");
+      expect(url.searchParams.has("message")).toBe(false);
+      expect(url.toString()).not.toContain("User");
       expect(url.searchParams.get("code")).toBe("access_denied");
+    } finally {
+      restoreEnv();
+    }
+  });
+
+  test("an unknown provider code cannot become instructions or an external redirect", async () => {
+    try {
+      const response = await GET(
+        request(
+          "/auth/callback?error=provider-detail&error_code=private&error_description=provider-private&redirectAfterAuth=%2F%2Fother.test",
+        ),
+      );
+      const url = location(response);
+      expect(url.pathname).toBe("/error");
+      expect(url.search).toBe("");
+    } finally {
+      restoreEnv();
+    }
+  });
+
+  test("a cancelled login retains the staff review page, including on a password retry", async () => {
+    try {
+      const token = "20000000-0000-4000-8000-000000000086";
+      for (const error of ["user cancelled", "email already exists"]) {
+        const response = await GET(
+          request(
+            `/auth/callback?staffToken=${token}&orgUsername=club&error=access_denied&error_description=${encodeURIComponent(error)}`,
+          ),
+        );
+        const url = location(response);
+        expect(url.pathname).toBe(
+          error === "user cancelled" ? "/error" : "/login",
+        );
+        expect(url.searchParams.get("redirect")).toBe(
+          `/organization/join/staff?token=${token}&org=club`,
+        );
+        expect(url.searchParams.has("message")).toBe(false);
+      }
     } finally {
       restoreEnv();
     }
@@ -383,6 +450,41 @@ describe("GET /auth/callback (runtime)", () => {
       restoreEnv();
     }
   });
+
+  for (const needsMfa of [false, true]) {
+    test(`legacy OAuth invitations require staff review after authentication (MFA ${needsMfa})`, async () => {
+      try {
+        if (needsMfa) {
+          state.claimsAal = "aal1";
+          state.totpFactors = [
+            {
+              id: "factor-1",
+              factor_type: "totp",
+              status: "verified",
+              created_at: "2020-01-01T00:00:00.000Z",
+            },
+          ];
+        }
+        const token = "20000000-0000-4000-8000-000000000086";
+        const response = await GET(
+          request(
+            `/auth/callback?code=abc123&staffToken=${token}&orgUsername=club`,
+            { host: EVIL_HOST },
+          ),
+        );
+        const url = location(response);
+        expect(url.origin).toBe(HOSTED);
+        if (needsMfa) expect(url.pathname).toBe("/auth/mfa");
+        expect(
+          needsMfa
+            ? url.searchParams.get("redirect")
+            : url.pathname + url.search,
+        ).toBe(`/organization/join/staff?token=${token}&org=club`);
+      } finally {
+        restoreEnv();
+      }
+    });
+  }
 
   test("MFA: a user with a verified TOTP factor and no aal2 session is redirected to /auth/mfa on the trusted origin", async () => {
     try {

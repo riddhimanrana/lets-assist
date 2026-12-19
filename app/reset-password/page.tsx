@@ -6,6 +6,7 @@ import ResetPasswordClient from "./ResetPasswordClient";
 
 export const metadata: Metadata = {
   title: "Reset Password",
+  robots: { index: false, follow: false },
   description: "Reset your Let's Assist password.",
 };
 
@@ -28,7 +29,11 @@ export default async function ResetPasswordPage({ searchParams }: Props) {
 
   // Explicitly read the search param before passing it
   const search = await searchParams;
-  const error = search.error;
+  // Never display a message supplied by an untrusted link.
+  const error =
+    search.error === "recovery-expired"
+      ? "That reset link is invalid or has expired. Request a new one and open it in this browser."
+      : undefined;
 
   return (
     <ResetPasswordClient

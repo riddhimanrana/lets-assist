@@ -33,12 +33,6 @@ async function redirectToSuccess(
   redirect(redirectUrl.toString());
 }
 
-function redirectToError(origin: string, message?: string) {
-  const errorUrl = new URL("/error", origin);
-  if (message) errorUrl.searchParams.set("message", message);
-  redirect(errorUrl.toString());
-}
-
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const token_hash = searchParams.get("token_hash");
@@ -51,6 +45,14 @@ export async function GET(request: NextRequest) {
     searchParams.get("redirectAfterAuth"),
   );
   const authOrigin = resolveAuthRedirectOrigin(request.headers.get("host"));
+
+  const redirectToError = () => {
+    const url = new URL("/error", authOrigin);
+    url.searchParams.set("code", "verification_failed");
+    if (redirectAfterAuth) url.searchParams.set("redirect", redirectAfterAuth);
+    url.hash = "#";
+    redirect(url.toString());
+  };
 
   const isExpiredLinkError = (message: string) => {
     const lowered = message.toLowerCase();
@@ -93,7 +95,7 @@ export async function GET(request: NextRequest) {
 
   if (!token_hash && !token && !code) {
     if (type === "signup") return redirectToExpiredLink();
-    return redirectToError(authOrigin, "Missing verification credential");
+    return redirectToError();
   }
 
   const supabase = await createClient();
@@ -115,12 +117,12 @@ export async function GET(request: NextRequest) {
         return redirectToExpiredLink();
       }
       safeConsole.error("Code exchange error:", error);
-      return redirectToError(authOrigin, error.message);
+      return redirectToError();
     }
 
     const trustedUser = await getTrustedUser();
     if (!trustedUser) {
-      return redirectToError(authOrigin, "Unable to load verified user");
+      return redirectToError();
     }
 
     const primarySync = await syncPrimaryUserEmail(trustedUser.id);
@@ -129,10 +131,7 @@ export async function GET(request: NextRequest) {
         "Primary email synchronization failed after code exchange:",
         primarySync.status,
       );
-      return redirectToError(
-        authOrigin,
-        "Unable to synchronize verified email",
-      );
+      return redirectToError();
     }
 
     const userEmail = trustedUser.email;
@@ -149,7 +148,7 @@ export async function GET(request: NextRequest) {
 
   if (!tokenValue) {
     safeConsole.error("Missing token for verification");
-    return redirectToError(authOrigin);
+    return redirectToError();
   }
 
   const { error } = await supabase.auth.verifyOtp({
@@ -162,13 +161,13 @@ export async function GET(request: NextRequest) {
     if (type === "signup" && isExpiredLinkError(error.message ?? "")) {
       return redirectToExpiredLink();
     }
-    return redirectToError(authOrigin, error.message);
+    return redirectToError();
   }
 
   const trustedUser = await getTrustedUser();
 
   if (!trustedUser) {
-    return redirectToError(authOrigin, "Unable to load verified user");
+    return redirectToError();
   }
 
   const primarySync = await syncPrimaryUserEmail(trustedUser.id);
@@ -177,7 +176,7 @@ export async function GET(request: NextRequest) {
       "Primary email synchronization failed after confirmation:",
       primarySync.status,
     );
-    return redirectToError(authOrigin, "Unable to synchronize verified email");
+    return redirectToError();
   }
 
   if (type === "email_change") {

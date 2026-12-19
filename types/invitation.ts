@@ -54,6 +54,11 @@ export interface BulkInviteResponse {
   results: BulkInviteResult[];
 }
 
+export type InvitationAcceptancePreview = Pick<
+  OrganizationInvitationWithDetails,
+  "email" | "role" | "status" | "expires_at" | "organization"
+>;
+
 export interface OrganizationInvitationsPage {
   invitations: OrganizationInvitationWithDetails[];
   total: number;

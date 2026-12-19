@@ -1,4 +1,5 @@
 "use client";
+import { accountSwitchHref } from "@/lib/auth/account-entry";
 
 import Image from "next/image";
 import { useState } from "react";
@@ -26,7 +27,8 @@ import { Controller } from "react-hook-form";
 import { toast } from "sonner";
 import { TurnstileComponent } from "@/components/ui/turnstile";
 import { useBotVerification } from "@/hooks/useBotVerification";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
+import { useHydrated } from "@/hooks/useHydrated";
 import { SecureCheckPanel } from "@/components/auth/SecureCheckPanel";
 import { isSecureCheckBlockingSubmit } from "@/lib/auth/secure-check";
 import { passwordSchema } from "@/lib/auth/password-policy";
@@ -34,12 +36,7 @@ import { PasswordRules } from "./PasswordRules";
 
 interface SignupClientProps {
   redirectPath?: string;
-  staffToken?: string;
-  orgUsername?: string;
-  inviteToken?: string;
   prefilledEmail?: string;
-  prefilledName?: string;
-  prefilledPhone?: string;
 }
 
 const signupSchema = z.object({
@@ -53,12 +50,7 @@ type SignupValues = z.infer<typeof signupSchema>;
 
 export default function SignupClient({
   redirectPath,
-  staffToken,
-  orgUsername,
-  inviteToken: _inviteToken,
   prefilledEmail,
-  prefilledName,
-  prefilledPhone,
 }: SignupClientProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -70,22 +62,22 @@ export default function SignupClient({
   });
 
   const router = useRouter();
-  const isStaffInvite = !!(staffToken && orgUsername);
+  const hydrated = useHydrated();
+  const busy = isLoading || isGoogleLoading;
   const normalizedPrefilledEmail = prefilledEmail?.trim() ?? "";
-  const normalizedPrefilledName = prefilledName?.trim() ?? "";
-  const normalizedPrefilledPhone = prefilledPhone?.trim() ?? "";
 
   const form = useForm<SignupValues>({
     resolver: zodResolver(signupSchema),
     defaultValues: {
-      fullName: normalizedPrefilledName,
+      fullName: "",
       email: normalizedPrefilledEmail,
-      phone: normalizedPrefilledPhone,
+      phone: "",
       password: "",
     },
   });
 
   async function onSubmit(data: SignupValues) {
+    if (!hydrated || busy) return;
     const turnstileToken = verification.token;
 
     if (!turnstileToken?.trim()) {
@@ -102,14 +94,18 @@ export default function SignupClient({
 
     formData.append("turnstileToken", turnstileToken);
 
-    if (staffToken) {
-      formData.append("staffToken", staffToken);
+    let result: Awaited<ReturnType<typeof signup>>;
+    try {
+      result = await signup(formData);
+    } catch (error) {
+      unstable_rethrow(error);
+      setIsLoading(false);
+      verification.reset();
+      toast.error(
+        "We couldn’t confirm your signup. Check your inbox before trying again.",
+      );
+      return;
     }
-    if (orgUsername) {
-      formData.append("orgUsername", orgUsername);
-    }
-
-    const result = await signup(formData);
 
     if (result.error) {
       const errors = result.error;
@@ -143,15 +139,10 @@ export default function SignupClient({
   }
 
   const handleGoogleSignIn = async () => {
+    if (!hydrated || busy) return;
     try {
       setIsGoogleLoading(true);
-      const inviteContext =
-        staffToken || orgUsername ? { staffToken, orgUsername } : null;
-
-      const result = await signInWithGoogle(
-        redirectPath ?? null,
-        inviteContext,
-      );
+      const result = await signInWithGoogle(redirectPath ?? null);
 
       if (result.error) {
         if (result.error.server?.[0]?.includes("email-password")) {
@@ -167,8 +158,9 @@ export default function SignupClient({
       if (result.url) {
         window.location.href = result.url;
       }
-    } catch {
-      toast.error("An error occurred. Please try again.");
+    } catch (error) {
+      unstable_rethrow(error);
+      toast.error("Couldn’t start Google sign-in. Please try again.");
     } finally {
       setIsGoogleLoading(false);
     }
@@ -179,18 +171,19 @@ export default function SignupClient({
       <Card className="relative mx-auto w-full max-w-[430px] gap-0 overflow-hidden rounded-2xl py-0">
         <CardHeader className="space-y-2 px-6 pt-6 pb-0 sm:px-7">
           <CardTitle className="text-left text-2xl font-semibold tracking-tight">
-            <h1>{isStaffInvite ? "Staff invite" : "Create an account"}</h1>
+            <h1>Create an account</h1>
           </CardTitle>
           <CardDescription className="text-left text-sm leading-5">
-            {isStaffInvite
-              ? `You've been invited to join as staff. Create your account to continue.`
-              : signupContinuationDescription(redirectPath)}
+            {signupContinuationDescription(redirectPath)}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 p-6 sm:p-7 sm:pt-6">
           <form
+            method="post"
+            noValidate
+            data-hydrated={hydrated ? "true" : "false"}
             onSubmit={form.handleSubmit(onSubmit)}
-            aria-busy={isLoading}
+            aria-busy={busy}
             className="space-y-3.5"
           >
             <Button
@@ -198,7 +191,7 @@ export default function SignupClient({
               variant="outline"
               className="h-10 w-full rounded-full font-semibold"
               onClick={handleGoogleSignIn}
-              disabled={isGoogleLoading}
+              disabled={busy || !hydrated}
             >
               {isGoogleLoading ? (
                 "Connecting..."
@@ -232,15 +225,11 @@ export default function SignupClient({
                     className="text-[13px] font-semibold"
                   >
                     Full name
-                    {normalizedPrefilledName && (
-                      <span className="ml-2 text-xs text-muted-foreground font-normal italic">
-                        (auto-filled by org admin)
-                      </span>
-                    )}
                   </FieldLabel>
                   <Input
                     id={field.name}
-                    placeholder="John Doe"
+                    autoComplete="name"
+                    placeholder="Full name"
                     {...field}
                     aria-invalid={fieldState.invalid}
                     className="h-10 rounded-xl px-4"
@@ -261,15 +250,14 @@ export default function SignupClient({
                     className="text-[13px] font-semibold"
                   >
                     Email
-                    {normalizedPrefilledEmail && (
-                      <span className="ml-2 text-xs text-muted-foreground font-normal italic">
-                        (auto-filled by org admin)
-                      </span>
-                    )}
                   </FieldLabel>
                   <Input
                     id={field.name}
-                    placeholder="m@example.com"
+                    type="email"
+                    autoComplete="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    placeholder="you@example.com"
                     {...field}
                     aria-invalid={fieldState.invalid}
                     className="h-10 rounded-xl px-4"
@@ -290,14 +278,11 @@ export default function SignupClient({
                     className="text-[13px] font-semibold"
                   >
                     Phone number (optional)
-                    {normalizedPrefilledPhone && (
-                      <span className="ml-2 text-xs text-muted-foreground font-normal italic">
-                        (auto-filled by org admin)
-                      </span>
-                    )}
                   </FieldLabel>
                   <Input
                     id={field.name}
+                    type="tel"
+                    autoComplete="tel"
                     placeholder="+1 555-1234"
                     {...field}
                     aria-invalid={fieldState.invalid}
@@ -323,6 +308,7 @@ export default function SignupClient({
                   <Input
                     id={field.name}
                     type="password"
+                    autoComplete="new-password"
                     {...field}
                     aria-invalid={fieldState.invalid}
                     aria-describedby="signup-password-rules"
@@ -339,20 +325,25 @@ export default function SignupClient({
                 </Field>
               )}
             />
-            <div className="flex justify-center">
+            <div className="min-w-0">
               <SecureCheckPanel
                 phase={verification.phase}
                 onRetry={verification.retry}
-                fallbackClassName="max-w-75"
+                className="h-auto min-h-16.25 min-w-0 max-w-none rounded-xl"
+                fallbackClassName="rounded-xl"
               >
-                <TurnstileComponent
-                  key={verification.widgetKey}
-                  ref={verification.ref}
-                  onLoad={verification.onLoad}
-                  onVerify={verification.onVerify}
-                  onError={verification.onError}
-                  onExpire={() => verification.reset()}
-                />
+                <div className="w-full min-w-0 overflow-x-auto">
+                  <div className="mx-auto w-max px-2 py-1">
+                    <TurnstileComponent
+                      key={verification.widgetKey}
+                      ref={verification.ref}
+                      onLoad={verification.onLoad}
+                      onVerify={verification.onVerify}
+                      onError={verification.onError}
+                      onExpire={() => verification.reset()}
+                    />
+                  </div>
+                </div>
               </SecureCheckPanel>
             </div>
             {/* Keep submission blocked until the widget returns a token. */}
@@ -373,7 +364,8 @@ export default function SignupClient({
               type="submit"
               className="h-10 w-full rounded-full font-semibold"
               disabled={
-                isLoading ||
+                !hydrated ||
+                busy ||
                 isSecureCheckBlockingSubmit(
                   verification.phase,
                   verification.token,
@@ -385,23 +377,12 @@ export default function SignupClient({
             <div className="pt-1 text-center text-sm text-muted-foreground">
               Already have an account?{" "}
               <Link
-                href={(() => {
-                  const params = new URLSearchParams();
-                  if (redirectPath) {
-                    params.set("redirect", redirectPath);
-                  }
-                  if (staffToken) {
-                    params.set("staff_token", staffToken);
-                  }
-                  if (orgUsername) {
-                    params.set("org", orgUsername);
-                  }
-                  if (normalizedPrefilledEmail) {
-                    params.set("email", normalizedPrefilledEmail);
-                  }
-                  const query = params.toString();
-                  return query ? `/login?${query}` : "/login";
-                })()}
+                prefetch={false}
+                href={accountSwitchHref(
+                  "/login",
+                  redirectPath,
+                  normalizedPrefilledEmail,
+                )}
                 className="font-semibold text-primary underline underline-offset-2 hover:text-primary/80"
               >
                 Login

@@ -71,6 +71,7 @@ test("switching from Google to password sign-in retains the full class join cont
     expect(url.origin).toBe("https://example.test");
     expect(url.pathname).toBe("/login");
     expect(url.searchParams.get("redirect")).toBe(path);
+    expect(url.searchParams.has("reason")).toBe(false);
     expect(url.searchParams.get("error")).toBe(
       kind === "existing" ? "email-password-exists" : "google-signin-disabled",
     );

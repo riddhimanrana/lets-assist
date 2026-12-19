@@ -6,47 +6,27 @@ import LoginClient from "./LoginClient";
 import { continueSavedStaffInvitation } from "./actions";
 import { Button } from "@/components/ui/button";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
-import { applyStaffInviteForUser } from "@/lib/organization/staff-invite";
-import {
-  buildStaffInviteRedirectPath,
-  savedStaffInviteOrganization,
-} from "@/lib/organization/staff-invite-outcome";
+import { resolveAccountEntry, type EntryQuery } from "@/lib/auth/account-entry";
+import { accountEntryEmail } from "@/lib/organization/invitation-preview";
+import { savedStaffInviteOrganization } from "@/lib/organization/staff-invite-outcome";
 import { resolvePostAuthRedirectPath } from "@/lib/auth/mfa";
 import { DEV_PREVIEW_SOURCE_COOKIE } from "@/lib/supabase/preview-source";
 
 export const metadata: Metadata = {
   title: "Login",
+  referrer: "same-origin",
   description:
     "Log in to your Let's Assist account and start connecting with volunteer opportunities.",
 };
 
-interface LoginPageProps {
-  searchParams: Promise<{
-    redirect?: string;
-    staff_token?: string;
-    org?: string;
-    email?: string;
-    invite_token?: string;
-    member_token?: string;
-    token?: string;
-  }>;
-}
-
-export default async function LoginPage({ searchParams }: LoginPageProps) {
-  const {
-    redirect: redirectPath,
-    staff_token,
-    org,
-    email,
-    invite_token,
-    member_token,
-    token,
-  } = await searchParams;
-
-  // Resolve invite token: prefer invite_token, fallback to member_token, then token
-  const inviteToken = invite_token || member_token || token;
-
-  const defaultRedirectPath = resolvePostAuthRedirectPath(redirectPath);
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<EntryQuery>;
+}) {
+  const query = await searchParams;
+  const entry = resolveAccountEntry(query);
+  const defaultRedirectPath = resolvePostAuthRedirectPath(entry.redirectPath);
 
   // In development: always reset preview mode to "local" on the login page
   // so the cookie can never get stuck on "remote" while logged out.
@@ -67,15 +47,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     allowMfaPending: true,
   });
 
-  // If user is already logged in with an invite token, redirect to the invite acceptance page
-  if (user && inviteToken && !staff_token) {
-    const inviteParams = new URLSearchParams({ token: inviteToken });
-    if (org) inviteParams.set("org", org);
-    redirect(`/organization/join/invite?${inviteParams.toString()}`);
-  }
+  if (user && entry.invitation) redirect(defaultRedirectPath);
 
-  // Existing staff invite handling
-  if (user && !(staff_token && org)) {
+  if (user) {
     const savedOrg = savedStaffInviteOrganization(user.user_metadata);
     if (!requiresMfa && savedOrg) {
       return (
@@ -103,26 +77,10 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     redirect(defaultRedirectPath);
   }
 
-  if (staff_token && org) {
-    if (user) {
-      const inviteOutcome = await applyStaffInviteForUser({
-        userId: user.id,
-        staffToken: staff_token,
-        orgUsername: org,
-      });
-
-      redirect(buildStaffInviteRedirectPath(inviteOutcome));
-    }
-  }
-
-  const resolvedRedirectPath = redirectPath ?? "";
   return (
     <LoginClient
-      redirectPath={resolvedRedirectPath}
-      staffToken={staff_token}
-      orgUsername={org}
-      inviteToken={inviteToken}
-      prefilledEmail={email}
+      redirectPath={entry.redirectPath}
+      prefilledEmail={await accountEntryEmail(entry, query.org)}
       localFixtureMode={process.env.CSF_LOCAL_FIXTURE_MODE === "1"}
     />
   );

@@ -64,21 +64,21 @@ test("signup defers organization membership until verified login", () => {
 test("explicit organization removal records an auto-join suppression atomically", () => {
   const source = read("app/organization/[id]/actions.ts");
   const selfLeaveSource = read("app/organization/actions.ts");
+  const sharedRemoval = read("lib/organization/membership-changes.ts");
   const removeStart = source.indexOf("export async function removeMember");
   const removeFlow = source.slice(removeStart);
-
   assert.match(
-    removeFlow,
+    sharedRemoval,
     /remove_organization_member_with_autojoin_suppression/u,
   );
+  assert.doesNotMatch(sharedRemoval, /\.delete\(\)/u);
+
+  assert.match(removeFlow, /removeOrganizationMembership\(/u);
   assert.doesNotMatch(
     removeFlow,
     /from\("organization_members"\)\s*\n\s*\.delete\(\)/u,
   );
-  assert.match(
-    selfLeaveSource,
-    /remove_organization_member_with_autojoin_suppression/u,
-  );
+  assert.match(selfLeaveSource, /removeOrganizationMembership\(/u);
   assert.doesNotMatch(
     selfLeaveSource,
     /from\("organization_members"\)\s*\n\s*\.delete\(\)/u,

@@ -202,3 +202,24 @@ test("a stale saved-invitation form revalidates the actor, organization, pending
   expect(redeem).not.toHaveBeenCalled();
   expect(update).not.toHaveBeenCalled();
 });
+
+test("an explicit link cannot apply an unrelated saved invitation", async () => {
+  await applyPostLoginAffiliations(null, null, true);
+  expect(readAuth).toHaveBeenLastCalledWith({
+    sensitive: true,
+    checkMfa: true,
+  });
+  expect(redeem).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
+});
+
+test("a signed-in legacy staff link goes to a review without redeeming it", async () => {
+  const token = "20000000-0000-4000-8000-000000000086";
+  await expect(
+    LoginPage({
+      searchParams: Promise.resolve({ staff_token: token, org: "new-org" }),
+    }),
+  ).rejects.toThrow(`/organization/join/staff?token=${token}&org=new-org`);
+  expect(redeem).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
+});

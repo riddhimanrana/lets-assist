@@ -96,8 +96,12 @@ export async function signInWithGoogle(
 export async function applyPostLoginAffiliations(
   staffToken?: string | null,
   orgUsername?: string | null,
+  reviewExplicitInvitation = false,
 ) {
-  const { user, error } = await getAuthUser({ sensitive: true });
+  const { user, error } = await getAuthUser({
+    sensitive: true,
+    checkMfa: true,
+  });
   if (error || !user) {
     return {
       inviteOutcome: null,
@@ -105,6 +109,13 @@ export async function applyPostLoginAffiliations(
     };
   }
 
+  // Opening a new invitation should never consume an older saved staff link.
+  if (reviewExplicitInvitation) {
+    return {
+      inviteOutcome: null,
+      domainOutcome: await applyVerifiedDomainAffiliation(user.id),
+    };
+  }
   return finishAffiliations(user, staffToken, orgUsername);
 }
 

@@ -40,8 +40,14 @@ export function resolveMfaSessionState(input: {
     };
   }
 
+  // The SDK can infer nextLevel from the session cookie. A fresh getUser
+  // or listFactors result also reflects enrollment changes on another device.
+  const enrolled = input.factors?.all;
   return {
-    requiresMfa: shouldPromptForMfaChallenge(input.assurance, input.factors),
+    requiresMfa: Array.isArray(enrolled)
+      ? input.assurance?.currentLevel !== "aal2" &&
+        enrolled.some((factor) => factor.status === "verified")
+      : shouldPromptForMfaChallenge(input.assurance, input.factors),
     invalidUser: false,
     lookupError: null,
   };

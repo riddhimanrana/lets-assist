@@ -1,16 +1,21 @@
 "use client";
+import {
+  accountSwitchHref,
+  resolveAccountEntry,
+} from "@/lib/auth/account-entry";
 import { safeConsole } from "@/lib/safe-console";
 
 import { passwordRecoveryPath } from "@/app/reset-password/continuation";
 
 import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRef, useState } from "react";
+import { unstable_rethrow, useSearchParams } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
+import { loginContinuationDescription } from "../signup/signup-continuation";
 import { applyPostLoginAffiliations, signInWithGoogle } from "./actions";
 import { SecureCheckPanel } from "@/components/auth/SecureCheckPanel";
 import { Button } from "@/components/ui/button";
@@ -47,24 +52,37 @@ type LoginValues = z.infer<typeof loginSchema>;
 
 interface LoginClientProps {
   redirectPath?: string;
-  staffToken?: string;
-  orgUsername?: string;
-  inviteToken?: string;
   prefilledEmail?: string;
   localFixtureMode?: boolean;
 }
 
+function signInNotice(code: string | null) {
+  switch (code) {
+    case "network-timeout":
+      return "The connection dropped during sign-in. Check your connection and try again.";
+    case "auth-flow-expired":
+      return "That sign-in link no longer works. Start again in this browser.";
+    case "email-password-exists":
+      return "This email already has a password. Use it to sign in, or reset your password below.";
+    case "google-signin-disabled":
+      return "Google sign-in is unavailable for this account. Sign in with your password or reset it below.";
+    case "account-banned":
+    case "account-restricted":
+      return "Access to this account is restricted. Contact support if you think this is a mistake.";
+    default:
+      return null;
+  }
+}
+
 export default function LoginClient({
   redirectPath,
-  staffToken,
-  orgUsername,
-  inviteToken,
   prefilledEmail,
   localFixtureMode = false,
 }: LoginClientProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const isHydrated = useHydrated();
+  const busy = isLoading || isGoogleLoading;
   const [_turnstileVerified, setTurnstileVerified] = useState(false);
   const turnstileRef = useRef<TurnstileRef>(null);
   const normalizedPrefilledEmail = prefilledEmail?.trim() ?? "";
@@ -87,8 +105,7 @@ export default function LoginClient({
 
   const searchParams = useSearchParams();
   const isVerified = searchParams.get("verified") === "true";
-  const authError = searchParams.get("error");
-  const authReason = searchParams.get("reason");
+  const notice = signInNotice(searchParams.get("error"));
 
   const navigateAfterAuth = (path: string) => {
     // Use hard navigation to ensure the next request includes the freshest auth cookies.
@@ -96,37 +113,8 @@ export default function LoginClient({
     window.location.assign(path);
   };
 
-  useEffect(() => {
-    if (authError === "network-timeout") {
-      toast.error(
-        "Connection issue while finishing sign-in. Please try again.",
-      );
-      return;
-    }
-
-    if (authError === "auth-flow-expired") {
-      toast.error("That sign-in link no longer works.", {
-        description: "Start sign-in again to continue.",
-      });
-      return;
-    }
-
-    if (authError === "account-banned") {
-      toast.error("Your account has been banned.", {
-        description:
-          authReason || "If you think this is a mistake, contact support.",
-      });
-      return;
-    }
-
-    if (authError === "account-restricted") {
-      toast.error("Your account is currently restricted.", {
-        description: authReason || "Please contact support for assistance.",
-      });
-    }
-  }, [authError, authReason]);
-
   async function onSubmit(data: LoginValues) {
+    if (!isHydrated || busy) return;
     const turnstileToken = turnstileRef.current?.getResponse();
 
     if (isSecureCheckBlockingSubmit(secureCheck.phase, turnstileToken)) {
@@ -203,40 +191,23 @@ export default function LoginClient({
         return;
       }
 
-      safeConsole.log(
-        "[LoginClient] Login successful, user:",
-        authData.user?.email,
+      const defaultRedirectUrl =
+        isVerified && !redirectPath
+          ? "/home?confirmed=true"
+          : resolvePostAuthRedirectPath(redirectPath);
+      const { invitation } = resolveAccountEntry({ redirect: redirectPath });
+      const { inviteOutcome } = await applyPostLoginAffiliations(
+        null,
+        null,
+        invitation,
       );
-
-      const defaultRedirectUrl = isVerified
-        ? "/home?confirmed=true"
-        : resolvePostAuthRedirectPath(redirectPath);
-
-      let finalRedirectUrl = defaultRedirectUrl;
-
-      const affiliationResult = await applyPostLoginAffiliations(
-        staffToken,
-        orgUsername,
+      navigateAfterAuth(
+        inviteOutcome
+          ? buildStaffInviteRedirectPath(inviteOutcome, {
+              fallbackPath: defaultRedirectUrl,
+            })
+          : defaultRedirectUrl,
       );
-
-      // Handle generic invite token (newer flow)
-      if (inviteToken) {
-        const inviteParams = new URLSearchParams({ token: inviteToken });
-        if (orgUsername) inviteParams.set("org", orgUsername);
-        finalRedirectUrl = `/organization/join/invite?${inviteParams.toString()}`;
-      }
-      // Handle staff token (legacy flow)
-      else if (affiliationResult.inviteOutcome) {
-        const inviteOutcome = affiliationResult.inviteOutcome;
-
-        if (inviteOutcome) {
-          finalRedirectUrl = buildStaffInviteRedirectPath(inviteOutcome, {
-            fallbackPath: defaultRedirectUrl,
-          });
-        }
-      }
-
-      navigateAfterAuth(finalRedirectUrl);
       return;
     } catch (error) {
       safeConsole.error("[LoginClient] Login error:", error);
@@ -250,7 +221,7 @@ export default function LoginClient({
             "Supabase appears unreachable from the browser. If you are using local development, start the stack with `bun run supabase` or `bun run supabase:start` and make sure Docker is running.",
         });
       } else {
-        toast.error("An error occurred. Please try again.");
+        toast.error("Couldn’t start Google sign-in. Please try again.");
       }
 
       setIsLoading(false);
@@ -260,15 +231,12 @@ export default function LoginClient({
   }
 
   const handleGoogleSignIn = async () => {
+    if (!isHydrated || busy) return;
     try {
       setIsGoogleLoading(true);
 
-      const inviteContext =
-        staffToken || orgUsername ? { staffToken, orgUsername } : null;
-
       const result = await signInWithGoogle(
         redirectPath ? resolvePostAuthRedirectPath(redirectPath) : null,
-        inviteContext,
       );
 
       if (result.error) {
@@ -285,8 +253,9 @@ export default function LoginClient({
       if (result.url) {
         window.location.href = result.url;
       }
-    } catch {
-      toast.error("An error occurred. Please try again.");
+    } catch (error) {
+      unstable_rethrow(error);
+      toast.error("Couldn’t start Google sign-in. Please try again.");
     } finally {
       setIsGoogleLoading(false);
     }
@@ -301,12 +270,18 @@ export default function LoginClient({
             <h1 className="text-2xl font-semibold tracking-tight">Login</h1>
           </CardTitle>
           <CardDescription className="text-sm leading-5">
-            {redirectPath
-              ? "Login to continue to the requested page"
-              : "Enter your email below to login to your account"}
+            {loginContinuationDescription(redirectPath)}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5 p-6 sm:p-7">
+          {notice && (
+            <p
+              role="alert"
+              className="bg-muted rounded-lg p-3 text-sm leading-relaxed"
+            >
+              {notice}
+            </p>
+          )}
           <form
             method="post"
             // The schema owns validation and its messages. Without this,
@@ -338,7 +313,7 @@ export default function LoginClient({
                   variant="outline"
                   className="h-10 w-full rounded-full font-semibold"
                   onClick={handleGoogleSignIn}
-                  disabled={isGoogleLoading || !isHydrated}
+                  disabled={busy || !isHydrated}
                 >
                   {isGoogleLoading ? (
                     "Connecting..."
@@ -467,7 +442,7 @@ export default function LoginClient({
               <Button
                 type="submit"
                 className="h-10 w-full rounded-full font-semibold"
-                disabled={isLoading || !isHydrated}
+                disabled={busy || !isHydrated}
               >
                 {isLoading ? "Logging in..." : "Login"}
               </Button>
@@ -476,28 +451,12 @@ export default function LoginClient({
             <div className="pt-1 text-center text-sm text-muted-foreground">
               Don&apos;t have an account?{" "}
               <Link
-                href={(() => {
-                  const params = new URLSearchParams();
-
-                  if (redirectPath) {
-                    params.set("redirect", redirectPath);
-                  }
-
-                  if (staffToken) {
-                    params.set("staff_token", staffToken);
-                  }
-
-                  if (orgUsername) {
-                    params.set("org", orgUsername);
-                  }
-
-                  if (normalizedPrefilledEmail) {
-                    params.set("email", normalizedPrefilledEmail);
-                  }
-
-                  const query = params.toString();
-                  return query ? `/signup?${query}` : "/signup";
-                })()}
+                prefetch={false}
+                href={accountSwitchHref(
+                  "/signup",
+                  redirectPath,
+                  normalizedPrefilledEmail,
+                )}
                 className="font-semibold text-primary underline underline-offset-2 hover:text-primary/80"
               >
                 Sign up
