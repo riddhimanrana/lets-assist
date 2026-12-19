@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -68,25 +69,40 @@ describe("source organization guard", () => {
     ).toEqual(["app/projects/[id]/actions.ts"]);
   });
 
-  test("a legacy allowance cannot authorize growth or an unrelated new file", () => {
+  test("root exceptions must still need an allowance", () => {
     const baseline = require("./source-maintainability-baseline.json")
-      .repositories["lets-assist"] as Record<string, number>;
-    const [file, lines] = Object.entries(baseline)[0];
-    expect(findMaintainabilityIssues([{ file, lines }], "lets-assist")).toEqual(
-      [],
-    );
-    expect(
-      findMaintainabilityIssues([{ file, lines: lines + 1 }], "lets-assist"),
-    ).toHaveLength(1);
+      .repositories["lets-assist"];
+    const stale = Object.keys(baseline).filter((file) => {
+      const source = readFileSync(
+        new URL("../" + file, import.meta.url),
+        "utf8",
+      );
+      const lines = source.split("\n").length - Number(source.endsWith("\n"));
+      return !findMaintainabilityIssues([{ file, lines }], "unknown").length;
+    });
+    expect(stale).toEqual([]);
+  });
+
+  test("a legacy allowance cannot authorize growth or an unrelated new file", () => {
+    const repositories = require("./source-maintainability-baseline.json")
+      .repositories as Record<string, Record<string, number>>;
+    for (const [repo, baseline] of Object.entries(repositories)) {
+      for (const [file, lines] of Object.entries(baseline)) {
+        expect(findMaintainabilityIssues([{ file, lines }], repo)).toEqual([]);
+        expect(
+          findMaintainabilityIssues([{ file, lines: lines + 1 }], repo),
+        ).toHaveLength(1);
+        expect(findMaintainabilityIssues([{ file, lines: 600 }], repo)).toEqual(
+          [],
+        );
+      }
+    }
     expect(
       findMaintainabilityIssues(
-        [{ file: "components/UnreviewedPanel.tsx", lines }],
+        [{ file: "components/UnreviewedPanel.tsx", lines: 601 }],
         "lets-assist",
       ),
     ).toHaveLength(1);
-    expect(
-      findMaintainabilityIssues([{ file, lines: 600 }], "lets-assist"),
-    ).toEqual([]);
   });
 
   test("rejects generated artifacts", () => {

@@ -259,10 +259,18 @@ For feedback delivery, use the required full candidate gate with
 After integration, open the authorized `development` → `main` release PR.
 It runs full `Code quality` automatically on the exact integrated SHA.
 The build includes `bun run perf:routes`, which checks estimated compressed
-entry JavaScript for 19 routes against the pinned Next.js build manifests.
+entry JavaScript for 40 routes against the pinned Next.js build manifests.
+These include the directory, joining and invitations, the embedded and
+standalone plugin screens, drafts, paper attendance, certificates, profile
+settings, trust and feedback review. Interactive plugin panels should
+load with the screens that use them. Keep authorization, targeting and data
+selection on the server.
 To reproduce a failure, run `bun run build` and then `bun run perf:routes`.
 Inspect new dependencies and lazy boundaries before raising a budget. Route
 size estimates exclude later interactions and cannot measure page speed.
+The same check limits the largest font preload total across these routes
+to 160 KiB. It counts each file once per page, using its stored size.
+Optional display faces load only where their CSS is used.
 
 Reuse immutable successful `full-quality` and
 `db-replay-validation` identities only for the same source tree and reviewed

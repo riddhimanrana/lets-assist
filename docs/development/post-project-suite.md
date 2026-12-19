@@ -3,6 +3,29 @@
 Attendance, hours, private feedback, and follow-up email share project access
 controls. Attendance entry and printing also work before a project completes.
 
+## Live attendance
+
+The project’s **Attendance** page is for its creator, active organization
+admins and explicitly delegated active staff. An authenticated server read
+checks the role before reading volunteer contacts. The first shift opens the
+roster two hours before its start in project time. Search covers all active
+signups, including confirmed and unconfirmed guests. The screen shows up to 40
+matches at once. Print uses every matching record and the project time zone.
+An interrupted or over-limit read (more than 10,000 active signups) returns a
+recovery message and no partial list.
+
+- **Signups** handles pending approvals. A guest must also confirm. A
+  signup-only project links back to that list. Automatic attendance stays
+  read-only here.
+- **Check in** opens two hours before the specific shift and closes at its end.
+  Manual and QR projects support organizer entry. After a shift, **Use shift
+  end** makes the checkout cap explicit. **Hours** is the correction path.
+- The service-only `record_organizer_attendance` function checks the actor,
+  project, management authority and signup under lock. Repeating an action
+  returns the first recorded time. A declined, unconfirmed, missing or already
+  reviewed record cannot acquire a fresh time by retrying. Existing participant
+  checkout, paper review and publication remain separate workflows.
+
 ## Paper attendance and hours
 
 Project Signups and Hours pages link to printing, scanning, and manual entry.
@@ -180,7 +203,7 @@ rechecks the context, so a stale page cannot bypass a cancelled signup or revoke
 management access. A second manager cannot overwrite the first manager's rating.
 
 The existing email-link and CSF feedback paths keep their own authorization.
-This feature does not enable or send email. Its unpublished migration is
+This feature does not enable or send email. The original rules are in
 `20261009040000_platform_experience_in_app_prompts.sql`.
 
 Focused validation covers the action, prompt service, dashboard composition,
@@ -188,6 +211,33 @@ and `supabase/tests/database/platform_experience_in_app.test.sql`. Run those
 alongside the existing platform feedback and public function ACL tests before
 integration. Browser and hosted Development acceptance use the integrated
 release candidate.
+
+## Platform feedback inbox
+
+The general feedback dialog stores ideas, issues and other comments in
+`public.feedback`. Saving requires a signed-in, verified actor and a
+successful quota check. The save receipt confirms a submission only. The
+contact page instead prepares an email draft that the visitor sends with
+their own mail app.
+
+At `/admin/feedback`, super admins can search, filter, page through results
+and review platform feedback. Counts and rows come from one database
+snapshot. Order defaults to pending first. Long text is marked when it has
+been shortened. Approval requires the full text. Reload a changed submission
+before making another decision or deleting it.
+
+Migration 750 stores decisions and internal notes in
+`app_private.feedback_reviews`. Earlier labels in author-editable metadata
+cannot establish a review. They stay in the original records but do not count
+as decisions. Existing submissions therefore enter the new inbox as pending.
+Editing the reviewed content reopens it. Replaying unchanged content keeps
+the review. The project-specific ratings above have their own rules.
+
+The action checks current super-admin access and MFA. The service-only
+database routines recheck the actor and compare the reviewed version under
+a row lock. The queue excludes arbitrary metadata and referrers. Exercise
+`feedback_review_queue.test.sql` and `platform-feedback-queue.spec.ts` for
+pagination, edited submissions, revoked access and competing tabs.
 
 ## Follow-up email
 

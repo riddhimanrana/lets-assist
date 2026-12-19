@@ -311,9 +311,10 @@ test("compiled review accepts only the three exact implementation/worker mapping
     csfSettingsPolicyFromCompiled(compiled(), repo, "f".repeat(64), hashes),
   );
 });
-// The Settings panel's import closure changed in private PR 669: two pins
-// moved and four extracted modules were added. Each must still be enforced.
+// Check both the lazy panel registry and the Settings connection modules.
 const SETTINGS_CLOSURE_CHANGED = [
+  "lib/plugins/private/plugins/dvhs-csf/components/CsfSettingsWorkspace.tsx",
+  "lib/plugins/private/plugins/dvhs-csf/components/CsfDeferredWorkspaces.tsx",
   "lib/plugins/private/plugins/dvhs-csf/components/CsfGoogleSheetsConnectionPanel.tsx",
   "lib/plugins/private/plugins/dvhs-csf/server/actions/import-google.ts",
   "lib/plugins/private/plugins/dvhs-csf/components/CsfGoogleSheetsConnectionView.tsx",

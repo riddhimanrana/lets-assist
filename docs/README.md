@@ -11,6 +11,7 @@ This directory is the canonical documentation home for humans and coding agents.
 - [Local and hosted environments](development/environments.md)
 - [Testing](development/testing.md)
 - [Deployment boundaries](development/deployment.md)
+- [Product walkthrough and review](development/product-experience.md)
 - [Cleanup register](development/cleanup-register.md)
 - [Development integration status](development/integration-status-20261007.md)
 - [System audit, September 19, 2026](development/full-system-audit-20260919.md)

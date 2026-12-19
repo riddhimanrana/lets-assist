@@ -114,17 +114,30 @@ test.describe("platform project acceptance", () => {
       waitUntil: "domcontentloaded",
     });
 
-    await expect(page.getByText("Failed to load signups")).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: "Manage Volunteer Signups" }),
+      page.getByRole("heading", {
+        name: "Volunteer signups",
+        level: 1,
+        exact: true,
+      }),
     ).toBeVisible();
+    const roster = page.getByRole("table", {
+      name: "Volunteer signups",
+      exact: true,
+    });
+    await expect(roster.locator("tbody tr")).toHaveCount(4);
+    await expect(
+      page.getByText("Signup list unavailable", { exact: true }),
+    ).toHaveCount(0);
     for (const signupName of [
       "Aarav Mehta",
       "Evan Chen",
       "Sofia Nguyen",
       "Rowan Alvarez",
     ]) {
-      await expect(page.getByText(signupName, { exact: true })).toBeVisible();
+      await expect(
+        roster.getByRole("cell", { name: signupName, exact: true }),
+      ).toBeVisible();
     }
   });
 });
