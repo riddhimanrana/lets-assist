@@ -1,5 +1,9 @@
 import type { Project } from "@/types";
-import { getProjectStatus } from "@/utils/project";
+import {
+  scheduleWindow,
+  DEFAULT_PROJECT_TIMEZONE,
+} from "@/lib/projects/schedule-time";
+import { landingDemoDate } from "./landing-demo-dates";
 
 type DemoMemberHours = {
   totalHours: number;
@@ -7,7 +11,14 @@ type DemoMemberHours = {
   lastEventDate: string;
 };
 
+export type DemoProjectTotal = {
+  id: string;
+  title: string;
+  hours: number;
+  count: number;
+};
 type DemoMemberEvent = {
+  projectId: string;
   id: string;
   projectTitle: string;
   eventDate: string;
@@ -21,13 +32,12 @@ export const mockOrganization = {
   name: "San Ramon City Alliance",
   username: "sanramon",
   type: "nonprofit",
-  // A reserved example domain and no verified mark: this organization is a
-  // sample, and the section's eyebrow says so.
-  website: "https://sanramon.example/",
+  // No live destination, endorsement or verification for a sample group.
+  website: null,
   verified: false,
   logo_url: "/logos/sanramon.jpg",
   description:
-    "A community coalition connecting residents, schools, and local nonprofits to improve San Ramon through service and events. Note that this is a mock and is not affiliated with the actual City of San Ramon.",
+    "A fictional group that runs park cleanups, tutoring and community events. It has no connection to the City of San Ramon.",
   created_at: "2025-01-01T00:00:00.000Z",
 };
 
@@ -59,7 +69,7 @@ export const mockMembers: OrganizationMember[] = Array.from(
       role,
       joined_at: `2025-${month}-${day}T00:00:00.000Z`,
       user_id: `u-${index + 1}`,
-      organization_id: "org_sanramon_1",
+      organization_id: mockOrganization.id,
       profiles: {
         id: `u-${index + 1}`,
         username: name
@@ -73,11 +83,6 @@ export const mockMembers: OrganizationMember[] = Array.from(
   },
 );
 
-function oneTime(dateISO: string, start: string, end: string) {
-  const date = dateISO.slice(0, 10);
-  return { oneTime: { date, startTime: start, endTime: end, volunteers: 20 } };
-}
-
 const mockProfile = {
   full_name: "Example Coordinator",
   email: "coordinator@example.org",
@@ -89,13 +94,12 @@ const mockProfile = {
 const projectSeeds = [
   {
     id: "#p1",
-    title: "Downtown Summer Market Support",
+    title: "Downtown Market Greeters",
     description:
       "Volunteer greeters, wayfinding, and vendor support for the city market.",
     location: "San Ramon City Center",
-    dateISO: "2026-07-19T00:00:00.000Z",
+    days: 7,
     status: "upcoming" as const,
-    creatorId: "u-1",
     start: "09:00",
     end: "12:00",
   },
@@ -105,31 +109,28 @@ const projectSeeds = [
     description:
       "A city records cleanup and intake shift that was paused before launch.",
     location: "City Hall Annex",
-    dateISO: "2026-07-11T00:00:00.000Z",
+    days: 6,
     status: "cancelled" as const,
-    creatorId: "u-2",
     start: "11:00",
     end: "13:00",
   },
   {
     id: "#p3",
     title: "Library Homework Help Night",
-    description: "Plant trees to expand shaded spaces in the park.",
+    description: "Help a student work through an assignment in the library.",
     location: "San Ramon Library",
-    dateISO: "2026-06-28T00:00:00.000Z",
+    days: 4,
     status: "completed" as const,
-    creatorId: "u-3",
-    start: "08:00",
-    end: "10:00",
+    start: "17:00",
+    end: "19:00",
   },
   {
     id: "#p4",
     title: "Senior Tech Support Clinic",
     description: "Help residents set up devices, email, and online forms.",
     location: "Community Center Annex",
-    dateISO: "2026-06-18T00:00:00.000Z",
+    days: 10,
     status: "completed" as const,
-    creatorId: "u-4",
     start: "16:00",
     end: "18:30",
   },
@@ -139,9 +140,8 @@ const projectSeeds = [
     description:
       "A community creek cleanup to protect local trails and wildlife.",
     location: "Bollinger Canyon Trailhead",
-    dateISO: "2026-05-30T00:00:00.000Z",
+    days: 16,
     status: "completed" as const,
-    creatorId: "u-5",
     start: "10:00",
     end: "12:00",
   },
@@ -150,9 +150,8 @@ const projectSeeds = [
     title: "City Park Tree Planting",
     description: "Plant trees to expand shaded spaces in the park.",
     location: "San Ramon Central Park",
-    dateISO: "2026-07-26T00:00:00.000Z",
+    days: 14,
     status: "upcoming" as const,
-    creatorId: "u-6",
     start: "09:30",
     end: "12:30",
   },
@@ -161,20 +160,18 @@ const projectSeeds = [
     title: "Food Pantry Sorting Shift",
     description: "Sort canned goods and assemble weekend food boxes.",
     location: "Tri-Valley Food Pantry",
-    dateISO: "2026-05-19T00:00:00.000Z",
+    days: 20,
     status: "completed" as const,
-    creatorId: "u-7",
     start: "12:00",
     end: "17:00",
   },
   {
     id: "#p8",
     title: "Neighborhood Cleanup Sprint",
-    description: "A quick park and trail cleanup for the summer series.",
+    description: "A quick park and trail cleanup with neighbors.",
     location: "Windemere Trails",
-    dateISO: "2026-04-21T00:00:00.000Z",
+    days: 34,
     status: "cancelled" as const,
-    creatorId: "u-8",
     start: "14:00",
     end: "16:30",
   },
@@ -183,31 +180,29 @@ const projectSeeds = [
     title: "Trail Stewardship Walk",
     description: "Remove litter and document trail wear for the parks team.",
     location: "Las Trampas Trailhead",
-    dateISO: "2026-03-23T00:00:00.000Z",
+    days: 35,
     status: "completed" as const,
-    creatorId: "u-9",
     start: "07:30",
     end: "10:00",
   },
   {
     id: "#p10",
-    title: "Thanksgiving Meal Packing",
-    description: "Pack donated groceries and holiday meal kits.",
+    title: "Community Meal Packing",
+    description: "Pack donated groceries and family meal kits.",
     location: "Community Resource Hub",
-    dateISO: "2026-07-14T00:00:00.000Z",
+    days: 3,
     status: "upcoming" as const,
-    creatorId: "u-10",
     start: "13:00",
     end: "16:00",
   },
   {
     id: "#p11",
     title: "Youth Mentorship Mixer",
-    description: "Welcome students, mentors, and families to the fall kickoff.",
+    description:
+      "Welcome students, mentors, and families to a mentoring session.",
     location: "Bishop Ranch Conference Center",
-    dateISO: "2026-06-07T00:00:00.000Z",
+    days: 28,
     status: "completed" as const,
-    creatorId: "u-11",
     start: "18:00",
     end: "20:00",
   },
@@ -216,139 +211,123 @@ const projectSeeds = [
     title: "River Restoration Survey",
     description: "Map invasive plants and report areas that need cleanup.",
     location: "Bollinger Creek Preserve",
-    dateISO: "2026-08-02T00:00:00.000Z",
+    days: 21,
     status: "upcoming" as const,
-    creatorId: "u-12",
     start: "08:00",
     end: "11:00",
   },
 ] as const;
 
-export const mockProjects: Project[] = projectSeeds.map((project, index) => ({
-  id: project.id,
-  title: project.title,
-  description: project.description,
-  location: project.location,
-  created_at: project.dateISO,
-  event_type: "oneTime",
-  schedule: oneTime(project.dateISO, project.start, project.end),
-  status: project.status,
-  visibility: "public",
-  creator_id: project.creatorId,
-  verification_method: "manual",
-  require_login: true,
-  pause_signups: false,
-  profiles: mockProfile,
-  organization_id: "org_sanramon_1",
-  created_by_role: index < 2 ? "admin" : "staff",
-}));
-
-const nonCancelledProjects = mockProjects.filter(
-  (project) => getProjectStatus(project) !== "cancelled",
-);
-const projectDates = nonCancelledProjects.map((project) => project.created_at);
-
-const demoMemberHourEntries = mockMembers.map((member, index) => {
-  const projectOffset = index % nonCancelledProjects.length;
-  const eventCount = 2 + (index % 4);
-  const events: DemoMemberEvent[] = Array.from(
-    { length: eventCount },
-    (_, eventIndex) => {
-      const project =
-        nonCancelledProjects[
-          (projectOffset + eventIndex) % nonCancelledProjects.length
-        ];
-      const projectDate =
-        projectDates[(projectOffset + eventIndex) % projectDates.length];
-      const hours = 1 + ((index + eventIndex) % 4) * 0.5;
-
-      return {
-        id: `cert-${member.user_id}-${eventIndex + 1}`,
-        projectTitle: project.title,
-        eventDate: projectDate,
-        hours,
-        isCertified: eventIndex % 3 !== 0 || project.status === "completed",
-        organizationName: "San Ramon City Alliance",
-      };
-    },
-  );
-
-  const totalHours = events.reduce((sum, event) => sum + event.hours, 0);
-  const lastEventDate = events[0]?.eventDate ?? "2026-01-01T00:00:00.000Z";
-
-  return [
-    member.user_id,
-    {
-      totalHours,
-      eventCount: events.length,
-      lastEventDate,
-    } satisfies DemoMemberHours,
-  ] as const;
-});
-
-export const demoMemberHours = Object.fromEntries(
-  demoMemberHourEntries,
-) as Record<string, DemoMemberHours>;
-
-export const demoMemberDetails = Object.fromEntries(
-  demoMemberHourEntries.map(([userId, summary], index) => {
-    const projectOffset = index % nonCancelledProjects.length;
-    const eventCount = summary.eventCount;
-    const events: DemoMemberEvent[] = Array.from(
-      { length: eventCount },
-      (_, eventIndex) => {
-        const project =
-          nonCancelledProjects[
-            (projectOffset + eventIndex) % nonCancelledProjects.length
-          ];
-        const projectDate =
-          projectDates[(projectOffset + eventIndex) % projectDates.length];
-        const hours = 1 + ((index + eventIndex) % 4) * 0.5;
-
-        return {
-          id: `cert-${userId}-${eventIndex + 1}`,
-          projectTitle: project.title,
-          eventDate: projectDate,
-          hours,
-          isCertified: eventIndex % 3 !== 0 || project.status === "completed",
-          organizationName: "San Ramon City Alliance",
-        };
-      },
+// The public example runs off the same Pacific calendar date as the signup
+// preview. Member history and report totals share one set of finished shifts.
+export function buildOrganizationDemo(anchor: string) {
+  const zone = DEFAULT_PROJECT_TIMEZONE;
+  const mockProjects: Project[] = projectSeeds.map((project, index) => {
+    const date = landingDemoDate(
+      anchor,
+      project.days,
+      project.status === "upcoming" ? "after" : "before",
     );
-
-    return [
-      userId,
-      {
-        events,
-        totalHours: summary.totalHours,
+    const created = landingDemoDate(anchor, project.days + 30, "before");
+    const host = mockMembers[index % 8];
+    return {
+      id: project.id,
+      title: project.title,
+      description: project.description,
+      location: project.location,
+      created_at: created + "T16:00:00.000Z",
+      event_type: "oneTime",
+      project_timezone: zone,
+      schedule: {
+        oneTime: {
+          date,
+          startTime: project.start,
+          endTime: project.end,
+          volunteers: project.status === "completed" ? 75 : 20,
+        },
       },
-    ] as const;
-  }),
-) as Record<string, { events: DemoMemberEvent[]; totalHours: number }>;
-
-export const demoReportSummary = {
-  totalHours: Object.values(demoMemberHours).reduce(
-    (sum, entry) => sum + entry.totalHours,
-    0,
-  ),
-  totalProjects: mockProjects.length,
-  upcomingProjects: mockProjects.filter(
-    (project) => getProjectStatus(project) === "upcoming",
-  ).length,
-  completedProjects: mockProjects.filter(
-    (project) => getProjectStatus(project) === "completed",
-  ).length,
-  cancelledProjects: mockProjects.filter(
-    (project) => getProjectStatus(project) === "cancelled",
-  ).length,
-  activeProjects: mockProjects.filter(
-    (project) => getProjectStatus(project) === "in-progress",
-  ).length,
-  eventViews: 1842,
-  engagementRate: 63,
-  certificatesIssued: Object.values(demoMemberDetails).reduce(
-    (sum, entry) =>
-      sum + entry.events.filter((event) => event.isCertified).length,
-    0,
-  ),
-};
+      status: project.status,
+      visibility: "public",
+      creator_id: host.user_id,
+      verification_method: "manual",
+      waiver_required: project.id === "#p6",
+      require_login: true,
+      pause_signups: false,
+      profiles: { ...mockProfile, ...host.profiles },
+      organization_id: mockOrganization.id,
+      created_by_role: host.role,
+    };
+  });
+  const completed = mockProjects.flatMap((project) => {
+    if (project.status !== "completed" || !project.schedule.oneTime) return [];
+    const { date, startTime, endTime } = project.schedule.oneTime;
+    const window = scheduleWindow(date, startTime, endTime, zone);
+    if (!window) throw Error("Invalid sample project window");
+    return [
+      {
+        id: project.id,
+        title: project.title,
+        start: window.start.toISOString(),
+        hours: (window.end.getTime() - window.start.getTime()) / 3600000,
+      },
+    ];
+  });
+  const demoMemberDetails: Record<
+    string,
+    { events: DemoMemberEvent[]; totalHours: number }
+  > = {};
+  const demoMemberHours: Record<string, DemoMemberHours> = {};
+  const byProject = new Map(
+    completed.map(({ id, title }) => [id, { id, title, hours: 0, count: 0 }]),
+  );
+  mockMembers.forEach(({ user_id }, index) => {
+    const visits = 1 + (Math.floor(index / completed.length) % 3);
+    const events = Array.from({ length: visits }, (_, i) => {
+      const project = completed[(index + i) % completed.length];
+      return {
+        id: `cert-${user_id}-${i + 1}`,
+        projectId: project.id,
+        projectTitle: project.title,
+        eventDate: project.start,
+        hours: Math.min(project.hours, 1 + ((index + i) % 4) * 0.5),
+        isCertified: true,
+        organizationName: mockOrganization.name,
+      };
+    }).sort((a, b) => b.eventDate.localeCompare(a.eventDate));
+    const hours = events.reduce((sum, event) => sum + event.hours, 0);
+    for (const event of events) {
+      const record = byProject.get(event.projectId);
+      if (!record) throw Error("Missing sample event.");
+      record.hours += event.hours;
+      record.count++;
+    }
+    demoMemberDetails[user_id] = { events, totalHours: hours };
+    demoMemberHours[user_id] = {
+      totalHours: hours,
+      eventCount: events.length,
+      lastEventDate: events[0].eventDate,
+    };
+  });
+  const projectTotals = [...byProject.values()].sort(
+    (a, b) => b.hours - a.hours,
+  );
+  const demoReportSummary = {
+    projectTotals,
+    totalHours: projectTotals.reduce((sum, p) => sum + p.hours, 0),
+    certificatesIssued: projectTotals.reduce((sum, p) => sum + p.count, 0),
+    totalProjects: mockProjects.length,
+    completedProjects: completed.length,
+    upcomingProjects: mockProjects.filter(
+      (project) => project.status === "upcoming",
+    ).length,
+    cancelledProjects: mockProjects.filter(
+      (project) => project.status === "cancelled",
+    ).length,
+  };
+  return {
+    mockProjects,
+    demoReportSummary,
+    demoMemberHours,
+    demoMemberDetails,
+  };
+}

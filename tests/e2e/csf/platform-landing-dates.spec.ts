@@ -48,14 +48,38 @@ for (const timezoneId of ["UTC", "America/Los_Angeles"]) {
       const expected = `${format(parseISO(landingDemoDate(anchor, 31)), "MMM d")} - ${format(parseISO(landingDemoDate(anchor, 32)), "MMM d, yyyy")}`;
       const demo = page.locator("[data-demo-date-anchor]");
       await expect(demo.getByText(expected, { exact: true })).toBeVisible();
-      const toggle = demo.getByRole("button", {
-        name: "Click here to scroll on this demo",
-        exact: true,
+      const first = demo.getByRole("button", {
+        name: "Try signup for Shoreline team",
       });
-      await toggle.click();
+      await first.focus();
+      await first.press("Enter");
+      await expect(first).toHaveAttribute("aria-pressed", "true");
+      await expect(demo.getByRole("status")).toContainText("2h 30m shift");
+      await demo
+        .getByRole("button", { name: "Try signup for Cleanup team" })
+        .click();
+      await expect(first).toHaveAttribute("aria-pressed", "false");
+      await expect(demo.getByRole("status")).toContainText("3h shift");
+      const explore = demo.getByRole("button", {
+        name: "Explore full project",
+      });
+      await explore.click();
+      const dialog = page.getByRole("dialog", {
+        name: "Interactive project demo",
+      });
+      await expect(dialog.getByText(expected, { exact: true })).toBeVisible();
       await expect(
-        demo.getByRole("button", { name: "Demo scroll on", exact: true }),
-      ).toHaveAttribute("aria-pressed", "true");
+        dialog.getByRole("heading", { name: "Santa Cruz Beach Cleanup" }),
+      ).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Share project" }),
+      ).toHaveCount(0);
+      await expect(
+        dialog.getByRole("button", { name: "More options" }),
+      ).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(explore).toBeFocused();
       await expect(demo.getByText(expected, { exact: true })).toBeVisible();
       expect(failures).toEqual({
         pageErrors: 0,

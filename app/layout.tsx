@@ -78,7 +78,9 @@ export const metadata: Metadata = {
   },
 };
 
+// Keep the optional display faces available without preloading them on every route.
 const overusedgrotesk = localFont({
+  preload: false,
   src: "../public/fonts/OverusedGrotesk-VF.woff2",
   display: "swap",
   variable: "--font-overusedgrotesk",
@@ -87,6 +89,7 @@ const overusedgrotesk = localFont({
 });
 
 const nohemi = localFont({
+  preload: false,
   src: "../public/fonts/Nohemi Font Family/Nohemi-VF-BF6438cc58ad63d.ttf",
   display: "swap",
   variable: "--font-nohemi",

@@ -453,14 +453,6 @@
     pointer-events: none;
   }
 
-  .la-demo-scroll-region {
-    scrollbar-width: none;
-  }
-
-  .la-demo-scroll-region::-webkit-scrollbar {
-    display: none;
-  }
-
   button:not(:disabled),
   /* bring back pointer cursor from tailwind css v3*/
   [role="button"]:not(:disabled) {

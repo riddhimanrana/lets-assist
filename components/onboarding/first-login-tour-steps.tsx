@@ -70,12 +70,12 @@ export const FIRST_LOGIN_TOUR_STEPS: Tour[] = [
         title: "Never miss a session",
         content: (
           <>
-            Upcoming commitments surface here so you can jump into project
-            details or add hours fast.
+            Find your next shift, check whether it’s confirmed and save it to
+            your calendar.
           </>
         ),
         selector: "[data-tour-id='dashboard-upcoming']",
-        side: "left",
+        side: "bottom",
         pointerPadding: 18,
         nextRoute: "/organization",
       },

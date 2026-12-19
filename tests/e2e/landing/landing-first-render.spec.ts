@@ -67,7 +67,7 @@ for (const width of [390, 1440]) {
           });
 
           for (const [id, name] of [
-            ["comparison", "Let's Assist is built for today."],
+            ["comparison", "Compare volunteer tools"],
             ["journey", "From sign-up to certificate"],
             ["org-tooling", "Your organization dashboard"],
           ]) {
@@ -207,8 +207,30 @@ for (const width of [390, 1440]) {
         });
         await expand.focus();
         await page.keyboard.press("Enter");
-        await expect(expand).toHaveCount(0);
+        const collapse = comparison.getByRole("button", {
+          name: "Show fewer features",
+        });
+        await expect(collapse).toBeFocused();
+        await expect(collapse).toHaveAttribute("aria-expanded", "true");
         await expect(comparison.locator("tbody tr")).toHaveCount(10);
+        for (const label of [
+          "Paid calendar feeds",
+          "Online waiver forms",
+          "Multiple dates and shifts",
+        ]) {
+          await expect(
+            comparison.getByText(label, { exact: true }),
+          ).toBeVisible();
+        }
+        expect(
+          await comparison.evaluate(
+            (section) => section.scrollWidth <= section.clientWidth,
+          ),
+        ).toBe(true);
+        await page.keyboard.press("Enter");
+        await expect(expand).toBeFocused();
+        await expect(expand).toHaveAttribute("aria-expanded", "false");
+        await expect(comparison.locator("tbody tr")).toHaveCount(6);
 
         if (width < 640) {
           const switcher = organization.getByRole("button", {
@@ -292,7 +314,7 @@ for (const width of [390, 1440]) {
 
         await expectPainted(
           page.locator("#check-in").getByRole("heading", {
-            name: "Three ways to take attendance",
+            name: "Ways to take attendance",
             exact: true,
           }),
         );
@@ -425,7 +447,7 @@ for (const width of [390, 1440]) {
       ).toBeInViewport();
       const signup = main
         .locator("#cta")
-        .getByRole("link", { name: "Make a difference" });
+        .getByRole("link", { name: "Create a volunteer account" });
       await expect(signup).toBeVisible();
       await expect(signup).toHaveAttribute("href", "/signup");
     },

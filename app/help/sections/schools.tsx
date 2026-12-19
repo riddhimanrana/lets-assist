@@ -20,12 +20,24 @@ import { BookOpenCheck } from "lucide-react";
 import Link from "next/link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
-export function SchoolsSection() {
+export function SchoolsSection({ topic }: { topic?: string }) {
+  const memberTopic =
+    topic === "schools-students"
+      ? "connect-record"
+      : topic === "schools-projects"
+        ? "member-service"
+        : undefined;
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>School programs and chapter CSF</CardTitle>
+          <h2
+            tabIndex={-1}
+            className="scroll-mt-24 text-lg font-semibold"
+            id="schools-csf"
+          >
+            School programs and chapter CSF
+          </h2>
           <CardDescription>
             Use the workflow configured by your school. CSF requirements,
             deadlines, and eligible service vary by chapter and semester.
@@ -44,21 +56,24 @@ export function SchoolsSection() {
               href="/organization"
               className={cn(
                 buttonVariants({ variant: "outline" }),
-                "col-start-2 mt-2 w-fit",
+                "col-start-2 mt-2 h-auto w-fit max-w-full whitespace-normal py-2",
               )}
             >
               Open organizations
             </Link>
           </Alert>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid min-w-0 gap-6 md:grid-cols-2">
             <section aria-labelledby="csf-member-help-heading">
               <h3 id="csf-member-help-heading" className="mb-1 font-semibold">
                 For chapter members
               </h3>
-              <Accordion>
+              <Accordion defaultValue={memberTopic ? [memberTopic] : []}>
                 <AccordionItem value="connect-record">
-                  <AccordionTrigger>
+                  <AccordionTrigger
+                    className="scroll-mt-24"
+                    id="schools-students"
+                  >
                     Connect your CSF student record
                   </AccordionTrigger>
                   <AccordionContent className="space-y-3 text-sm">
@@ -91,7 +106,10 @@ export function SchoolsSection() {
                 </AccordionItem>
 
                 <AccordionItem value="member-service">
-                  <AccordionTrigger>
+                  <AccordionTrigger
+                    className="scroll-mt-24"
+                    id="schools-projects"
+                  >
                     Activities, signups, and point claims
                   </AccordionTrigger>
                   <AccordionContent className="space-y-3 text-sm">
@@ -137,9 +155,13 @@ export function SchoolsSection() {
               <h3 id="csf-officer-help-heading" className="mb-1 font-semibold">
                 For chapter officers and advisers
               </h3>
-              <Accordion>
+              <Accordion
+                defaultValue={
+                  topic === "schools-setup" ? ["chapter-setup"] : []
+                }
+              >
                 <AccordionItem value="chapter-setup">
-                  <AccordionTrigger>
+                  <AccordionTrigger className="scroll-mt-24" id="schools-setup">
                     Set up the chapter workspace
                   </AccordionTrigger>
                   <AccordionContent className="space-y-3 text-sm">
@@ -201,7 +223,10 @@ export function SchoolsSection() {
                       be reviewed in Staff access, not bypassed with a broader
                       account.
                     </p>
-                    <Badge variant="outline">
+                    <Badge
+                      variant="outline"
+                      className="max-w-full whitespace-normal"
+                    >
                       Role-aware and permission-filtered
                     </Badge>
                   </AccordionContent>
@@ -229,7 +254,10 @@ export function SchoolsSection() {
           </p>
           <Link
             href="/organization/create"
-            className={cn(buttonVariants({ variant: "outline" }))}
+            className={cn(
+              buttonVariants({ variant: "outline" }),
+              "h-auto max-w-full whitespace-normal py-2",
+            )}
           >
             Create an organization
           </Link>

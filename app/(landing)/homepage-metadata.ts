@@ -6,17 +6,18 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://lets-assist.com";
 
 const title = `Let's Assist: ${HERO_HEADLINE_TEXT}`;
 
+const description =
+  "Find volunteer shifts and track your service. Organize signups, collect waivers, take attendance by QR code or on paper, and issue service certificates.";
+
 export const homepageMetadata: Metadata = {
   title: {
     absolute: title,
   },
-  description:
-    "Manage volunteer signups, QR or reviewed paper attendance, verified hours, and service certificates in one organization workspace.",
+  description,
   metadataBase: new URL(siteUrl),
   openGraph: {
     title,
-    description:
-      "Manage volunteer signups, QR or reviewed paper attendance, verified hours, and service certificates in one organization workspace.",
+    description,
     url: siteUrl,
     siteName: "Let's Assist",
     type: "website",
@@ -32,8 +33,7 @@ export const homepageMetadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title,
-    description:
-      "Manage volunteer signups, QR or reviewed paper attendance, verified hours, and service certificates in one organization workspace.",
+    description,
     images: [`${siteUrl}/opengraph-image`],
   },
   alternates: {
