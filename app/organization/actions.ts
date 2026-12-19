@@ -3,45 +3,66 @@ import {
   isOrganizationEnrollmentPaused,
   ENROLLMENT_PAUSED_MESSAGE,
 } from "@/lib/organization/enrollment-admission";
-import { safeConsole } from "@/lib/safe-console";
 
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { createClient } from "@/lib/supabase/server";
-import { getAdminClient } from "@/lib/supabase/admin";
+import {
+  invalidCode,
+  isOrganizationId,
+  joinAccess,
+  readJoinReview,
+  type JoinTarget,
+} from "./join/access";
 import { revalidatePath } from "next/cache";
 
-type MembershipRow = {
-  id: string;
-  role: string;
-  organization?: { username: string } | { username: string }[] | null;
-};
+import {
+  removeOrganizationMembership,
+  type MembershipTarget,
+} from "@/lib/organization/membership-changes";
 
-/**
- * Join an organization with a join code
- */
-export async function joinOrganization(joinCode: string) {
+/** Review a typed code without changing membership. */
+export async function previewOrganizationJoin(
+  joinCode: string,
+  organizationId?: string,
+) {
+  const result = await readJoinReview(joinCode, organizationId);
+  return result.kind === "ready"
+    ? { review: result.review }
+    : { error: result.error, requiresLogin: result.kind === "signed-out" };
+}
+
+/** A tab with an older form has to review its group before it can enroll. */
+export async function joinOrganization(
+  joinCode: string,
+  expected?: JoinTarget,
+) {
   if (isOrganizationEnrollmentPaused())
     return { error: ENROLLMENT_PAUSED_MESSAGE };
-  const supabase = await createClient();
-
-  // Verify the user is authenticated
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    return { error: "You must be logged in to join an organization" };
-  }
-
-  const admin = getAdminClient();
+  if (!expected?.userId || !isOrganizationId(expected.organizationId))
+    return { error: "Review the organization and account before joining." };
+  const access = await joinAccess(joinCode, expected);
+  if (access.kind !== "ready") return { error: access.error };
+  const { admin, code, user } = access;
   const { data: joinRows, error: joinError } = await admin.rpc(
-    "join_organization_with_code",
-    { p_user_id: user.id, p_join_code: joinCode.trim() },
+    "join_confirmed_organization",
+    {
+      p_user_id: user.id,
+      p_organization_id: expected.organizationId,
+      p_join_code: code,
+    },
   );
   const joinResult = Array.isArray(joinRows) ? joinRows[0] : joinRows;
-
-  if (joinError || !joinResult) {
-    return { error: "Invalid join code. Please check and try again." };
-  }
-
+  if (joinError)
+    return { error: "We couldn’t confirm your membership. Try again." };
+  if (!joinResult) return { error: invalidCode };
+  if (
+    joinResult.organization_id !== expected.organizationId ||
+    !joinResult.organization_username ||
+    !["joined", "already_member"].includes(joinResult.join_status)
+  )
+    return {
+      error: "We couldn’t verify the organization. Review your code again.",
+    };
   const { data: membership, error: membershipError } = await admin
     .from("organization_members")
     .select("status")
@@ -62,16 +83,16 @@ export async function joinOrganization(joinCode: string) {
     };
   }
 
+  // Also invalidate on a recovered response after the first write.
+  revalidatePath("/organization/" + joinResult.organization_username);
+  revalidatePath("/organization/" + joinResult.organization_id);
+  revalidatePath("/organization");
   if (joinResult.join_status === "already_member") {
     return {
       error: "You are already a member of this organization",
       organizationUsername: joinResult.organization_username,
     };
   }
-
-  // Revalidate the organization page
-  revalidatePath(`/organization/${joinResult.organization_username}`);
-  revalidatePath("/organization");
 
   return {
     success: true,
@@ -88,9 +109,7 @@ export async function leaveOrganization(organizationId: string) {
   const supabase = await createClient();
 
   // Verify the user is authenticated
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await verifiedActionUser();
   if (!user) {
     return { error: "You must be logged in to leave an organization" };
   }
@@ -98,11 +117,11 @@ export async function leaveOrganization(organizationId: string) {
   // Check if user is a member of the organization
   const { data: membership, error: memberError } = (await supabase
     .from("organization_members")
-    .select("id, role, organization:organizations(username)")
+    .select("id, user_id, role, organization:organizations(username)")
     .eq("organization_id", organizationId)
     .eq("user_id", user.id)
     .single()) as {
-    data: MembershipRow | null;
+    data: MembershipTarget | null;
     error: { message: string } | null;
   };
 
@@ -110,54 +129,12 @@ export async function leaveOrganization(organizationId: string) {
     return { error: "You are not a member of this organization" };
   }
 
-  // Don't allow the last admin to leave
-  if (membership.role === "admin") {
-    // Count other admins
-    const { count, error: countError } = await supabase
-      .from("organization_members")
-      .select("*", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .eq("role", "admin")
-      .neq("user_id", user.id);
-
-    if (countError) {
-      return { error: "Failed to verify admin status" };
-    }
-
-    if (count === 0) {
-      return {
-        error:
-          "You are the only admin. Please promote another member to admin before leaving.",
-      };
-    }
-  }
-
-  // Remove through the same transactional suppression boundary used by admin
-  // removals so a verified-domain login cannot silently re-add the member.
-  const admin = getAdminClient();
-  const { data: removed, error: leaveError } = await admin.rpc(
-    "remove_organization_member_with_autojoin_suppression",
-    {
-      p_organization_id: organizationId,
-      p_membership_id: membership.id,
-      p_removed_by: user.id,
-    },
+  if (membership.user_id !== user.id)
+    return { error: "Your membership could not be verified." };
+  return removeOrganizationMembership(
+    supabase,
+    organizationId,
+    membership,
+    user.id,
   );
-
-  if (leaveError || removed !== true) {
-    safeConsole.error("Error leaving organization:", leaveError);
-    return { error: "Failed to leave organization. Please try again." };
-  }
-
-  // Revalidate paths
-  const orgRelation = Array.isArray(membership.organization)
-    ? membership.organization[0]
-    : membership.organization;
-  const orgUsername = orgRelation?.username;
-  if (orgUsername) {
-    revalidatePath(`/organization/${orgUsername}`);
-  }
-  revalidatePath("/organization");
-
-  return { success: true };
 }

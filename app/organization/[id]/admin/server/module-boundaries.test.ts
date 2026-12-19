@@ -11,6 +11,7 @@ describe("organization administration action modules", () => {
       "acceptInvitation",
       "bulkInviteMembers",
       "cancelInvitation",
+      "cancelInvitations",
       "deleteInvitations",
       "getInvitationByToken",
       "getOrganizationInvitations",

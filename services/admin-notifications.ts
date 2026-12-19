@@ -1,6 +1,6 @@
 import { getAdminClient } from "@/lib/supabase/admin";
 import { logError, logWarn } from "@/lib/logger";
-import { isSuperAdminUser } from "@/lib/auth/super-admin";
+import "server-only";
 
 type NotificationSeverity = "info" | "warning" | "success";
 
@@ -40,7 +40,6 @@ type AdminNotificationData = {
   [key: string]: unknown;
 };
 
-const ADMIN_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_SAMPLE_ITEMS = 3;
 
 const BATCH_WINDOWS_MINUTES: Record<AdminBatchEvent["type"], number> = {
@@ -55,33 +54,29 @@ const SEVERITY_RANK: Record<NotificationSeverity, number> = {
   warning: 3,
 };
 
-let cachedAdminIds: string[] | null = null;
-let cachedAdminIdsAt = 0;
-
-async function getAdminUserIds() {
-  const now = Date.now();
-  if (cachedAdminIds && now - cachedAdminIdsAt < ADMIN_CACHE_TTL_MS) {
-    return cachedAdminIds;
-  }
-
-  const supabase = getAdminClient();
-  const { data, error } = await supabase.auth.admin.listUsers({
-    page: 1,
-    perPage: 1000,
-  });
-
-  if (error) {
-    logError("Failed to fetch admin users", error);
+// Roles can change between alerts. Lookup happens for every batch,
+// including a notification aimed at one specific reviewer.
+async function getAdminUserIds(
+  recipientId: string | null = null,
+): Promise<string[]> {
+  const { data, error } = await getAdminClient().rpc(
+    "admin_queue_notification_recipients",
+    { p_recipient_id: recipientId },
+  );
+  if (
+    error ||
+    !Array.isArray(data) ||
+    data.some(
+      (id) =>
+        typeof id !== "string" ||
+        !id ||
+        (recipientId !== null && id !== recipientId),
+    )
+  ) {
+    logError("Could not verify admin alert recipients", { code: error?.code });
     return [];
   }
-
-  const adminIds = (data?.users ?? [])
-    .filter((user) => isSuperAdminUser(user))
-    .map((user) => user.id);
-
-  cachedAdminIds = adminIds;
-  cachedAdminIdsAt = now;
-  return adminIds;
+  return [...new Set<string>(data)];
 }
 
 function pickHigherSeverity(a: NotificationSeverity, b: NotificationSeverity) {
@@ -92,21 +87,20 @@ function formatBatchTitle(baseTitle: string, count: number) {
   return count > 1 ? `${baseTitle} (${count})` : baseTitle;
 }
 
-function buildTrustedMemberCopy(
-  count: number,
-  latestLabel: string,
-  windowMinutes: number,
-) {
+function buildTrustedMemberCopy(count: number, windowMinutes: number) {
   const title = formatBatchTitle("New trusted member applications", count);
   const body =
     count > 1
-      ? `${count} new trusted member applications in the last ${windowMinutes} minutes. Latest: ${latestLabel}.`
-      : `${latestLabel} has applied to become a trusted member. Please review their application.`;
+      ? count +
+        " new applications in the last " +
+        windowMinutes +
+        " minutes. Open the queue to review them."
+      : "A volunteer applied for Trusted Member access. Open the queue to review the application.";
 
   return {
     title,
     body,
-    actionUrl: "/admin?tab=trusted-members",
+    actionUrl: "/admin/trusted-members",
     severity: "info" as NotificationSeverity,
   };
 }
@@ -129,7 +123,7 @@ function buildReportCopy(
   return {
     title: formatBatchTitle(baseTitle, count),
     body,
-    actionUrl: "/admin?tab=reports",
+    actionUrl: "/admin/moderation",
     severity: isHighPriority
       ? ("warning" as NotificationSeverity)
       : ("info" as NotificationSeverity),
@@ -155,7 +149,7 @@ function buildFlaggedContentCopy(
   return {
     title: formatBatchTitle(baseTitle, count),
     body,
-    actionUrl: "/admin?tab=flagged",
+    actionUrl: "/admin/moderation?queue=flagged",
     severity: highConfidence
       ? ("warning" as NotificationSeverity)
       : ("info" as NotificationSeverity),
@@ -174,7 +168,7 @@ function buildBatchDetails(
       return {
         batchKey: "trusted_member_application",
         windowMinutes,
-        ...buildTrustedMemberCopy(count, latestLabel, windowMinutes),
+        ...buildTrustedMemberCopy(count, windowMinutes),
       };
     case "content_report":
       return {
@@ -204,7 +198,7 @@ function buildBatchDetails(
 function getEventLabel(event: AdminBatchEvent) {
   switch (event.type) {
     case "trusted_member_application":
-      return `${event.applicantName} (${event.applicantEmail})`;
+      return "Trusted Member application";
     case "content_report":
       return `${event.reason} (${event.contentType})`;
     case "flagged_content":
@@ -248,9 +242,11 @@ async function createOrUpdateBatchNotification(
   const existingData = (existing?.data ?? {}) as AdminNotificationData;
   const currentCount = Number(existingData.count ?? (existing ? 1 : 0));
   const nextCount = currentCount + 1;
-  const existingItems = Array.isArray(existingData.items)
-    ? existingData.items
-    : [];
+  const existingItems =
+    event.type !== "trusted_member_application" &&
+    Array.isArray(existingData.items)
+      ? existingData.items
+      : [];
   const nextItems =
     existingItems.length < MAX_SAMPLE_ITEMS
       ? [...existingItems, latestLabel]
@@ -270,7 +266,9 @@ async function createOrUpdateBatchNotification(
     lastEventAt: nowIso,
     firstEventAt: existingData.firstEventAt ?? nowIso,
     lastEvent: {
-      ...event,
+      ...(event.type === "trusted_member_application"
+        ? { type: event.type }
+        : event),
       occurredAt: nowIso,
     },
   };
@@ -339,5 +337,6 @@ export async function notifyAdminUserBatched(
   adminUserId: string,
   event: AdminBatchEvent,
 ) {
-  await createOrUpdateBatchNotification(adminUserId, event);
+  if (adminUserId && (await getAdminUserIds(adminUserId)).includes(adminUserId))
+    await createOrUpdateBatchNotification(adminUserId, event);
 }

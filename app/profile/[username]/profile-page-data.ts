@@ -1,33 +1,20 @@
 import "server-only";
-import { safeConsole } from "@/lib/safe-console";
 
-import { differenceInMinutes, isBefore, parseISO } from "date-fns";
 import type { Metadata } from "next";
 
-import { formatHoursDuration } from "@/lib/format/hours";
 import { getPublicProfileByUsername } from "@/lib/profile/public";
 
-export interface Profile {
-  id: string;
-  username: string;
-  full_name: string;
-  avatar_url: string | null;
-  created_at: string;
-  volunteer_hours?: number;
-  verified_hours?: number;
-  trusted_member?: boolean;
-  profile_visibility?: string | null;
-}
+import type { ProjectStatus } from "@/types";
 
-export interface Project {
+export interface ProfileProject {
   id: string;
   title: string;
-  description: string;
   location: string;
-  event_type: string;
-  status: "upcoming" | "in-progress" | "completed" | "cancelled";
+  description: string;
+  status: ProjectStatus;
   created_at: string;
-  cover_image_url?: string;
+  attendedMonth?: string;
+  minutes?: number;
 }
 
 export interface Organization {
@@ -49,30 +36,34 @@ export interface OrganizationMembership {
   memberCount: number | null;
 }
 
-export interface OrganizationResponse {
-  role: "admin" | "staff" | "member";
-  organization_id: string;
-}
-
 export async function buildProfileMetadata(
   username: string,
 ): Promise<Metadata> {
   const { data: profile } = await getPublicProfileByUsername(username);
+  if (profile?.profile_visibility !== "public") {
+    return {
+      title: "Volunteer profile",
+      description: "Profile on Let's Assist.",
+      robots: { index: false, follow: false },
+    };
+  }
   const baseUrl = new URL(
     process.env.NEXT_PUBLIC_SITE_URL ??
       (process.env.VERCEL_URL
         ? `https://${process.env.VERCEL_URL}`
         : "http://localhost:3000"),
   );
-  const profileUrl = new URL(`/profile/${username}`, baseUrl);
-  const ogImageUrl = new URL(`/profile/${username}/opengraph-image`, baseUrl);
-  const displayName = profile?.full_name || username;
-  const description =
-    profile?.profile_visibility === "public"
-      ? `Profile page for ${displayName}`
-      : "Profile on Let's Assist.";
-  const title = `${displayName} (${username})` || username;
-
+  const profileUrl = new URL(
+    `/profile/${encodeURIComponent(username)}`,
+    baseUrl,
+  );
+  const ogImageUrl = new URL(
+    `/profile/${encodeURIComponent(username)}/opengraph-image`,
+    baseUrl,
+  );
+  const displayName = profile.full_name || username;
+  const description = `Volunteer profile for ${displayName} on Let's Assist.`;
+  const title = `${displayName} (@${username})`;
   return {
     title,
     description,
@@ -101,22 +92,3 @@ export async function buildProfileMetadata(
     },
   };
 }
-
-export function calculateHours(startTimeStr: string, endTimeStr: string) {
-  try {
-    if (!startTimeStr || !endTimeStr) return 0;
-    const start = parseISO(startTimeStr);
-    const end = parseISO(endTimeStr);
-    if (isBefore(end, start)) return 0;
-    return Math.round((differenceInMinutes(end, start) / 60) * 10) / 10;
-  } catch (error) {
-    safeConsole.error("Error calculating hours:", error, {
-      startTimeStr,
-      endTimeStr,
-    });
-    return 0;
-  }
-}
-
-/** Same wording as the dashboard, so 0 reads "0h" in both places. */
-export const formatHours = formatHoursDuration;

@@ -164,10 +164,20 @@ test("connected calendar protects credentials and supports local-only disconnect
 
     await loginWithEmail(page, email, "/account/security");
     await page.getByRole("button", { name: "Calendar", exact: true }).click();
-    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-    await expect(page.getByText(calendarEmail, { exact: true })).toBeVisible();
+    // The previous account panel may still be leaving. Only the current
+    // calendar screen can prove which service is connected.
+    await expect(page).toHaveURL(/\/account\/calendar(?:\?|$)/u);
+    const calendarPanel = page.getByRole("main");
     await expect(
-      page.getByText("Connected on September 1, 2039", { exact: true }),
+      calendarPanel.getByText("Connected", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      calendarPanel.getByText(calendarEmail, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      calendarPanel.getByText("Connected on September 1, 2039", {
+        exact: true,
+      }),
     ).toBeVisible();
     expect(calendarRscRequest).toBeDefined();
     const rsc = await page.evaluate(async (observed) => {
@@ -198,7 +208,9 @@ test("connected calendar protects credentials and supports local-only disconnect
     expect(rsc.body.includes(calendarEmail)).toBe(true);
     await Promise.all(calendarBodies);
     await page.reload({ waitUntil: "networkidle" });
-    await expect(page.getByText(calendarEmail, { exact: true })).toBeVisible();
+    await expect(
+      calendarPanel.getByText(calendarEmail, { exact: true }),
+    ).toBeVisible();
     const bodies = [...(await Promise.all(calendarBodies)), rsc];
     expect(
       bodies.some(

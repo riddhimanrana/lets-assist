@@ -219,7 +219,11 @@ export function OrganizationHeaderActions({
 
       {userRole === null && (
         <JoinOrganizationCodeDialog
-          organizationName={organization.name}
+          organization={{
+            id: organization.id,
+            name: organization.name,
+            username: organization.username,
+          }}
           open={showJoinDialog}
           onOpenChange={setShowJoinDialog}
         />

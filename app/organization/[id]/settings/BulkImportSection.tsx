@@ -24,9 +24,9 @@ export default function BulkImportSection({
   return (
     <>
       <SettingsSection
-        title="Bulk import"
-        description="Invite many members or staff at once by email."
-        footerHint="Upload a CSV or Excel file, or paste a list of emails."
+        title="Invite members and staff"
+        description="Review a spreadsheet or pasted list before sending invitations."
+        footerHint="Existing members and pending invitations are skipped."
         footer={
           <BulkImportDialog
             organizationId={organizationId}
@@ -37,7 +37,7 @@ export default function BulkImportSection({
 
       <SettingsSection
         title="Invitation history"
-        description="Email invitations sent for this organization and where each one stands."
+        description="Check invitation status and review email delivery before resending."
       >
         <PendingInvitations
           organizationId={organizationId}

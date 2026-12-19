@@ -1,6 +1,8 @@
 "use client";
 
+import { formatMemberCount } from "@/lib/organization/member-count";
 import Link from "next/link";
+import { formatOrganizationTypeLabel } from "@/components/organization/organization-type-label";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Card,
@@ -47,28 +49,6 @@ interface OrganizationCardProps {
   highlightMembership?: boolean;
 }
 
-const ORGANIZATION_TYPE_LABELS: Record<string, string> = {
-  nonprofit: "Nonprofit",
-  school: "Educational",
-  company: "Company",
-  government: "Government",
-  other: "Other",
-};
-
-/** Short label for an organization type, matching the organization header. */
-export function organizationTypeLabel(type?: string | null): string | null {
-  if (!type) return null;
-  return (
-    ORGANIZATION_TYPE_LABELS[type] ??
-    type.charAt(0).toUpperCase() + type.slice(1)
-  );
-}
-
-export function memberCountLabel(memberCount: number | null): string {
-  if (memberCount === null) return "Members private";
-  return `${memberCount.toLocaleString("en-US")} member${memberCount !== 1 ? "s" : ""}`;
-}
-
 /** The directory's role badge. One presentation, owned by `MemberRoleBadge`. */
 export function OrganizationRoleBadge({ role }: { role: OrganizationRole }) {
   return <MemberRoleBadge role={role} />;
@@ -81,13 +61,14 @@ export default function OrganizationCard({
   userRole,
   highlightMembership = false,
 }: OrganizationCardProps) {
-  const typeLabel = organizationTypeLabel(org.type);
+  const typeLabel = formatOrganizationTypeLabel(org.type);
   const role = isUserMember ? userRole : undefined;
   const FooterIcon = memberCount === null ? EyeOff : Users;
 
   return (
     <Link
-      href={`/organization/${org.username}`}
+      href={`/organization/${org.username || org.id}`}
+      prefetch={false}
       className="group focus-visible:ring-ring/50 block h-full rounded-xl outline-none focus-visible:ring-[3px]"
     >
       {/* Hover changes the ring and the title colour only. The card never
@@ -154,7 +135,7 @@ export default function OrganizationCard({
           )}
         >
           <FooterIcon className="size-4 shrink-0" aria-hidden="true" />
-          <span>{memberCountLabel(memberCount)}</span>
+          <span>{formatMemberCount(memberCount, "directory")}</span>
         </CardFooter>
       </Card>
     </Link>

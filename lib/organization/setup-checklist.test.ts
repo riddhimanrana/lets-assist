@@ -8,6 +8,7 @@ function snapshot(
   overrides: Partial<OrganizationSetupSnapshot> = {},
 ): OrganizationSetupSnapshot {
   return {
+    organizationId: "stable-id",
     organizationSlug: "riverside",
     hasLogo: false,
     hasDescription: false,
@@ -123,9 +124,17 @@ describe("deriveOrganizationSetupChecklist", () => {
     expect(result.completedCount).toBe(0);
   });
 
-  test("every item links somewhere inside the product", () => {
+  test("the checklist opens each task for the right organization", () => {
     const result = deriveOrganizationSetupChecklist(snapshot());
 
+    expect(
+      Object.fromEntries(result.items.map((item) => [item.id, item.href])),
+    ).toEqual({
+      details: "/organization/riverside/settings",
+      invite: "/organization/riverside/settings?section=invitations",
+      plugin: "/organization/riverside/settings?section=plugins",
+      project: "/projects/create?org=stable-id",
+    });
     for (const item of result.items) {
       expect(item.href.startsWith("/")).toBe(true);
       expect(item.title.length).toBeGreaterThan(0);

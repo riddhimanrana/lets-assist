@@ -1,5 +1,4 @@
 "use client";
-import { safeConsole } from "@/lib/safe-console";
 
 import { useState, useCallback } from "react";
 import Cropper from "react-easy-crop";
@@ -11,6 +10,7 @@ interface ImageCropperProps {
   onCropComplete: (croppedImage: string) => void;
   onCancel: () => void;
   isUploading?: boolean;
+  confirmLabel?: string;
 }
 
 const ImageCropper = ({
@@ -18,7 +18,10 @@ const ImageCropper = ({
   onCropComplete: handleCropComplete,
   onCancel,
   isUploading = false,
+  confirmLabel = "Crop and save",
 }: ImageCropperProps) => {
+  const [error, setError] = useState(false);
+  const [processing, setProcessing] = useState(false);
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<{
@@ -52,28 +55,27 @@ const ImageCropper = ({
   );
 
   const createCroppedImage = async () => {
+    if (!croppedAreaPixels || processing || isUploading) return;
+    setProcessing(true);
+    setError(false);
     try {
-      if (croppedAreaPixels) {
-        const croppedImage = await getCroppedImg(imageSrc, croppedAreaPixels);
-        if (croppedImage) {
-          handleCropComplete(croppedImage);
-        }
-      } else {
-        safeConsole.error("Cropped area pixels are null");
-      }
-    } catch (e) {
-      safeConsole.error(
-        "Application diagnostic from components/shared/ImageCropper",
-        e,
-      );
+      const croppedImage = await getCroppedImg(imageSrc, croppedAreaPixels);
+      if (croppedImage) handleCropComplete(croppedImage);
+      else setError(true);
+    } catch {
+      setError(true);
+    } finally {
+      setProcessing(false);
     }
   };
 
   return (
-    <div className="w-full max-w-md mx-auto p-6">
-      <div className="relative h-[300px] w-full mb-4">
+    <div className="mx-auto w-full max-w-md sm:p-2">
+      <div className="relative mb-4 h-[min(42dvh,300px)] w-full">
         <Cropper
           image={imageSrc}
+          onMediaLoaded={() => setError(false)}
+          mediaProps={{ onError: () => setError(true) }}
           crop={crop}
           zoom={zoom}
           aspect={1}
@@ -89,6 +91,7 @@ const ImageCropper = ({
         <div className="space-y-2">
           <label className="text-sm font-medium">Zoom</label>
           <Slider
+            aria-label="Zoom"
             value={[zoom]}
             onValueChange={onZoomChange}
             min={1}
@@ -98,21 +101,28 @@ const ImageCropper = ({
           />
         </div>
 
-        <div className="flex gap-2">
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            Couldn’t read this image. Try another JPG, PNG or WebP.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
           <Button
+            type="button"
             variant="outline"
             onClick={onCancel}
-            disabled={isUploading}
+            disabled={isUploading || processing}
             className="flex-1"
           >
             Cancel
           </Button>
           <Button
+            type="button"
             onClick={createCroppedImage}
-            disabled={isUploading}
+            disabled={isUploading || processing || !croppedAreaPixels}
             className="flex-1"
           >
-            {isUploading ? "Saving..." : "Crop and save"}
+            {isUploading ? "Saving…" : processing ? "Cropping…" : confirmLabel}
           </Button>
         </div>
       </div>

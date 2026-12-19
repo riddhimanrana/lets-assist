@@ -22,6 +22,8 @@ let installRows: Row[] = [];
 // everything. Tests opt into a row only when they exercise the preference.
 let preferenceRows: Row[] = [];
 let failPreferenceRead = false;
+let unavailableTable = "";
+const groupBatches: number[] = [];
 const registeredPlugins = new Map<string, OrganizationPluginDefinition>();
 
 // The real `loadAccessibleOrganizationPluginAccess` stays unmocked — it takes
@@ -32,24 +34,57 @@ function tableQuery(table: string) {
   const rowsFor = () => {
     if (table === "organization_plugin_access") return installRows;
     if (table === "user_plugin_display_preferences") return preferenceRows;
-    return membershipRows;
+    return membershipRows.map((row, index) => ({
+      id: String(index).padStart(6, "0"),
+      ...row,
+    }));
   };
   const errorFor = () =>
-    failPreferenceRead && table === "user_plugin_display_preferences"
+    (failPreferenceRead && table === "user_plugin_display_preferences") ||
+    unavailableTable === table
       ? { message: "preference read unavailable" }
       : null;
+  let after = "";
+  let limit = 1000;
+  let ids: string[] | null = null;
   const chain = {
+    gt: (_k: string, cursor: string) => {
+      after = cursor;
+      return chain;
+    },
+    order: () => chain,
+    limit: (max: number) => {
+      limit = max;
+      return chain;
+    },
     select: () => chain,
     eq: () => chain,
-    in: () => chain,
+    in: (k: string, values: string[]) => {
+      if (k === "organization_id") {
+        ids = values;
+        groupBatches.push(values.length);
+      }
+      return chain;
+    },
     then: (
       resolve: (value: {
         data: Row[] | null;
+        count: number;
         error: { message: string } | null;
       }) => unknown,
     ) => {
       const error = errorFor();
-      return resolve({ data: error ? null : rowsFor(), error });
+      const rows: Row[] = rowsFor();
+      const selected = rows.filter(
+        (row) =>
+          (!after || String(row.id) > after) &&
+          (!ids || ids.includes(String(row.organization_id))),
+      );
+      return resolve({
+        data: error ? null : selected.slice(0, limit),
+        error,
+        count: selected.length,
+      });
     },
   };
   return chain;
@@ -167,6 +202,8 @@ function registerPlugin(
 }
 
 beforeEach(() => {
+  unavailableTable = "";
+  groupBatches.length = 0;
   membershipRows = [];
   installRows = [];
   preferenceRows = [];
@@ -567,6 +604,28 @@ describe("listPlatformPluginSources", () => {
     expect(await listPlatformPluginSources(USER)).toEqual([]);
   });
 
+  test("settings identify which surfaces are available and find the last plugin beyond the API cap", async () => {
+    twoPluginsWithSources();
+    membershipRows = Array.from({ length: 1007 }, (_, i) =>
+      membership(i === 1006 ? ORG_A : "group-" + i, "member"),
+    );
+    const sources = await listPlatformPluginSources(USER);
+    expect(sources.map((s) => [s.pluginKey, s.surfaces])).toEqual([
+      ["alpha", ["platform.home.feed"]],
+    ]);
+    expect(groupBatches).toEqual([200, 200, 200, 200, 200, 7]);
+  });
+  test("unavailable access cannot be mistaken for an empty list of sources in settings", async () => {
+    twoPluginsWithSources();
+    for (const table of [
+      "organization_members",
+      "organization_plugin_access",
+    ]) {
+      unavailableTable = table;
+      await expect(listPlatformPluginSources(USER)).rejects.toThrow();
+      expect(await resolvePlatformFeedItems(USER)).toEqual([]);
+    }
+  });
   function twoPluginsWithSources() {
     membershipRows = [membership(ORG_A, "member"), membership(ORG_B, "member")];
     installRows = [install(ORG_A, "alpha"), install(ORG_B, "beta")];

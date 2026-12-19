@@ -1,8 +1,9 @@
-// Email validation and parsing utilities for bulk imports
+import { z } from "zod";
+
+const mailbox = z.email().max(254);
 
 export function isValidEmail(email: string): boolean {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return emailRegex.test(email);
+  return mailbox.safeParse(email).success;
 }
 
 export function parseEmails(input: string): string[] {
@@ -10,8 +11,7 @@ export function parseEmails(input: string): string[] {
   // - john@example.com
   // - John Doe <john@example.com>
   // - CSV / semicolon / newline / tab-delimited rows
-  const matchedEmails =
-    input.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) ?? [];
+  const matchedEmails = input.match(/[^\s,;<>"]+@[^\s,;<>"]+/gu) ?? [];
 
   const emails = matchedEmails
     .map((e) => e.trim().toLowerCase())

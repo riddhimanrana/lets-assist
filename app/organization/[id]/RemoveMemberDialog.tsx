@@ -33,10 +33,12 @@ export function RemoveMemberDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Remove member</AlertDialogTitle>
+          <AlertDialogTitle className="wrap-anywhere">
+            Remove {member?.name}?
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            Are you sure you want to remove {member?.name} from this
-            organization? They will lose access to all organization resources.
+            They’ll lose member access to this organization. Signing in with a
+            matching email domain won’t automatically add them back.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

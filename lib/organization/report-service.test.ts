@@ -415,7 +415,10 @@ test("revoked membership suppresses data loaded with the interval service client
 test("a changed authenticated account cannot receive the prepared report", async () => {
   changeAccountAfterRead = true;
   expect(await report()).toEqual({ error: "Authentication required" });
-  expect(authOptions).toEqual([{ sensitive: true }, { sensitive: true }]);
+  expect(authOptions).toEqual([
+    { sensitive: true, checkMfa: true },
+    { sensitive: true, checkMfa: true },
+  ]);
 });
 
 test("aggregate totals use unrounded participant hours before report presentation", async () => {
@@ -449,4 +452,55 @@ test("aggregate totals use unrounded participant hours before report presentatio
   expect(published?.metrics.pendingHours).toBe(0);
   expect(published?.projects[0].verifiedHours).toBe(0.1);
   expect(published?.monthlyHours[0].verified).toBe(0.1);
+});
+
+for (const type of ["self-reported", "imported", "unknown"]) {
+  test(`a ${type} entry cannot be promoted to verified just by naming a project`, async () => {
+    certificates = [{ ...certificate, type }];
+    const result = await report();
+    expect(result.data?.metrics).toMatchObject({
+      verifiedHours: 0,
+      pendingHours: 1.5,
+      totalHours: 1.5,
+    });
+    expect(result.data?.projects[0].verifiedHours).toBe(0);
+  });
+}
+
+test("a later publication does not stay pending in the earlier check-in period", async () => {
+  signups = [
+    {
+      ...signup,
+      awards: [
+        { signup_id: signup.id, project_id: project.id, type: "verified" },
+      ],
+    },
+  ];
+  expect((await report()).data?.metrics).toMatchObject({
+    verifiedHours: 0,
+    pendingHours: 0,
+    totalVolunteers: 0,
+  });
+  expect(adminTables).not.toContain("project_attendance_intervals");
+  signups = [
+    {
+      ...signup,
+      awards: [
+        { signup_id: signup.id, project_id: "unrelated", type: "verified" },
+      ],
+    },
+  ];
+  expect((await report()).data?.metrics.pendingHours).toBe(2);
+});
+
+test("retired signup timestamps cannot create pending hours or volunteer counts", async () => {
+  signups = [
+    { ...signup, status: "rejected" },
+    { ...signup, id: "b", status: "cancelled" },
+  ];
+  expect((await report()).data?.metrics).toMatchObject({
+    pendingHours: 0,
+    totalVolunteers: 0,
+  });
+  expect(adminTables).not.toContain("project_attendance_intervals");
 });

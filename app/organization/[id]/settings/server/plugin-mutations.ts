@@ -2,9 +2,11 @@
 
 import "server-only";
 
-import { revalidatePath } from "next/cache";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
-import { getAdminClient } from "@/lib/supabase/admin";
+import {
+  requirePluginAdmin,
+  pluginGrantError,
+  refreshPluginPages,
+} from "./plugin-admin-access";
 import { getRegisteredPlugin } from "@/lib/plugins/registry";
 import { getPluginDataDeletionReadiness } from "@/lib/plugins/plugin-data-deletion-readiness";
 import { resolvePluginApplicationEnvironment } from "@/lib/plugins/application-environment";
@@ -20,7 +22,6 @@ import {
 } from "@/lib/plugins/config-schema";
 import {
   isMissingPluginTableError,
-  isOrganizationAdminForSettings,
   isPlainObjectRecord,
   type SupabaseLikeError,
 } from "./plugin-shared";
@@ -32,25 +33,9 @@ export async function setOrganizationPluginInstallState(options: {
 }): Promise<{ success: boolean; error?: string }> {
   "use server";
   const { organizationId, pluginKey, enabled } = options;
-  const { user } = await getAuthUser();
-
-  if (!user) {
-    return { success: false, error: "You must be logged in to manage plugins" };
-  }
-
-  const adminSupabase = getAdminClient();
-
-  const isAdmin = await isOrganizationAdminForSettings(
-    organizationId,
-    user.id,
-    adminSupabase,
-  );
-  if (!isAdmin) {
-    return {
-      success: false,
-      error: "Only organization admins can manage plugins",
-    };
-  }
+  const actor = await requirePluginAdmin(organizationId);
+  if (!actor.success) return actor;
+  const { user, adminSupabase } = actor;
 
   const definition = getRegisteredPlugin(pluginKey);
   if (!definition) {
@@ -88,7 +73,7 @@ export async function setOrganizationPluginInstallState(options: {
   if (pluginCatalogError) {
     return {
       success: false,
-      error: `Failed to validate plugin availability: ${pluginCatalogError.message}`,
+      error: "Could not verify this plugin. Refresh the page and try again.",
     };
   }
 
@@ -96,46 +81,14 @@ export async function setOrganizationPluginInstallState(options: {
     return { success: false, error: "Plugin is not active in the catalog." };
   }
 
-  // Check if plugin is forced via entitlement
-  const { data: entitlement } = await adminSupabase
-    .from("organization_plugin_entitlements")
-    .select("id, is_forced, status, starts_at, ends_at")
-    .eq("organization_id", organizationId)
-    .eq("plugin_key", pluginKey)
-    .maybeSingle();
-
-  if (entitlement?.is_forced && !enabled) {
-    return {
-      success: false,
-      error:
-        "This plugin is managed by platform administrators and cannot be disabled.",
-    };
-  }
-
-  if (pluginCatalog.visibility !== "global") {
-    // Check for entitlement if not global
-    const { data: entitlement } = await adminSupabase
-      .from("organization_plugin_entitlements")
-      .select("id, status, starts_at, ends_at")
-      .eq("organization_id", organizationId)
-      .eq("plugin_key", pluginKey)
-      .eq("status", "active")
-      .maybeSingle();
-
-    const now = new Date();
-    const isEntitled =
-      entitlement &&
-      (!entitlement.starts_at || new Date(entitlement.starts_at) <= now) &&
-      (!entitlement.ends_at || new Date(entitlement.ends_at) >= now);
-
-    if (!isEntitled) {
-      return {
-        success: false,
-        error:
-          "Private plugins require an active entitlement. Contact support for assistance.",
-      };
-    }
-  }
+  const accessError = await pluginGrantError(
+    adminSupabase,
+    organizationId,
+    pluginKey,
+    pluginCatalog.visibility,
+    enabled ? undefined : "disable",
+  );
+  if (accessError) return { success: false, error: accessError };
 
   const transitionResult = await transitionOrganizationPluginInstall({
     organizationId,
@@ -159,20 +112,7 @@ export async function setOrganizationPluginInstallState(options: {
     };
   }
 
-  const { data: organization } = await adminSupabase
-    .from("organizations")
-    .select("id, username")
-    .eq("id", organizationId)
-    .maybeSingle();
-
-  if (organization) {
-    const organizationSlug = organization.username || organization.id;
-    revalidatePath(`/organization/${organizationSlug}`);
-    revalidatePath(`/organization/${organizationSlug}/settings`);
-  }
-
-  revalidatePath(`/organization/${organizationId}`);
-  revalidatePath(`/organization/${organizationId}/settings`);
+  await refreshPluginPages(adminSupabase, organizationId);
 
   return { success: true };
 }
@@ -188,25 +128,9 @@ export async function uninstallOrganizationPlugin(options: {
 }> {
   "use server";
   const { organizationId, pluginKey } = options;
-  const { user } = await getAuthUser();
-
-  if (!user) {
-    return { success: false, error: "You must be logged in to manage plugins" };
-  }
-
-  const adminSupabase = getAdminClient();
-  const isAdmin = await isOrganizationAdminForSettings(
-    organizationId,
-    user.id,
-    adminSupabase,
-  );
-
-  if (!isAdmin) {
-    return {
-      success: false,
-      error: "Only organization admins can manage plugins",
-    };
-  }
+  const actor = await requirePluginAdmin(organizationId);
+  if (!actor.success) return actor;
+  const { user, adminSupabase } = actor;
 
   const { data: pluginCatalog, error: pluginCatalogError } =
     (await adminSupabase
@@ -233,50 +157,18 @@ export async function uninstallOrganizationPlugin(options: {
   if (pluginCatalogError) {
     return {
       success: false,
-      error: `Failed to validate plugin availability: ${pluginCatalogError.message}`,
+      error: "Could not verify this plugin. Refresh the page and try again.",
     };
   }
 
-  // Check if plugin is forced via entitlement
-  const { data: entitlement } = await adminSupabase
-    .from("organization_plugin_entitlements")
-    .select("id, is_forced")
-    .eq("organization_id", organizationId)
-    .eq("plugin_key", pluginKey)
-    .maybeSingle();
-
-  if (entitlement?.is_forced) {
-    return {
-      success: false,
-      error:
-        "This plugin is managed by platform administrators and cannot be uninstalled.",
-    };
-  }
-
-  if (pluginCatalog?.visibility === "private") {
-    // Check for entitlement if private
-    const { data: entitlement } = await adminSupabase
-      .from("organization_plugin_entitlements")
-      .select("id, status, starts_at, ends_at")
-      .eq("organization_id", organizationId)
-      .eq("plugin_key", pluginKey)
-      .eq("status", "active")
-      .maybeSingle();
-
-    const now = new Date();
-    const isEntitled =
-      entitlement &&
-      (!entitlement.starts_at || new Date(entitlement.starts_at) <= now) &&
-      (!entitlement.ends_at || new Date(entitlement.ends_at) >= now);
-
-    if (!isEntitled) {
-      return {
-        success: false,
-        error:
-          "Private plugins require an active entitlement. Contact support for assistance.",
-      };
-    }
-  }
+  const accessError = await pluginGrantError(
+    adminSupabase,
+    organizationId,
+    pluginKey,
+    pluginCatalog?.visibility ?? "private",
+    "uninstall",
+  );
+  if (accessError) return { success: false, error: accessError };
 
   const transitionResult = await transitionOrganizationPluginInstall({
     organizationId,
@@ -293,20 +185,7 @@ export async function uninstallOrganizationPlugin(options: {
     };
   }
 
-  const { data: organization } = await adminSupabase
-    .from("organizations")
-    .select("id, username")
-    .eq("id", organizationId)
-    .maybeSingle();
-
-  if (organization) {
-    const organizationSlug = organization.username || organization.id;
-    revalidatePath(`/organization/${organizationSlug}`);
-    revalidatePath(`/organization/${organizationSlug}/settings`);
-  }
-
-  revalidatePath(`/organization/${organizationId}`);
-  revalidatePath(`/organization/${organizationId}/settings`);
+  await refreshPluginPages(adminSupabase, organizationId);
 
   if (!transitionResult.changed) {
     // No install row existed for this organization/plugin pair by the time
@@ -351,25 +230,9 @@ export async function updateOrganizationPluginToLatest(options: {
 }): Promise<{ success: boolean; error?: string }> {
   "use server";
   const { organizationId, pluginKey } = options;
-  const { user } = await getAuthUser();
-
-  if (!user) {
-    return { success: false, error: "You must be logged in to update plugins" };
-  }
-
-  const adminSupabase = getAdminClient();
-
-  const isAdmin = await isOrganizationAdminForSettings(
-    organizationId,
-    user.id,
-    adminSupabase,
-  );
-  if (!isAdmin) {
-    return {
-      success: false,
-      error: "Only organization admins can update plugins",
-    };
-  }
+  const actor = await requirePluginAdmin(organizationId);
+  if (!actor.success) return actor;
+  const { user, adminSupabase } = actor;
 
   const { data: pluginCatalog, error: pluginCatalogError } =
     (await adminSupabase
@@ -390,7 +253,7 @@ export async function updateOrganizationPluginToLatest(options: {
   if (pluginCatalogError) {
     return {
       success: false,
-      error: `Failed to load plugin catalog entry: ${pluginCatalogError.message}`,
+      error: "Could not verify this plugin. Refresh the page and try again.",
     };
   }
 
@@ -398,30 +261,13 @@ export async function updateOrganizationPluginToLatest(options: {
     return { success: false, error: "Plugin is not active in catalog." };
   }
 
-  if (pluginCatalog.visibility !== "global") {
-    // Check for entitlement if not global
-    const { data: entitlement } = await adminSupabase
-      .from("organization_plugin_entitlements")
-      .select("id, status, starts_at, ends_at")
-      .eq("organization_id", organizationId)
-      .eq("plugin_key", pluginKey)
-      .eq("status", "active")
-      .maybeSingle();
-
-    const now = new Date();
-    const isEntitled =
-      entitlement &&
-      (!entitlement.starts_at || new Date(entitlement.starts_at) <= now) &&
-      (!entitlement.ends_at || new Date(entitlement.ends_at) >= now);
-
-    if (!isEntitled) {
-      return {
-        success: false,
-        error:
-          "Private plugins require an active entitlement. Contact support for assistance.",
-      };
-    }
-  }
+  const accessError = await pluginGrantError(
+    adminSupabase,
+    organizationId,
+    pluginKey,
+    pluginCatalog.visibility,
+  );
+  if (accessError) return { success: false, error: accessError };
 
   const transitionResult = await transitionOrganizationPluginInstall({
     organizationId,
@@ -441,20 +287,7 @@ export async function updateOrganizationPluginToLatest(options: {
     };
   }
 
-  const { data: organization } = await adminSupabase
-    .from("organizations")
-    .select("id, username")
-    .eq("id", organizationId)
-    .maybeSingle();
-
-  if (organization) {
-    const organizationSlug = organization.username || organization.id;
-    revalidatePath(`/organization/${organizationSlug}`);
-    revalidatePath(`/organization/${organizationSlug}/settings`);
-  }
-
-  revalidatePath(`/organization/${organizationId}`);
-  revalidatePath(`/organization/${organizationId}/settings`);
+  await refreshPluginPages(adminSupabase, organizationId);
 
   return { success: true };
 }
@@ -478,11 +311,9 @@ export async function setOrganizationPluginApplicationRuntime(options: {
     expectedVersion,
     requestId,
   } = options;
-  const { user } = await getAuthUser();
-
-  if (!user) {
-    return { success: false, error: "You must be logged in to manage plugins" };
-  }
+  const actor = await requirePluginAdmin(organizationId);
+  if (!actor.success) return actor;
+  const { user, adminSupabase } = actor;
 
   const environment = resolvePluginApplicationEnvironment();
   if (!environment) {
@@ -494,20 +325,6 @@ export async function setOrganizationPluginApplicationRuntime(options: {
   }
   if (enabled && !targetVersion) {
     return { success: false, error: "Choose a published application version." };
-  }
-
-  const adminSupabase = getAdminClient();
-  if (
-    !(await isOrganizationAdminForSettings(
-      organizationId,
-      user.id,
-      adminSupabase,
-    ))
-  ) {
-    return {
-      success: false,
-      error: "Only organization admins can change the plugin runtime",
-    };
   }
 
   const { error } = await adminSupabase.rpc("set_plugin_application_runtime", {
@@ -525,8 +342,7 @@ export async function setOrganizationPluginApplicationRuntime(options: {
     return { success: false, error: error.message };
   }
 
-  revalidatePath(`/organization/${organizationId}`);
-  revalidatePath(`/organization/${organizationId}/settings`);
+  await refreshPluginPages(adminSupabase, organizationId);
   return { success: true };
 }
 
@@ -537,28 +353,9 @@ export async function updateOrganizationPluginConfiguration(options: {
 }): Promise<{ success: boolean; error?: string; message?: string }> {
   "use server";
   const { organizationId, pluginKey, configurationJson } = options;
-  const { user } = await getAuthUser();
-
-  if (!user) {
-    return {
-      success: false,
-      error: "You must be logged in to update plugin settings",
-    };
-  }
-
-  const adminSupabase = getAdminClient();
-
-  const isAdmin = await isOrganizationAdminForSettings(
-    organizationId,
-    user.id,
-    adminSupabase,
-  );
-  if (!isAdmin) {
-    return {
-      success: false,
-      error: "Only organization admins can update plugin settings",
-    };
-  }
+  const actor = await requirePluginAdmin(organizationId);
+  if (!actor.success) return actor;
+  const { user, adminSupabase } = actor;
 
   const definition = getRegisteredPlugin(pluginKey);
   if (!definition) {
@@ -568,30 +365,13 @@ export async function updateOrganizationPluginConfiguration(options: {
     };
   }
 
-  if (definition.manifest.visibility !== "global") {
-    // Check for entitlement if not global
-    const { data: entitlement } = await adminSupabase
-      .from("organization_plugin_entitlements")
-      .select("id, status, starts_at, ends_at")
-      .eq("organization_id", organizationId)
-      .eq("plugin_key", pluginKey)
-      .eq("status", "active")
-      .maybeSingle();
-
-    const now = new Date();
-    const isEntitled =
-      entitlement &&
-      (!entitlement.starts_at || new Date(entitlement.starts_at) <= now) &&
-      (!entitlement.ends_at || new Date(entitlement.ends_at) >= now);
-
-    if (!isEntitled) {
-      return {
-        success: false,
-        error:
-          "Private plugins require an active entitlement. Contact support for assistance.",
-      };
-    }
-  }
+  const accessError = await pluginGrantError(
+    adminSupabase,
+    organizationId,
+    pluginKey,
+    definition.manifest.visibility ?? "private",
+  );
+  if (accessError) return { success: false, error: accessError };
 
   const { data: pluginCatalog, error: pluginCatalogError } =
     (await adminSupabase
@@ -611,7 +391,7 @@ export async function updateOrganizationPluginConfiguration(options: {
   if (pluginCatalogError) {
     return {
       success: false,
-      error: `Failed to load plugin catalog entry: ${pluginCatalogError.message}`,
+      error: "Could not verify this plugin. Refresh the page and try again.",
     };
   }
 
@@ -641,7 +421,7 @@ export async function updateOrganizationPluginConfiguration(options: {
   if (existingInstallError) {
     return {
       success: false,
-      error: `Failed to load plugin install state: ${existingInstallError.message}`,
+      error: "Could not verify this plugin. Refresh the page and try again.",
     };
   }
 
@@ -718,20 +498,7 @@ export async function updateOrganizationPluginConfiguration(options: {
     };
   }
 
-  const { data: organization } = await adminSupabase
-    .from("organizations")
-    .select("id, username")
-    .eq("id", organizationId)
-    .maybeSingle();
-
-  if (organization) {
-    const organizationSlug = organization.username || organization.id;
-    revalidatePath(`/organization/${organizationSlug}`);
-    revalidatePath(`/organization/${organizationSlug}/settings`);
-  }
-
-  revalidatePath(`/organization/${organizationId}`);
-  revalidatePath(`/organization/${organizationId}/settings`);
+  await refreshPluginPages(adminSupabase, organizationId);
 
   return {
     success: true,

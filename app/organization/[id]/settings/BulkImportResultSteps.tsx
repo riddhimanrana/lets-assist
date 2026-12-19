@@ -49,7 +49,7 @@ function ResultRow({
         ) : tone === "warning" ? (
           <AlertCircle className="text-warning size-4 shrink-0" />
         ) : null}
-        <span className="truncate font-mono text-sm">{label}</span>
+        <span className="min-w-0 font-mono text-sm wrap-anywhere">{label}</span>
       </span>
       {detail ? (
         <span className="text-muted-foreground text-xs">{detail}</span>
@@ -79,19 +79,22 @@ export function BulkImportPreviewStep({
 }) {
   return (
     <>
-      <DialogHeader>
+      <DialogHeader className="pr-6">
         <DialogTitle>Review invitations</DialogTitle>
         <DialogDescription>
-          {emails.length} {emails.length === 1 ? "person" : "people"} will be
-          invited as {role}. Invitations expire in{" "}
-          {getInvitationDurationLabel(invitationDuration)}.
+          {emails.length} {emails.length === 1 ? "address" : "addresses"}{" "}
+          selected for {role} access. Invitations expire in{" "}
+          {getInvitationDurationLabel(invitationDuration)}. Members and pending
+          invitations are skipped.
+          {role === "staff" &&
+            " Staff can view member hours and manage volunteers."}
         </DialogDescription>
       </DialogHeader>
 
       <ScrollArea className="max-h-75">
         <ResultList>
-          {emails.map((email, index) => (
-            <ResultRow key={index} tone="neutral" label={email} />
+          {emails.map((email) => (
+            <ResultRow key={email} tone="neutral" label={email} />
           ))}
         </ResultList>
       </ScrollArea>
@@ -103,7 +106,7 @@ export function BulkImportPreviewStep({
         <Button onClick={onSubmit} disabled={isPending}>
           {isPending ? (
             <>
-              <Loader2 className="animate-spin" />
+              <Loader2 className="motion-safe:animate-spin" />
               Sending invitations...
             </>
           ) : (
@@ -124,17 +127,15 @@ export function BulkImportManualResultStep({
 }) {
   return (
     <>
-      <DialogHeader>
+      <DialogHeader className="pr-6">
         <DialogTitle>
-          {result.successful === result.total
-            ? "All invitations sent"
-            : result.successful > 0
-              ? "Invitations partially sent"
-              : "Failed to send invitations"}
+          {result.total > 0 && result.successful === result.total
+            ? "Invitations accepted for sending"
+            : "Invitation results"}
         </DialogTitle>
         <DialogDescription>
-          {result.successful} of {result.total} invitation
-          {result.total !== 1 ? "s" : ""} sent successfully.
+          The email provider accepted {result.successful} of {result.total}{" "}
+          invitations. Check invitation history for updates.
         </DialogDescription>
       </DialogHeader>
 
@@ -171,11 +172,11 @@ export function BulkImportProcessingStep({
 }) {
   return (
     <>
-      <DialogHeader>
+      <DialogHeader className="pr-6">
         <DialogTitle>Processing import</DialogTitle>
         <DialogDescription>
-          Sending invitations in safe batches. You can keep this open to track
-          progress.
+          Keep this window open. Closing it stops later batches and leaves
+          existing invitations in place.
         </DialogDescription>
       </DialogHeader>
 
@@ -184,7 +185,10 @@ export function BulkImportProcessingStep({
           <StatStrip
             items={[
               { label: "Valid rows", value: parseSummary.validRows },
-              { label: "Invalid rows", value: parseSummary.invalidRows },
+              {
+                label: "Invalid rows",
+                value: parseSummary.invalidRows - parseSummary.duplicateRows,
+              },
               { label: "Duplicate rows", value: parseSummary.duplicateRows },
               {
                 label: "Skipped empty rows",
@@ -227,19 +231,17 @@ export function BulkImportJobResultStep({
 }) {
   return (
     <>
-      <DialogHeader>
+      <DialogHeader className="pr-6">
         <DialogTitle>
           {importJob.status === "completed"
             ? "Import completed"
             : importJob.status === "failed"
               ? "Import failed"
-              : "Import finished"}
+              : "Import stopped"}
         </DialogTitle>
         <DialogDescription>
-          {importJob.successful_invites} invitation
-          {importJob.successful_invites !== 1 ? "s" : ""} sent out of{" "}
-          {importJob.valid_rows} valid contact
-          {importJob.valid_rows !== 1 ? "s" : ""}.
+          The email provider accepted {importJob.successful_invites} of{" "}
+          {importJob.valid_rows} invitations.
         </DialogDescription>
       </DialogHeader>
 
@@ -247,7 +249,7 @@ export function BulkImportJobResultStep({
         <StatStrip
           items={[
             {
-              label: "Successful invites",
+              label: "Accepted for sending",
               value: importJob.successful_invites,
             },
             { label: "Failed or skipped", value: importJob.failed_invites },
@@ -277,9 +279,7 @@ export function BulkImportJobResultStep({
             <div className="grid gap-4">
               {invalidRowsPreview && invalidRowsPreview.length > 0 && (
                 <div className="grid gap-2">
-                  <h3 className="text-sm font-medium">
-                    Invalid rows (parse stage)
-                  </h3>
+                  <h3 className="text-sm font-medium">Skipped file rows</h3>
                   <ResultList>
                     {invalidRowsPreview.map((row) => (
                       <ResultRow
@@ -314,15 +314,7 @@ export function BulkImportJobResultStep({
               )}
             </div>
           </ScrollArea>
-        ) : (
-          <Alert variant="success">
-            <CheckCircle2 />
-            <AlertTitle>No row-level issues</AlertTitle>
-            <AlertDescription>
-              All valid contacts in this batch were invited successfully.
-            </AlertDescription>
-          </Alert>
-        )}
+        ) : null}
 
         {importJob.last_error && (
           <Alert variant="destructive">

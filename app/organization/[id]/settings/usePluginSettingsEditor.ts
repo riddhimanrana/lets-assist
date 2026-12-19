@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { buildPluginConfigFields } from "./plugin-config-fields";
 import type { OrganizationPluginAdminSetting } from "@/types";
 
+import type { PluginMutation } from "./useOrganizationPluginSettings";
 import { updateOrganizationPluginConfiguration } from "./actions";
 import {
   isPlainRecord,
@@ -20,11 +21,13 @@ import {
 export function usePluginSettingsEditor({
   organizationId,
   plugins,
-  loadSettings,
+  runAction,
+  updatingActionId,
 }: {
   organizationId: string;
   plugins: OrganizationPluginAdminSetting[];
-  loadSettings: () => Promise<void>;
+  runAction: PluginMutation;
+  updatingActionId: string | null;
 }) {
   const [settingsPluginKey, setSettingsPluginKey] = useState<string | null>(
     null,
@@ -35,7 +38,7 @@ export function usePluginSettingsEditor({
     {},
   );
   const [settingsJson, setSettingsJson] = useState("{}");
-  const [settingsSaving, setSettingsSaving] = useState(false);
+  const settingsSaving = updatingActionId === `${settingsPluginKey}:configure`;
 
   const activeSettingsPlugin = useMemo(
     () => plugins.find((plugin) => plugin.key === settingsPluginKey) ?? null,
@@ -83,7 +86,6 @@ export function usePluginSettingsEditor({
     setSettingsValues({});
     setSettingsJson("{}");
     setSettingsEditorMode("json");
-    setSettingsSaving(false);
   };
 
   const handleSettingsValueChange = (key: string, value: unknown) => {
@@ -131,23 +133,19 @@ export function usePluginSettingsEditor({
       nextConfiguration = settingsValues;
     }
 
-    setSettingsSaving(true);
-
-    const response = await updateOrganizationPluginConfiguration({
-      organizationId,
-      pluginKey: activeSettingsPlugin.key,
-      configurationJson: JSON.stringify(nextConfiguration),
-    });
-
-    if (!response.success) {
-      toast.error(response.error || "Failed to save plugin settings");
-      setSettingsSaving(false);
-      return;
-    }
-
-    toast.success(response.message || "Plugin settings saved");
-    handleCloseSettingsEditor();
-    await loadSettings();
+    await runAction(
+      `${activeSettingsPlugin.key}:configure`,
+      () =>
+        updateOrganizationPluginConfiguration({
+          organizationId,
+          pluginKey: activeSettingsPlugin.key,
+          configurationJson: JSON.stringify(nextConfiguration),
+        }),
+      (response) => {
+        toast.success(response.message || "Plugin settings saved");
+        handleCloseSettingsEditor();
+      },
+    );
   };
 
   return {

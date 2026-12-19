@@ -1,6 +1,7 @@
 "use client";
+import { staffInvitationPath } from "@/lib/auth/account-entry";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Check, Copy, Link as LinkIcon, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -14,7 +15,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,257 +56,336 @@ const getExpirationLabel = (value: string | null | undefined) => {
   );
 };
 
-export default function StaffLinkDisplay({
+type LinkDetails = Extract<
+  Awaited<ReturnType<typeof getStaffLinkDetails>>,
+  { success: true }
+>;
+type Operation = "generate" | "replace" | "revoke";
+const title = "Staff invite link";
+const description =
+  "Anyone with the link can sign in and accept staff access. Share it privately with people you trust.";
+const states = {
+  active: "Active",
+  expired: "Expired",
+  inactive: "Unavailable",
+  none: "No link",
+};
+
+export default function StaffLinkDisplay(props: StaffLinkDisplayProps) {
+  return <StaffLinkPanel key={props.organizationId} {...props} />;
+}
+
+function StaffLinkPanel({
   organizationId,
   organizationUsername,
 }: StaffLinkDisplayProps) {
-  const [isLoading, setIsLoading] = useState(false);
-  const [hasToken, setHasToken] = useState(false);
-  const [token, setToken] = useState<string | null>(null);
-  const [expiresAt, setExpiresAt] = useState<string | null>(null);
-  const [isExpired, setIsExpired] = useState(false);
-  const [showRevokeAlert, setShowRevokeAlert] = useState(false);
-  const [expirationDays, setExpirationDays] = useState("30");
+  const [details, setDetails] = useState<LinkDetails | null>(null);
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState<"replace" | "revoke" | null>(null);
+  const [days, setDays] = useState("30");
+  const [reload, setReload] = useState(0);
   const [copied, setCopied] = useState(false);
-  const [isInitializing, setIsInitializing] = useState(true);
+  const writing = useRef(false);
 
-  // Get base URL for the staff link
-  const baseUrl =
-    typeof window !== "undefined" ? `${window.location.origin}/signup` : "";
+  const retry = () => {
+    setDetails(null);
+    setProblem("");
+    setReview(null);
+    setCopied(false);
+    setReload((n) => n + 1);
+  };
 
-  const staffLink = token
-    ? `${baseUrl}?staff_token=${token}&org=${organizationUsername}`
-    : "";
-
-  // Load initial token status
   useEffect(() => {
-    async function loadStaffLink() {
-      setIsInitializing(true);
-      const result = await getStaffLinkDetails(organizationId);
-      if (!result.error) {
-        setHasToken(result.hasToken ?? false);
-        setToken(result.token ?? null);
-        setExpiresAt(result.expiresAt ?? null);
-        setIsExpired(result.isExpired ?? false);
+    let current = true;
+    async function load() {
+      try {
+        const result = await getStaffLinkDetails(organizationId);
+        if (!current) return;
+        if (result.success) setDetails(result);
+        else setProblem(result.error);
+      } catch {
+        if (current)
+          setProblem(
+            "We couldn't load the staff link. Check your connection and try again.",
+          );
       }
-      setIsInitializing(false);
     }
-    loadStaffLink();
-  }, [organizationId]);
+    void load();
+    return () => {
+      current = false;
+    };
+  }, [organizationId, reload]);
 
-  const handleGenerate = async () => {
-    setIsLoading(true);
-    try {
-      const result = await generateStaffLink(
-        organizationId,
-        parseInt(expirationDays, 10),
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  // Avoid offering a link to copy after it expires in an open tab.
+  useEffect(() => {
+    if (details?.state !== "active" || !details.expiresAt) return;
+    const expires = new Date(details.expiresAt).getTime();
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      const delay = expires - Date.now();
+      if (delay > 0) {
+        timer = setTimeout(check, Math.min(delay, 86_400_000));
+        return;
+      }
+      setReview(null);
+      setDetails(null);
+      setProblem(
+        "This staff link has expired. Check its status to issue a new one.",
       );
-
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
-
-      if (result.success && result.token) {
-        setHasToken(true);
-        setToken(result.token);
-        setExpiresAt(result.expiresAt ?? null);
-        setIsExpired(false);
-        toast.success("Staff invite link generated successfully");
-      }
-    } catch {
-      toast.error("Failed to generate staff link");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleRevoke = async () => {
-    setIsLoading(true);
-    try {
-      const result = await revokeStaffLink(organizationId);
-
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
-
-      if (result.success) {
-        setHasToken(false);
-        setToken(null);
-        setExpiresAt(null);
-        setIsExpired(false);
-        toast.success("Staff invite link revoked");
-      }
-    } catch {
-      toast.error("Failed to revoke staff link");
-    } finally {
-      setIsLoading(false);
-      setShowRevokeAlert(false);
-    }
-  };
-
-  const handleCopy = async () => {
-    if (!staffLink) return;
-
-    const success = await copyToClipboard(staffLink);
-    if (success) {
-      setCopied(true);
-      toast.success("Link copied to clipboard");
-      setTimeout(() => setCopied(false), 2000);
-    } else {
-      toast.error("Failed to copy link");
-    }
-  };
-
-  const formatExpirationDate = (dateString: string | null) => {
-    if (!dateString) return "";
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  };
-
-  const title = "Staff invite link";
-  const description =
-    "A link that lets teachers and staff join with staff access when they sign up.";
-
-  if (isInitializing) {
-    return (
-      <SettingsSection title={title} description={description}>
-        <Skeleton className="h-9 w-full" />
-      </SettingsSection>
+    };
+    timer = setTimeout(
+      check,
+      Math.max(0, Math.min(expires - Date.now(), 86_400_000)),
     );
-  }
+    return () => clearTimeout(timer);
+  }, [details]);
 
-  if (hasToken && token) {
+  const apply = async (operation: Operation) => {
+    if (!details || writing.current) return;
+    writing.current = true;
+    setBusy(true);
+    setCopied(false);
+    try {
+      const result =
+        operation === "revoke"
+          ? await revokeStaffLink(organizationId, details.version)
+          : await generateStaffLink(
+              organizationId,
+              Number(days),
+              details.version,
+              operation === "replace",
+            );
+      if (!result.success) {
+        setProblem(result.error);
+        setDetails(null);
+        return;
+      }
+      setProblem("");
+      setDetails(result);
+      toast.success(
+        operation === "revoke"
+          ? "Staff link revoked"
+          : operation === "replace"
+            ? "Staff link replaced"
+            : "Staff link generated",
+      );
+    } catch {
+      setDetails(null);
+      setProblem(
+        "We couldn't confirm the change. Check the current link before trying again.",
+      );
+    } finally {
+      writing.current = false;
+      setBusy(false);
+      setReview(null);
+    }
+  };
+
+  if (problem)
     return (
       <SettingsSection
         title={title}
         description={description}
-        status={
-          isExpired ? (
-            <Badge variant="warning">Expired</Badge>
-          ) : (
-            <Badge variant="success">Active</Badge>
-          )
-        }
-        footerHint="Regenerating replaces the current link, which stops working."
         footer={
-          <>
-            <AlertDialog
-              open={showRevokeAlert}
-              onOpenChange={setShowRevokeAlert}
-            >
-              <AlertDialogTrigger
-                render={
-                  <Button variant="destructive-ghost" disabled={isLoading}>
-                    <Trash2 />
-                    Revoke
-                  </Button>
-                }
-              />
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Revoke staff link?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    This will invalidate the current staff invite link. Anyone
-                    who hasn&apos;t used it yet won&apos;t be able to join as
-                    staff. You can generate a new link afterward.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel disabled={isLoading}>
-                    Cancel
-                  </AlertDialogCancel>
-                  <AlertDialogAction
-                    variant="destructive"
-                    onClick={handleRevoke}
-                    disabled={isLoading}
-                  >
-                    Revoke link
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-            <Button
-              variant="outline"
-              onClick={handleGenerate}
-              disabled={isLoading}
-            >
-              <RefreshCw className={isLoading ? "animate-spin" : undefined} />
-              Regenerate
-            </Button>
-          </>
+          <Button variant="outline" disabled={busy} onClick={retry}>
+            <RefreshCw aria-hidden="true" />
+            Check link status
+          </Button>
         }
       >
+        <p role="alert" className="text-destructive text-sm">
+          {problem}
+        </p>
+      </SettingsSection>
+    );
+  if (!details)
+    return (
+      <SettingsSection title={title} description={description}>
+        <div role="status">
+          <span className="sr-only">Checking staff link</span>
+          <Skeleton className="h-9 w-full" />
+        </div>
+      </SettingsSection>
+    );
+
+  const active = details.state === "active";
+  const link =
+    active && details.token
+      ? window.location.origin +
+        staffInvitationPath(details.token, organizationUsername)
+      : "";
+  const expires = details.expiresAt
+    ? new Date(details.expiresAt).toLocaleString("en-US", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : null;
+  const copy = async () => {
+    if (
+      !link ||
+      busy ||
+      (details.expiresAt && Date.parse(details.expiresAt) <= Date.now())
+    )
+      return;
+    if (await copyToClipboard(link)) {
+      setCopied(true);
+      toast.success("Staff link copied");
+    } else toast.error("Select the link and copy it manually.");
+  };
+  const replace = review === "replace";
+  return (
+    <SettingsSection
+      title={title}
+      description={description}
+      status={
+        <Badge
+          variant={
+            active
+              ? "success"
+              : details.state === "none"
+                ? "neutral"
+                : "warning"
+          }
+        >
+          {states[details.state]}
+        </Badge>
+      }
+      footerHint={
+        active
+          ? "Replacing or revoking the link keeps current staff members in place."
+          : "The link stops working after the expiration you choose."
+      }
+      footer={
+        <>
+          {details.state !== "none" ? (
+            <Button
+              variant="destructive-ghost"
+              disabled={busy}
+              onClick={() => setReview("revoke")}
+            >
+              <Trash2 aria-hidden="true" />
+              Revoke
+            </Button>
+          ) : null}
+          <Button
+            variant="outline"
+            onClick={() =>
+              active ? setReview("replace") : void apply("generate")
+            }
+            disabled={busy}
+          >
+            {active ? (
+              <RefreshCw aria-hidden="true" />
+            ) : (
+              <LinkIcon aria-hidden="true" />
+            )}
+            {busy ? "Saving…" : active ? "Replace link" : "Generate link"}
+          </Button>
+        </>
+      }
+    >
+      {active ? (
         <Field>
           <FieldLabel htmlFor="staff-invite-link">Link</FieldLabel>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <Input
               id="staff-invite-link"
-              value={staffLink}
               readOnly
-              className="font-mono"
+              value={link}
+              className="min-w-0 font-mono"
+              onFocus={(event) => event.currentTarget.select()}
             />
             <Button
               variant="outline"
               size="icon"
               aria-label="Copy staff invite link"
-              onClick={handleCopy}
-              disabled={isLoading}
+              onClick={copy}
+              disabled={busy}
             >
-              {copied ? <Check className="text-success" /> : <Copy />}
+              {copied ? (
+                <Check className="text-success" aria-hidden="true" />
+              ) : (
+                <Copy aria-hidden="true" />
+              )}
             </Button>
           </div>
           <FieldDescription>
-            {expiresAt
-              ? `${isExpired ? "Expired" : "Expires"} ${formatExpirationDate(expiresAt)}. `
-              : null}
-            Anyone who signs up with this link is added with staff access.
+            Expires {expires}. Recipients review the organization and confirm
+            before joining.
           </FieldDescription>
         </Field>
-      </SettingsSection>
-    );
-  }
-
-  return (
-    <SettingsSection
-      title={title}
-      description={description}
-      status={<Badge variant="neutral">Not generated</Badge>}
-      footerHint="The link stops working after the expiration you choose."
-      footer={
-        <Button variant="outline" onClick={handleGenerate} disabled={isLoading}>
-          <LinkIcon />
-          {isLoading ? "Generating..." : "Generate link"}
-        </Button>
-      }
-    >
+      ) : null}
+      {details.state === "expired" ? (
+        <p className="text-muted-foreground text-sm">
+          The previous link expired{expires ? ` on ${expires}` : ""}. Generate a
+          new link to invite staff.
+        </p>
+      ) : null}
+      {details.state === "inactive" ? (
+        <p className="text-muted-foreground text-sm">
+          The previous link can no longer be used. Generate one from an active
+          administrator account.
+        </p>
+      ) : null}
       <Field>
-        <FieldLabel htmlFor="expiration">Link expiration</FieldLabel>
+        <FieldLabel htmlFor="staff-link-duration">
+          {active ? "Replacement link expiration" : "Link expiration"}
+        </FieldLabel>
         <Select
-          value={expirationDays}
-          onValueChange={(val) => val && setExpirationDays(val)}
+          value={days}
+          disabled={busy}
+          onValueChange={(val) => val && setDays(val)}
         >
-          <SelectTrigger id="expiration" className="w-full sm:w-48">
-            <SelectValue placeholder="Select duration">
-              {getExpirationLabel(expirationDays)}
-            </SelectValue>
+          <SelectTrigger id="staff-link-duration" className="w-full sm:w-48">
+            <SelectValue>{getExpirationLabel(days)}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {expirationOptions.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
+            {expirationOptions.map(({ value, label }) => (
+              <SelectItem key={value} value={value}>
+                {label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       </Field>
+      <AlertDialog
+        open={review !== null}
+        onOpenChange={(open) => {
+          if (!open && !writing.current) setReview(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {replace ? "Replace the staff link?" : "Revoke the staff link?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {replace
+                ? `The current link will stop working immediately. Share the new link with anyone who still needs access. It will expire in ${getExpirationLabel(days)}.`
+                : "Anyone still holding this link will lose the ability to join as staff. Existing staff will keep their roles."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy}
+              variant={replace ? "default" : "destructive"}
+              onClick={() => {
+                if (review) void apply(review);
+              }}
+            >
+              {busy ? "Saving…" : replace ? "Replace link" : "Revoke link"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SettingsSection>
   );
 }

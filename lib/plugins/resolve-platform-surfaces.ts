@@ -1,5 +1,12 @@
 import "server-only";
 import { cache } from "react";
+import {
+  readReportSourcePages,
+  chunkReportSourceIds,
+  createReportSourceBudget,
+  REPORT_SOURCE_MAX_PROJECTS,
+  type ReportSourcePage,
+} from "@/lib/organization/report/source-pages";
 import { safeConsole } from "@/lib/safe-console";
 
 import {
@@ -119,26 +126,30 @@ async function loadActiveMemberships(
   userId: string,
   includeLogo: boolean,
 ): Promise<PlatformPluginMembership[]> {
-  const { data, error } = await supabase
-    .from("organization_members")
-    .select(
-      includeLogo
-        ? "organization_id, role, organization:organizations(id, name, username, logo_url)"
-        : "organization_id, role, organization:organizations(id, name, username)",
-    )
-    .eq("user_id", userId)
-    .eq("status", "active");
-
-  if (error) {
-    safeConsole.warn(
-      "[platform-surfaces] Failed to load organization memberships:",
-      error,
-    );
-    return [];
-  }
+  const data = await readReportSourcePages<MembershipRow & { id: string }>(
+    (after, limit) => {
+      const query = supabase
+        .from("organization_members")
+        .select(
+          includeLogo
+            ? "id,organization_id,role,organization:organizations(id,name,username,logo_url)"
+            : "id,organization_id,role,organization:organizations(id,name,username)",
+          after ? undefined : { count: "exact" },
+        )
+        .eq("user_id", userId)
+        .eq("status", "active");
+      if (after) query.gt("id", after);
+      return query
+        .order("id", { ascending: true })
+        .limit(limit) as unknown as PromiseLike<
+        ReportSourcePage<MembershipRow & { id: string }>
+      >;
+    },
+    createReportSourceBudget(REPORT_SOURCE_MAX_PROJECTS),
+  );
 
   const memberships: PlatformPluginMembership[] = [];
-  for (const row of (data ?? []) as MembershipRow[]) {
+  for (const row of data) {
     const role = toOrganizationPluginAccessRole(row.role);
     if (!role || !row.organization_id) continue;
     const organization = Array.isArray(row.organization)
@@ -186,17 +197,19 @@ async function loadPlatformInstalls(input: {
   // The consolidated access read model needs entitlement rows, which RLS
   // hides from plain members; follow resolveOrganizationPluginExperiences and
   // read it with the admin client (memberships above stay viewer-scoped).
-  let accessClient: PluginAccessQueryClient;
-  try {
-    accessClient = getAdminClient();
-  } catch {
-    accessClient = supabase;
+  const accessClient: PluginAccessQueryClient = getAdminClient();
+  const installRows = [];
+  for (const organizationIds of chunkReportSourceIds(
+    memberships.map((m) => m.organizationId),
+  )) {
+    installRows.push(
+      ...(await loadAccessibleOrganizationPluginAccess({
+        supabase: accessClient,
+        organizationIds,
+        failureMode: "throw",
+      })),
+    );
   }
-
-  const installRows = await loadAccessibleOrganizationPluginAccess({
-    supabase: accessClient,
-    organizationIds: memberships.map((membership) => membership.organizationId),
-  });
 
   const membershipByOrganization = new Map(
     memberships.map((membership) => [membership.organizationId, membership]),
@@ -237,6 +250,11 @@ const visiblePlugins = cache(
       supabase,
       userId,
       includeLogo: surface === "platform.home.feed",
+    }).catch(() => {
+      safeConsole.warn(
+        "[platform-surfaces] Could not check active memberships and plugin access.",
+      );
+      return [];
     });
     return eligible.filter(
       ({ plugin }) => !isPluginHidden(preferences, plugin.manifest.key),
@@ -304,19 +322,23 @@ export async function listPlatformPluginSources(
     PlatformPluginSource & { orgs: Set<string> }
   >();
   for (const entry of eligible) {
-    if (!PLATFORM_SURFACES.some((surface) => servesSurface(entry, surface)))
-      continue;
+    const surfaces = PLATFORM_SURFACES.filter((surface) =>
+      servesSurface(entry, surface),
+    );
+    if (!surfaces.length) continue;
     const { plugin, membership } = entry;
     const key = plugin.manifest.key;
     const existing = sources.get(key);
     if (existing) {
       existing.orgs.add(membership.organizationName);
+      existing.surfaces = [...new Set([...existing.surfaces, ...surfaces])];
       continue;
     }
     sources.set(key, {
       pluginKey: key,
       name: plugin.manifest.name,
       description: plugin.manifest.description?.trim() || null,
+      surfaces,
       organizationNames: [],
       orgs: new Set([membership.organizationName]),
     });

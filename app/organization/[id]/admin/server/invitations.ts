@@ -3,19 +3,18 @@ import {
   isOrganizationEnrollmentPaused,
   ENROLLMENT_PAUSED_MESSAGE,
 } from "@/lib/organization/enrollment-admission";
-import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
+import { readInvitationPreview } from "@/lib/organization/invitation-preview";
 
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { deliverInvitation } from "@/lib/organization/invitation-delivery";
 import OrganizationInvitation from "@/emails/organization-invitation";
 import type {
-  BulkInviteResult,
   BulkInviteResponse,
   OrganizationInvitationsPage,
-  OrganizationInvitationWithDetails,
+  InvitationAcceptancePreview,
 } from "@/types/invitation";
 import {
   getInvitationExpirationDetails,
@@ -25,6 +24,12 @@ import {
   type InvitationDuration,
 } from "@/lib/organization/invitation-utils";
 import { isOrgAdmin } from "./shared";
+import {
+  directoryUnavailable,
+  invitationAccessError,
+  readInvitationDirectory,
+  sendInvitationList,
+} from "@/lib/organization/invitation-batch";
 
 export async function bulkInviteMembers({
   organizationId,
@@ -38,207 +43,41 @@ export async function bulkInviteMembers({
   invitationDuration?: InvitationDuration;
 }): Promise<BulkInviteResponse> {
   "use server";
-  const supabase = await createClient();
-  const { user } = await getAuthUser();
-
-  if (!user || isOrganizationEnrollmentPaused()) {
-    const error = !user ? "Not authenticated" : ENROLLMENT_PAUSED_MESSAGE;
-    return {
-      total: emails.length,
-      successful: 0,
-      failed: emails.length,
-      results: emails.map((email) => ({
-        email,
-        success: false,
-        error,
-      })),
-    };
+  if (
+    !Array.isArray(emails) ||
+    emails.some((email) => typeof email !== "string")
+  ) {
+    return { total: 0, successful: 0, failed: 0, results: [] };
   }
-
-  // Check if user is admin
-  const isAdmin = await isOrgAdmin(supabase, organizationId, user.id);
-  if (!isAdmin) {
-    return {
-      total: emails.length,
-      successful: 0,
-      failed: emails.length,
-      results: emails.map((email) => ({
-        email,
-        success: false,
-        error: "Not authorized - admin access required",
-      })),
-    };
-  }
-
-  // Get organization details
-  const { data: org } = await supabase
-    .from("organizations")
-    .select("id, name, username")
-    .eq("id", organizationId)
-    .single();
-
-  if (!org) {
-    return {
-      total: emails.length,
-      successful: 0,
-      failed: emails.length,
-      results: emails.map((email) => ({
-        email,
-        success: false,
-        error: "Organization not found",
-      })),
-    };
-  }
-
-  // Get inviter profile
-  const { data: inviterProfile } = await supabase
-    .from("profiles")
-    .select("full_name, email")
-    .eq("id", user.id)
-    .single();
-
-  const inviterName =
-    inviterProfile?.full_name || inviterProfile?.email || "An admin";
-
-  // Get existing members
-  const { data: existingMembers } = await supabase
-    .from("organization_members")
-    .select("user_id, profiles(email)")
-    .eq("organization_id", organizationId);
-
-  const memberEmails = new Set(
-    (existingMembers || [])
-      .map((m) => {
-        const profiles = m.profiles as
-          { email: string } | { email: string }[] | null;
-        if (Array.isArray(profiles)) {
-          return profiles[0]?.email?.toLowerCase();
-        }
-        return profiles?.email?.toLowerCase();
-      })
-      .filter(Boolean),
-  );
-
-  // Get pending invitations
-  const { data: pendingInvites } = await supabase
-    .from("organization_invitations")
-    .select("email")
-    .eq("organization_id", organizationId)
-    .eq("status", "pending");
-
-  const pendingEmails = new Set(
-    (pendingInvites || []).map((i) => i.email.toLowerCase()),
-  );
-
-  const results: BulkInviteResult[] = [];
-  let successful = 0;
-  let failed = 0;
-
-  const resolvedInvitationDuration =
-    normalizeInvitationDuration(invitationDuration);
-  const { expiresAtIso, expiresAtDisplay } = getInvitationExpirationDetails(
-    resolvedInvitationDuration,
-  );
-
-  for (const email of emails) {
-    const normalizedEmail = email.trim().toLowerCase();
-
-    // Check if already a member
-    if (memberEmails.has(normalizedEmail)) {
-      results.push({
-        email: normalizedEmail,
-        success: false,
-        error: "Already a member of this organization",
-      });
-      failed++;
-      continue;
-    }
-
-    // Check if already has pending invite
-    if (pendingEmails.has(normalizedEmail)) {
-      results.push({
-        email: normalizedEmail,
-        success: false,
-        error: "Already has a pending invitation",
-      });
-      failed++;
-      continue;
-    }
-
-    // Create invitation record
-    const { data: invitation, error: insertError } = await supabase
-      .from("organization_invitations")
-      .insert({
-        organization_id: organizationId,
-        email: normalizedEmail,
-        role,
-        invited_by: user.id,
-        invitation_duration: resolvedInvitationDuration,
-        expires_at: expiresAtIso,
-      })
-      .select("id, token")
-      .single();
-
-    if (insertError || !invitation) {
-      results.push({
-        email: normalizedEmail,
-        success: false,
-        error: insertError?.message || "Failed to create invitation",
-      });
-      failed++;
-      continue;
-    }
-
-    // Build invitation URL
-    const baseUrl = getInvitationBaseUrl();
-    const inviteUrl = `${baseUrl}/organization/join/invite?token=${invitation.token}`;
-
-    // Send invitation email
-    pendingEmails.add(normalizedEmail);
-    const emailResult = await deliverInvitation({
-      supabase,
-      invitationId: invitation.id,
-      email: {
-        to: normalizedEmail,
-        subject: `You're invited to join ${org.name} on Let's Assist`,
-        react: OrganizationInvitation({
-          organizationName: org.name,
-          organizationUsername: org.username,
-          inviterName,
-          role,
-          inviteUrl,
-          expiresAt: expiresAtDisplay,
-        }),
-        type: "transactional",
-      },
-    });
-
-    if (!emailResult.success) {
-      results.push({
-        email: normalizedEmail,
-        success: false,
-        error: emailResult.error,
-        invitationId: invitation.id,
-      });
-      failed++;
-      continue;
-    }
-
-    results.push({
-      email: normalizedEmail,
-      success: true,
-      invitationId: invitation.id,
-    });
-    successful++;
-    pendingEmails.add(normalizedEmail); // Prevent duplicates in same batch
-  }
-
-  return {
+  const fail = (error: string): BulkInviteResponse => ({
     total: emails.length,
-    successful,
-    failed,
-    results,
+    successful: 0,
+    failed: emails.length,
+    results: emails.map((email) => ({ email, success: false, error })),
+  });
+  const user = await verifiedActionUser();
+  if (!user) return fail("Not authenticated");
+  const request = {
+    supabase: await createClient(),
+    organizationId,
+    userId: user.id,
+    role,
+    invitationDuration: normalizeInvitationDuration(invitationDuration),
   };
+  const denied = await invitationAccessError(request);
+  if (denied) return fail(denied);
+  const directory = await readInvitationDirectory(request);
+  if (!directory) return fail(directoryUnavailable);
+  return sendInvitationList(
+    request,
+    directory,
+    emails.map((email, i) => ({
+      email,
+      rowNumber: i + 1,
+      fullName: null,
+      profileData: {},
+    })),
+  );
 }
 
 // Get organization invitations
@@ -247,23 +86,35 @@ export async function getOrganizationInvitations(
   status: "pending" | "accepted" | "expired" | "cancelled" | "all" = "pending",
   page = 1,
   pageSize = 10,
+  emailSearch = "",
 ): Promise<OrganizationInvitationsPage> {
   "use server";
   const supabase = await createClient();
-  const { user } = await getAuthUser();
-
-  const safePage = Math.max(1, page);
-  const safePageSize = Math.min(Math.max(1, pageSize), 50);
-
-  if (!user) {
-    return {
-      invitations: [],
-      total: 0,
-      page: safePage,
-      pageSize: safePageSize,
-      totalPages: 1,
-    };
-  }
+  const user = await verifiedActionUser();
+  const safePage = Number.isSafeInteger(page)
+    ? Math.max(1, Math.min(page, 100_000))
+    : 1;
+  const safePageSize = Number.isSafeInteger(pageSize)
+    ? Math.max(1, Math.min(pageSize, 50))
+    : 10;
+  const failed = (error: string): OrganizationInvitationsPage => ({
+    invitations: [],
+    total: 0,
+    page: safePage,
+    pageSize: safePageSize,
+    totalPages: 1,
+    error,
+  });
+  if (!user || !(await isOrgAdmin(supabase, organizationId, user.id)))
+    return failed(
+      "Active administrator access is required to view invitations.",
+    );
+  if (
+    typeof emailSearch !== "string" ||
+    emailSearch.length > 254 ||
+    !["pending", "expired", "cancelled", "accepted", "all"].includes(status)
+  )
+    return failed("Check your invitation filters.");
 
   const nowIso = new Date().toISOString();
   const rangeFrom = (safePage - 1) * safePageSize;
@@ -272,15 +123,18 @@ export async function getOrganizationInvitations(
   let query = supabase
     .from("organization_invitations")
     .select(
-      `
-      *,
-      inviter:profiles!organization_invitations_invited_by_fkey(full_name, email),
-      organization:organizations!organization_invitations_organization_id_fkey(name, username, logo_url)
-    `,
+      "id,email,role,status,invited_full_name,email_delivery_status,last_email_attempt_at,last_email_sent_at,created_at,expires_at",
       { count: "exact" },
     )
     .eq("organization_id", organizationId);
-
+  const term = emailSearch.trim();
+  if (term) {
+    // PostgREST also treats * as a wildcard in like filters.
+    if (term.includes("*"))
+      return failed("Use part of an email address without a wildcard.");
+    const escaped = term.replace(/[\\%_]/gu, "\\$&");
+    query = query.ilike("email", `%${escaped}%`);
+  }
   if (status === "pending") {
     query = query.eq("status", "pending").gte("expires_at", nowIso);
   } else if (status === "expired") {
@@ -293,23 +147,21 @@ export async function getOrganizationInvitations(
 
   const { data, error, count } = await query
     .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .range(rangeFrom, rangeTo);
 
-  if (error) {
-    safeConsole.error("Error fetching invitations:", error);
-    return {
-      invitations: [],
-      total: 0,
-      page: safePage,
-      pageSize: safePageSize,
-      totalPages: 1,
-    };
+  if (
+    error ||
+    !data ||
+    count === null ||
+    !Number.isSafeInteger(count) ||
+    count < 0
+  ) {
+    return failed("Couldn’t load invitations. Try again.");
   }
-
-  const total = count || 0;
-
+  const total = count;
   return {
-    invitations: (data || []) as OrganizationInvitationWithDetails[],
+    invitations: data,
     total,
     page: safePage,
     pageSize: safePageSize,
@@ -325,7 +177,7 @@ export async function cancelInvitation(
   if (isOrganizationEnrollmentPaused())
     return { success: false, error: ENROLLMENT_PAUSED_MESSAGE };
   const supabase = await createClient();
-  const { user } = await getAuthUser();
+  const user = await verifiedActionUser();
 
   if (!user) {
     return { success: false, error: "Not authenticated" };
@@ -365,10 +217,7 @@ export async function cancelInvitation(
     .select("id")
     .maybeSingle();
 
-  if (error) {
-    return { success: false, error: error.message };
-  }
-  if (!cancelled) {
+  if (error || cancelled?.id !== invitationId) {
     return {
       success: false,
       error: "Couldn’t cancel this invitation. Refresh the list.",
@@ -378,52 +227,71 @@ export async function cancelInvitation(
   return { success: true };
 }
 
-export async function deleteInvitations(params: {
+export async function cancelInvitations(params: {
+  organizationId: string;
+  invitationIds: string[];
+}): Promise<{ success: boolean; cancelled: number; error?: string }> {
+  "use server";
+  const { organizationId, invitationIds } = params;
+  const fail = (error: string) => ({ success: false, cancelled: 0, error });
+  if (isOrganizationEnrollmentPaused()) return fail(ENROLLMENT_PAUSED_MESSAGE);
+  if (
+    !Array.isArray(invitationIds) ||
+    !invitationIds.length ||
+    invitationIds.length > 50 ||
+    invitationIds.some((id) => !isInvitationToken(id))
+  )
+    return fail("Select pending invitations on the current page.");
+  const user = await verifiedActionUser();
+  const supabase = await createClient();
+  if (!user || !(await isOrgAdmin(supabase, organizationId, user.id)))
+    return fail("Active administrator access is required.");
+  const ids = new Set(invitationIds);
+  const { data, error } = await supabase
+    .from("organization_invitations")
+    .update({ status: "cancelled" })
+    .eq("organization_id", organizationId)
+    .eq("status", "pending")
+    .in("id", [...ids])
+    .select("id,status");
+  const uncertain = "Couldn’t confirm the cancellations. Refresh the list.";
+  if (
+    error ||
+    !data ||
+    data.some((row) => row.status !== "cancelled" || !ids.delete(row.id))
+  )
+    return fail(uncertain);
+  if (ids.size)
+    return {
+      success: false,
+      cancelled: data.length,
+      error: `${data.length} of ${invitationIds.length} cancelled. The others changed or are no longer pending.`,
+    };
+  return { success: true, cancelled: data.length };
+}
+
+// Keep the previous action name usable by older clients without granting
+// destructive table access or misreporting a cancellation as a deletion.
+export async function deleteInvitations(_params: {
   organizationId: string;
   invitationIds: string[];
 }): Promise<{ success: boolean; deleted?: number; error?: string }> {
   "use server";
-  const { organizationId, invitationIds } = params;
-  if (isOrganizationEnrollmentPaused())
-    return { success: false, error: ENROLLMENT_PAUSED_MESSAGE };
-  const supabase = await createClient();
-  const { user } = await getAuthUser();
-
-  if (!user) {
-    return { success: false, error: "Not authenticated" };
-  }
-
-  const uniqueIds = Array.from(new Set(invitationIds.filter(Boolean)));
-  if (uniqueIds.length === 0) {
-    return { success: false, error: "No invitations selected" };
-  }
-
-  const admin = await isOrgAdmin(supabase, organizationId, user.id);
-  if (!admin) {
-    return { success: false, error: "Not authorized" };
-  }
-
-  const { error } = await supabase
-    .from("organization_invitations")
-    .delete()
-    .eq("organization_id", organizationId)
-    .in("id", uniqueIds);
-
-  if (error) {
-    return { success: false, error: error.message };
-  }
-
-  return { success: true, deleted: uniqueIds.length };
+  return {
+    success: false,
+    error: isOrganizationEnrollmentPaused()
+      ? ENROLLMENT_PAUSED_MESSAGE
+      : "Invitation history is retained. Cancel pending invitations instead.",
+  };
 }
 
-// Resend an invitation email
 export async function resendInvitation(
   invitationId: string,
   invitationDuration?: InvitationDuration,
 ): Promise<{ success: boolean; error?: string }> {
   "use server";
   const supabase = await createClient();
-  const { user } = await getAuthUser();
+  const user = await verifiedActionUser();
 
   if (!user) {
     return { success: false, error: "Not authenticated" };
@@ -434,7 +302,7 @@ export async function resendInvitation(
     .from("organization_invitations")
     .select(
       `
-      *,
+      organization_id, email, role, status, token, invitation_duration, last_email_attempt_at, email_delivery_status,
       organization:organizations!organization_invitations_organization_id_fkey(name, username)
     `,
     )
@@ -474,7 +342,11 @@ export async function resendInvitation(
 
   const inviterName =
     inviterProfile?.full_name || inviterProfile?.email || "An admin";
-  const org = invitation.organization as { name: string; username: string };
+  const org = Array.isArray(invitation.organization)
+    ? invitation.organization[0]
+    : invitation.organization;
+  if (!org || !invitation.token || !invitation.email)
+    return { success: false, error: "Invitation details are unavailable." };
 
   const resolvedInvitationDuration = normalizeInvitationDuration(
     invitationDuration || invitation.invitation_duration,
@@ -484,9 +356,11 @@ export async function resendInvitation(
     resolvedInvitationDuration,
   );
 
-  // Build invitation URL
+  // Reissuing a link must never extend the life of a previously shared
+  // credential. The delivery claim compares and rotates it atomically.
+  const renewedToken = crypto.randomUUID();
   const baseUrl = getInvitationBaseUrl();
-  const inviteUrl = `${baseUrl}/organization/join/invite?token=${invitation.token}`;
+  const inviteUrl = `${baseUrl}/organization/join/invite?token=${renewedToken}`;
 
   // Send email
   return deliverInvitation({
@@ -496,6 +370,8 @@ export async function resendInvitation(
     previousDelivery: invitation.email_delivery_status,
     previousStatus: status,
     renewal: {
+      previousToken: invitation.token,
+      token: renewedToken,
       invitation_duration: resolvedInvitationDuration,
       expires_at: expiresAtIso,
     },
@@ -518,25 +394,7 @@ export async function resendInvitation(
 // Get invitation by token (for public access during acceptance)
 export async function getInvitationByToken(
   token: string,
-): Promise<OrganizationInvitationWithDetails | null> {
+): Promise<InvitationAcceptancePreview | null> {
   "use server";
-  if (!isInvitationToken(token)) return null;
-  const supabase = await createClient({ invitationToken: token });
-
-  const { data, error } = await supabase
-    .from("organization_invitations")
-    .select(
-      `
-      *,
-      organization:organizations!organization_invitations_organization_id_fkey(name, username, logo_url)
-    `,
-    )
-    .eq("token", token)
-    .single();
-
-  if (error || !data) {
-    return null;
-  }
-
-  return data as OrganizationInvitationWithDetails;
+  return readInvitationPreview(token);
 }

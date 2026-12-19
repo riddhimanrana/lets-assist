@@ -1,112 +1,90 @@
 "use server";
+import { revalidatePath } from "next/cache";
 import { safeConsole } from "@/lib/safe-console";
-
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { createClient } from "@/lib/supabase/server";
+import {
+  readTrustedAccess,
+  type TrustedAccessState,
+} from "@/lib/organization/trusted-access";
 import { notifyAdminsBatched } from "@/services/admin-notifications";
-import { z } from "zod";
+import { applicationSchema, type TrustedApplication } from "./application";
 
-const ApplicationSchema = z.object({
-  name: z.string().min(2).max(50),
-  email: z.string().email().max(100),
-  reason: z.string().min(10).max(500),
-});
+type ApplicationResult =
+  | { error: string; success?: never; existing?: never; state?: never }
+  | {
+      error?: never;
+      success: true;
+      existing: boolean;
+      state: "pending" | "approved";
+    };
 
-export async function submitTrustedMember(input: {
-  name: string;
-  email: string;
-  reason: string;
-}) {
-  const supabase = await createClient();
+const uncertain = {
+  error:
+    "We couldn’t confirm your application. Try again to check whether it was received.",
+};
 
-  const parsed = ApplicationSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message || "Invalid input" };
-  }
-
-  // @ts-ignore - getClaims exists in GoTrueClient
-  const { data: claimsData } = await supabase.auth.getClaims();
-  const userId = claimsData?.claims?.sub;
-
-  if (!userId) {
-    return { error: "You must be logged in" };
-  }
-
-  // Check existing application
-  const { data: existing, error: selectError } = await supabase
-    .from("trusted_member")
-    .select("id, user_id, status")
-    .or(`id.eq.${userId},user_id.eq.${userId}`)
-    .maybeSingle();
-
-  safeConsole.log("existing:", existing);
-  if (selectError) {
-    safeConsole.error("Error checking existing application:", selectError);
-    safeConsole.log("existing:", existing);
-    return { error: "Failed to check existing application" };
-  }
-
-  // If already accepted, block
-  if (existing?.status === true) {
-    return { error: "You are already a trusted member" };
-  }
-
-  // If denied, keep the record but reset status to null if you want to allow re-apply; for now, keep as guidance
-  if (existing && existing.status === false) {
-    // We’ll not auto-reset denied; instruct the user via UI to contact support
+function receipt(state: TrustedAccessState, existing = true) {
+  if (state === "new" || state === "unavailable") return uncertain;
+  revalidatePath("/trusted-member");
+  revalidatePath("/organization");
+  revalidatePath("/organization/create");
+  if (state === "declined")
     return {
       error:
-        "Your previous application was not approved. Please contact support@lets-assist.com.",
+        "Your previous application wasn’t approved. Contact support@lets-assist.com for help.",
     };
-  }
+  return { success: true as const, existing, state };
+}
 
-  // Insert new or update pending
-  const isNewApplication = !existing;
-  if (!existing) {
-    const { error: upsertError } = await supabase.from("trusted_member").upsert(
-      {
-        id: userId,
-        user_id: userId,
-        name: parsed.data.name,
-        email: parsed.data.email,
-        reason: parsed.data.reason,
-        status: null,
-      },
-      { onConflict: "id" },
+export async function submitTrustedMember(
+  input: TrustedApplication & { applicantId?: string },
+): Promise<ApplicationResult> {
+  const parsed = applicationSchema.safeParse(input);
+  if (!parsed.success)
+    return {
+      error: parsed.error.issues[0]?.message || "Check the application fields.",
+    };
+  const supabase = await createClient();
+  const user = await verifiedActionUser();
+  if (!user)
+    return { error: "Sign in before applying for Trusted Member access." };
+  if (input.applicantId !== undefined && input.applicantId !== user.id)
+    return {
+      error:
+        "Your account changed. Reload this page to review your details before applying.",
+    };
+
+  const access = await readTrustedAccess(supabase, user.id);
+  if (access.state !== "new") return receipt(access.state);
+
+  // The unique user_id is the final arbiter of simultaneous submissions.
+  // Only the insert winner notifies reviewers. A retry never overwrites
+  // existing answers or resets a decision that an administrator just made.
+  const { error } = await supabase.from("trusted_member").insert({
+    id: user.id,
+    user_id: user.id,
+    ...parsed.data,
+    status: null,
+  });
+  if (error?.code === "23505") {
+    const current = await readTrustedAccess(supabase, user.id);
+    return receipt(current.state);
+  }
+  if (error) return uncertain;
+
+  try {
+    await notifyAdminsBatched({
+      type: "trusted_member_application",
+      applicationId: user.id,
+      applicantName: parsed.data.name,
+      applicantEmail: parsed.data.email,
+    });
+  } catch {
+    safeConsole.error(
+      "Trusted member application saved. The reviewer notification could not be confirmed.",
     );
-    if (upsertError) {
-      safeConsole.error("Error inserting application:", upsertError);
-      return { error: "Failed to submit application" };
-    }
-  } else if (existing.status === null) {
-    const { error: updateError } = await supabase
-      .from("trusted_member")
-      .update({
-        name: parsed.data.name,
-        email: parsed.data.email,
-        reason: parsed.data.reason,
-      })
-      .eq("id", existing.id);
-    if (updateError) {
-      safeConsole.error("Error updating application:", updateError);
-      return { error: "Failed to update application" };
-    }
   }
-
-  if (isNewApplication) {
-    try {
-      await notifyAdminsBatched({
-        type: "trusted_member_application",
-        applicationId: userId,
-        applicantName: parsed.data.name,
-        applicantEmail: parsed.data.email,
-      });
-    } catch (error) {
-      safeConsole.error(
-        "Error notifying admins of trusted member application:",
-        error,
-      );
-    }
-  }
-
-  return { success: true };
+  revalidatePath("/admin/trusted-members");
+  return receipt("pending", false);
 }

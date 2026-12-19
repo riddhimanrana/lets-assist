@@ -1,11 +1,10 @@
 "use client";
-import { safeConsole } from "@/lib/safe-console";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { toast } from "sonner";
-
-import { joinOrganization } from "@/app/organization/actions";
+import { useId, useRef, useState } from "react";
+import Link from "next/link";
+import { previewOrganizationJoin } from "@/app/organization/actions";
+import JoinConfirmation from "@/app/organization/join/JoinConfirmation";
+import type { JoinReview } from "@/app/organization/join/access";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,133 +13,175 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSeparator,
-  InputOTPSlot,
-} from "@/components/ui/input-otp";
+import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 
-/**
- * Join-code entry opened from an organization profile. It submits the same
- * `joinOrganization` action as the directory's join dialog, so a visitor can
- * join from the page they are already on.
- */
+type Props = {
+  organization?: { id: string; name: string; username?: string | null };
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+};
+
+/** Both public profiles and the directory review the group before enrolling. */
 export function JoinOrganizationCodeDialog({
-  organizationName,
+  organization,
   open,
   onOpenChange,
-}: {
-  organizationName: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const [isLoading, setIsLoading] = useState(false);
+}: Props) {
+  const [internalOpen, setInternalOpen] = useState(false);
   const [joinCode, setJoinCode] = useState("");
-  const router = useRouter();
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) setJoinCode("");
-    onOpenChange(nextOpen);
+  const valid = /^[0-9]{6}$/.test(joinCode);
+  const invalidFormat = joinCode.length > 6 || /[^0-9]/.test(joinCode);
+  const [review, setReview] = useState<JoinReview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [requiresLogin, setRequiresLogin] = useState(false);
+  const [pending, setPending] = useState(false);
+  const checking = useRef(false);
+  const formId = useId();
+  const descriptionId = useId();
+  const reset = () => {
+    setJoinCode("");
+    setError(null);
+    setRequiresLogin(false);
+    setReview(null);
   };
-
-  const handleJoinSubmit = async () => {
-    if (joinCode.length !== 6) {
-      toast.error("Please enter a valid 6-digit code");
-      return;
-    }
-
-    setIsLoading(true);
-
+  function changeOpen(next: boolean) {
+    if (!next) reset();
+    setInternalOpen(next);
+    onOpenChange?.(next);
+  }
+  async function checkCode() {
+    if (checking.current || !valid) return;
+    checking.current = true;
+    setPending(true);
+    setError(null);
+    setRequiresLogin(false);
     try {
-      const result = await joinOrganization(joinCode);
-
-      if (result.error) {
-        toast.error(result.error);
+      const result = await previewOrganizationJoin(joinCode, organization?.id);
+      if (result.review) {
+        setReview(result.review);
+        setJoinCode("");
         return;
       }
-
-      toast.success("Successfully joined the organization!");
-      handleOpenChange(false);
-
-      if (result.organizationUsername) {
-        router.push(`/organization/${result.organizationUsername}`);
-      }
-      router.refresh();
-    } catch (error) {
-      safeConsole.error("Error joining organization:", error);
-      toast.error("Failed to join organization. Please try again.");
+      setError(result.error);
+      setRequiresLogin(result.requiresLogin);
+    } catch {
+      setError("We couldn’t check that code. Try again.");
     } finally {
-      setIsLoading(false);
+      checking.current = false;
+      setPending(false);
     }
-  };
-
+  }
+  const from = organization
+    ? "/organization/" + (organization.username || organization.id)
+    : "/organization";
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Join {organizationName}</DialogTitle>
-          <DialogDescription>
-            Enter the 6-digit join code from an organization admin.
+    <Dialog
+      open={open ?? internalOpen}
+      onOpenChange={(next) => {
+        if (!pending) changeOpen(next);
+      }}
+    >
+      {!organization && (
+        <DialogTrigger
+          render={<Button variant="outline">Join with code</Button>}
+        />
+      )}
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader className="min-w-0">
+          <DialogTitle className="pr-5 [overflow-wrap:anywhere]">
+            {review
+              ? "Join " + review.organization.name + "?"
+              : organization
+                ? "Join " + organization.name
+                : "Join an organization"}
+          </DialogTitle>
+          <DialogDescription
+            id={descriptionId}
+            className="[overflow-wrap:anywhere]"
+          >
+            {review
+              ? "@" + review.organization.username
+              : "Enter the six-digit code from the organization’s administrator. You’ll review the group before joining."}
           </DialogDescription>
         </DialogHeader>
-
-        <form
-          id="join-organization-code-form"
-          className="flex justify-center"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleJoinSubmit();
-          }}
-        >
-          <InputOTP
-            maxLength={6}
-            value={joinCode}
-            onChange={(value) => setJoinCode(value)}
-            disabled={isLoading}
-            aria-label="Join code"
-            autoFocus
-          >
-            <InputOTPGroup>
-              <InputOTPSlot index={0} />
-              <InputOTPSlot index={1} />
-              <InputOTPSlot index={2} />
-            </InputOTPGroup>
-            <InputOTPSeparator />
-            <InputOTPGroup>
-              <InputOTPSlot index={3} />
-              <InputOTPSlot index={4} />
-              <InputOTPSlot index={5} />
-            </InputOTPGroup>
-          </InputOTP>
-        </form>
-
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => handleOpenChange(false)}
-            disabled={isLoading}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            form="join-organization-code-form"
-            disabled={isLoading || joinCode.length !== 6}
-          >
-            {isLoading ? (
-              <>
-                <Spinner data-icon="inline-start" />
-                Joining…
-              </>
-            ) : (
-              "Join organization"
-            )}
-          </Button>
-        </DialogFooter>
+        {review ? (
+          <JoinConfirmation
+            review={review}
+            onBack={reset}
+            onPendingChange={setPending}
+            onComplete={() => changeOpen(false)}
+          />
+        ) : (
+          <>
+            <form
+              id={formId}
+              className="grid min-w-0 justify-items-center gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void checkCode();
+              }}
+            >
+              <Input
+                type="text"
+                autoComplete="off"
+                inputMode="numeric"
+                placeholder="000000"
+                className="h-12 w-full max-w-56 text-center font-mono text-xl tracking-[0.32em] tabular-nums md:text-xl"
+                value={joinCode}
+                onChange={(event) => {
+                  setJoinCode(event.target.value.replace(/[\s-]/g, ""));
+                  setError(null);
+                  setRequiresLogin(false);
+                }}
+                aria-label="Join code"
+                aria-describedby={
+                  descriptionId +
+                  (invalidFormat || error ? " " + formId + "-error" : "")
+                }
+                aria-invalid={invalidFormat || Boolean(error)}
+                disabled={pending}
+              />
+              {(invalidFormat || error) && (
+                <p
+                  id={formId + "-error"}
+                  role="alert"
+                  className="text-destructive text-sm"
+                >
+                  {invalidFormat ? "Enter exactly six digits." : error}
+                </p>
+              )}
+            </form>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => changeOpen(false)}
+              >
+                Cancel
+              </Button>
+              {requiresLogin ? (
+                <Button asChild>
+                  <Link href={"/login?redirect=" + encodeURIComponent(from)}>
+                    Sign in
+                  </Link>
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  form={formId}
+                  disabled={pending || !valid}
+                >
+                  {pending && <Spinner data-icon="inline-start" />}
+                  {pending ? "Checking…" : "Review organization"}
+                </Button>
+              )}
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

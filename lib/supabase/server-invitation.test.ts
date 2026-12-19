@@ -67,9 +67,14 @@ test("malformed invitation tokens fail before creating a database client", async
 
 test("both invitation lookup and acceptance request the scoped token client", () => {
   const base = `${process.cwd()}/app/organization/[id]/admin/server`;
-  const lookup = readFileSync(`${base}/invitations.ts`, "utf8").split(
+  const action = readFileSync(`${base}/invitations.ts`, "utf8").split(
     "export async function getInvitationByToken",
   )[1];
+  expect(action).toContain("return readInvitationPreview(token)");
+  const lookup = readFileSync(
+    new URL("../organization/invitation-preview.ts", import.meta.url),
+    "utf8",
+  );
   const acceptance = readFileSync(`${base}/acceptance.ts`, "utf8");
   for (const source of [lookup, acceptance]) {
     expect(source).toContain("createClient({ invitationToken: token })");
@@ -81,9 +86,12 @@ test("both invitation lookup and acceptance request the scoped token client", ()
 
 test("public invitation lookup does not join the private inviter profile", () => {
   const lookup = readFileSync(
-    `${process.cwd()}/app/organization/[id]/admin/server/invitations.ts`,
+    new URL("../organization/invitation-preview.ts", import.meta.url),
     "utf8",
-  ).split("export async function getInvitationByToken")[1];
+  );
+  expect(lookup).not.toMatch(
+    /invited_(?:profile_data|full_name|phone)|import_job_id|accepted_by|invited_by/u,
+  );
   expect(lookup).not.toContain("inviter:profiles");
   expect(lookup).toContain("organization:organizations!");
 });

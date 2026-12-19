@@ -226,9 +226,16 @@ test.describe("member Home class feed", () => {
     calendarUrl.searchParams.set("csf_calendar_month", activityDay.slice(0, 7));
     await page.goto(calendarUrl.toString());
     await expect(feed.getByText(activityTitle, { exact: true })).toBeVisible();
+    // A full month navigation can stream the new panel before React
+    // retires its hidden fallback. Check the mounted calendar before clicking.
+    await expect(
+      page.locator('[data-organization-tabs-hydrated="true"]'),
+    ).toBeVisible();
     const agenda = page.locator('[data-tour-id="csf-member-agenda"]');
+    await expect(agenda).toHaveCount(1);
     const [year, month, day] = activityDay.split("-").map(Number);
     const dateButton = agenda.locator(`[data-day="${month}/${day}/${year}"]`);
+    await expect(dateButton).toHaveCount(1);
     await expect(dateButton).toHaveAccessibleName(/has events/);
     await expect(dateButton.locator('span[aria-hidden="true"]')).toBeVisible();
     await dateButton.click();

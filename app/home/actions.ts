@@ -1,5 +1,7 @@
 "use server";
-import { PROJECT_CLIENT_SELECT } from "@/lib/projects/client-projection";
+import { getActiveOrganizationMembershipRole } from "@/lib/organization/active-membership";
+import { applyOrganizationProjectVisibility } from "@/lib/organization/project-visibility";
+import { PUBLISHED_WORKFLOW_FILTER } from "@/lib/projects/published-workflow-filter";
 import { safeConsole } from "@/lib/safe-console";
 
 import { getAdminClient } from "@/lib/supabase/admin";
@@ -13,7 +15,14 @@ import {
   projectSearchFilter,
 } from "@/lib/projects/discovery-query";
 
-// Define the Profile type with an id property
+// Keep discovery separate from the detail page. The feed never needs signup
+// forms, uploaded files, waiver links, or calendar synchronization state.
+const FEED_FIELDS =
+  "id, creator_id, title, description, location, location_data, event_type, verification_method, require_login, created_at, schedule, status, organization_id, pause_signups, project_timezone, visibility, workflow_status, cover_image_url";
+const PUBLIC_FEED_FIELDS =
+  FEED_FIELDS +
+  ", creator_full_name, creator_avatar_url, creator_username, creator_created_at, organization_name, organization_username, organization_logo_url, organization_verified, organization_type";
+
 export type Profile = {
   id: string;
   avatar_url: string | null;
@@ -78,22 +87,24 @@ export async function getActiveProjects(
     limit,
     offset,
     status,
-    ...options,
+    searchTerm: options.searchTerm,
+    eventType: options.eventType,
   });
   if (!input.success) throw new Error("Invalid project search parameters");
-  const supabase = await createClient();
   const admin = getAdminClient();
   const normalizedSearchTerm = input.data.searchTerm;
 
   if (!organizationId) {
-    let query = admin.from("project_discovery_read_model").select("*");
+    let query = admin
+      .from("project_discovery_read_model")
+      .select(PUBLIC_FEED_FIELDS);
 
     if (status) {
       query = query.eq("status", status);
     }
 
     if (normalizedSearchTerm) {
-      query = query.or(projectSearchFilter(normalizedSearchTerm));
+      query = query.or(projectSearchFilter(normalizedSearchTerm, true));
     }
 
     if (input.data.eventType) {
@@ -106,7 +117,7 @@ export async function getActiveProjects(
       .order("id", { ascending: false });
 
     const projectsResult = await withRetryableSupabaseQuery(() => query);
-    const { data: rows, error } = projectsResult as {
+    const { data: rows, error } = projectsResult as unknown as {
       data: ProjectDiscoveryReadModelRow[] | null;
       error: { message?: string } | null;
     };
@@ -143,18 +154,26 @@ export async function getActiveProjects(
     });
   }
 
-  // First get all projects
-  let query = supabase.from("projects").select(PROJECT_CLIENT_SELECT);
-
-  // Apply status filter if specified
-  if (status) {
-    query = query.eq("status", status);
-  }
-
-  // Apply organization filter if specified
-  if (organizationId) {
-    query = query.eq("organization_id", organizationId);
-  }
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+  const viewer = authError ? null : user;
+  const role = viewer
+    ? await getActiveOrganizationMembershipRole(
+        supabase,
+        organizationId,
+        viewer.id,
+      )
+    : null;
+  let query = supabase
+    .from("projects")
+    .select(FEED_FIELDS)
+    .eq("organization_id", organizationId)
+    .or(PUBLISHED_WORKFLOW_FILTER);
+  applyOrganizationProjectVisibility(query, organizationId, role);
+  if (status) query = query.eq("status", status);
 
   if (normalizedSearchTerm) {
     query = query.or(projectSearchFilter(normalizedSearchTerm));
@@ -162,15 +181,6 @@ export async function getActiveProjects(
 
   if (input.data.eventType) {
     query = query.eq("event_type", input.data.eventType);
-  }
-
-  // Apply visibility filter: only show public projects in the main feed
-  // If we're showing a specific organization, don't filter by visibility (RLS handles org-only access)
-  if (!organizationId) {
-    // For public discovery, only show public projects
-    // Unlisted projects should only be accessible via direct link, not in feeds
-    // Organization-only projects are only visible to organization members
-    query = query.eq("visibility", "public");
   }
 
   // Apply pagination
@@ -190,16 +200,13 @@ export async function getActiveProjects(
     throw new Error("Projects are temporarily unavailable. Please try again.");
   }
 
-  // Short-circuit: Skip query if no projects to avoid empty in() filter
+  if (!projects.length) return [];
   const projectIds = projects.map((p) => p.id);
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
   const occupancyByProject = await readProjectOccupancy(projectIds, () =>
     withRetryableSupabaseQuery(() =>
       admin.rpc("project_occupancy_for_visible_projects", {
         p_project_ids: projectIds,
-        p_viewer_id: user?.id ?? null,
+        p_viewer_id: viewer?.id ?? null,
         p_organization_id: organizationId,
       }),
     ),

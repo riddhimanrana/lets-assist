@@ -2,7 +2,13 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { FileCheck, Plus, Search, SearchX } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { formatOrganizationTypeLabel } from "@/components/organization/organization-type-label";
+import { FileCheck, Search, SearchX } from "lucide-react";
 import { PlusIcon, useAnimatedIcon } from "@/components/icons/animated";
 import { PageHeader, SectionHeader } from "@/components/layout/PageHeader";
 import { EmptyStateIcon } from "@/components/organization/EmptyStateIcon";
@@ -30,11 +36,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import type { TrustedAccessState } from "@/lib/organization/trusted-access";
 import { TEXT_LINK_CLASS } from "@/lib/text-link";
-import type { Organization } from "@/types";
+import {
+  directorySortOptions as SORT_OPTIONS,
+  filterOrganizations,
+  indexOrganizations,
+  initialDirectoryFilters,
+  type DirectoryFilters,
+  type DirectoryMembership,
+  type DirectoryOrganization,
+} from "@/lib/organization/directory";
 import { CsvVerificationModal } from "./CsvVerificationModal";
-import { JoinOrganizationDialog } from "./JoinOrganizationDialog";
-import OrganizationCard, { type OrganizationRole } from "./OrganizationCard";
+import { JoinOrganizationCodeDialog } from "@/components/organization/JoinOrganizationCodeDialog";
+import OrganizationCard from "./OrganizationCard";
 
 // The earlier card page: two columns from small tablets, three on desktop.
 const CARD_GRID =
@@ -48,126 +63,87 @@ const SIGN_UP_LABEL = "Sign up to join or create an organization";
 const SIGN_UP_BUTTON_CLASS =
   "h-auto max-w-full py-2 text-center whitespace-normal";
 
-type OrganizationDisplay = Organization & {
-  description?: string | null;
-  created_at?: string | null;
-  type?: string | null;
-  verified?: boolean;
-  logo_url?: string | null;
-};
-
-type MembershipRow = {
-  role: OrganizationRole;
-  organizations?: OrganizationDisplay | null;
-};
-
 interface OrganizationsDisplayProps {
-  organizations: OrganizationDisplay[];
-  memberCounts: Record<string, number | null>;
+  organizations: DirectoryOrganization[];
   isLoggedIn: boolean;
-  userMemberships: MembershipRow[];
-  isTrusted?: boolean;
-  applicationStatus?: boolean | null;
-  sourceBadge?: "local-only" | "remote-preview";
+  userMemberships: DirectoryMembership[];
+  access?: TrustedAccessState;
+  invalidJoinLink?: boolean;
+  directoryUnavailable?: boolean;
+  membershipUnavailable?: boolean;
   previewWarning?: string | null;
 }
 
-const SORT_OPTIONS = [
-  { label: "Verified first", value: "verified-first" },
-  { label: "Newest first", value: "newest" },
-  { label: "Oldest first", value: "oldest" },
-  { label: "Alphabetical", value: "alphabetical" },
-] as const;
+const PAGE_SIZE = 12;
 
-type SortValue = (typeof SORT_OPTIONS)[number]["value"];
-
-const isSortValue = (value: unknown): value is SortValue =>
-  SORT_OPTIONS.some((option) => option.value === value);
-
-const createdAtTime = (value?: string | null) =>
-  value ? new Date(value).getTime() : 0;
-
-function matchesSearch(org: OrganizationDisplay, query: string) {
-  if (!query) return true;
-  return (
-    org.name.toLowerCase().includes(query) ||
-    org.username.toLowerCase().includes(query) ||
-    Boolean(org.description?.toLowerCase().includes(query)) ||
-    Boolean(org.type?.toLowerCase().includes(query))
-  );
-}
-
-function sortOrganizations(list: OrganizationDisplay[], sortBy: SortValue) {
-  const result = [...list];
-  switch (sortBy) {
-    case "verified-first":
-      return result.sort((a, b) => {
-        if (Boolean(a.verified) === Boolean(b.verified)) {
-          return createdAtTime(b.created_at) - createdAtTime(a.created_at);
-        }
-        return b.verified ? 1 : -1;
-      });
-    case "newest":
-      return result.sort(
-        (a, b) => createdAtTime(b.created_at) - createdAtTime(a.created_at),
-      );
-    case "oldest":
-      return result.sort(
-        (a, b) => createdAtTime(a.created_at) - createdAtTime(b.created_at),
-      );
-    case "alphabetical":
-      return result.sort((a, b) => a.name.localeCompare(b.name));
-  }
-}
+const creatorGuidance = {
+  new: {
+    message: "Trusted Member access is required to create organizations.",
+    action: "Apply for access",
+  },
+  pending: {
+    message: "Your Trusted Member application is under review.",
+    action: "View application",
+  },
+  declined: {
+    message: "Your Trusted Member application wasn’t approved.",
+    action: "Get help",
+  },
+  unavailable: {
+    message: "We couldn’t check your Trusted Member access.",
+    action: "Check status",
+  },
+} as const;
 
 export default function OrganizationsDisplay({
   organizations,
-  memberCounts,
+  invalidJoinLink = false,
+  directoryUnavailable = false,
+  membershipUnavailable = false,
   isLoggedIn,
   userMemberships,
-  isTrusted = false,
-  applicationStatus = undefined,
-  sourceBadge: _sourceBadge = "local-only",
+  access = "new",
   previewWarning = null,
 }: OrganizationsDisplayProps) {
-  const [search, setSearch] = useState("");
-  const [sortBy, setSortBy] = useState<SortValue>("verified-first");
+  const router = useRouter();
+  const [filters, setFilters] = useState(initialDirectoryFilters);
+  const [visible, setVisible] = useState(PAGE_SIZE);
+  const change = (patch: Partial<DirectoryFilters>) => {
+    setFilters((previous) => ({ ...previous, ...patch }));
+    setVisible(PAGE_SIZE);
+  };
   const createIcon = useAnimatedIcon();
 
-  const canCreate = isTrusted || applicationStatus === true;
+  const canCreate = access === "approved";
   const emptyActions = getOrganizationDirectoryEmptyActions({
     isLoggedIn,
     canCreate,
   });
-  const query = search.toLowerCase().trim();
-
-  const { userOrgs, otherOrgs } = useMemo(() => {
-    const roleByOrgId = new Map<string, OrganizationRole>();
-    const memberOrgs: OrganizationDisplay[] = [];
-    for (const membership of userMemberships) {
-      if (!membership.organizations) continue;
-      roleByOrgId.set(membership.organizations.id, membership.role);
-      memberOrgs.push(membership.organizations);
-    }
-
-    return {
-      userOrgs: sortOrganizations(
-        memberOrgs.filter((org) => matchesSearch(org, query)),
-        sortBy,
-      ).map((org) => ({ org, role: roleByOrgId.get(org.id) })),
-      otherOrgs: sortOrganizations(
-        organizations.filter(
-          (org) => !roleByOrgId.has(org.id) && matchesSearch(org, query),
-        ),
-        sortBy,
+  const index = useMemo(
+    () => indexOrganizations(organizations, userMemberships),
+    [organizations, userMemberships],
+  );
+  const types = useMemo(
+    () =>
+      [...new Set(organizations.map((org) => org.type).filter(Boolean))].sort(
+        (a, b) =>
+          formatOrganizationTypeLabel(a).localeCompare(
+            formatOrganizationTypeLabel(b),
+            "en",
+          ),
       ),
-    };
-  }, [organizations, userMemberships, query, sortBy]);
-
-  const hasAnyOrganization =
-    organizations.length > 0 ||
-    userMemberships.some((membership) => membership.organizations);
-  const hasResults = userOrgs.length > 0 || otherOrgs.length > 0;
+    [organizations],
+  );
+  const { userOrgs, otherOrgs } = useMemo(
+    () => filterOrganizations(index, filters),
+    [index, filters],
+  );
+  const { search, sort: sortBy } = filters;
+  const hasAnyOrganization = organizations.length > 0;
+  const filtered = Boolean(
+    search.trim() || filters.type || filters.verified || filters.managing,
+  );
+  const count = userOrgs.length + otherOrgs.length;
   const sortLabel = SORT_OPTIONS.find(
     (option) => option.value === sortBy,
   )?.label;
@@ -181,23 +157,15 @@ export default function OrganizationsDisplay({
         <PageHeader
           className="min-w-0 flex-1"
           title="Organizations"
-          description="Join or create organizations to collaborate on projects"
+          description="Find a group to volunteer with or join your team with a code."
           meta={
-            isLoggedIn && !canCreate ? (
-              applicationStatus === false ? (
-                <span>
-                  It looks like you already applied for Trusted Member access.
-                  Please email support@lets-assist.com for help.
-                </span>
-              ) : (
-                <span>
-                  Trusted Member access is required to create organizations.{" "}
-                  <Link href="/trusted-member" className={TEXT_LINK_CLASS}>
-                    Apply using the Trusted Member form
-                  </Link>
-                  .
-                </span>
-              )
+            isLoggedIn && access !== "approved" ? (
+              <span>
+                {creatorGuidance[access].message}{" "}
+                <Link href="/trusted-member" className={TEXT_LINK_CLASS}>
+                  {creatorGuidance[access].action}
+                </Link>
+              </span>
             ) : null
           }
         />
@@ -214,7 +182,7 @@ export default function OrganizationsDisplay({
                   Verify certificates
                 </Button>
               </CsvVerificationModal>
-              <JoinOrganizationDialog />
+              <JoinOrganizationCodeDialog />
               {canCreate ? (
                 <Button asChild {...createIcon.triggerProps}>
                   <Link href="/organization/create">
@@ -227,12 +195,7 @@ export default function OrganizationsDisplay({
                     Create organization
                   </Link>
                 </Button>
-              ) : (
-                <Button disabled>
-                  <Plus data-icon="inline-start" aria-hidden="true" />
-                  Create organization
-                </Button>
-              )}
+              ) : null}
             </>
           ) : (
             <>
@@ -247,67 +210,169 @@ export default function OrganizationsDisplay({
         </div>
       </div>
 
+      {invalidJoinLink && (
+        <Alert variant="warning" role="alert">
+          <AlertDescription>
+            This join link is invalid or has expired. Ask an administrator for
+            the current six-digit code.
+          </AlertDescription>
+        </Alert>
+      )}
       {previewWarning ? (
         <Alert variant="warning">
           <AlertDescription>{previewWarning}</AlertDescription>
         </Alert>
       ) : null}
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <InputGroup className="sm:max-w-sm">
-          <InputGroupAddon>
-            <Search aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            placeholder="Search organizations..."
-            aria-label="Search organizations"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </InputGroup>
+      {membershipUnavailable && !directoryUnavailable && (
+        <Alert variant="warning">
+          <AlertDescription>
+            Your memberships couldn’t load. Showing the public directory.{" "}
+            <button
+              type="button"
+              onClick={() => router.refresh()}
+              className="underline"
+            >
+              Try again
+            </button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {hasAnyOrganization && (
+        <div className="grid gap-3">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center">
+            <InputGroup className="min-w-0 flex-1 max-md:flex-none">
+              <InputGroupAddon>
+                <Search aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
+                type="search"
+                placeholder="Search by name, @handle, or keyword"
+                aria-label="Search organizations"
+                value={search}
+                onChange={(event) => change({ search: event.target.value })}
+              />
+            </InputGroup>
+            <div className="flex flex-wrap gap-2">
+              {types.length > 1 && (
+                <NativeSelect
+                  aria-label="Organization type"
+                  className="min-w-0 flex-1 md:flex-none"
+                  value={filters.type}
+                  onChange={(event) => change({ type: event.target.value })}
+                >
+                  <NativeSelectOption value="">All types</NativeSelectOption>
+                  {types.map((type) => (
+                    <NativeSelectOption value={type} key={type}>
+                      {formatOrganizationTypeLabel(type)}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )}
+              <Select
+                value={sortBy}
+                onValueChange={(value) => {
+                  const sort = SORT_OPTIONS.find(
+                    (option) => option.value === value,
+                  );
+                  if (sort) change({ sort: sort.value });
+                }}
+              >
+                <SelectTrigger
+                  aria-label="Sort organizations"
+                  className="w-full sm:w-44"
+                >
+                  <SelectValue>{sortLabel}</SelectValue>
+                </SelectTrigger>
+                <SelectContent align="end">
+                  <SelectGroup>
+                    {SORT_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant={filters.verified ? "secondary" : "outline"}
+              size="sm"
+              aria-pressed={filters.verified}
+              onClick={() => change({ verified: !filters.verified })}
+            >
+              Verified only
+            </Button>
+            {index.some((entry) => entry.managing) && (
+              <Button
+                variant={filters.managing ? "secondary" : "outline"}
+                size="sm"
+                aria-pressed={filters.managing}
+                onClick={() => change({ managing: !filters.managing })}
+              >
+                Groups I manage
+              </Button>
+            )}
+            {filtered && count > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  change({ ...initialDirectoryFilters, sort: sortBy })
+                }
+              >
+                Clear filters
+              </Button>
+            )}
+            <p
+              role="status"
+              className="text-muted-foreground text-sm sm:ml-auto"
+            >
+              {count} {count === 1 ? "organization" : "organizations"}
+            </p>
+          </div>
+        </div>
+      )}
 
-        <Select
-          value={sortBy}
-          onValueChange={(value) => {
-            if (isSortValue(value)) setSortBy(value);
-          }}
-        >
-          <SelectTrigger
-            aria-label="Sort organizations"
-            className="w-full sm:w-44"
-          >
-            <SelectValue>{sortLabel}</SelectValue>
-          </SelectTrigger>
-          <SelectContent align="end">
-            <SelectGroup>
-              {SORT_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      </div>
-
-      {!hasResults ? (
-        hasAnyOrganization && query ? (
+      {directoryUnavailable ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            Couldn’t load organizations.{" "}
+            <button
+              type="button"
+              onClick={() => router.refresh()}
+              className="underline"
+            >
+              Try again
+            </button>
+          </AlertDescription>
+        </Alert>
+      ) : count === 0 ? (
+        hasAnyOrganization && filtered ? (
           <Empty className="border p-6 sm:p-12">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <SearchX aria-hidden="true" />
               </EmptyMedia>
               <EmptyTitle>
-                No results for &quot;{search.trim()}&quot;
+                {search.trim()
+                  ? `No results for “${search.trim()}”`
+                  : "No groups match these filters"}
               </EmptyTitle>
               <EmptyDescription>
-                Try a different name or keyword.
+                Try another name or clear the filters to see every group.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Button variant="outline" onClick={() => setSearch("")}>
-                Clear search
+              <Button
+                variant="outline"
+                onClick={() =>
+                  change({ ...initialDirectoryFilters, sort: sortBy })
+                }
+              >
+                Clear filters
               </Button>
             </EmptyContent>
           </Empty>
@@ -337,7 +402,7 @@ export default function OrganizationsDisplay({
                   <Link href={SIGN_IN_HREF}>Sign in</Link>
                 </Button>
               ) : null}
-              {emptyActions.join ? <JoinOrganizationDialog /> : null}
+              {emptyActions.join ? <JoinOrganizationCodeDialog /> : null}
               {emptyActions.create ? (
                 <Button variant="outline" asChild>
                   <Link href="/organization/create">Create organization</Link>
@@ -356,7 +421,7 @@ export default function OrganizationsDisplay({
                   <OrganizationCard
                     key={org.id}
                     org={org}
-                    memberCount={memberCounts[org.id] ?? null}
+                    memberCount={org.memberCount}
                     isUserMember
                     userRole={role}
                     highlightMembership
@@ -370,14 +435,23 @@ export default function OrganizationsDisplay({
             <section className="grid gap-3">
               <SectionHeader title="Discover" />
               <div className={CARD_GRID}>
-                {otherOrgs.map((org) => (
+                {otherOrgs.slice(0, visible).map(({ org }) => (
                   <OrganizationCard
                     key={org.id}
                     org={org}
-                    memberCount={memberCounts[org.id] ?? null}
+                    memberCount={org.memberCount}
                   />
                 ))}
               </div>
+              {otherOrgs.length > visible && (
+                <Button
+                  variant="outline"
+                  className="justify-self-center"
+                  onClick={() => setVisible((n) => n + PAGE_SIZE)}
+                >
+                  Show more organizations
+                </Button>
+              )}
             </section>
           )}
         </>

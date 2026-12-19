@@ -43,6 +43,7 @@ export function MemberDetailsBody({
   totalHours,
   loading,
   error,
+  onRetry,
   dateRange,
   onDateRangeChange,
   isExporting,
@@ -53,6 +54,7 @@ export function MemberDetailsBody({
   totalHours: number;
   loading: boolean;
   error: string | null;
+  onRetry: () => void;
   dateRange: MemberHoursPeriod;
   onDateRangeChange: (value: MemberHoursPeriod) => void;
   isExporting: boolean;
@@ -74,7 +76,9 @@ export function MemberDetailsBody({
         items={[
           {
             label: "Hours",
-            value: loading ? (
+            value: error ? (
+              "—"
+            ) : loading ? (
               <Skeleton className="h-7 w-16" />
             ) : (
               formatHours(totalHours)
@@ -82,7 +86,13 @@ export function MemberDetailsBody({
           },
           {
             label: "Events",
-            value: loading ? <Skeleton className="h-7 w-10" /> : events.length,
+            value: error ? (
+              "—"
+            ) : loading ? (
+              <Skeleton className="h-7 w-10" />
+            ) : (
+              events.length
+            ),
           },
           {
             label: "Joined",
@@ -114,11 +124,16 @@ export function MemberDetailsBody({
 
         {error && (
           <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription>
+              {error}
+              <Button variant="outline" size="sm" onClick={onRetry}>
+                Try again
+              </Button>
+            </AlertDescription>
           </Alert>
         )}
 
-        {loading ? (
+        {error ? null : loading ? (
           <div className="flex flex-col gap-2">
             {[0, 1, 2].map((index) => (
               <Skeleton key={index} className="h-16 w-full" />

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { parseCsv, serializeCsv } from "@/lib/certificates/csv";
 import { certificateVerification } from "@/lib/certificates/verification";
-import { certificateToDashboardExport } from "@/lib/certificates/dashboard-export";
+import {
+  certificateCsv,
+  certificateToDashboardExport,
+} from "@/lib/certificates/dashboard-export";
 
 import {
   parseCertificateCsv,
@@ -222,30 +223,36 @@ describe("an unmodified dashboard export verifies", () => {
     expect((await verify(row)).isVerified).toBe(true);
   });
 
-  test("the placeholders compared here are the ones the export writes", () => {
-    const exporter = readFileSync(
-      join(process.cwd(), "app/dashboard/_components/ExportSection.tsx"),
-      "utf8",
-    );
-    const formatter = readFileSync(
-      join(process.cwd(), "lib/certificates/dashboard-export.ts"),
-      "utf8",
-    );
-    for (const contract of [
-      'cert.organization_name || cert.creator_name || "Unknown Organization"',
-      'cert.creator_name || "Unknown Supervisor"',
-      'cert.volunteer_name || "Unknown Volunteer"',
-      'cert.project_location || "Unknown Location"',
-      '"Unknown Project"',
-      "certificateHours(cert, () =>",
-      'certificateExportType(cert.type) === "platform"',
-    ]) {
-      expect(formatter).toContain(contract);
-    }
-    expect(exporter).toContain("certificateToDashboardExport(cert, userEmail)");
-    expect(exporter).toContain("serializeCsv([headers, ...rows])");
-    // Fields are never wrapped in quotes by hand again.
-    expect(exporter).not.toMatch(/`"\$\{field\}"`/u);
+  test("the actual CSV header, placeholders and quoted values verify in both export views", async () => {
+    const certificate = storedCertificate({
+      project_title: 'Orchard, "West" cleanup',
+      creator_name: null,
+      organization_name: null,
+      volunteer_name: null,
+      project_location: null,
+      type: "self-reported",
+      is_certified: true,
+    });
+    recordOnFile(certificate);
+    const csv = certificateCsv([certificate], ACCOUNT_EMAIL);
+    expect(parseCsv(csv)[0]).toEqual(EXPORT_HEADERS);
+    const parsed = parseCertificateCsv(csv);
+    if (!("rows" in parsed)) throw new Error(parsed.error);
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.rows[0]).toMatchObject({
+      organizationName: "Unknown Organization",
+      organizerName: "Unknown Supervisor",
+      volunteerName: "Unknown Volunteer",
+      location: "Unknown Location",
+      certificationStatus: "Participated",
+      certificateType: "self-reported",
+    });
+    expect((await verify(parsed.rows[0])).isVerified).toBe(true);
+    expect(
+      mismatchedFields(
+        await verify({ ...parsed.rows[0], certificationStatus: "Certified" }),
+      ),
+    ).toEqual(["status"]);
   });
 });
 

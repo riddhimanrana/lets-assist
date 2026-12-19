@@ -1,5 +1,6 @@
 import "server-only";
 
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { createClient } from "@/lib/supabase/server";
 import {
   getSheetsConnection,
@@ -104,8 +105,8 @@ export function hasConfiguredSheetDestination(
 
 export async function assertOrgAccess(organizationId: string) {
   const supabase = await createClient();
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData?.user) {
+  const user = await verifiedActionUser();
+  if (!user) {
     return { error: "Authentication required", userId: null };
   }
 
@@ -113,7 +114,7 @@ export async function assertOrgAccess(organizationId: string) {
     .from("organization_members")
     .select("role,status")
     .eq("organization_id", organizationId)
-    .eq("user_id", authData.user.id)
+    .eq("user_id", user.id)
     .eq("status", "active")
     .single();
 
@@ -122,5 +123,5 @@ export async function assertOrgAccess(organizationId: string) {
     return { error: "Permission denied", userId: null };
   }
 
-  return { error: undefined, userId: authData.user.id, role: membership?.role };
+  return { error: undefined, userId: user.id, role: membership?.role };
 }

@@ -108,3 +108,20 @@ export interface ContactImportProcessResponse {
   >;
   error?: string;
 }
+
+/** No profile metadata, tokens, or member records leave the upload handler. */
+export interface ContactImportReview {
+  reviewKey: string;
+  organizationName: string;
+  role: ContactImportRole;
+  invitationDuration: InvitationDuration;
+  summary: ContactImportParseSummary;
+  eligible: number;
+  existingMembers: number;
+  pendingInvitations: number;
+  sample: Array<
+    Pick<ContactImportParsedRow, "rowNumber" | "email" | "fullName">
+  >;
+  skipped: Array<Pick<ContactImportInvalidRow, "rowNumber" | "reason">>;
+  includesExtraFields: boolean;
+}

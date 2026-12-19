@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { OrganizationWithSettings } from "./organization-form-schema";
+import type { OrganizationWithSettings } from "@/lib/organization/profile-fields";
 mock.module("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
@@ -37,8 +37,9 @@ test("the actual member-visibility switch has a name and associated explanation"
   expect(html).toContain('id="show-members-publicly-description"');
   expect(html).toContain('for="showMembersPublicly"');
   expect(html).toContain(
-    "Allow visitors to see the list of organization members",
+    "Show visitors the members who allow a public listing.",
   );
+  expect(html).toContain("New members can opt in from profile settings.");
   expect(html).toContain('aria-checked="false"');
   expect(html).not.toContain("View organization billing");
 });

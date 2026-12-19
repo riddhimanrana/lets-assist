@@ -1,17 +1,58 @@
 "use client";
-import { safeConsole } from "@/lib/safe-console";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { getOrganizationMembers } from "./admin/actions";
 import { getMemberVolunteerHours } from "./member-hours-actions";
-import type {
-  MemberDirectoryMap,
-  MemberHoursMap,
-  MemberHoursPeriod,
+import {
+  memberHoursQueryPeriod,
+  type MemberDirectoryMap,
+  type MemberHoursMap,
+  type MemberHoursPeriod,
 } from "./members-shared";
 
-/** Loads hours per member for staff and admins, for the chosen period. */
+type Read<T> = () => Promise<T>;
+
+/** A result only belongs to the exact organization, permission and dates
+ * that requested it. Never let a previous period become a new export. */
+export function useMemberRead<T>(read: Read<T> | null) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    read: Read<T>;
+    attempt: number;
+    data?: T;
+    failed: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!read) return;
+    let cancelled = false;
+    void read().then(
+      (data) => {
+        if (!cancelled) setResult({ read, attempt, data, failed: false });
+      },
+      () => {
+        if (!cancelled) setResult({ read, attempt, failed: true });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [read, attempt]);
+
+  const current =
+    result?.read === read && result?.attempt === attempt ? result : null;
+  return {
+    data: current?.data,
+    loading: !!read && !current,
+    failed: current?.failed ?? false,
+    retry: () => setAttempt((count) => count + 1),
+  };
+}
+
+const NO_HOURS: MemberHoursMap = {};
+const NO_DIRECTORY: MemberDirectoryMap = {};
+
 export function useMemberHours({
   organizationId,
   enabled,
@@ -23,52 +64,27 @@ export function useMemberHours({
   dateRange: MemberHoursPeriod;
   demoMemberHours?: MemberHoursMap;
 }) {
-  const [memberHours, setMemberHours] = useState<MemberHoursMap>({});
-  const [loadingHours, setLoadingHours] = useState(false);
-
-  useEffect(() => {
-    if (demoMemberHours) {
-      setMemberHours(demoMemberHours);
-      setLoadingHours(false);
-      return;
-    }
-    if (!enabled || !organizationId) return;
-
-    let cancelled = false;
-    const load = async () => {
-      setLoadingHours(true);
-      try {
-        const dateRangeParam =
-          dateRange?.from && dateRange?.to
-            ? { from: dateRange.from, to: dateRange.to }
-            : undefined;
-        const result = await getMemberVolunteerHours(
-          organizationId,
-          dateRangeParam,
-        );
-        if (!cancelled && !result.error) {
-          setMemberHours(result.memberHours);
-        }
-      } catch (error) {
-        safeConsole.error("Error loading member hours:", error);
-      } finally {
-        if (!cancelled) setLoadingHours(false);
-      }
+  const read = useMemo(() => {
+    if (!enabled || !organizationId || demoMemberHours) return null;
+    return async () => {
+      const result = await getMemberVolunteerHours(
+        organizationId,
+        memberHoursQueryPeriod(dateRange),
+      );
+      if (result.error) throw new Error("Hours unavailable.");
+      return result.memberHours;
     };
-    void load();
+  }, [enabled, organizationId, demoMemberHours, dateRange]);
+  const { data, loading, failed, retry } = useMemberRead(read);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [demoMemberHours, enabled, organizationId, dateRange]);
-
-  return { memberHours, loadingHours };
+  return {
+    memberHours: demoMemberHours ?? data ?? NO_HOURS,
+    loadingHours: loading,
+    hoursFailed: failed,
+    retryHours: retry,
+  };
 }
 
-/**
- * Loads the staff-only directory fields (email, status, last activity) that
- * used to live on the separate members directory page.
- */
 export function useMemberDirectory({
   organizationId,
   enabled,
@@ -76,42 +92,27 @@ export function useMemberDirectory({
   organizationId: string;
   enabled: boolean;
 }) {
-  const [directory, setDirectory] = useState<MemberDirectoryMap>({});
-  const [loadingDirectory, setLoadingDirectory] = useState(enabled);
-
-  useEffect(() => {
-    if (!enabled || !organizationId) {
-      setLoadingDirectory(false);
-      return;
-    }
-
-    let cancelled = false;
-    const load = async () => {
-      setLoadingDirectory(true);
-      try {
-        const rows = await getOrganizationMembers(organizationId);
-        if (cancelled) return;
-        const next: MemberDirectoryMap = {};
-        for (const row of rows) {
-          next[row.id] = {
-            email: row.email ?? null,
-            status: row.status ?? null,
-            lastActivityAt: row.lastActivityAt ?? null,
-          };
-        }
-        setDirectory(next);
-      } catch (error) {
-        safeConsole.error("Error loading member directory details:", error);
-      } finally {
-        if (!cancelled) setLoadingDirectory(false);
+  const read = useMemo(() => {
+    if (!enabled || !organizationId) return null;
+    return async () => {
+      const rows = await getOrganizationMembers(organizationId);
+      const directory: MemberDirectoryMap = {};
+      for (const row of rows) {
+        directory[row.id] = {
+          email: row.email ?? null,
+          status: row.status ?? null,
+          lastActivityAt: row.lastActivityAt ?? null,
+        };
       }
-    };
-    void load();
-
-    return () => {
-      cancelled = true;
+      return directory;
     };
   }, [enabled, organizationId]);
+  const { data, loading, failed, retry } = useMemberRead(read);
 
-  return { directory, loadingDirectory };
+  return {
+    directory: data ?? NO_DIRECTORY,
+    loadingDirectory: loading,
+    directoryFailed: failed,
+    retryDirectory: retry,
+  };
 }

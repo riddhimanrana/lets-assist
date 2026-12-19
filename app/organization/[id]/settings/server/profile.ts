@@ -6,6 +6,7 @@ import {
 import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
+import * as z from "zod";
 import {
   ownedPublicImagePath,
   preparePublicImage,
@@ -17,7 +18,7 @@ import {
 } from "@/lib/storage/replace-public-image";
 
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
 import { validateOrganizationAutojoinDomain } from "@/lib/organization/domain-policy";
@@ -25,20 +26,24 @@ import {
   isReservedOrganizationSlug,
   usernameUnavailableMessage,
 } from "@/lib/organization/reserved-slugs";
+import { orgUpdateSchema } from "@/lib/organization/profile-fields";
 import { validateOrganizationUsername } from "@/lib/organization/username";
 import { hasActiveOrganizationAdminMembership } from "@/lib/organization/active-membership";
 
-type OrganizationUpdateData = {
-  id: string;
-  name: string;
-  username: string;
-  description: string | undefined;
-  website: string | undefined;
-  type: "nonprofit" | "school" | "company" | "government" | "other";
-  logoUrl: string | null | undefined;
-  autoJoinDomain?: string | null;
-  showMembersPublicly?: boolean;
-};
+type OrganizationUpdateData =
+  | { id: string; visibilityOnly: true; showMembersPublicly: boolean }
+  | {
+      visibilityOnly?: false;
+      id: string;
+      name: string;
+      username: string;
+      description: string | undefined;
+      website: string | undefined;
+      type: "nonprofit" | "school" | "company" | "government" | "other";
+      logoUrl: string | null | undefined;
+      autoJoinDomain?: string | null;
+      showMembersPublicly?: boolean;
+    };
 
 /**
  * Check if an organization username is available (excluding the current org's username)
@@ -47,7 +52,7 @@ export async function checkUsernameAvailability(
   username: string,
 ): Promise<boolean> {
   "use server";
-  if (isReservedOrganizationSlug(username)) {
+  if (typeof username !== "string" || isReservedOrganizationSlug(username)) {
     return false;
   }
 
@@ -61,10 +66,7 @@ export async function checkUsernameAvailability(
     .eq("username", username)
     .maybeSingle();
 
-  if (error) {
-    safeConsole.error("Error checking username availability:", error);
-    return false;
-  }
+  if (error) throw new Error("Could not check address availability.");
 
   return !data; // If data is null, username is available
 }
@@ -77,7 +79,7 @@ export async function updateOrganization(data: OrganizationUpdateData) {
   const supabase = await createClient();
 
   // Verify that user is authenticated using getClaims() for better performance
-  const { user } = await getAuthUser();
+  const user = await verifiedActionUser();
   if (!user) {
     return { error: "You must be logged in to update an organization" };
   }
@@ -112,6 +114,29 @@ export async function updateOrganization(data: OrganizationUpdateData) {
     return { error: "Organization not found" };
   }
 
+  if (data.visibilityOnly === true) {
+    if (typeof data.showMembersPublicly !== "boolean")
+      return { error: "Choose whether visitors can see the member list." };
+    if (!(await hasActiveOrganizationAdminMembership(admin, data.id, user.id)))
+      return { error: "Only admins can update organization details" };
+    const { data: changed, error } = await supabase
+      .from("organizations")
+      .update({ show_members_publicly: data.showMembersPublicly })
+      .eq("id", data.id)
+      .select("id")
+      .maybeSingle();
+    if (error || !changed)
+      return {
+        error:
+          "Couldn’t confirm member visibility. Refresh before trying again.",
+      };
+    revalidatePath("/organization/" + currentOrg.username);
+    revalidatePath("/organization/" + data.id);
+    revalidatePath("/organization");
+    return { success: true };
+  }
+  if (typeof data.username !== "string")
+    return { error: "Enter a valid username." };
   if (
     data.username !== currentOrg.username &&
     isReservedOrganizationSlug(data.username)
@@ -126,6 +151,14 @@ export async function updateOrganization(data: OrganizationUpdateData) {
     }
   }
 
+  const parsed = orgUpdateSchema
+    .omit({ username: true, logoUrl: true })
+    .safeParse(data);
+  if (!parsed.success)
+    return {
+      error:
+        parsed.error.issues[0]?.message ?? "Check the organization details.",
+    };
   try {
     let cleanupPending = false;
 
@@ -161,12 +194,14 @@ export async function updateOrganization(data: OrganizationUpdateData) {
     }
 
     const fields = {
-      name: data.name,
+      name: parsed.data.name,
       username: data.username,
-      description: data.description || null,
-      website: data.website || null,
-      type: data.type,
-      show_members_publicly: data.showMembersPublicly !== false,
+      description: parsed.data.description || null,
+      website: parsed.data.website || null,
+      type: parsed.data.type,
+      ...(parsed.data.showMembersPublicly === undefined
+        ? {}
+        : { show_members_publicly: parsed.data.showMembersPublicly }),
     };
     const commit = async (
       url: string | null,
@@ -215,6 +250,11 @@ export async function updateOrganization(data: OrganizationUpdateData) {
         .eq("id", data.id)
         .select("id")
         .maybeSingle();
+      if (
+        error?.code === "23505" &&
+        error.message?.includes("organizations_username_key")
+      )
+        return { error: usernameUnavailableMessage(false) };
       if (error || !changed)
         return {
           error:
@@ -223,6 +263,7 @@ export async function updateOrganization(data: OrganizationUpdateData) {
     }
 
     // Revalidate paths
+    revalidatePath("/organization/" + data.id);
     revalidatePath(`/organization/${currentOrg.username}`);
     revalidatePath(`/organization/${data.username}`);
     revalidatePath("/organization");
@@ -252,7 +293,7 @@ export async function deleteOrganization(organizationId: string) {
   const supabase = await createClient();
 
   // Verify that user is authenticated using getClaims() for better performance
-  const { user } = await getAuthUser();
+  const user = await verifiedActionUser();
   if (!user) {
     return { error: "You must be logged in to delete an organization" };
   }
@@ -334,187 +375,132 @@ export async function deleteOrganization(organizationId: string) {
   }
 }
 
-/**
- * Generate a staff invite link for an organization
- * This link allows teachers/staff to join directly with staff role
- */
-export async function generateStaffLink(
+const staffLinkReceipt = z.object({
+  success: z.literal(true),
+  state: z.enum(["none", "expired", "active", "inactive"]),
+  version: z.string().min(1).max(192),
+  token: z.uuid().nullable(),
+  expiresAt: z.iso.datetime({ offset: true }).nullable(),
+  createdAt: z.iso.datetime({ offset: true }).nullable(),
+});
+
+type LinkResult =
+  | (z.infer<typeof staffLinkReceipt> & {
+      hasToken: boolean;
+      isExpired: boolean;
+      error?: undefined;
+    })
+  | { error: string; success?: undefined };
+
+async function staffLinkOperation(
   organizationId: string,
-  expiresInDays: number = 30,
-) {
-  "use server";
-
-  if (isOrganizationEnrollmentPaused())
+  operation: "get" | "generate" | "replace" | "revoke",
+  version?: string,
+  expiresInDays = 30,
+): Promise<LinkResult> {
+  if (operation !== "get" && isOrganizationEnrollmentPaused())
     return { error: ENROLLMENT_PAUSED_MESSAGE };
-  const { user } = await getAuthUser();
-  if (!user) {
-    return { error: "You must be logged in to generate staff links" };
-  }
-
-  // Verify the user is an admin of the organization
-  const admin = getAdminClient();
-  if (
-    !(await hasActiveOrganizationAdminMembership(
-      admin,
-      organizationId,
-      user.id,
-    ))
-  ) {
-    return { error: "Only admins can generate staff invite links" };
-  }
-
   try {
-    const { data: result, error: updateError } = await admin.rpc(
-      "manage_organization_staff_invite",
+    const user = await verifiedActionUser();
+    if (!user) return { error: "Sign in again to manage staff invite links." };
+    const admin = getAdminClient();
+    if (
+      !(await hasActiveOrganizationAdminMembership(
+        admin,
+        organizationId,
+        user.id,
+      ))
+    ) {
+      return {
+        error:
+          operation === "generate"
+            ? "Only admins can generate staff invite links"
+            : "An active administrator account is required to manage staff links.",
+      };
+    }
+    if (
+      operation !== "get" &&
+      (typeof version !== "string" || !version || version.length > 192)
+    )
+      return { error: "Review the latest staff link before changing it." };
+    if (
+      !Number.isSafeInteger(expiresInDays) ||
+      expiresInDays < 1 ||
+      expiresInDays > 365
+    )
+      return { error: "Choose an expiration between 1 and 365 days." };
+
+    const { data, error } = await admin.rpc(
+      "review_organization_staff_invite",
       {
         p_actor: user.id,
         p_organization: organizationId,
-        p_operation: "generate",
+        p_operation: operation,
+        p_version: version ?? null,
         p_expires_days: expiresInDays,
       },
     );
-    if (
-      updateError ||
-      result?.success !== true ||
-      typeof result.token !== "string" ||
-      typeof result.expiresAt !== "string"
-    ) {
-      safeConsole.error("Error generating staff link:", updateError);
+    if (error?.code === "P0002")
       return {
-        error: "The staff link could not be generated. Refresh and try again.",
+        error:
+          "The organization or staff link changed. Check the latest link before trying again.",
       };
-    }
-
-    // Revalidate the settings page
-    revalidatePath(`/organization/${organizationId}/settings`);
-
-    return {
-      success: true,
-      token: result.token as string,
-      expiresAt: new Date(result.expiresAt).toISOString(),
-    };
-  } catch (error) {
-    safeConsole.error("Error generating staff link:", error);
-    return {
-      error:
-        error instanceof Error
-          ? error.message
-          : "Failed to generate staff link",
-    };
-  }
-}
-
-/**
- * Revoke the staff invite link for an organization
- */
-export async function revokeStaffLink(organizationId: string) {
-  "use server";
-
-  if (isOrganizationEnrollmentPaused())
-    return { error: ENROLLMENT_PAUSED_MESSAGE };
-  const { user } = await getAuthUser();
-  if (!user) {
-    return { error: "You must be logged in to revoke staff links" };
-  }
-
-  // Verify the user is an admin of the organization
-  const admin = getAdminClient();
-  if (
-    !(await hasActiveOrganizationAdminMembership(
-      admin,
-      organizationId,
-      user.id,
-    ))
-  ) {
-    return { error: "Only admins can revoke staff invite links" };
-  }
-
-  try {
-    const { data: result, error: updateError } = await admin.rpc(
-      "manage_organization_staff_invite",
-      {
-        p_actor: user.id,
-        p_organization: organizationId,
-        p_operation: "revoke",
-      },
-    );
-    if (updateError || result?.success !== true) {
-      safeConsole.error("Error revoking staff link:", updateError);
-      return {
-        error: "The staff link could not be revoked. Refresh and try again.",
-      };
-    }
-
-    // Revalidate the settings page
-    revalidatePath(`/organization/${organizationId}/settings`);
-
-    return { success: true };
-  } catch (error) {
-    safeConsole.error("Error revoking staff link:", error);
-    return {
-      error:
-        error instanceof Error ? error.message : "Failed to revoke staff link",
-    };
-  }
-}
-
-/**
- * Get staff link details for an organization
- */
-export async function getStaffLinkDetails(organizationId: string) {
-  "use server";
-
-  // Verify that user is authenticated using getClaims() for better performance
-  const { user } = await getAuthUser();
-  if (!user) {
-    return { error: "You must be logged in to view staff link details" };
-  }
-
-  // Verify the user is an admin of the organization
-  const admin = getAdminClient();
-  if (
-    !(await hasActiveOrganizationAdminMembership(
-      admin,
-      organizationId,
-      user.id,
-    ))
-  ) {
-    return { error: "Only admins can view staff link details" };
-  }
-
-  try {
-    const { data: result, error } = await admin.rpc(
-      "manage_organization_staff_invite",
-      {
-        p_actor: user.id,
-        p_organization: organizationId,
-        p_operation: "get",
-      },
-    );
+    const parsed = staffLinkReceipt.safeParse(data);
     if (
       error ||
-      typeof result?.hasToken !== "boolean" ||
-      typeof result.isExpired !== "boolean"
+      !parsed.success ||
+      (parsed.data.state === "active"
+        ? !parsed.data.token || !parsed.data.expiresAt
+        : parsed.data.token !== null) ||
+      (operation === "revoke" && parsed.data.state !== "none") ||
+      ((operation === "generate" || operation === "replace") &&
+        parsed.data.state !== "active")
     ) {
-      safeConsole.error("Error getting staff link details:", error);
+      safeConsole.error("Staff link operation could not be confirmed.", {
+        operation,
+        code: error?.code,
+      });
       return {
-        error: "Staff link details are unavailable. Refresh and try again.",
+        error:
+          "We couldn't confirm the current staff link. Check its status before trying again.",
       };
     }
+    if (operation !== "get")
+      revalidatePath(`/organization/${organizationId}/settings`);
     return {
-      hasToken: result.hasToken as boolean,
-      token: result.token as string | null,
-      createdAt: result.createdAt as string | null,
-      expiresAt: result.expiresAt as string | null,
-      isExpired: result.isExpired as boolean,
+      ...parsed.data,
+      hasToken: parsed.data.state === "active",
+      isExpired: parsed.data.state === "expired",
     };
-  } catch (error) {
-    safeConsole.error("Error getting staff link details:", error);
+  } catch {
     return {
       error:
-        error instanceof Error
-          ? error.message
-          : "Failed to get staff link details",
+        "We couldn't confirm the current staff link. Check its status before trying again.",
     };
   }
+}
+
+export async function generateStaffLink(
+  organizationId: string,
+  expiresInDays = 30,
+  version?: string,
+  replace = false,
+) {
+  return staffLinkOperation(
+    organizationId,
+    replace ? "replace" : "generate",
+    version,
+    expiresInDays,
+  );
+}
+
+export async function revokeStaffLink(
+  organizationId: string,
+  version?: string,
+) {
+  return staffLinkOperation(organizationId, "revoke", version);
+}
+
+export async function getStaffLinkDetails(organizationId: string) {
+  return staffLinkOperation(organizationId, "get");
 }

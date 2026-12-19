@@ -30,7 +30,11 @@ mock.module("@/lib/supabase/admin", () => ({
             ? visibility === "public"
               ? [profile()]
               : []
-            : memberships;
+            : memberships.map((row, i) => ({
+                ...row,
+                id: String(i).padStart(6, "0"),
+              }));
+      let count = 0;
       const q = {
         select: () => q,
         eq: (key: string, value: unknown) => {
@@ -41,13 +45,19 @@ mock.module("@/lib/supabase/admin", () => ({
           data = data.filter((r) => values.includes(r[key]));
           return q;
         },
-        limit: (count: number) => {
-          data = data.slice(0, count);
+        order: () => q,
+        gt: (key: string, cursor: string) => {
+          data = data.filter((row) => String(row[key]) > cursor);
+          return q;
+        },
+        limit: (max: number) => {
+          count = data.length;
+          data = data.slice(0, max);
           return q;
         },
         maybeSingle: async () => ({ data: data[0] ?? null, error: null }),
         then: (resolve: (result: unknown) => unknown) =>
-          Promise.resolve({ data, error: null }).then(resolve),
+          Promise.resolve({ data, error: null, count }).then(resolve),
       };
       return q;
     },
@@ -132,4 +142,28 @@ test("directory identity reads reject a different organization", async () => {
   expect(
     (await getOrganizationMemberProfiles("other", ["owner"])).data?.length,
   ).toBe(0);
+});
+
+test("the access check uses the last active shared group beyond 1,000 memberships", async () => {
+  actor = "viewer";
+  memberships = Array.from({ length: 1003 }, (_, i) => ({
+    user_id: "owner",
+    organization_id: "group-" + i,
+    role: "member",
+    status: "active",
+  }));
+  memberships.push({
+    user_id: "viewer",
+    organization_id: "group-1002",
+    role: "admin",
+    status: "active",
+  });
+  expect(await getVisibleProfileByUsername("alex")).toMatchObject({
+    isOwner: false,
+    data: { id: "owner" },
+  });
+  actor = "owner";
+  expect((await getVisibleProfileByUsername("alex")).isOwner).toBe(true);
+  actor = null;
+  expect((await getVisibleProfileByUsername("alex")).isOwner).toBe(false);
 });

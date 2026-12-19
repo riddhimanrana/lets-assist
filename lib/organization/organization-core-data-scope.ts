@@ -1,16 +1,33 @@
 import type { OrganizationNavigationBehavior } from "@/types";
 
-export function getOrganizationCoreDataScope(input: {
+/** Select data after resolving aliases, permissions and plugin replacements. */
+export function getOrganizationCoreDataScope({
+  activeTab,
+  canViewMembers,
+  navigation,
+  projectsHidden = false,
+}: {
+  activeTab: string;
   canViewMembers: boolean;
   navigation: OrganizationNavigationBehavior;
+  projectsHidden?: boolean;
 }) {
-  const showsOverview = input.navigation.hideOverviewTab !== true;
+  const replaced = navigation.coreTabReplacements;
+  const overview =
+    activeTab === "overview" &&
+    !navigation.hideOverviewTab &&
+    !replaced?.overview;
   return {
+    overview,
+    memberCount: canViewMembers && !navigation.hideMemberCount,
     memberRows:
-      input.canViewMembers &&
-      (showsOverview ||
-        input.navigation.hideMembersTab !== true ||
-        input.navigation.hideMemberCount !== true),
-    projects: showsOverview || input.navigation.hideProjectsTab !== true,
+      activeTab === "members" &&
+      canViewMembers &&
+      !navigation.hideMembersTab &&
+      !replaced?.members,
+    projects:
+      !projectsHidden &&
+      !replaced?.projects &&
+      (overview || (activeTab === "projects" && !navigation.hideProjectsTab)),
   };
 }

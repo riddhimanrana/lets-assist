@@ -34,7 +34,7 @@ export function InviteShell({
 
 /**
  * One card for every way of joining an organization: join code (signed out or
- * joining) and email invitation. Organization identity on top, one sentence of
+ * reviewing) and email invitation. Organization identity on top, one sentence of
  * context, optional notices, then the actions.
  */
 export function InviteCard({
@@ -53,7 +53,7 @@ export function InviteCard({
   const name = organization?.name || "this organization";
 
   return (
-    <Card className="w-full max-w-sm">
+    <Card className="w-full min-w-0 max-w-sm [overflow-wrap:anywhere]">
       <CardHeader className="justify-items-center gap-2 text-center">
         <Avatar className="mb-1 size-14">
           <AvatarImage src={organization?.logo_url || undefined} alt="" />
@@ -61,7 +61,11 @@ export function InviteCard({
             <Building2 className="text-muted-foreground size-6" />
           </AvatarFallback>
         </Avatar>
-        <CardTitle className="text-lg text-balance">
+        <CardTitle
+          role="heading"
+          aria-level={1}
+          className="text-lg text-balance"
+        >
           Join <span>{name}</span>
         </CardTitle>
         {organization?.username ? (
@@ -70,7 +74,7 @@ export function InviteCard({
         {badge}
       </CardHeader>
       {description || children ? (
-        <CardContent className="grid gap-4">
+        <CardContent className="grid min-w-0 gap-4">
           {description ? (
             <p className="text-muted-foreground text-center text-sm text-pretty">
               {description}

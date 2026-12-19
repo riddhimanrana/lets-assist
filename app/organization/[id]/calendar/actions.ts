@@ -2,6 +2,7 @@
 import { safeConsole } from "@/lib/safe-console";
 
 import { revalidatePath } from "next/cache";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { deactivateGoogleConnection } from "@/services/calendar";
@@ -41,9 +42,7 @@ async function assertOrgAccess(
   requireAdmin = false,
 ): Promise<OrgAccess> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await verifiedActionUser();
 
   if (!user) {
     return { userId: "", role: null, error: "Authentication required" };

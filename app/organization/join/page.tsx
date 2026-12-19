@@ -1,61 +1,31 @@
-import { ReadLoadError } from "@/components/projects/ReadLoadError";
-import { safeConsole } from "@/lib/safe-console";
-import { createClient } from "@/lib/supabase/server";
-import { getAdminClient } from "@/lib/supabase/admin";
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { InviteShell } from "./InviteCard";
+import type { Metadata } from "next";
+import { ReadLoadError } from "@/components/projects/ReadLoadError";
+import { Button } from "@/components/ui/button";
+import { InviteCard, InviteShell } from "./InviteCard";
 import JoinSignInCard from "./JoinSignInCard";
-import { Metadata } from "next";
-import JoinLoader from "./JoinLoader";
+import JoinConfirmation from "./JoinConfirmation";
+import { readJoinReview } from "./access";
 
 export const metadata: Metadata = {
-  title: "Join Organization",
-  description: "Join an organization on Let's Assist",
-};
-
-interface Props {
-  searchParams: Promise<{ [key: string]: string | undefined }>;
-}
-
-type JoinOrganization = {
-  id: string;
-  name: string;
-  username: string;
-  logo_url: string | null;
+  title: "Join organization",
+  description: "Review your organization invitation on Let’s Assist.",
+  robots: { index: false, follow: false },
+  referrer: "no-referrer",
 };
 
 export default async function JoinOrganizationPage({
   searchParams,
-}: Props): Promise<React.ReactElement> {
-  const search = await searchParams;
-  const code = search.code;
-  if (!code) {
-    redirect("/organization");
-  }
+}: {
+  searchParams: Promise<{ code?: string | string[] }>;
+}) {
+  const { code } = await searchParams;
+  if (!code) redirect("/organization");
+  const result = await readJoinReview(code);
+  if (result.kind === "invalid") redirect("/organization?error=invalid-code");
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  // Find organization by join code
-  const admin = getAdminClient();
-  const { data: organization, error: lookupError } = (await admin
-    .from("organizations")
-    .select("id, name, username, logo_url")
-    .eq("join_code", code)
-    .maybeSingle()) as {
-    data: JoinOrganization | null;
-    error: { message: string; code?: string } | null;
-  };
-
-  // A failed lookup says nothing about the code, so it is not reported as an
-  // invalid code and nothing joins. Retrying reruns this read from the URL.
-  // Only the error class is logged: the message can repeat the request.
-  if (lookupError) {
-    safeConsole.error("Error looking up organization join code.", {
-      code: lookupError.code,
-    });
+  if (result.kind === "unavailable")
     return (
       <InviteShell>
         <div className="w-full max-w-sm">
@@ -63,25 +33,27 @@ export default async function JoinOrganizationPage({
         </div>
       </InviteShell>
     );
-  }
-
-  if (!organization) {
-    redirect("/organization?error=invalid-code");
-  }
 
   return (
     <InviteShell>
-      {user ? (
-        // Signed in: join automatically, showing which organization it is.
-        <JoinLoader
-          organizationId={organization.id}
-          code={code}
-          userId={user.id}
-          organization={organization}
-        />
+      {result.kind === "signed-out" ? (
+        <JoinSignInCard joinCode={result.code} />
+      ) : result.kind === "ready" ? (
+        <InviteCard organization={result.review.organization}>
+          <JoinConfirmation review={result.review} />
+        </InviteCard>
       ) : (
-        // Signed out: ask to sign in or sign up first.
-        <JoinSignInCard organization={organization} joinCode={code} />
+        <InviteCard
+          footer={
+            <Button asChild variant="outline">
+              <Link href="/organization">Back to organizations</Link>
+            </Button>
+          }
+        >
+          <p className="text-center text-sm" role="alert">
+            {result.error}
+          </p>
+        </InviteCard>
       )}
     </InviteShell>
   );

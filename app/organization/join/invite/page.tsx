@@ -1,9 +1,8 @@
 import { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { getInvitationByToken } from "@/app/organization/[id]/admin/actions";
 import { CircleX } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import {
   Empty,
   EmptyContent,
@@ -19,45 +18,22 @@ type Props = {
   searchParams: Promise<{ token?: string }>;
 };
 
-export async function generateMetadata({
-  searchParams,
-}: Props): Promise<Metadata> {
-  const { token } = await searchParams;
-
-  if (!token) {
-    return {
-      title: "Invalid Invitation",
-      description: "This invitation link is invalid.",
-    };
-  }
-
-  const invitation = await getInvitationByToken(token);
-
-  if (!invitation) {
-    return {
-      title: "Invitation Not Found",
-      description: "This invitation could not be found.",
-    };
-  }
-
-  const org = invitation.organization as { name: string } | undefined;
-
-  return {
-    title: `Join ${org?.name || "Organization"} | Let's Assist`,
-    description: `You've been invited to join ${org?.name || "an organization"} on Let's Assist.`,
-  };
-}
+// A link preview should not disclose a private organization or perform a
+// second lookup with the same capability.
+export const metadata: Metadata = {
+  title: "Organization invitation",
+  description: "Review an invitation to join an organization on Let's Assist.",
+  robots: { index: false, follow: false },
+  referrer: "no-referrer",
+};
 
 export default async function InviteAcceptPage({ searchParams }: Props) {
   const { token } = await searchParams;
 
-  if (!token) {
-    redirect("/");
-  }
+  const invitation =
+    typeof token === "string" ? await getInvitationByToken(token) : null;
 
-  const invitation = await getInvitationByToken(token);
-
-  if (!invitation) {
+  if (!invitation || !token) {
     return (
       <InviteShell>
         <Empty>
@@ -69,13 +45,14 @@ export default async function InviteAcceptPage({ searchParams }: Props) {
               Invitation Not Found
             </EmptyTitle>
             <EmptyDescription>
-              This invitation link is invalid or has already been used.
+              This link may have expired, been canceled or already been used.
+              Ask the organizer for a new invitation.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button asChild>
-              <Link href="/">Go to homepage</Link>
-            </Button>
+            <Link className={buttonVariants()} href="/">
+              Go to homepage
+            </Link>
           </EmptyContent>
         </Empty>
       </InviteShell>

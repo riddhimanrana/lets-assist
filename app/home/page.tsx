@@ -99,7 +99,7 @@ export default async function Home({ searchParams }: HomePageProps) {
             </Avatar>
           }
           title={<span data-tour-id="home-greeting">Hi, {userName}</span>}
-          description="Check out the latest projects"
+          description="Find open shifts by date, place or organization."
           actions={<HomeHeaderActions isAdmin={admin.isAdmin} />}
         />
 

@@ -2,7 +2,11 @@ import { format } from "date-fns";
 
 import { escapeCsvCell } from "@/lib/organization/report-output-safety";
 
-import { formatHours, type MemberHoursPeriod } from "./members-shared";
+import {
+  formatHours,
+  memberHoursFilenamePeriod,
+  type MemberHoursPeriod,
+} from "./members-shared";
 
 export interface MemberEventDetail {
   id: string;
@@ -84,17 +88,8 @@ export function downloadMemberDetailsCsv({
   const a = document.createElement("a");
   a.href = url;
 
-  const today = new Date().toISOString().split("T")[0];
   const cleanName = memberName.replace(/\s+/g, "-").toLowerCase();
-  let filename = `${cleanName}-volunteer-data-lifetime-${today}`;
-  if (dateRange?.from && dateRange?.to) {
-    const fromDate = format(dateRange.from, "yyyy-MM-dd");
-    const toDate = format(
-      new Date(dateRange.to.getTime() - 24 * 60 * 60 * 1000),
-      "yyyy-MM-dd",
-    );
-    filename = `${cleanName}-volunteer-data-${fromDate}-to-${toDate}`;
-  }
+  const filename = `${cleanName}-volunteer-data-${memberHoursFilenamePeriod(dateRange)}`;
   a.download = `${filename}.csv`;
 
   document.body.appendChild(a);

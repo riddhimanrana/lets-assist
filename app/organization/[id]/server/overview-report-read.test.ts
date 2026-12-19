@@ -27,7 +27,7 @@ test("visible platform overview preserves staff totals and public fallback", asy
       getStaffReport: async () => ({ data: { metrics: { totalHours: 8 } } }),
       getPublicSummary,
     }),
-  ).toEqual({ totalHours: 8 });
+  ).toEqual({ totalHours: 8, scope: "organization" });
   expect(getPublicSummary).not.toHaveBeenCalled();
   expect(
     await loadVisibleOrganizationReport({
@@ -36,7 +36,7 @@ test("visible platform overview preserves staff totals and public fallback", asy
       getStaffReport: async () => ({ data: null }),
       getPublicSummary,
     }),
-  ).toEqual({ totalHours: 4 });
+  ).toEqual({ totalHours: 4, scope: "public" });
   const forbiddenStaffRead = mock(async () => {
     throw new Error("Member cannot read staff reports");
   });
@@ -47,6 +47,6 @@ test("visible platform overview preserves staff totals and public fallback", asy
       getStaffReport: forbiddenStaffRead,
       getPublicSummary,
     }),
-  ).toEqual({ totalHours: 4 });
+  ).toEqual({ totalHours: 4, scope: "public" });
   expect(forbiddenStaffRead).not.toHaveBeenCalled();
 });

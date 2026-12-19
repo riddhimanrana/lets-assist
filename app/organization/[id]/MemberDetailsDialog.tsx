@@ -1,7 +1,7 @@
 "use client";
 import { safeConsole } from "@/lib/safe-console";
 
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { NoAvatar } from "@/components/shared/NoAvatar";
@@ -29,7 +29,12 @@ import {
   type MemberEventDetail,
 } from "./member-details-export";
 import { getMemberEventDetails } from "./member-hours-actions";
-import type { MemberHoursPeriod } from "./members-shared";
+import { useMemberRead } from "./use-member-hours";
+import {
+  getMemberName,
+  memberHoursQueryPeriod,
+  type MemberHoursPeriod,
+} from "./members-shared";
 
 type MemberProfile = {
   id?: string;
@@ -51,6 +56,7 @@ interface MemberDetailsDialogProps {
   onClose: () => void;
   member: MemberDetailsMember | null;
   organizationId: string;
+  initialPeriod?: MemberHoursPeriod;
   demoMemberDetails?: Record<
     string,
     {
@@ -70,81 +76,47 @@ export default function MemberDetailsDialog({
   member,
   organizationId,
   demoMemberDetails,
+  initialPeriod,
 }: MemberDetailsDialogProps) {
   const isMobile = useIsMobile();
-  const [events, setEvents] = useState<MemberEventDetail[]>([]);
-  const [totalHours, setTotalHours] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
-  const [dateRange, setDateRange] = useState<MemberHoursPeriod>(undefined);
-
-  useEffect(() => {
-    if (!isOpen || !member) return;
-
-    let cancelled = false;
-    const fetchMemberDetails = async () => {
-      setLoading(true);
-      setError(null);
-
-      const demoDetails = demoMemberDetails?.[member.user_id];
-      if (demoDetails) {
-        const filteredEvents =
-          dateRange?.from && dateRange?.to
-            ? demoDetails.events.filter((event) => {
-                const eventDate = new Date(event.eventDate);
-                return (
-                  eventDate >= dateRange.from! && eventDate < dateRange.to!
-                );
-              })
-            : demoDetails.events;
-
-        setEvents(filteredEvents);
-        setTotalHours(
-          filteredEvents.reduce((sum, event) => sum + event.hours, 0),
+  const [dateRange, setDateRange] = useState<MemberHoursPeriod>(initialPeriod);
+  const userId = member?.user_id;
+  const read = useMemo(() => {
+    if (!isOpen || !userId) return null;
+    const period = memberHoursQueryPeriod(dateRange);
+    return async () => {
+      if (demoMemberDetails) {
+        const events = (demoMemberDetails[userId]?.events ?? []).filter(
+          (event) => {
+            const date = new Date(event.eventDate);
+            return !period || (date >= period.from && date < period.to);
+          },
         );
-        setLoading(false);
-        return;
+        return {
+          events,
+          totalHours: events.reduce((sum, event) => sum + event.hours, 0),
+        };
       }
-
-      try {
-        const dateRangeParam =
-          dateRange?.from && dateRange?.to
-            ? { from: dateRange.from, to: dateRange.to }
-            : undefined;
-        const result = await getMemberEventDetails(
-          organizationId,
-          member.user_id,
-          dateRangeParam,
-        );
-        if (cancelled) return;
-
-        if (result.error) {
-          setError(result.error);
-        } else {
-          setEvents(result.events);
-          setTotalHours(result.totalHours);
-        }
-      } catch (err) {
-        safeConsole.error("Error fetching member details:", err);
-        if (!cancelled) setError("Failed to load member details");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+      const result = await getMemberEventDetails(
+        organizationId,
+        userId,
+        period,
+      );
+      if (result.error) throw new Error("Member details unavailable.");
+      return result;
     };
-    void fetchMemberDetails();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, member, organizationId, dateRange, demoMemberDetails]);
-
+  }, [dateRange, userId, organizationId, demoMemberDetails, isOpen]);
+  const { data, loading, failed, retry } = useMemberRead(read);
+  const events = data?.events ?? [];
+  const totalHours = data?.totalHours ?? 0;
+  const error = failed ? "Could not load hours for this period." : null;
   if (!member) return null;
 
   const profile = Array.isArray(member.profiles)
     ? member.profiles[0]
     : member.profiles;
-  const memberName = profile?.full_name || "Unknown User";
+  const memberName = getMemberName(member);
 
   const handleExportMemberData = () => {
     if (events.length === 0) {
@@ -195,6 +167,7 @@ export default function MemberDetailsDialog({
   );
   const body = (
     <MemberDetailsBody
+      onRetry={retry}
       joinedAt={member.joined_at}
       events={events}
       totalHours={totalHours}

@@ -235,3 +235,46 @@ test("acceptance or cancellation racing the send claim prevents any provider req
     expect(sends).toBe(0);
   }
 });
+
+test("renewal rotates the same credential before sending and cannot revive an old link", async () => {
+  const previousToken = "22222222-2222-4222-8222-222222222222";
+  const token = "33333333-3333-4333-8333-333333333333";
+  const h = harness();
+  Object.assign(h.row, {
+    token: previousToken,
+    email: email.to,
+    status: "expired",
+  });
+  const renewal = {
+    previousToken,
+    token,
+    invitation_duration: "1_week" as const,
+    expires_at: "2027-01-01T00:00:00Z",
+  };
+  let sends = 0;
+  const issue = () =>
+    deliverInvitation({
+      supabase: h.client,
+      invitationId: id,
+      email,
+      previousStatus: "expired",
+      renewal,
+      dispatch: async () => {
+        expect(h.row.token).toBe(token);
+        expect(h.row.status).toBe("pending");
+        expect(h.row).not.toHaveProperty("previousToken");
+        sends++;
+        return accepted;
+      },
+    });
+  h.row.email = "changed@example.test";
+  expect((await issue()).success).toBe(false);
+  h.row.email = email.to;
+  h.row.token = "newer-link";
+  expect((await issue()).success).toBe(false);
+  h.row.token = previousToken;
+  const results = await Promise.all([issue(), issue()]);
+  expect(sends).toBe(1);
+  expect(results.filter((result) => result.success)).toHaveLength(1);
+  expect(h.row.token).toBe(token);
+});

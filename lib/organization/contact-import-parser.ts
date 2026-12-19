@@ -9,6 +9,8 @@ import type {
   ContactImportParsedRow,
 } from "@/types/contact-import";
 
+export class ContactImportFileError extends Error {}
+
 const MAX_IMPORT_ROWS = 25_000;
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024;
 
@@ -16,19 +18,14 @@ const EMAIL_HEADER_KEYS = [
   "email",
   "emailaddress",
   "emailid",
-  "e-mail",
+  "contactemail",
+  "primaryemail",
+  "emailaddress1",
+  "email1value",
   "mail",
 ];
 
-const NAME_HEADER_KEYS = [
-  "name",
-  "fullname",
-  "full_name",
-  "displayname",
-  "display_name",
-  "firstname",
-  "first_name",
-];
+const NAME_HEADER_KEYS = ["name", "fullname", "displayname", "contactname"];
 
 const PROFILE_FIELD_KEY_ALIASES: Record<string, string> = {
   name: "full_name",
@@ -68,16 +65,7 @@ function normalizeHeader(value: string): string {
   return value
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "");
-}
-
-function hasMatchingHeader(
-  normalizedHeader: string,
-  allowedKeys: string[],
-): boolean {
-  return allowedKeys.some(
-    (key) => normalizedHeader === key || normalizedHeader.includes(key),
-  );
+    .replace(/[^a-z0-9]/g, "");
 }
 
 function normalizeMetadataHeader(value: string): string {
@@ -95,7 +83,9 @@ function normalizeProfileFieldKey(header: string): string | null {
     return null;
   }
 
-  return PROFILE_FIELD_KEY_ALIASES[normalized] ?? normalized;
+  return Object.hasOwn(PROFILE_FIELD_KEY_ALIASES, normalized)
+    ? PROFILE_FIELD_KEY_ALIASES[normalized]
+    : normalized;
 }
 
 function inferFileType(fileName: string): ContactImportFileType | null {
@@ -118,6 +108,7 @@ function inferFileType(fileName: string): ContactImportFileType | null {
 
 function getIndexedRows(
   rawRows: unknown[],
+  firstRow: number,
 ): Array<{ sourceRowNumber: number; cells: string[] }> {
   const indexedRows: Array<{ sourceRowNumber: number; cells: string[] }> = [];
 
@@ -136,7 +127,7 @@ function getIndexedRows(
     }
 
     indexedRows.push({
-      sourceRowNumber: i + 1,
+      sourceRowNumber: firstRow + i,
       cells,
     });
   }
@@ -148,53 +139,75 @@ export async function parseContactImportFile(
   file: File,
 ): Promise<ParsedContactImportResult> {
   if (!file || !file.name) {
-    throw new Error("Please choose a file to import.");
+    throw new ContactImportFileError("Please choose a file to import.");
   }
 
   if (file.size === 0) {
-    throw new Error("The uploaded file is empty.");
+    throw new ContactImportFileError("The uploaded file is empty.");
   }
 
   if (file.size > MAX_FILE_SIZE_BYTES) {
-    throw new Error("File is too large. Maximum supported size is 15MB.");
+    throw new ContactImportFileError(
+      "File is too large. Maximum supported size is 15MB.",
+    );
   }
 
   const fileType = inferFileType(file.name);
   if (!fileType) {
-    throw new Error(
+    throw new ContactImportFileError(
       "Unsupported file type. Please upload a CSV or Excel (.xlsx/.xls) file.",
     );
   }
 
   const fileBuffer = Buffer.from(await file.arrayBuffer());
-  const workbook = XLSX.read(fileBuffer, {
-    type: "buffer",
-    raw: false,
-    dense: true,
-    cellDates: false,
-  });
+  const workbook = XLSX.read(
+    fileType === "csv" ? fileBuffer.toString("utf8") : fileBuffer,
+    {
+      type: fileType === "csv" ? "string" : "buffer",
+      raw: true,
+      sheets: 0,
+      sheetRows: MAX_IMPORT_ROWS + 2,
+      dense: true,
+      cellDates: false,
+    },
+  );
 
   if (!workbook.SheetNames.length) {
-    throw new Error("No worksheet found in the uploaded file.");
+    throw new ContactImportFileError(
+      "No worksheet found in the uploaded file.",
+    );
   }
 
   const firstSheetName = workbook.SheetNames[0];
   const worksheet = workbook.Sheets[firstSheetName];
 
   if (!worksheet) {
-    throw new Error(
+    throw new ContactImportFileError(
       "Unable to read the first worksheet from the uploaded file.",
     );
   }
 
+  const range = XLSX.utils.decode_range(
+    worksheet["!fullref"] ?? worksheet["!ref"] ?? "A1",
+  );
+  if (range.e.r >= MAX_IMPORT_ROWS + 1) {
+    throw new ContactImportFileError(
+      `Too many rows. Maximum supported rows per import: ${MAX_IMPORT_ROWS}.`,
+    );
+  }
+  if (range.e.c >= 256) {
+    throw new ContactImportFileError(
+      "Choose a contact sheet with up to 256 columns.",
+    );
+  }
   const rawRows = XLSX.utils.sheet_to_json(worksheet, {
     header: 1,
     raw: false,
     defval: "",
-    blankrows: false,
+    blankrows: true,
   }) as unknown[];
 
-  const indexedRows = getIndexedRows(rawRows);
+  const indexedRows = getIndexedRows(rawRows, range.s.r + 1);
 
   if (indexedRows.length === 0) {
     return {
@@ -211,32 +224,32 @@ export async function parseContactImportFile(
     };
   }
 
-  if (indexedRows.length > MAX_IMPORT_ROWS + 1) {
-    throw new Error(
-      `Too many rows. Maximum supported rows per import: ${MAX_IMPORT_ROWS}.`,
-    );
-  }
-
   const firstDataCandidate = indexedRows[0];
   const normalizedFirstRow = firstDataCandidate.cells.map(normalizeHeader);
-  const emailHeaderIndex = normalizedFirstRow.findIndex((header) =>
-    hasMatchingHeader(header, EMAIL_HEADER_KEYS),
+  // An email address (including one at a domain containing "mail") is data.
+  // Match whole headers so "username" and "mailing address" never win.
+  const emailColumns = normalizedFirstRow.flatMap((header, index) =>
+    EMAIL_HEADER_KEYS.includes(header) ? [index] : [],
   );
+  const emailHeaderIndex = emailColumns[0] ?? -1;
   const nameHeaderIndex = normalizedFirstRow.findIndex((header) =>
-    hasMatchingHeader(header, NAME_HEADER_KEYS),
+    NAME_HEADER_KEYS.includes(header),
   );
-
   const hasHeaderRow =
-    emailHeaderIndex >= 0 ||
-    normalizedFirstRow.some(
-      (header) =>
-        header.includes("email") ||
-        header.includes("name") ||
-        header.includes("role"),
-    );
+    !firstDataCandidate.cells.some((cell) => cell.includes("@")) &&
+    (emailHeaderIndex >= 0 ||
+      nameHeaderIndex >= 0 ||
+      normalizedFirstRow.some((header) =>
+        ["firstname", "lastname", "role", "username"].includes(header),
+      ));
 
+  if (hasHeaderRow && emailColumns.length > 1) {
+    throw new ContactImportFileError(
+      "Keep just one email column so we know which addresses to invite.",
+    );
+  }
   if (hasHeaderRow && emailHeaderIndex < 0) {
-    throw new Error(
+    throw new ContactImportFileError(
       "Could not find an email column. Add a header like 'email' or 'email address'.",
     );
   }
@@ -249,12 +262,17 @@ export async function parseContactImportFile(
       : -1;
 
   const rowStartIndex = hasHeaderRow ? 1 : 0;
+  if (indexedRows.length - rowStartIndex > MAX_IMPORT_ROWS) {
+    throw new ContactImportFileError(
+      `Too many rows. Maximum supported rows per import: ${MAX_IMPORT_ROWS}.`,
+    );
+  }
   const validRows: ContactImportParsedRow[] = [];
   const invalidRows: ContactImportInvalidRow[] = [];
   const seenEmails = new Set<string>();
 
   let duplicateRows = 0;
-  let skippedEmptyRows = 0;
+  const skippedEmptyRows = rawRows.length - indexedRows.length;
 
   for (let i = rowStartIndex; i < indexedRows.length; i++) {
     const row = indexedRows[i];
@@ -262,15 +280,6 @@ export async function parseContactImportFile(
     const normalizedEmail = rawEmail.toLowerCase();
 
     if (!rawEmail) {
-      const isEntireRowEmpty = row.cells.every(
-        (cell) => cell.trim().length === 0,
-      );
-
-      if (isEntireRowEmpty) {
-        skippedEmptyRows++;
-        continue;
-      }
-
       invalidRows.push({
         rowNumber: row.sourceRowNumber,
         email: null,
@@ -300,7 +309,7 @@ export async function parseContactImportFile(
 
     seenEmails.add(normalizedEmail);
 
-    const fullName =
+    let fullName =
       fullNameColumnIndex >= 0
         ? row.cells[fullNameColumnIndex]?.trim() || null
         : null;
@@ -339,7 +348,8 @@ export async function parseContactImportFile(
       const lastName = profileData.last_name?.trim();
 
       if (firstName || lastName) {
-        profileData.full_name = [firstName, lastName].filter(Boolean).join(" ");
+        fullName = [firstName, lastName].filter(Boolean).join(" ");
+        profileData.full_name = fullName;
       }
     }
 
@@ -351,7 +361,7 @@ export async function parseContactImportFile(
     });
   }
 
-  const totalRows = Math.max(indexedRows.length - rowStartIndex, 0);
+  const totalRows = rawRows.length - rowStartIndex;
 
   return {
     fileType,

@@ -134,6 +134,8 @@ export interface PlatformPluginSource {
   pluginKey: string;
   name: string;
   description: string | null;
+  /** Only implemented surfaces available to this viewer. */
+  surfaces: PlatformPluginSurface[];
   /** Organizations of theirs that supply this plugin, alphabetical. */
   organizationNames: string[];
 }

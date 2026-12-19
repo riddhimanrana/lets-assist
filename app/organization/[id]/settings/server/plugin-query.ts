@@ -4,7 +4,7 @@ import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { verifiedActionUser } from "@/lib/auth/verified-action-user";
 import { resolvePluginApplicationEnvironment } from "@/lib/plugins/application-environment";
 import { listRegisteredPlugins } from "@/lib/plugins/registry";
 import { getPublishedPluginRelease } from "@/lib/plugins/published-releases";
@@ -12,6 +12,7 @@ import {
   buildOrganizationPluginAdminSettings,
   type RuntimePluginInfo,
 } from "@/lib/plugins/organization-plugin-settings";
+import { describePluginDataAccess } from "@/lib/plugins/plugin-access-description";
 import { extractDataAccessPurposes } from "@/lib/plugins/plugin-uninstall-impact";
 import { getPluginDataDeletionReadiness } from "@/lib/plugins/plugin-data-deletion-readiness";
 import {
@@ -46,13 +47,7 @@ function listRuntimePluginsForSettings(): RuntimePluginInfo[] {
         plugin.manifest.description ??
         `${plugin.manifest.name} plugin for organization workflows.`,
       capabilityHighlights: plugin.manifest.capabilityHighlights ?? [],
-      dataAccess:
-        plugin.manifest.dataAccess?.map(
-          (entry) =>
-            `${entry.access}: ${entry.schema}.${entry.relation} - ${entry.purpose}`,
-        ) ??
-        plugin.manifest.dataScope ??
-        [],
+      dataAccess: describePluginDataAccess(plugin.manifest),
       dataAccessPurposes: extractDataAccessPurposes(plugin.manifest.dataAccess),
       routes: plugin.manifest.routes ?? [],
       backendCapabilities: plugin.manifest.backendCapabilities ?? [],
@@ -90,6 +85,7 @@ async function attachApplicationRuntimeStatus(
   const admin = getAdminClient();
   return Promise.all(
     plugins.map(async (plugin) => {
+      if (!plugin.installed || !plugin.entitled) return plugin;
       const { data, error } = await admin.rpc(
         "get_plugin_application_runtime_admin_status",
         {
@@ -140,7 +136,7 @@ export async function getOrganizationPluginSettings(
 ): Promise<OrganizationPluginSettingsResult> {
   "use server";
   const supabase = await createClient();
-  const { user } = await getAuthUser();
+  const user = await verifiedActionUser();
 
   if (!user) {
     return {
@@ -194,28 +190,28 @@ export async function getOrganizationPluginSettings(
       return {
         plugins: [],
         warning:
-          "Plugin platform tables are not initialized in this environment yet. Run a local Supabase reset after applying migrations.",
+          "Plugin settings are temporarily unavailable. Try again later or contact support.",
       };
     }
 
     if (catalogResult.error) {
       return {
         plugins: [],
-        error: `Failed to load plugin catalog: ${catalogResult.error.message}`,
+        error: "Could not load this organization’s plugin access. Try again.",
       };
     }
 
     if (entitlementResult.error) {
       return {
         plugins: [],
-        error: `Failed to load plugin entitlements: ${entitlementResult.error.message}`,
+        error: "Could not load this organization’s plugin access. Try again.",
       };
     }
 
     if (installResult.error) {
       return {
         plugins: [],
-        error: `Failed to load plugin installs: ${installResult.error.message}`,
+        error: "Could not load this organization’s plugin access. Try again.",
       };
     }
 
@@ -236,14 +232,14 @@ export async function getOrganizationPluginSettings(
   if (catalogResult.error) {
     return {
       plugins: [],
-      error: `Failed to load plugin catalog: ${catalogResult.error.message}`,
+      error: "Could not load this organization’s plugin access. Try again.",
     };
   }
 
   if (accessResult.error) {
     return {
       plugins: [],
-      error: `Failed to load consolidated plugin access: ${accessResult.error.message}`,
+      error: "Could not load this organization’s plugin access. Try again.",
     };
   }
 

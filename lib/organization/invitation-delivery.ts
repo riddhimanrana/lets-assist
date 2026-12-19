@@ -36,7 +36,12 @@ async function runInvitationDelivery({
   previousAttempt?: string | null;
   previousDelivery?: InvitationDeliveryStatus;
   previousStatus?: "pending" | "expired";
-  renewal?: { invitation_duration: InvitationDuration; expires_at: string };
+  renewal?: {
+    previousToken: string;
+    token: string;
+    invitation_duration: InvitationDuration;
+    expires_at: string;
+  };
   dispatch?: typeof sendEmail;
 }): Promise<InvitationDeliveryResult> {
   if (previousDelivery === "pending" && previousAttempt)
@@ -51,7 +56,11 @@ async function runInvitationDelivery({
   let claim = supabase
     .from("organization_invitations")
     .update({
-      ...renewal,
+      ...(renewal && {
+        token: renewal.token,
+        invitation_duration: renewal.invitation_duration,
+        expires_at: renewal.expires_at,
+      }),
       status: "pending",
       email_delivery_status: "pending",
       email_delivery_error: null,
@@ -60,6 +69,9 @@ async function runInvitationDelivery({
     .eq("id", invitationId)
     .eq("status", previousStatus)
     .eq("email_delivery_status", previousDelivery);
+  if (renewal) {
+    claim = claim.eq("token", renewal.previousToken).eq("email", email.to);
+  }
   claim = previousAttempt
     ? claim.eq("last_email_attempt_at", previousAttempt)
     : claim.is("last_email_attempt_at", null);

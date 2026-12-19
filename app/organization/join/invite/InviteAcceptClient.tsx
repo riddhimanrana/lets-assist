@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -18,11 +19,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { InviteCard, InviteShell } from "../InviteCard";
 import { acceptInvitation } from "@/app/organization/[id]/admin/actions";
-import type { OrganizationInvitationWithDetails } from "@/types/invitation";
+import type { InvitationAcceptancePreview } from "@/types/invitation";
 import { createClient } from "@/lib/supabase/client";
 
 interface InviteAcceptClientProps {
-  invitation: OrganizationInvitationWithDetails;
+  invitation: InvitationAcceptancePreview;
   token: string;
 }
 
@@ -33,73 +34,66 @@ export default function InviteAcceptClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const [destination, setDestination] = useState<string | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
 
-  const org = invitation.organization as
-    { name: string; username: string; logo_url: string | null } | undefined;
+  const org = invitation.organization;
   const invitedEmail = invitation.email?.trim() || "";
 
-  const authLinks = useMemo(() => {
-    const params = new URLSearchParams();
-    params.set("invite_token", token);
-    params.set("member_token", token);
-
-    if (org?.username) {
-      params.set("org", org.username);
-    }
-
-    if (invitedEmail) {
-      params.set("email", invitedEmail);
-    }
-
-    const query = params.toString();
-
-    return {
-      login: `/login?${query}`,
-      signup: `/signup?${query}`,
-    };
-  }, [invitedEmail, org?.username, token]);
+  const query = new URLSearchParams({ invite_token: token });
+  const authLinks = { login: `/login?${query}`, signup: `/signup?${query}` };
 
   const isExpired = new Date(invitation.expires_at) < new Date();
   const isAlreadyUsed = invitation.status !== "pending";
 
-  // Check authentication status
   useEffect(() => {
-    const checkAuth = async () => {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      setIsAuthenticated(!!user);
-    };
-    checkAuth();
-
-    // Listen for auth changes
     const supabase = createClient();
+    let initial = true;
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      setIsAuthenticated(!!session?.user);
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      initial = false;
+      setIsAuthenticated(Boolean(session?.user));
     });
-
+    void supabase.auth
+      .getUser()
+      .then(({ data }) => {
+        if (initial) setIsAuthenticated(Boolean(data.user));
+      })
+      .catch(() => {
+        if (initial) setIsAuthenticated(false);
+      });
     return () => {
+      initial = false;
       subscription.unsubscribe();
     };
   }, []);
 
+  useEffect(() => {
+    if (!destination) return;
+    const timer = setTimeout(() => router.push(destination), 1500);
+    return () => clearTimeout(timer);
+  }, [destination, router]);
+
   const handleAccept = () => {
     setError(null);
     startTransition(async () => {
-      const result = await acceptInvitation(token);
-
-      if (result.success) {
-        setSuccess(true);
-        setTimeout(() => {
-          router.push(result.redirectUrl || `/organization/${org?.username}`);
-        }, 1500);
-      } else {
-        setError(result.error || "Something went wrong");
+      try {
+        const result = await acceptInvitation(token);
+        if (result.success)
+          setDestination(
+            result.redirectUrl ||
+              (org ? `/organization/${org.username}` : "/home"),
+          );
+        else
+          setError(
+            result.error ||
+              "Couldn’t accept this invitation. Please try again.",
+          );
+      } catch {
+        setError(
+          "Couldn’t confirm your invitation. Check your organizations before retrying.",
+        );
       }
     });
   };
@@ -122,7 +116,7 @@ export default function InviteAcceptClient({
   }
 
   // Show success state
-  if (success) {
+  if (destination) {
     return (
       <InviteShell>
         <Empty>
@@ -134,8 +128,7 @@ export default function InviteAcceptClient({
               Welcome to {org?.name}!
             </EmptyTitle>
             <EmptyDescription>
-              You&apos;ve successfully joined as a {invitation.role}.
-              Redirecting you now...
+              Your invitation was accepted. Redirecting you now...
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -162,9 +155,9 @@ export default function InviteAcceptClient({
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button asChild>
-              <Link href="/">Go to homepage</Link>
-            </Button>
+            <Link className={buttonVariants()} href="/">
+              Go to homepage
+            </Link>
           </EmptyContent>
         </Empty>
       </InviteShell>
@@ -174,7 +167,9 @@ export default function InviteAcceptClient({
   return (
     <InviteShell>
       <InviteCard
-        organization={org}
+        organization={
+          org ? { ...org, logo_url: org.logo_url ?? null } : undefined
+        }
         badge={
           <Badge
             variant={invitation.role === "staff" ? "default" : "secondary"}
@@ -201,18 +196,26 @@ export default function InviteAcceptClient({
                   "Accept Invitation"
                 )}
               </Button>
-              <Button variant="outline" asChild>
-                <Link href="/">Decline</Link>
-              </Button>
+              <Link className={buttonVariants({ variant: "outline" })} href="/">
+                Not now
+              </Link>
             </>
           ) : (
             <>
-              <Button asChild>
-                <Link href={authLinks.login}>Sign in</Link>
-              </Button>
-              <Button variant="outline" asChild>
-                <Link href={authLinks.signup}>Sign up</Link>
-              </Button>
+              <Link
+                className={buttonVariants()}
+                prefetch={false}
+                href={authLinks.login}
+              >
+                Sign in
+              </Link>
+              <Link
+                className={buttonVariants({ variant: "outline" })}
+                prefetch={false}
+                href={authLinks.signup}
+              >
+                Sign up
+              </Link>
             </>
           )
         }

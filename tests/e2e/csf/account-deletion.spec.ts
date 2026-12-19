@@ -207,6 +207,11 @@ async function cleanupFixtures(
       ).error,
       "export cleanup",
     );
+    checked(
+      (await admin.from("trusted_member").delete().eq("user_id", account.id))
+        .error,
+      "trust cleanup",
+    );
     const deleted = await admin.auth.admin.deleteUser(account.id);
     if (deleted.error?.code !== "user_not_found")
       checked(deleted.error, "account cleanup");
@@ -214,7 +219,7 @@ async function cleanupFixtures(
   }
 }
 
-test("settings deletion removes owned Storage, personal rows, and Auth before reporting completion", async ({
+test("settings deletion removes an approved membership, owned Storage, personal rows, and Auth before reporting completion", async ({
   page,
 }) => {
   const local = getCsfIsolatedSupabaseEnv();
@@ -227,6 +232,19 @@ test("settings deletion removes owned Storage, personal rows, and Auth before re
   try {
     const account = await newAccount(admin, accounts);
     const unrelated = await newAccount(admin, accounts);
+    checked(
+      (
+        await admin.from("trusted_member").insert({
+          id: account.id,
+          user_id: account.id,
+          name: "Approved local organizer",
+          email: account.email,
+          status: true,
+          reason: "Fictional account deletion",
+        })
+      ).error,
+      "approved trust fixture",
+    );
     await uploadPersonalObjects(admin, account, objects);
     await expectObjectsPresent(admin, objects);
     checked(
@@ -297,7 +315,11 @@ test("settings deletion removes owned Storage, personal rows, and Auth before re
       completed: true,
       object_count: 2,
       pending_object_count: 0,
-      deleted_counts: { profiles: 1, account_data_export_jobs: 1 },
+      deleted_counts: {
+        profiles: 1,
+        trusted_member: 1,
+        account_data_export_jobs: 1,
+      },
     });
     const otherAuth = await admin.auth.admin.getUserById(unrelated.id);
     checked(otherAuth.error, "unrelated account readback");

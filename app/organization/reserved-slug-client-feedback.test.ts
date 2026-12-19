@@ -11,53 +11,48 @@ const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 const CREATE_FORM = "app/organization/create/OrganizationCreator.tsx";
 const EDIT_FORM = "app/organization/[id]/settings/EditOrganizationForm.tsx";
 
-/**
- * These two forms are `"use client"` React components whose only route into
- * a test process drags in their `"use server"` action modules (and through
- * them `server-only`), and the repository has no DOM test environment, so
- * their rendered behavior cannot be driven directly here. What *can* be
- * pinned without a DOM is the part that actually carries the security and
- * copy contract: the shared helpers are exercised for real below, and the
- * forms are checked to route through those helpers rather than re-deriving
- * the reserved set or the copy locally. The enforcement itself is proven
- * behaviorally elsewhere -- `lib/organization/reserved-slugs.test.ts` for
- * the helpers, `app/organization/create/actions.test.ts` and
- * `app/organization/[id]/settings/server/profile.test.ts` for the Server
- * Actions, and `supabase/tests/database/organization_username_reserved_slugs.test.sql`
- * for the database constraint that backstops both.
- */
-describe("organization username reserved-slug client feedback", () => {
-  test("the create form derives its instant check from the shared reserved-slug helper", () => {
-    const source = read(CREATE_FORM);
-    expect(source).toMatch(
-      /import\s*\{[^}]*\bisReservedOrganizationSlug\b[^}]*\}\s*from\s*"@\/lib\/organization\/reserved-slugs"/u,
-    );
-    expect(source).toContain("isReservedOrganizationSlug(e.target.value)");
-    // No hardcoded reserved-word literal comparison remains: the create form
-    // previously special-cased only `"create"` and missed `"join"` entirely.
-    expect(source).not.toMatch(/===\s*["']create["']/u);
-    expect(source).not.toMatch(/===\s*["']join["']/u);
-  });
+import {
+  organizationAddressCheck,
+  organizationAddressSchema,
+  orgCreationSchema,
+} from "@/lib/organization/profile-fields";
 
-  test("both forms answer a reserved username in words, not only with the shared red icon", () => {
-    // The submit button is disabled while a username reads as unavailable,
-    // so an icon alone leaves the admin with a dead form and no reason.
-    for (const path of [CREATE_FORM, EDIT_FORM]) {
-      const source = read(path);
-      const reservedBranch = source.indexOf("isReservedOrganizationSlug(");
-      expect(reservedBranch).toBeGreaterThan(-1);
-      const branchBody = source.slice(reservedBranch, reservedBranch + 600);
-      expect(branchBody).toContain("setUsernameAvailable(false)");
-      expect(branchBody).toContain("usernameUnavailableMessage(true)");
+describe("organization address checks in the shared profile fields", () => {
+  test("both forms use the shared hint and block reserved names before availability and submission", () => {
+    for (const file of [CREATE_FORM, EDIT_FORM])
+      expect(read(file)).toContain("<OrganizationProfileFields");
+    for (const name of ["join", "create", " JOIN ", "ｃｒｅａｔｅ"]) {
+      for (const current of [undefined, "old-club"]) {
+        expect(organizationAddressCheck(name, current)).toEqual({
+          kind: "invalid",
+          message: usernameUnavailableMessage(true),
+        });
+        const schema = current
+          ? organizationAddressSchema(current)
+          : orgCreationSchema.shape.username;
+        const result = schema.safeParse(name);
+        expect(result.error?.issues[0].message).toBe(
+          usernameUnavailableMessage(true),
+        );
+      }
     }
   });
 
-  test("the edit form derives its instant check from the shared reserved-slug helper", () => {
-    const source = read(EDIT_FORM);
-    expect(source).toMatch(
-      /import\s*\{[^}]*\bisReservedOrganizationSlug\b[^}]*\}\s*from\s*"@\/lib\/organization\/reserved-slugs"/u,
-    );
-    expect(source).toContain("isReservedOrganizationSlug(value)");
+  test("unchanged legacy handles stay editable and never need an availability query", () => {
+    for (const original of ["current-club", "Legacy.Name", "create"]) {
+      expect(organizationAddressCheck(original, original)).toEqual({
+        kind: "unchanged",
+      });
+      expect(organizationAddressSchema(original).parse(original)).toBe(
+        original,
+      );
+      expect(organizationAddressCheck("new-group", original)).toEqual({
+        kind: "check",
+      });
+      expect(organizationAddressCheck("bad..slug", original).kind).toBe(
+        "invalid",
+      );
+    }
   });
 
   test("neither form re-declares the reserved set or the unavailable copy locally", () => {
@@ -116,64 +111,5 @@ describe("organization username unavailable copy", () => {
       expect(source).toContain("usernameUnavailableMessage(true)");
       expect(source).not.toContain('"That username is reserved');
     }
-  });
-});
-
-/**
- * The edit form must keep its legacy editing semantics: an organization
- * whose username is unchanged is never re-validated against availability or
- * the reserved set, so an existing organization can always save its other
- * settings. The reserved check must therefore sit inside the
- * "username changed" branch, and must run before the network round trip
- * that can only ever prove "taken", never "reserved".
- */
-describe("organization edit form reserved-slug submit ordering", () => {
-  test("the reserved check precedes the availability round trip inside the changed-username branch", () => {
-    const source = read(EDIT_FORM);
-    const onSubmitStart = source.indexOf("const onSubmit = async");
-    expect(onSubmitStart).toBeGreaterThan(-1);
-    const onSubmitBody = source.slice(onSubmitStart, onSubmitStart + 1500);
-
-    const changedBranchIndex = onSubmitBody.indexOf(
-      "data.username !== currentUsername",
-    );
-    const reservedCheckIndex = onSubmitBody.indexOf(
-      "isReservedOrganizationSlug(data.username)",
-    );
-    const reservedMessageIndex = onSubmitBody.indexOf(
-      "usernameUnavailableMessage(true)",
-    );
-    const takenCheckIndex = onSubmitBody.indexOf("checkUsernameAvailability(");
-    const takenMessageIndex = onSubmitBody.indexOf(
-      "usernameUnavailableMessage(false)",
-    );
-
-    for (const index of [
-      changedBranchIndex,
-      reservedCheckIndex,
-      reservedMessageIndex,
-      takenCheckIndex,
-      takenMessageIndex,
-    ]) {
-      expect(index).toBeGreaterThan(-1);
-    }
-
-    // Unchanged usernames never reach either check.
-    expect(changedBranchIndex).toBeLessThan(reservedCheckIndex);
-    expect(reservedCheckIndex).toBeLessThan(takenCheckIndex);
-    expect(reservedMessageIndex).toBeLessThan(takenMessageIndex);
-  });
-
-  test("the blur handler short-circuits an unchanged username before any check", () => {
-    const source = read(EDIT_FORM);
-    const blurStart = source.indexOf("const handleUsernameBlur = async");
-    expect(blurStart).toBeGreaterThan(-1);
-    const blurBody = source.slice(blurStart, blurStart + 900);
-
-    const unchangedIndex = blurBody.indexOf("value === currentUsername");
-    const reservedIndex = blurBody.indexOf("isReservedOrganizationSlug(value)");
-    expect(unchangedIndex).toBeGreaterThan(-1);
-    expect(reservedIndex).toBeGreaterThan(-1);
-    expect(unchangedIndex).toBeLessThan(reservedIndex);
   });
 });

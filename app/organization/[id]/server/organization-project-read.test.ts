@@ -97,9 +97,19 @@ type Row = Record<string, string | null>;
 const PUBLISHED_WORKFLOW_FILTER =
   "workflow_status.is.null,workflow_status.eq.published";
 function client(input: Row[] = records) {
-  let rows: Row[] = input;
+  let rows: Row[] = [];
   const query = {
-    select: () => query,
+    select: () => {
+      rows = input.map((row, i) => ({
+        ...row,
+        created_at: String(input.length - i).padStart(6, "0"),
+      }));
+      return query;
+    },
+    gt: (field: string, value: string) => {
+      rows = rows.filter((row) => (row[field] ?? "") > value);
+      return query;
+    },
     eq: (field: string, value: string) => {
       rows = rows.filter((r) => r[field] === value);
       return query;
@@ -128,7 +138,15 @@ function client(input: Row[] = records) {
       );
       return query;
     },
-    order: async () => ({ data: rows, error: null }),
+    order: (field: string) => {
+      rows.sort((a, b) => ((a[field] ?? "") < (b[field] ?? "") ? -1 : 1));
+      return query;
+    },
+    limit: async (limit: number) => ({
+      data: rows.slice(0, limit),
+      error: null,
+      count: rows.length,
+    }),
   };
   return { from: () => query } as unknown as Parameters<
     typeof readOrganizationProjects
@@ -227,4 +245,21 @@ test("Troop admins see every unlisted project they manage", async () => {
     "test-bracket",
     "cancelled",
   ]);
+});
+
+test("projects after the first page retain the same visibility filters", async () => {
+  const rows = Array.from({ length: 1105 }, (_, index) => ({
+    ...records[0],
+    id: String(index).padStart(6, "0"),
+    visibility: index === 1030 ? "unlisted" : "public",
+  }));
+  const result = await readOrganizationProjects(
+    client(rows),
+    "one",
+    null,
+    true,
+  );
+  expect(result.data).toHaveLength(1104);
+  expect(result.data.some((row) => row.id === "001030")).toBe(false);
+  expect(result.data.at(-1)?.id).toBe("001104");
 });

@@ -1,4 +1,7 @@
+import { parseCsv } from "@/lib/certificates/csv";
 import { beforeEach, expect, mock, test } from "bun:test";
+
+mock.module("server-only", () => ({}));
 
 type Row = Record<string, unknown>;
 
@@ -9,6 +12,7 @@ const MEMBER = "member-1";
 const OTHER_MEMBER = "member-2";
 
 let viewerId = ADMIN;
+let failTable: string | null = null;
 let tables: Record<string, Row[]> = {};
 let certificateFilters: { column: string; values: unknown[] }[] = [];
 
@@ -60,23 +64,55 @@ function from(table: string) {
       page = { from, to };
       return query;
     },
-    single: async () => ({ data: run()[0] ?? null, error: null }),
+    maybeSingle: async () => ({
+      data: run()[0] ?? null,
+      error: table === failTable ? {} : null,
+    }),
+    gt: (column: string, value: string) => {
+      checks.push((row) => String(row[column]) > value);
+      return query;
+    },
+    limit: (limit: number) => {
+      page = { from: 0, to: limit - 1 };
+      return query;
+    },
+    overrideTypes: () => query,
     then: (
-      resolve: (result: { data: Row[]; error: null }) => unknown,
+      resolve: (result: {
+        data: Row[];
+        error: unknown;
+        count: number;
+      }) => unknown,
       reject?: (reason: unknown) => unknown,
-    ) => Promise.resolve({ data: run(), error: null }).then(resolve, reject),
+    ) =>
+      Promise.resolve({
+        data: run(),
+        error: table === failTable ? {} : null,
+        count: (tables[table] ?? []).filter((row) =>
+          checks.every((check) => check(row)),
+        ).length,
+      }).then(resolve, reject),
   };
   return query;
 }
 
+let needsChallenge = false;
+mock.module("@/lib/supabase/auth-helpers", () => ({
+  getAuthUser: async () => ({
+    requiresMfa: needsChallenge,
+    user: { id: viewerId },
+    error: null,
+  }),
+}));
 mock.module("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: { id: viewerId } } }) },
     from,
   }),
 }));
 
-const { getMemberEventDetails, getMemberVolunteerHours } =
+const { getOrganizationMembers, exportOrganizationMembers } =
+  await import("./admin/server/members");
+const { getMemberEventDetails, getMemberVolunteerHours, exportMemberHours } =
   await import("./member-hours-actions");
 
 const certificate = (row: Row): Row => ({
@@ -93,13 +129,30 @@ const certificate = (row: Row): Row => ({
 });
 
 beforeEach(() => {
+  needsChallenge = false;
   viewerId = ADMIN;
+  failTable = null;
   certificateFilters = [];
   tables = {
     organization_members: [
-      { organization_id: ORG_A, user_id: ADMIN, role: "admin" },
-      { organization_id: ORG_A, user_id: MEMBER, role: "member" },
-      { organization_id: ORG_A, user_id: OTHER_MEMBER, role: "member" },
+      {
+        status: "active",
+        organization_id: ORG_A,
+        user_id: ADMIN,
+        role: "admin",
+      },
+      {
+        status: "active",
+        organization_id: ORG_A,
+        user_id: MEMBER,
+        role: "member",
+      },
+      {
+        status: "active",
+        organization_id: ORG_A,
+        user_id: OTHER_MEMBER,
+        role: "member",
+      },
     ],
     projects: [
       { id: "a-park", organization_id: ORG_A, title: "Park cleanup" },
@@ -173,6 +226,7 @@ test("a renamed project keeps its hours and the other organization keeps its own
     organization_id: ORG_B,
     user_id: ADMIN,
     role: "admin",
+    status: "active",
   });
   const orgB = await getMemberEventDetails(ORG_B, MEMBER);
   expect(orgB.events.map((event) => event.id)).toEqual(["cert-b-park"]);
@@ -208,7 +262,7 @@ test("date ranges and viewing permissions are unchanged", async () => {
   });
   viewerId = "outsider";
   expect((await getMemberVolunteerHours(ORG_A)).error).toBe(
-    "Only organization members can view hours",
+    "Active staff access required",
   );
 });
 
@@ -293,4 +347,180 @@ test("an organization with more than 1,000 certificates counts every one", async
   const details = await getMemberEventDetails(ORG_A, MEMBER);
   expect(details.error).toBeUndefined();
   expect(details.events).toHaveLength(1075);
+});
+
+test("inactive and ordinary members have no staff directory, totals, other histories or exports", async () => {
+  for (const [user, status] of [
+    [ADMIN, "inactive"],
+    [MEMBER, "active"],
+    [ADMIN, "suspended"],
+  ]) {
+    viewerId = user;
+    tables.organization_members.find((row) => row.user_id === user)!.status =
+      status;
+    await expect(getOrganizationMembers(ORG_A)).rejects.toThrow("Active staff");
+    expect((await getMemberVolunteerHours(ORG_A)).error).toBe(
+      "Active staff access required",
+    );
+    expect((await getMemberEventDetails(ORG_A, OTHER_MEMBER)).error).toBe(
+      "Permission denied",
+    );
+    expect((await exportMemberHours(ORG_A)).error).toBe(
+      "Admin access required",
+    );
+  }
+  expect(certificateFilters).toHaveLength(0);
+  viewerId = MEMBER;
+  expect((await getMemberEventDetails(ORG_A, MEMBER)).totalHours).toBe(3.5);
+});
+
+test("staff read complete, visible directory rows in the selected organization only", async () => {
+  tables.organization_members[0].role = "staff";
+  const rows = Array.from({ length: 1011 }, (_, index) => ({
+    id: String(index).padStart(6, "0"),
+    user_id: "member-" + index,
+    organization_id: ORG_A,
+    status: "active",
+    role: "member",
+    is_visible: index > 0,
+    profiles: { email: "member-" + index + "@example.test" },
+  }));
+  tables.organization_members.push(...rows, {
+    ...rows[3],
+    id: "other",
+    organization_id: ORG_B,
+  });
+  const people = await getOrganizationMembers(ORG_A);
+  expect(people).toHaveLength(1010);
+  expect(people.at(-1)?.email).toBe("member-1010@example.test");
+  expect(
+    (await getMemberVolunteerHours(ORG_A)).memberHours[MEMBER].totalHours,
+  ).toBe(3.5);
+  expect((await exportMemberHours(ORG_A)).error).toBe("Admin access required");
+});
+
+test("a certificate beyond the first thousand projects is included in both views", async () => {
+  tables.projects = Array.from({ length: 1031 }, (_, index) => ({
+    id: String(index).padStart(4, "0"),
+    organization_id: ORG_A,
+  }));
+  tables.certificates = [certificate({ id: "last", project_id: "1030" })];
+  expect(
+    (await getMemberVolunteerHours(ORG_A)).memberHours[MEMBER].totalHours,
+  ).toBe(2);
+  expect((await getMemberEventDetails(ORG_A, MEMBER)).events[0]?.id).toBe(
+    "last",
+  );
+});
+
+test("failed projects and certificate pages cannot produce empty or zero-valued exports", async () => {
+  tables.organization_members.forEach((row, i) => {
+    row.id = String(i);
+  });
+  for (const failed of ["projects", "certificates"]) {
+    failTable = failed;
+    expect((await getMemberVolunteerHours(ORG_A)).error).toBeTruthy();
+    expect((await getMemberEventDetails(ORG_A, MEMBER)).error).toBeTruthy();
+    expect(await exportMemberHours(ORG_A)).toEqual({
+      error: "Failed to fetch volunteer hours",
+    });
+  }
+  failTable = "organization_members";
+  await expect(getOrganizationMembers(ORG_A)).rejects.toThrow("Active staff");
+  expect((await getMemberVolunteerHours(ORG_A)).error).toBeTruthy();
+});
+
+test("the server export uses the same safe CSV cells as the member view", async () => {
+  tables.organization_members.forEach((row, i) => {
+    row.id = String(i);
+    row.profiles = { full_name: 'Pat, "Sam"', username: "=sample" };
+  });
+  const result = await exportMemberHours(ORG_A);
+  expect(result.csvData).toContain('"Pat, ""Sam"""');
+  expect(result.csvData).toContain("'=sample");
+  expect(result.csvData).toContain("3h 30m");
+});
+
+test("CSV exports all authorized pages, with safe quoted fields and optional inactive members", async () => {
+  const sample = {
+    organization_id: ORG_A,
+    role: "member",
+    status: "active",
+    is_visible: true,
+    joined_at: "2026-12-01T16:00:00Z",
+  };
+  tables.organization_members.push(
+    ...Array.from({ length: 1003 }, (_, index) => ({
+      ...sample,
+      id: "m" + String(index).padStart(5, "0"),
+      profiles: {
+        id: "account-" + index,
+        username: "@unsafe",
+        full_name: '=Example, "two"\nlines',
+        email: "contact-" + index + "@example.test",
+      },
+    })),
+    { ...sample, id: "other", organization_id: ORG_B },
+    { ...sample, id: "hidden", is_visible: false },
+    { ...sample, id: "inactive", status: "inactive" },
+    { ...sample, id: "past", status: "removed" },
+  );
+  const active = await exportOrganizationMembers(ORG_A);
+  expect(active.count).toBe(1003);
+  const rows = parseCsv(active.csv!, { strict: true });
+  expect(rows[0]).toEqual([
+    "id",
+    "user_id",
+    "role",
+    "username",
+    "full_name",
+    "email",
+    "joined_at",
+    "status",
+  ]);
+  expect(rows).toHaveLength(1004);
+  expect(rows.at(-1)).toEqual([
+    "m01002",
+    "account-1002",
+    "member",
+    "'@unsafe",
+    '\'=Example, "two"\nlines',
+    "contact-1002@example.test",
+    "2026-12-01T16:00:00.000Z",
+    "active",
+  ]);
+  expect(active.csv).not.toContain("inactive");
+  const all = await exportOrganizationMembers(ORG_A, true);
+  expect(all.count).toBe(1004);
+  expect(all.csv).toContain("inactive");
+  expect(all.csv).not.toMatch(/past|hidden|other/);
+});
+test("a staff reader, inactive admin or failed read never receives a member file", async () => {
+  for (const role of ["staff", "member"]) {
+    tables.organization_members[0].role = role;
+    expect((await exportOrganizationMembers(ORG_A)).error).toContain("admin");
+  }
+  tables.organization_members[0].role = "admin";
+  tables.organization_members[0].status = "inactive";
+  expect((await exportOrganizationMembers(ORG_A)).csv).toBeUndefined();
+  tables.organization_members[0].status = "active";
+  failTable = "organization_members";
+  expect((await exportOrganizationMembers(ORG_A)).csv).toBeUndefined();
+  failTable = null;
+  expect((await exportOrganizationMembers(ORG_A)).error).toContain(
+    "No visible",
+  );
+  expect(
+    (await exportOrganizationMembers(ORG_A, "false" as unknown as boolean)).csv,
+  ).toBeUndefined();
+});
+
+test("a pending MFA challenge cannot read or export membership or hours", async () => {
+  needsChallenge = true;
+  await expect(getOrganizationMembers(ORG_A)).rejects.toThrow("Sign in");
+  expect((await exportOrganizationMembers(ORG_A)).csv).toBeUndefined();
+  expect((await getMemberVolunteerHours(ORG_A)).error).toBeTruthy();
+  expect((await getMemberEventDetails(ORG_A, MEMBER)).events).toEqual([]);
+  expect((await exportMemberHours(ORG_A)).error).toBeTruthy();
+  expect(certificateFilters).toEqual([]);
 });

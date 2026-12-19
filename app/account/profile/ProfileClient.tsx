@@ -2,20 +2,25 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ExternalLink } from "lucide-react";
+import { Eye } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { useUserProfile } from "@/hooks/useUserProfile";
 import { EmailAddressesSection } from "./EmailAddressesSection";
 import { ProfileForm } from "./ProfileForm";
 import { VisibilitySection } from "./VisibilitySection";
+import { MembershipListings } from "./MembershipListings";
+import type { MembershipListing } from "@/lib/organization/account-memberships";
 
 // How long the placeholders may show before the page offers a way forward.
 const SLOW_LOAD_HINT_MS = 10_000;
 
-export default function ProfileClient() {
+export default function ProfileClient({
+  accountId,
+  groups,
+}: { accountId?: string; groups?: MembershipListing[] | null } = {}) {
   const { user, loading: isAuthLoading } = useAuth();
   const {
     profile,
@@ -75,13 +80,14 @@ export default function ProfileClient() {
         description="Your name, photo and how others see you."
         actions={
           profile?.username ? (
-            <Button
-              variant="outline"
-              render={<Link href={`/profile/${profile.username}`} />}
+            <Link
+              className={buttonVariants({ variant: "outline" })}
+              href={`/profile/${encodeURIComponent(profile.username)}?view=public`}
+              prefetch={false}
             >
-              View public profile
-              <ExternalLink data-icon="inline-end" />
-            </Button>
+              <Eye data-icon="inline-start" aria-hidden="true" />
+              View as visitor
+            </Link>
           ) : null
         }
       />
@@ -122,17 +128,23 @@ export default function ProfileClient() {
       {showEditors ? (
         <>
           <ProfileForm
+            key={userId}
+            onSaved={refetch}
             profile={profile}
             isProfileLoading={isProfileLoading}
             isDataLoading={isDataLoading}
           />
           <VisibilitySection
+            key={`privacy-${userId}`}
             profile={profile}
             isProfileLoading={isProfileLoading}
             isDataLoading={isDataLoading}
           />
         </>
       ) : null}
+      {accountId && user?.id === accountId && groups !== undefined && (
+        <MembershipListings accountId={accountId} groups={groups} />
+      )}
       <EmailAddressesSection user={user} />
     </>
   );

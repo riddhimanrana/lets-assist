@@ -1,33 +1,29 @@
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { InviteCard, type InviteOrganization } from "./InviteCard";
+import { buttonVariants } from "@/components/ui/button-variants";
+import { InviteCard } from "./InviteCard";
 
-interface JoinSignInCardProps {
-  organization: InviteOrganization;
-  joinCode: string;
-}
-
-/** Signed-out view of a join-code link: sign in or sign up, then come back. */
-export default function JoinSignInCard({
-  organization,
-  joinCode,
-}: JoinSignInCardProps) {
+/** The organization lookup requires a signed-in account. */
+export default function JoinSignInCard({ joinCode }: { joinCode: string }) {
+  const destination = encodeURIComponent("/organization/join?code=" + joinCode);
   return (
     <InviteCard
-      organization={organization}
-      description="You've been invited to join this organization. Sign in or create an account to continue."
+      description="Sign in or create an account to see the organization. You’ll decide whether to join after signing in."
       footer={
         <>
-          <Button asChild>
-            <Link href={`/login?redirect=/organization/join?code=${joinCode}`}>
-              Sign in to join
-            </Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link href={`/signup?redirect=/organization/join?code=${joinCode}`}>
-              Create account
-            </Link>
-          </Button>
+          <Link
+            className={buttonVariants()}
+            prefetch={false}
+            href={"/login?redirect=" + destination}
+          >
+            Sign in to review
+          </Link>
+          <Link
+            className={buttonVariants({ variant: "outline" })}
+            prefetch={false}
+            href={"/signup?redirect=" + destination}
+          >
+            Create account
+          </Link>
         </>
       }
     />

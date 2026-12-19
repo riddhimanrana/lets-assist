@@ -2,6 +2,8 @@
 import { safeConsole } from "@/lib/safe-console";
 
 import { z } from "zod";
+import { revalidatePath } from "next/cache";
+import { initialOnboardingSchema } from "@/schemas/onboarding-schema";
 import { preparePublicImage } from "@/lib/storage/public-image";
 import {
   replacePublicImage,
@@ -12,179 +14,59 @@ import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { checkOffensiveLanguage } from "@/utils/moderation-helpers";
 import { ProfileVisibility } from "@/types";
-import {
-  applyVisibilityConstraints,
-  canChangeProfileVisibility,
-} from "@/utils/settings/profile-settings";
+import { checkUsernameAvailability } from "@/components/onboarding/onboarding-actions";
 
-const onboardingSchema = z.object({
-  fullName: z
-    .string()
-    .min(3, "Full name must be at least 3 characters")
-    .optional(),
-  username: z
-    .string()
-    .min(3, "Username must be at least 3 characters")
-    .optional(),
-  avatarUrl: z.union([z.string(), z.null()]).optional(),
-  phoneNumber: z.string().optional(), // Add phoneNumber here
-});
-
-export type OnboardingValues = z.infer<typeof onboardingSchema>;
-
-// Add a new schema specifically for profile text fields
 const profileInfoSchema = z.object({
   fullName: z
     .string()
+    .trim()
     .min(3, "Full name must be at least 3 characters")
+    .max(64, "Full name cannot exceed 64 characters")
     .optional(),
-  username: z
-    .string()
-    .min(3, "Username must be at least 3 characters")
-    .optional(),
+  username: initialOnboardingSchema.shape.username.optional(),
+});
+const onboardingSchema = profileInfoSchema.extend({
+  avatarUrl: z.string().nullable().optional(),
+  phoneNumber: z.string().optional(),
 });
 
+export type OnboardingValues = z.infer<typeof onboardingSchema>;
 export type ProfileInfoValues = z.infer<typeof profileInfoSchema>;
 
-async function ensureProfileExists() {
+// The signup trigger creates the row. Replaying Auth metadata during an edit
+// can overwrite a customized handle, name or primary email.
+async function profileAccount() {
   const supabase = await createClient();
   const {
     data: { user },
+    error,
   } = await supabase.auth.getUser();
-
-  if (!user) {
-    return { supabase, user: null as null };
-  }
-
-  const fallbackUsername =
-    user.user_metadata?.username ||
-    user.email
-      ?.split("@")[0]
-      ?.toLowerCase()
-      .replace(/[^a-z0-9_]/g, "-") ||
-    null;
-
-  const fallbackFullName =
-    user.user_metadata?.full_name || user.user_metadata?.name || null;
-
-  await supabase.from("profiles").upsert(
-    {
-      id: user.id,
-      email: user.email ?? null,
-      username: fallbackUsername,
-      full_name: fallbackFullName,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "id" },
-  );
-
-  return { supabase, user };
+  return { supabase, user: error ? null : user };
 }
 
-// New function specifically for updating profile text info (not avatar)
 export async function updateProfileInfo(formData: FormData) {
-  const { supabase, user } = await ensureProfileExists();
-  const userId = user?.id;
-
-  if (!userId) {
-    return { error: { server: ["Not authenticated"] } };
-  }
-
-  // Get form values
-  const fullName = formData.get("fullName")?.toString() || undefined;
-  const username = formData.get("username")?.toString() || undefined;
-
-  const validatedFields = profileInfoSchema.safeParse({
-    fullName,
-    username,
-  });
-
-  if (!validatedFields.success) {
-    return { error: validatedFields.error.flatten().fieldErrors };
-  }
-
-  const { fullName: validFullName, username: validUsername } =
-    validatedFields.data;
-
-  // Normalize and validate username uniqueness if provided
-  if (validUsername) {
-    const normalizedUsername = validUsername.trim().toLowerCase();
-
-    // Check for profanity in username
-    const profanity = await checkOffensiveLanguage(normalizedUsername);
-    if (profanity.isProfane) {
-      return {
-        error: { username: [profanity.error || "Inappropriate language"] },
-      };
-    }
-
-    // Check for uniqueness (excluding current user's existing username)
-    const uniquenessCheck = await checkUsernameUnique(normalizedUsername);
-    if (!uniquenessCheck.available) {
-      return { error: { username: ["This username is already taken"] } };
-    }
-
-    // Create an update object with normalized username
-    const updateFields: {
-      full_name?: string;
-      username?: string;
-      updated_at: string;
-    } = {
-      updated_at: new Date().toISOString(),
-      username: normalizedUsername,
-    };
-
-    if (validFullName !== undefined) updateFields.full_name = validFullName;
-
-    const { error: updateError } = (await supabase
-      .from("profiles")
-      .update(updateFields)
-      .eq("id", userId)) as { error: { message?: string } | null };
-
-    if (updateError) {
-      safeConsole.log(
-        "Application diagnostic from app/account/profile/actions",
-        updateError,
-      );
-      return { error: { server: ["Failed to update profile"] } };
-    }
-  } else {
-    // Only update full name if no username is being updated
-    const updateFields: {
-      full_name?: string;
-      updated_at: string;
-    } = {
-      updated_at: new Date().toISOString(),
-    };
-
-    if (validFullName !== undefined) updateFields.full_name = validFullName;
-
-    const { error: updateError } = (await supabase
-      .from("profiles")
-      .update(updateFields)
-      .eq("id", userId)) as { error: { message?: string } | null };
-
-    if (updateError) {
-      safeConsole.log(
-        "Application diagnostic from app/account/profile/actions",
-        updateError,
-      );
-      return { error: { server: ["Failed to update profile"] } };
-    }
-  }
-
-  return { success: true };
+  const fullName = formData.get("fullName");
+  const username = formData.get("username");
+  if (
+    (fullName !== null && typeof fullName !== "string") ||
+    (username !== null && typeof username !== "string")
+  )
+    return { error: { server: ["Check your profile details."] } };
+  return updateNameAndUsername(fullName || undefined, username || undefined);
 }
 
 export async function completeOnboarding(formData: FormData) {
-  const { supabase, user } = await ensureProfileExists();
-  const userError = user ? null : new Error("Not authenticated");
-
-  if (userError || !user) {
+  const { supabase, user } = await profileAccount();
+  if (!user) {
     return { error: { server: ["Not authenticated"] } };
   }
 
   const userId = user.id;
+  const expected = formData.get("accountId");
+  if (expected !== null && expected !== userId)
+    return {
+      error: { server: ["Your account changed. Reload your profile."] },
+    };
 
   // Get form values, ensuring undefined for missing fields
   const fullName = formData.get("fullName")?.toString() || undefined;
@@ -302,18 +184,18 @@ export async function completeOnboarding(formData: FormData) {
   }
 
   if (!profileUpdated) {
-    const { error: updateError } = await supabase
+    const { data: changed, error: updateError } = await supabase
       .from("profiles")
       .update(updateFields)
-      .eq("id", userId);
-    if (updateError) return { error: { server: ["Failed to update profile"] } };
+      .eq("id", userId)
+      .select("id")
+      .maybeSingle();
+    if (updateError || changed?.id !== userId)
+      return { error: { server: ["Failed to update profile"] } };
   }
 
   if (metadataAvatarUrl !== undefined) {
-    const metadataPayload = {
-      ...(user.user_metadata || {}),
-      avatar_url: metadataAvatarUrl,
-    };
+    const metadataPayload = { avatar_url: metadataAvatarUrl };
 
     const { error: metadataError } = await supabase.auth.updateUser({
       data: metadataPayload,
@@ -324,148 +206,147 @@ export async function completeOnboarding(formData: FormData) {
         "Failed to sync avatar to auth metadata",
         metadataError,
       );
-      return { error: { server: ["Failed to update user metadata"] } };
+      return {
+        success: true,
+        metadataPending: true,
+        avatarUrl: metadataAvatarUrl,
+      };
     }
   }
-  return { success: true, ...(cleanupPending ? { cleanupPending: true } : {}) };
+  return {
+    success: true,
+    avatarUrl: metadataAvatarUrl,
+    ...(cleanupPending ? { cleanupPending: true } : {}),
+  };
 }
 
 export async function checkUsernameUnique(username: string) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  // Normalize username for consistent comparison
-  const normalizedUsername = username.trim().toLowerCase();
-
-  const { data: existingUser, error } = (await supabase
-    .from("profiles")
-    .select("id,username")
-    .eq("username", normalizedUsername)
-    .maybeSingle()) as {
-    data: { id?: string; username?: string | null } | null;
-    error: { message?: string } | null;
-  };
-  if (error) {
-    return { available: false, error: error.message };
-  }
-
-  if (existingUser && user && existingUser.id === user.id) {
-    return { available: true };
-  }
-
-  return { available: !existingUser };
+  return checkUsernameAvailability(username);
 }
 
-export async function removeProfilePicture() {
+export async function removeProfilePicture(accountId?: string) {
   const formData = new FormData();
   formData.set("avatarUrl", "");
+  if (accountId !== undefined) formData.set("accountId", accountId);
   return completeOnboarding(formData);
 }
 
-// Extremely simple function with no avatar handling at all
+const detailPatch = profileInfoSchema.extend({
+  phoneNumber: z
+    .string()
+    .regex(/^\d{10}$/, "Phone number must be exactly 10 digits")
+    .nullable()
+    .optional(),
+});
+
 export async function updateNameAndUsername(
   fullName?: string,
   username?: string,
-  phoneNumber?: string,
+  phoneNumber?: string | null,
+  accountId?: string,
 ) {
-  // Add phoneNumber parameter
-  const { supabase, user } = await ensureProfileExists();
-  const userId = user?.id;
-
-  if (!userId) {
-    return { error: { server: ["Not authenticated"] } };
-  }
-
-  // Simple validation without using Zod
-  if (fullName && fullName.length < 3) {
-    return { error: { fullName: ["Full name must be at least 3 characters"] } };
-  }
-
-  if (username && username.length < 3) {
-    return { error: { username: ["Username must be at least 3 characters"] } };
-  }
-
-  if (phoneNumber && phoneNumber.length !== 10) {
-    return {
-      error: { phoneNumber: ["Phone number must be exactly 10 digits"] },
-    };
-  }
-
-  // Create a simple update object
-  const updateFields: {
+  const { supabase, user } = await profileAccount();
+  if (!user || (accountId !== undefined && accountId !== user.id))
+    return { error: { server: ["Sign in again to edit this profile."] } };
+  const parsed = detailPatch.safeParse({ fullName, username, phoneNumber });
+  if (!parsed.success) return { error: parsed.error.flatten().fieldErrors };
+  const details = parsed.data;
+  const patch: {
     full_name?: string;
     username?: string;
-    phone?: string; // Add phone number field
-    updated_at: string;
-  } = {
-    updated_at: new Date().toISOString(),
-  };
-
-  if (fullName !== undefined) updateFields.full_name = fullName;
-  if (username !== undefined) updateFields.username = username;
-  // Add phone number only if it's provided (it's optional)
-  if (phoneNumber !== undefined) updateFields.phone = phoneNumber;
-
-  // Perform the update
-  const { error: updateError } = (await supabase
-    .from("profiles")
-    .update(updateFields)
-    .eq("id", userId)) as { error: { message?: string; code?: string } | null };
-
-  if (updateError) {
-    safeConsole.log(
-      "Application diagnostic from app/account/profile/actions",
-      updateError,
-    );
-    // Check for unique constraint violation on username
-    const errorMessage = updateError.message ?? "";
-    if (
-      updateError.code === "23505" &&
-      errorMessage.includes("profiles_username_key")
-    ) {
-      return { error: { username: ["Username already taken"] } };
-    }
-    return { error: { server: ["Failed to update profile"] } };
+    phone?: string | null;
+  } = {};
+  if (details.fullName !== undefined) patch.full_name = details.fullName;
+  if (details.username !== undefined) {
+    const moderation = await checkOffensiveLanguage(details.username);
+    if (moderation.isProfane)
+      return { error: { username: ["Please choose a different username."] } };
+    patch.username = details.username;
   }
-
+  if (details.phoneNumber !== undefined) patch.phone = details.phoneNumber;
+  if (!Object.keys(patch).length)
+    return { error: { server: ["Enter a change before saving."] } };
+  const { data, error } = await supabase
+    .from("profiles")
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq("id", user.id)
+    .select("id,username")
+    .maybeSingle();
+  if (
+    error?.code === "23505" &&
+    patch.username &&
+    error.message.includes("profiles_username_key")
+  ) {
+    return { error: { username: ["This username is already taken."] } };
+  }
+  if (error || data?.id !== user.id)
+    return {
+      error: {
+        server: [
+          "Your changes couldn’t be confirmed. Check your profile and try again.",
+        ],
+      },
+    };
+  if (data.username)
+    revalidatePath(`/profile/${encodeURIComponent(data.username)}`);
   return { success: true };
 }
 
-export async function updateProfileVisibility(visibility: ProfileVisibility) {
-  const { supabase, user } = await ensureProfileExists();
-
-  if (!user) {
-    return { error: { server: ["Not authenticated"] } };
-  }
-
-  if (!(["public", "private"] as ProfileVisibility[]).includes(visibility)) {
+type ExpectedVisibility = {
+  accountId: string;
+  visibility: ProfileVisibility | null;
+};
+export async function updateProfileVisibility(
+  visibility: ProfileVisibility,
+  expected?: ExpectedVisibility,
+) {
+  if (
+    visibility !== "public" &&
+    visibility !== "private" &&
+    visibility !== "organization_only"
+  )
     return { error: { visibility: ["Invalid visibility setting"] } };
-  }
-
-  const canChange = canChangeProfileVisibility();
-  const enforcedVisibility = applyVisibilityConstraints(visibility);
-
-  const { error: updateError } = (await supabase
-    .from("profiles")
+  const { supabase, user } = await profileAccount();
+  if (!user || (expected !== undefined && expected?.accountId !== user.id))
+    return {
+      error: { server: ["Sign in again to edit your privacy settings."] },
+    };
+  const account = supabase.from("profiles");
+  const update = account
     .update({
-      profile_visibility: enforcedVisibility,
+      profile_visibility: visibility,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", user.id)) as { error: { message?: string } | null };
-
-  if (updateError) {
-    safeConsole.error(
-      "updateProfileVisibility: failed to update profile",
-      updateError,
-    );
-    return { error: { server: ["Failed to update profile visibility"] } };
+    .eq("id", user.id);
+  if (expected) {
+    if (expected.visibility === null) update.is("profile_visibility", null);
+    else update.eq("profile_visibility", expected.visibility);
   }
-
-  return {
-    success: true,
-    visibility: enforcedVisibility,
-    canChangeVisibility: canChange,
-  };
+  const { data, error } = await update
+    .select("id,username,profile_visibility")
+    .maybeSingle();
+  const current =
+    data || error
+      ? { data, error }
+      : await supabase
+          .from("profiles")
+          .select("id,username,profile_visibility")
+          .eq("id", user.id)
+          .maybeSingle();
+  if (
+    current.error ||
+    current.data?.id !== user.id ||
+    current.data.profile_visibility !== visibility
+  ) {
+    return {
+      error: {
+        server: [
+          "Visibility couldn’t be confirmed. Reload your profile before trying again.",
+        ],
+      },
+    };
+  }
+  if (current.data.username)
+    revalidatePath(`/profile/${encodeURIComponent(current.data.username)}`);
+  return { success: true, visibility, canChangeVisibility: true };
 }

@@ -1,4 +1,7 @@
+import { addDays, format, startOfDay } from "date-fns";
 import type { DateRange } from "@daypicker/react";
+
+export const MAX_DIRECTORY_ROWS = 10_000;
 
 export type MemberProfile = {
   full_name?: string | null;
@@ -51,14 +54,34 @@ export const getMemberProfile = (
     ? (member.profiles[0] ?? null)
     : (member.profiles ?? null);
 
-export const getMemberName = (member: Pick<OrganizationMember, "profiles">) =>
-  getMemberProfile(member)?.full_name || "Unknown User";
+export function getMemberName(member: Pick<OrganizationMember, "profiles">) {
+  const profile = getMemberProfile(member);
+  return (
+    profile?.full_name?.trim() ||
+    (profile?.username ? "@" + profile.username : "Private profile")
+  );
+}
 
 /** Formats decimal hours as "Xh Ym". */
 export function formatHours(hours: number): string {
-  const h = Math.floor(hours);
-  const m = Math.round((hours - h) * 60);
+  const minutes = Math.round(hours * 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
   if (h > 0 && m > 0) return `${h}h ${m}m`;
   if (h > 0) return `${h}h`;
   return `${m}m`;
+}
+
+/** The picker includes both calendar days. Server reads use an exclusive end. */
+export function memberHoursQueryPeriod(period: MemberHoursPeriod) {
+  if (!period?.from) return undefined;
+  return {
+    from: startOfDay(period.from),
+    to: addDays(startOfDay(period.to ?? period.from), 1),
+  };
+}
+
+export function memberHoursFilenamePeriod(period: MemberHoursPeriod) {
+  if (!period?.from) return `lifetime-${format(new Date(), "yyyy-MM-dd")}`;
+  return `${format(period.from, "yyyy-MM-dd")}-to-${format(period.to ?? period.from, "yyyy-MM-dd")}`;
 }

@@ -70,7 +70,7 @@ export function ReportsCharts({
       fill: "var(--color-volunteers)",
     },
     {
-      type: "Anonymous",
+      type: "Guests",
       volunteers: anonymousVolunteerCount,
       fill: "var(--color-pending)",
     },
@@ -126,6 +126,46 @@ export function ReportsCharts({
               </AreaChart>
             </ChartContainer>
           )}
+          <details
+            className="mt-3"
+            hidden={loading || monthlyData.length === 0}
+          >
+            <summary className="cursor-pointer rounded-md py-1 text-sm font-medium underline underline-offset-4 focus-visible:ring-2">
+              View monthly totals
+            </summary>
+            <div
+              className="max-h-72 overflow-auto"
+              role="region"
+              aria-label="Monthly breakdown"
+              tabIndex={0}
+            >
+              <table className="w-full text-right text-xs tabular-nums">
+                <caption className="sr-only">Monthly volunteer hours</caption>
+                <thead className="sticky top-0 bg-card">
+                  <tr>
+                    <th scope="col" className="text-left py-2">
+                      Month
+                    </th>
+                    <th scope="col">Verified</th>
+                    <th scope="col">Pending</th>
+                    <th scope="col">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {monthlyData.map((row) => (
+                    <tr key={row.sortKey} className="border-t">
+                      <th scope="row" className="py-2 text-left font-medium">
+                        {row.month}
+                      </th>
+                      <td>{row.verified.toFixed(1)}</td>
+                      <td>{row.pending.toFixed(1)}</td>
+                      <td>{row.total.toFixed(1)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
         </CardContent>
       </Card>
 
@@ -135,7 +175,9 @@ export function ReportsCharts({
             <h3>Volunteer mix</h3>
           </CardTitle>
           <CardDescription>
-            Registered and anonymous participation
+            {loading
+              ? "Registered and guest volunteers"
+              : `${registeredVolunteerCount} registered · ${anonymousVolunteerCount} guests`}
           </CardDescription>
         </CardHeader>
         <CardContent>

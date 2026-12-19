@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DateRange } from "@daypicker/react";
 import { endOfDay, startOfDay, startOfMonth, subMonths } from "date-fns";
 import { toast } from "sonner";
@@ -33,7 +33,9 @@ export function OrganizationActivityReport({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const [exporting, setExporting] = useState(false);
+  const exportLock = useRef(false);
+  type ExportKind = "project-summary" | "monthly-summary";
+  const [exporting, setExporting] = useState<ExportKind | null>(null);
 
   const dateRangeParam = useMemo(() => {
     if (!dateRange?.from) return undefined;
@@ -71,16 +73,18 @@ export function OrganizationActivityReport({
     };
   }, [organizationId, dateRangeParam, refresh]);
 
-  async function downloadSummary() {
-    setExporting(true);
+  async function downloadSummary(kind: ExportKind) {
+    if (exportLock.current || !reportData || loading) return;
+    exportLock.current = true;
+    setExporting(kind);
     try {
       const result = await exportOrganizationReport(
         organizationId,
-        "project-summary",
+        kind,
         dateRangeParam,
       );
       if (result.error || !result.filename || result.csvData === undefined) {
-        toast.error(result.error || "Could not export the project summary.");
+        toast.error(result.error || "Could not export this report.");
         return;
       }
       const url = URL.createObjectURL(
@@ -92,9 +96,10 @@ export function OrganizationActivityReport({
       anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
-      toast.error("Could not export the project summary.");
+      toast.error("Could not export this report.");
     } finally {
-      setExporting(false);
+      exportLock.current = false;
+      setExporting(null);
     }
   }
 
@@ -113,19 +118,11 @@ export function OrganizationActivityReport({
     <div className="grid gap-6">
       <SectionHeader
         title="Activity report"
-        description="Volunteer participation and hours in the selected period."
+        description="Awards count on their issue date. Unpublished attendance counts on the check-in date. Pending hours also include self-reported entries."
         actions={
           <>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={downloadSummary}
-              disabled={exporting || !reportData || loading}
-            >
-              <Download aria-hidden="true" />
-              {exporting ? "Exporting…" : "Export project CSV"}
-            </Button>
             <DateRangePicker
+              showQuickSelect
               value={dateRange}
               onChange={(range) => {
                 if (range?.from) setDateRange(range);
@@ -192,11 +189,37 @@ export function OrganizationActivityReport({
               {
                 label: "Pending",
                 value: statValue(pendingHours.toFixed(1)),
-                helper: "Hours awaiting review",
+                helper: "Unverified hours",
               },
             ]}
           />
 
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground" role="status">
+              {loading
+                ? "Loading activity…"
+                : `Dates shown in ${dateRangeParam?.timeZone || "local time"}.`}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["project-summary", "Export project CSV"],
+                  ["monthly-summary", "Export monthly CSV"],
+                ] as const
+              ).map(([kind, label]) => (
+                <Button
+                  key={kind}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => downloadSummary(kind)}
+                  disabled={!!exporting || !reportData || loading}
+                >
+                  <Download aria-hidden="true" />
+                  {exporting === kind ? "Exporting…" : label}
+                </Button>
+              ))}
+            </div>
+          </div>
           <ReportsCharts reportData={reportData} loading={loading} />
 
           <ReportsTopProjects

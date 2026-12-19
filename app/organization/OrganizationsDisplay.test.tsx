@@ -6,6 +6,9 @@ mock.module("next/navigation", () => ({
   useRouter: () => ({ push() {}, replace() {}, refresh() {} }),
 }));
 mock.module("@/app/organization/actions", () => ({
+  previewOrganizationJoin: async () => {
+    throw new Error("Rendering must not check a join code");
+  },
   joinOrganization: async () => {
     throw new Error("Rendering must not join an organization");
   },
@@ -23,22 +26,22 @@ const { default: OrganizationsDisplay } =
 function emptyState({
   isLoggedIn,
   isTrusted = false,
-  applicationStatus,
+  access,
   role,
 }: {
   isLoggedIn: boolean;
   isTrusted?: boolean;
-  applicationStatus?: boolean | null;
+  access?: DirectoryProps["access"];
   role?: "member" | "staff" | "admin";
 }) {
   const html = renderToStaticMarkup(
     <OrganizationsDisplay
       organizations={[]}
-      memberCounts={{}}
       isLoggedIn={isLoggedIn}
-      isTrusted={isTrusted}
-      applicationStatus={applicationStatus}
-      userMemberships={role ? [{ role, organizations: null }] : []}
+      access={isTrusted ? "approved" : access}
+      userMemberships={
+        role ? [{ role, organization_id: "inactive-or-missing" }] : []
+      }
     />,
   );
   const start = html.indexOf('data-slot="empty"');
@@ -66,6 +69,7 @@ const fixtureOrg = (
   verified: extra.verified ?? false,
   logo_url: undefined,
   created_at: "2026-01-01T00:00:00.000Z",
+  memberCount: null,
 });
 
 const memberOrg = fixtureOrg("org-member", "maple-tutors", "Maple Tutors", {
@@ -95,20 +99,19 @@ function populatedDirectory({
     <OrganizationsDisplay
       // The public read returns member organizations too; the directory must
       // show each of them once.
-      organizations={[memberOrg, privateMemberOrg, publicOrg, privatePublicOrg]}
-      memberCounts={{
-        [memberOrg.id]: 12,
-        [privateMemberOrg.id]: null,
-        [publicOrg.id]: 1,
-        [privatePublicOrg.id]: null,
-      }}
+      organizations={[
+        { ...memberOrg, memberCount: 12 },
+        privateMemberOrg,
+        { ...publicOrg, memberCount: 1 },
+        privatePublicOrg,
+      ]}
       isLoggedIn={isLoggedIn}
-      isTrusted={isTrusted}
+      access={isTrusted ? "approved" : "new"}
       userMemberships={
         isLoggedIn
           ? [
-              { role: "admin", organizations: memberOrg },
-              { role: "member", organizations: privateMemberOrg },
+              { role: "admin", organization_id: memberOrg.id },
+              { role: "member", organization_id: privateMemberOrg.id },
             ]
           : []
       }
@@ -209,9 +212,9 @@ describe("organization directory cards", () => {
   test("a private member list never renders as a count", () => {
     const { html, owned, discover } = populatedDirectory();
 
-    expect(owned).toContain("12 members");
+    expect(owned).toContain("12 listed members");
     expect(occurrences(owned, "Members private")).toBe(1);
-    expect(discover).toContain("1 member<");
+    expect(discover).toContain("1 listed member<");
     expect(occurrences(discover, "Members private")).toBe(1);
     expect(html).not.toContain("0 members");
   });
@@ -229,7 +232,7 @@ describe("organization directory cards", () => {
     expect(untrusted).not.toContain("More actions");
     // An organization admin role is not global creation eligibility.
     expect(untrusted).not.toContain('href="/organization/create"');
-    // The Trusted Member reason stays next to the disabled action, and its
+    // The Trusted Member prompt has an actionable next step. Its
     // link is a green content link with its own focus ring.
     expect(untrusted).toContain(
       "Trusted Member access is required to create organizations.",
@@ -283,8 +286,13 @@ describe("organization directory empty-state eligibility", () => {
   });
 
   test("signed-in users can join while creation eligibility is unresolved or refused", () => {
-    for (const applicationStatus of [undefined, null, false]) {
-      const html = emptyState({ isLoggedIn: true, applicationStatus });
+    for (const access of [
+      "new",
+      "pending",
+      "declined",
+      "unavailable",
+    ] as const) {
+      const html = emptyState({ isLoggedIn: true, access });
       expect(html).not.toContain('href="/signup');
       expect(html).toContain("Join with code");
       expect(html).not.toContain('href="/organization/create"');
@@ -293,14 +301,9 @@ describe("organization directory empty-state eligibility", () => {
   });
 
   test("trusted users and approved applicants get the existing create route", () => {
-    for (const props of [
-      { isTrusted: true },
-      { isTrusted: false, applicationStatus: true },
-    ]) {
-      const html = emptyState({ isLoggedIn: true, ...props });
-      expect(html).toContain("Join with code");
-      expect(html).toContain('href="/organization/create"');
-    }
+    const html = emptyState({ isLoggedIn: true, access: "approved" });
+    expect(html).toContain("Join with code");
+    expect(html).toContain('href="/organization/create"');
   });
 
   test("an organization role alone does not grant global creation eligibility", () => {
@@ -310,4 +313,25 @@ describe("organization directory empty-state eligibility", () => {
       expect(html).not.toContain('href="/organization/create"');
     }
   });
+});
+
+test("existing applicants get their status and no duplicate application prompt", () => {
+  for (const [access, link] of [
+    ["pending", "View application"],
+    ["declined", "Get help"],
+    ["unavailable", "Check status"],
+  ] as const) {
+    const html = renderToStaticMarkup(
+      <OrganizationsDisplay
+        organizations={[]}
+        userMemberships={[]}
+        isLoggedIn
+        access={access}
+      />,
+    );
+    expect(html).toContain(link);
+    expect(html).toContain('href="/trusted-member"');
+    expect(html).not.toContain("Apply for access");
+    expect(html).not.toContain('href="/organization/create"');
+  }
 });

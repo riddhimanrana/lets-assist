@@ -1,7 +1,7 @@
 "use client";
 import { safeConsole } from "@/lib/safe-console";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -32,11 +32,15 @@ import { cn } from "@/lib/utils";
 import { removeProfilePicture, updateNameAndUsername } from "./actions";
 import type { OnboardingValues } from "./actions";
 import { AvatarField } from "./AvatarField";
+import {
+  initialOnboardingSchema,
+  USERNAME_REGEX,
+} from "@/schemas/onboarding-schema";
 
 const NAME_MAX_LENGTH = 64;
 const USERNAME_MAX_LENGTH = 32;
 const PHONE_LENGTH = 10; // raw digits
-const USERNAME_REGEX = /^[a-zA-Z0-9_.-]+$/;
+
 const PHONE_REGEX = /^\d{3}-\d{3}-\d{4}$/; // XXX-XXX-XXXX
 const FORM_ID = "profile-form";
 
@@ -50,20 +54,7 @@ const onboardingSchema = z.object({
     )
     .optional()
     .or(z.literal("").transform(() => undefined)),
-  username: z
-    .string()
-    .min(3, "Username must be at least 3 characters")
-    .max(
-      USERNAME_MAX_LENGTH,
-      `Username cannot exceed ${USERNAME_MAX_LENGTH} characters`,
-    )
-    .regex(
-      USERNAME_REGEX,
-      "Username can only contain letters, numbers, underscores, dots and hyphens",
-    )
-    .transform((val) => val.toLowerCase())
-    .optional()
-    .or(z.literal("").transform(() => undefined)),
+  username: initialOnboardingSchema.shape.username.optional(),
   avatarUrl: z.string().nullable().optional(),
   phoneNumber: z
     .string()
@@ -116,6 +107,7 @@ interface ProfileFormProps {
   profile: UserProfile | null;
   isProfileLoading: boolean;
   isDataLoading: boolean;
+  onSaved?: () => Promise<void>;
 }
 
 /** Photo, name, username and phone. The one explicit save on the page. */
@@ -123,6 +115,7 @@ export function ProfileForm({
   profile,
   isProfileLoading,
   isDataLoading,
+  onSaved,
 }: ProfileFormProps) {
   const router = useRouter();
   const [isSaving, setIsSaving] = useState(false);
@@ -130,13 +123,13 @@ export function ProfileForm({
     null,
   );
   const [checkingUsername, setCheckingUsername] = useState(false);
-  const [defaultValues, setDefaultValues] =
-    useState<OnboardingValues>(EMPTY_VALUES);
+  const usernameCheck = useRef<AbortController | null>(null);
+  const [usernameHint, setUsernameHint] = useState("");
+  useEffect(() => () => usernameCheck.current?.abort(), []);
 
   const form = useForm<OnboardingValues>({
     resolver: zodResolver(onboardingSchema),
-    defaultValues,
-    values: defaultValues,
+    defaultValues: EMPTY_VALUES,
   });
 
   useEffect(() => {
@@ -145,7 +138,6 @@ export function ProfileForm({
     }
 
     if (!profile) {
-      setDefaultValues(EMPTY_VALUES);
       form.reset(EMPTY_VALUES);
       return;
     }
@@ -161,33 +153,67 @@ export function ProfileForm({
       phoneNumber: formattedPhoneNumber,
     };
 
-    setDefaultValues(profileValues);
-    form.reset(profileValues);
+    // Realtime privacy and picture changes must leave unfinished edits alone.
+    form.reset(profileValues, { keepDirtyValues: true });
   }, [profile, isProfileLoading, form]);
 
+  const { dirtyFields } = form.formState;
+  function cancelCheck() {
+    usernameCheck.current?.abort();
+    usernameCheck.current = null;
+    setCheckingUsername(false);
+    setUsernameAvailable(null);
+    setUsernameHint("");
+  }
   async function handleUsernameBlur(e: React.FocusEvent<HTMLInputElement>) {
+    cancelCheck();
     const username = e.target.value.trim();
-    if (username.length < 3) {
-      setUsernameAvailable(null);
+    if (
+      username === profile?.username ||
+      !initialOnboardingSchema.shape.username.safeParse(username).success
+    )
+      return;
+    const controller = new AbortController();
+    usernameCheck.current = controller;
+    setCheckingUsername(true);
+    try {
+      const res = await fetch(
+        `/api/check-username?username=${encodeURIComponent(username)}`,
+        { signal: controller.signal, cache: "no-store" },
+      );
+      const result = await res.json();
+      if (!res.ok || typeof result.available !== "boolean") throw new Error();
+      if (controller.signal.aborted || form.getValues("username") !== username)
+        return;
+      setUsernameAvailable(result.available);
+      setUsernameHint(
+        result.available
+          ? "We’ll confirm availability when you save."
+          : result.error || "This username is already taken.",
+      );
+    } catch {
+      if (!controller.signal.aborted)
+        setUsernameHint(
+          "Couldn’t check availability. You can still try saving.",
+        );
+    } finally {
+      if (usernameCheck.current === controller) setCheckingUsername(false);
+    }
+  }
+  async function onSubmit(data: OnboardingValues) {
+    if (!profile || isSaving) return;
+    cancelCheck();
+    if (dirtyFields.fullName && !data.fullName) {
+      form.setError("fullName", { message: "Enter your name." });
       return;
     }
-    setCheckingUsername(true);
-    const res = await fetch(
-      `/api/check-username?username=${encodeURIComponent(username)}`,
-    );
-    const data = await res.json();
-    setUsernameAvailable(data.available);
-    setCheckingUsername(false);
-  }
-
-  async function onSubmit(data: OnboardingValues) {
     setIsSaving(true);
-
     try {
       const result = await updateNameAndUsername(
-        data.fullName,
-        data.username,
-        data.phoneNumber, // digits only after the schema transform
+        dirtyFields.fullName ? data.fullName : undefined,
+        dirtyFields.username ? data.username : undefined,
+        dirtyFields.phoneNumber ? (data.phoneNumber ?? null) : undefined,
+        profile.id,
       );
 
       if (!result) {
@@ -222,10 +248,10 @@ export function ProfileForm({
         });
         toast.error("Failed to update profile. Please check the errors.");
       } else {
-        toast.success("Profile updated successfully!");
-        setTimeout(() => {
-          router.refresh();
-        }, 1000);
+        form.reset(form.getValues());
+        toast.success("Profile updated");
+        await onSaved?.();
+        router.refresh();
       }
     } catch (error) {
       safeConsole.error("Error updating profile:", error);
@@ -236,31 +262,46 @@ export function ProfileForm({
   }
 
   const handleRemoveAvatar = async () => {
-    const result = await removeProfilePicture();
-    if (result.error) {
-      toast.error("Failed to remove profile picture");
-      return;
-    }
-    form.setValue("avatarUrl", undefined, { shouldDirty: true });
-    setDefaultValues((prev) => ({ ...prev, avatarUrl: undefined }));
-    toast.success("Profile picture removed successfully");
-    setTimeout(() => {
+    if (!profile) return;
+    try {
+      const result = await removeProfilePicture(profile.id);
+      if (result.error) {
+        toast.error("Couldn’t remove the picture.");
+        return;
+      }
+      form.resetField("avatarUrl", { defaultValue: null });
+      if (result.metadataPending)
+        toast.warning(
+          "Picture removed from your profile. The sign-in photo couldn’t be updated.",
+        );
+      else toast.success("Profile picture removed");
       router.refresh();
-    }, 1000);
+    } catch {
+      toast.error("Couldn’t confirm removal. Reload your profile to check.");
+    }
   };
 
   const serverError = form.formState.errors.root?.serverError;
 
   return (
     <SettingsSection
-      title="Public profile"
-      description="Your photo and details as other people see them."
-      footerHint="Username: letters, numbers, . _ -"
+      title="Profile details"
+      description="Choose your display name and profile link. Your phone number stays off your profile page."
+      footerHint="Use letters, numbers, periods, underscores or hyphens in your username."
       footer={
         <Button
           type="submit"
           form={FORM_ID}
-          disabled={isDataLoading || isSaving || !form.formState.isDirty}
+          disabled={
+            isDataLoading ||
+            isSaving ||
+            !profile ||
+            !(
+              dirtyFields.fullName ||
+              dirtyFields.username ||
+              dirtyFields.phoneNumber
+            )
+          }
           className="w-full sm:w-auto"
         >
           {isSaving ? "Saving changes..." : "Save changes"}
@@ -279,161 +320,171 @@ export function ProfileForm({
         </div>
       ) : (
         <form id={FORM_ID} onSubmit={form.handleSubmit(onSubmit)}>
-          <FieldGroup className="gap-5">
-            <Controller
-              control={form.control}
-              name="avatarUrl"
-              render={({ field }) => (
-                <AvatarField
-                  url={typeof field.value === "string" ? field.value : ""}
-                  fullName={form.watch("fullName")}
-                  onUpload={(url) => field.onChange(url)}
-                  onRemove={handleRemoveAvatar}
-                />
-              )}
-            />
-            <Separator />
-            <Controller
-              control={form.control}
-              name="fullName"
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <FieldLabel htmlFor={field.name}>Full name</FieldLabel>
-                    <Counter
-                      current={(field.value ?? "").length}
-                      max={NAME_MAX_LENGTH}
-                    />
-                  </div>
-                  <Input
-                    id={field.name}
-                    placeholder="Enter your full name"
-                    {...field}
-                    value={field.value ?? ""}
-                    maxLength={NAME_MAX_LENGTH}
-                    aria-invalid={fieldState.invalid}
+          <fieldset className="min-w-0" disabled={isSaving || !profile}>
+            <FieldGroup className="gap-5">
+              <Controller
+                control={form.control}
+                name="avatarUrl"
+                render={({ field }) => (
+                  <AvatarField
+                    accountId={profile?.id}
+                    url={typeof field.value === "string" ? field.value : ""}
+                    fullName={form.watch("fullName")}
+                    onUpload={(url) =>
+                      form.resetField("avatarUrl", { defaultValue: url })
+                    }
+                    onRemove={handleRemoveAvatar}
                   />
-                  <FieldDescription>
-                    Your full name as you&apos;d like others to see it.
-                  </FieldDescription>
-                  {fieldState.invalid && (
-                    <FieldError errors={[fieldState.error]} />
-                  )}
-                </Field>
-              )}
-            />
-            <Controller
-              control={form.control}
-              name="username"
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <FieldLabel htmlFor={field.name}>Username</FieldLabel>
-                    <Counter
-                      current={(field.value ?? "").length}
-                      max={USERNAME_MAX_LENGTH}
-                    />
-                  </div>
-                  <InputGroup>
-                    <InputGroupAddon>
-                      <InputGroupText>@</InputGroupText>
-                    </InputGroupAddon>
-                    <InputGroupInput
+                )}
+              />
+              <Separator />
+              <Controller
+                control={form.control}
+                name="fullName"
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <FieldLabel htmlFor={field.name}>Full name</FieldLabel>
+                      <Counter
+                        current={(field.value ?? "").length}
+                        max={NAME_MAX_LENGTH}
+                      />
+                    </div>
+                    <Input
                       id={field.name}
-                      placeholder="username"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
+                      placeholder="Enter your full name"
                       {...field}
                       value={field.value ?? ""}
-                      maxLength={USERNAME_MAX_LENGTH}
-                      onChange={(e) => {
-                        const lower = e.target.value
-                          .replace(/\s/g, "")
-                          .toLowerCase();
-                        field.onChange(lower);
-                        if (form.formState.errors.username) {
-                          form.clearErrors("username");
+                      maxLength={NAME_MAX_LENGTH}
+                      aria-invalid={fieldState.invalid}
+                    />
+                    <FieldDescription>
+                      Your full name as you&apos;d like others to see it.
+                    </FieldDescription>
+                    {fieldState.invalid && (
+                      <FieldError errors={[fieldState.error]} />
+                    )}
+                  </Field>
+                )}
+              />
+              <Controller
+                control={form.control}
+                name="username"
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <FieldLabel htmlFor={field.name}>Username</FieldLabel>
+                      <Counter
+                        current={(field.value ?? "").length}
+                        max={USERNAME_MAX_LENGTH}
+                      />
+                    </div>
+                    <InputGroup>
+                      <InputGroupAddon>
+                        <InputGroupText>@</InputGroupText>
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        id={field.name}
+                        placeholder="username"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        {...field}
+                        value={field.value ?? ""}
+                        maxLength={USERNAME_MAX_LENGTH}
+                        onChange={(e) => {
+                          const lower = e.target.value
+                            .replace(/\s/g, "")
+                            .toLowerCase();
+                          field.onChange(lower);
+                          if (form.formState.errors.username) {
+                            form.clearErrors("username");
+                          }
+                          cancelCheck();
+                        }}
+                        onBlur={(e) => {
+                          field.onBlur();
+                          handleUsernameBlur(e);
+                        }}
+                        aria-invalid={
+                          fieldState.invalid ||
+                          Boolean(
+                            field.value && !USERNAME_REGEX.test(field.value),
+                          )
                         }
-                        setUsernameAvailable(null);
-                      }}
-                      onBlur={(e) => {
-                        field.onBlur();
-                        handleUsernameBlur(e);
-                      }}
-                      aria-invalid={
-                        fieldState.invalid ||
-                        Boolean(
-                          field.value && !USERNAME_REGEX.test(field.value),
-                        )
+                      />
+                      {checkingUsername ? (
+                        <InputGroupAddon align="inline-end">
+                          <Spinner aria-label="Checking username" />
+                        </InputGroupAddon>
+                      ) : usernameAvailable !== null ? (
+                        <InputGroupAddon align="inline-end">
+                          {usernameAvailable ? (
+                            <CircleCheck
+                              className="text-success"
+                              aria-label="Username format accepted"
+                            />
+                          ) : (
+                            <XCircle
+                              className="text-destructive"
+                              aria-label="Check this username"
+                            />
+                          )}
+                        </InputGroupAddon>
+                      ) : null}
+                    </InputGroup>
+                    {usernameHint && (
+                      <FieldDescription role="status">
+                        {usernameHint}
+                      </FieldDescription>
+                    )}
+                    {fieldState.invalid && (
+                      <FieldError errors={[fieldState.error]} />
+                    )}
+                  </Field>
+                )}
+              />
+              <Controller
+                control={form.control}
+                name="phoneNumber"
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <FieldLabel htmlFor={field.name}>
+                        Phone number (optional)
+                      </FieldLabel>
+                      <Counter
+                        current={(field.value ?? "").replace(/\D/g, "").length}
+                        max={PHONE_LENGTH}
+                      />
+                    </div>
+                    <Input
+                      id={field.name}
+                      type="tel"
+                      placeholder="XXX-XXX-XXXX"
+                      {...field}
+                      value={field.value || ""}
+                      onChange={(e) =>
+                        field.onChange(formatPhoneNumber(e.target.value))
                       }
+                      maxLength={12} // XXX-XXX-XXXX
+                      aria-invalid={fieldState.invalid}
                     />
-                    {checkingUsername ? (
-                      <InputGroupAddon align="inline-end">
-                        <Spinner aria-label="Checking username" />
-                      </InputGroupAddon>
-                    ) : usernameAvailable !== null ? (
-                      <InputGroupAddon align="inline-end">
-                        {usernameAvailable ? (
-                          <CircleCheck
-                            className="text-success"
-                            aria-label="Username is available"
-                          />
-                        ) : (
-                          <XCircle
-                            className="text-destructive"
-                            aria-label="Username is taken"
-                          />
-                        )}
-                      </InputGroupAddon>
-                    ) : null}
-                  </InputGroup>
-                  {fieldState.invalid && (
-                    <FieldError errors={[fieldState.error]} />
-                  )}
-                </Field>
+                    <FieldDescription>
+                      Used for coordination when you sign up for or create
+                      projects. Clear this field and save to remove your number.
+                    </FieldDescription>
+                    {fieldState.invalid && (
+                      <FieldError errors={[fieldState.error]} />
+                    )}
+                  </Field>
+                )}
+              />
+              {serverError?.message && (
+                <FieldError>{serverError.message}</FieldError>
               )}
-            />
-            <Controller
-              control={form.control}
-              name="phoneNumber"
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <FieldLabel htmlFor={field.name}>
-                      Phone number (optional)
-                    </FieldLabel>
-                    <Counter
-                      current={(field.value ?? "").replace(/\D/g, "").length}
-                      max={PHONE_LENGTH}
-                    />
-                  </div>
-                  <Input
-                    id={field.name}
-                    type="tel"
-                    placeholder="XXX-XXX-XXXX"
-                    {...field}
-                    value={field.value || ""}
-                    onChange={(e) =>
-                      field.onChange(formatPhoneNumber(e.target.value))
-                    }
-                    maxLength={12} // XXX-XXX-XXXX
-                    aria-invalid={fieldState.invalid}
-                  />
-                  <FieldDescription>
-                    Your 10-digit number. Used to contact you when you sign up
-                    for or create projects.
-                  </FieldDescription>
-                  {fieldState.invalid && (
-                    <FieldError errors={[fieldState.error]} />
-                  )}
-                </Field>
-              )}
-            />
-            {serverError?.message && (
-              <FieldError>{serverError.message}</FieldError>
-            )}
-          </FieldGroup>
+            </FieldGroup>
+          </fieldset>
         </form>
       )}
     </SettingsSection>

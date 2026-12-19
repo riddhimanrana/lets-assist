@@ -85,6 +85,17 @@ function serverClient() {
     },
     storage: imageStorageClient(false),
     auth: {
+      getUser: async () => ({
+        data: { user: claims ? { id: claims.sub } : null },
+        error: null,
+      }),
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: { currentLevel: "aal1", nextLevel: "aal1" },
+          error: null,
+        }),
+        listFactors: async () => ({ data: { totp: [] }, error: null }),
+      },
       getClaims: async () => ({
         data: claims ? { claims: { sub: claims.sub } } : null,
         error: null,
@@ -522,4 +533,47 @@ test("ordinary profile edits on a held deployment never write back a stale enrol
     if (prior === undefined) delete process.env.ORGANIZATION_ENROLLMENT_MODE;
     else process.env.ORGANIZATION_ENROLLMENT_MODE = prior;
   }
+});
+
+test("a missing visibility option cannot publish a private directory during a profile change", async () => {
+  const result = await updateOrganization({
+    ...baseUpdateData,
+    username: "acme-nonprofit",
+    website: "acme.example.org",
+  });
+  expect(result).toEqual({ success: true });
+  expect(appliedUpdate).not.toHaveProperty("show_members_publicly");
+  expect(appliedUpdate?.website).toBe("https://acme.example.org");
+});
+
+test("a visibility-only update cannot overwrite profile or logo values", async () => {
+  const result = await updateOrganization({
+    id: "org-1",
+    visibilityOnly: true,
+    showMembersPublicly: false,
+  });
+  expect(result).toEqual({ success: true });
+  expect(appliedUpdate).toEqual({ show_members_publicly: false });
+  expect(imageCalls).toEqual(["commit"]);
+});
+
+test("the visibility update requires a current admin and a confirmed row", async () => {
+  revokeMembershipAtWrite = true;
+  const result = await updateOrganization({
+    id: "org-1",
+    visibilityOnly: true,
+    showMembersPublicly: true,
+  });
+  expect(result.error).toContain("confirm");
+  expect(appliedUpdate).toBeNull();
+});
+
+test("an invalid website cannot be saved from a direct settings request", async () => {
+  const result = await updateOrganization({
+    ...baseUpdateData,
+    username: "acme-nonprofit",
+    website: "javascript:invalid",
+  });
+  expect(result.error).toContain("website");
+  expect(updateCalled).toBe(false);
 });

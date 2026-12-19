@@ -1,375 +1,168 @@
 "use client";
-import { safeConsole } from "@/lib/safe-console";
 
-import { useState, useEffect, useMemo } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { useRef, useState } from "react";
+import { FormProvider, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import * as z from "zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
 import { SettingsSection } from "@/components/layout/SettingsSection";
 import { Button } from "@/components/ui/button";
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field";
-import { Switch } from "@/components/ui/switch";
+import { Spinner } from "@/components/ui/spinner";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { updateOrganization, checkUsernameAvailability } from "./actions";
-import {
-  isReservedOrganizationSlug,
-  usernameUnavailableMessage,
-} from "@/lib/organization/reserved-slugs";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import ImageCropper from "@/components/shared/ImageCropper";
-import { organizationUsernameSchema } from "@/lib/organization/username";
-
-import { hasOrganizationFormChanges } from "./organization-form-change";
 import {
   ORG_TYPE_OPTIONS,
   orgUpdateSchema,
+  organizationAddressSchema,
   type OrganizationFormValues,
-  type OrganizationTypeOption,
   type OrganizationWithSettings,
-} from "./organization-form-schema";
-import OrganizationProfileFields from "./OrganizationProfileFields";
+} from "@/lib/organization/profile-fields";
+import { hasOrganizationFormChanges } from "./organization-form-change";
+import OrganizationProfileFields from "@/components/organization/OrganizationProfileFields";
+import OrganizationMemberVisibility from "@/components/organization/OrganizationMemberVisibility";
 
 interface EditOrganizationFormProps {
   organization: OrganizationWithSettings;
   userId: string;
-  /**
-   * Which part of the organization form to show. Both parts submit the whole
-   * organization record through the same action, so a save from either one
-   * sends every field.
-   */
   section?: "general" | "members";
 }
 
 export default function EditOrganizationForm({
   organization,
-  userId: _userId,
   section = "general",
 }: EditOrganizationFormProps) {
   const router = useRouter();
-  const resolvedOrgType: OrganizationTypeOption = ORG_TYPE_OPTIONS.includes(
-    organization.type as OrganizationTypeOption,
-  )
-    ? (organization.type as OrganizationTypeOption)
-    : "nonprofit";
-  const updateSchema = useMemo(
-    () =>
-      orgUpdateSchema.extend({
-        username: z.union([
-          organizationUsernameSchema,
-          z.literal(organization.username),
-        ]),
-      }),
-    [organization.username],
-  );
-  const initialValues = useMemo<OrganizationFormValues>(
-    () => ({
-      name: organization.name || "",
-      username: organization.username || "",
-      description: organization.description || "",
-      website: organization.website || "",
-      type: resolvedOrgType,
-      logoUrl: organization.logo_url || null,
-      showMembersPublicly: organization.show_members_publicly !== false,
-    }),
-    [
-      organization.description,
-      organization.logo_url,
-      organization.name,
-      organization.show_members_publicly,
-      organization.username,
-      organization.website,
-      resolvedOrgType,
-    ],
-  );
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [usernameAvailable, setUsernameAvailable] = useState<boolean | null>(
-    null,
-  );
-  const [checkingUsername, setCheckingUsername] = useState(false);
-  const [tempImageUrl, setTempImageUrl] = useState<string>("");
-  const [showCropper, setShowCropper] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const [descriptionLength, setDescriptionLength] = useState(
-    organization.description?.length || 0,
-  );
-  const [hasChanges, setHasChanges] = useState(false);
-
-  // Setup form with initial values from organization
+  const visibilityOnly = section === "members";
+  const initial: OrganizationFormValues = {
+    name: organization.name || "",
+    username: organization.username || "",
+    description: organization.description || "",
+    website: organization.website || "",
+    type:
+      ORG_TYPE_OPTIONS.find((type) => type === organization.type) ??
+      "nonprofit",
+    logoUrl: organization.logo_url || null,
+    showMembersPublicly: organization.show_members_publicly !== false,
+  };
   const form = useForm<OrganizationFormValues>({
-    resolver: zodResolver(updateSchema),
-    defaultValues: initialValues,
-  });
-
-  // Watch all form values and detect changes more reliably
-  const formValues = form.watch();
-
-  useEffect(() => {
-    const subscription = form.watch((value) => {
-      setHasChanges(
-        hasOrganizationFormChanges(
-          initialValues,
-          value as OrganizationFormValues,
+    // A membership preference never depends on unrelated legacy profile fields.
+    resolver: visibilityOnly
+      ? undefined
+      : zodResolver(
+          orgUpdateSchema.extend({
+            username: organizationAddressSchema(organization.username),
+          }),
         ),
+    defaultValues: initial,
+  });
+  const [notice, setNotice] = useState<string | null>(null);
+  const pending = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const values = form.watch();
+  const changed = hasOrganizationFormChanges(initial, values);
+  const submit = async (data: OrganizationFormValues) => {
+    if (pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    setNotice(null);
+    try {
+      const result = await updateOrganization(
+        visibilityOnly
+          ? {
+              id: organization.id,
+              visibilityOnly: true,
+              showMembersPublicly: data.showMembersPublicly === true,
+            }
+          : {
+              id: organization.id,
+              name: data.name,
+              username: data.username,
+              type: data.type,
+              website: data.website,
+              description: data.description,
+              logoUrl:
+                data.logoUrl === initial.logoUrl ? undefined : data.logoUrl,
+            },
       );
-    });
-
-    return () => subscription.unsubscribe();
-  }, [form, initialValues]);
-
-  // Check if organization username is still available when changed
-  const currentUsername = organization.username;
-
-  const handleUsernameBlur = async (value: string) => {
-    if (value === currentUsername) {
-      // Username hasn't changed, so it's "available" (still belongs to this org)
-      setUsernameAvailable(true);
-      return;
-    }
-
-    if (value.length < 3) {
-      setUsernameAvailable(null);
-      return;
-    }
-
-    // Same as the create form: a reserved username is answered in words,
-    // not just with the red icon a taken username also gets.
-    if (isReservedOrganizationSlug(value)) {
-      setUsernameAvailable(false);
-      form.setError("username", {
-        type: "manual",
-        message: usernameUnavailableMessage(true),
-      });
-      return;
-    }
-
-    setCheckingUsername(true);
-    try {
-      const isAvailable = await checkUsernameAvailability(value);
-      setUsernameAvailable(isAvailable);
-    } catch (error) {
-      safeConsole.error("Error checking username:", error);
-      setUsernameAvailable(false);
-    } finally {
-      setCheckingUsername(false);
-    }
-  };
-
-  // Handle logo upload
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("File size exceeds 5 MB. Please upload a smaller image.");
-      return;
-    }
-
-    const fileUrl = URL.createObjectURL(file);
-    setTempImageUrl(fileUrl);
-    setShowCropper(true);
-  };
-
-  const handleCropComplete = async (croppedImage: string) => {
-    setIsUploading(true);
-    try {
-      // Update local preview
-      form.setValue("logoUrl", croppedImage, { shouldDirty: true });
-      // Immediately upload and update organization logo
-      const values = form.getValues();
-      const result = await updateOrganization({
-        id: organization.id,
-        name: values.name,
-        username: values.username,
-        description: values.description,
-        website: values.website,
-        type: values.type,
-        logoUrl: croppedImage,
-      });
-      if (result.error) {
-        toast.error(result.error);
-      } else {
-        toast.success("Logo updated successfully!");
-        router.refresh();
-      }
-    } catch (error) {
-      safeConsole.error("Error uploading logo:", error);
-      toast.error("Failed to upload logo. Please try again.");
-    } finally {
-      setIsUploading(false);
-      setShowCropper(false);
-      setTempImageUrl("");
-    }
-  };
-
-  const handleCropCancel = () => {
-    setShowCropper(false);
-    setTempImageUrl("");
-  };
-
-  const handleRemoveLogo = () => {
-    form.setValue("logoUrl", null, { shouldDirty: true });
-    toast.success("Logo removed. Save changes to confirm.");
-  };
-
-  // Handle form submission
-  const onSubmit = async (data: OrganizationFormValues) => {
-    setIsSubmitting(true);
-
-    try {
-      // Only check username availability if it changed
-      if (data.username !== currentUsername) {
-        if (isReservedOrganizationSlug(data.username)) {
-          form.setError("username", {
-            type: "manual",
-            message: usernameUnavailableMessage(true),
-          });
-          setIsSubmitting(false);
-          return;
-        }
-
-        const isAvailable = await checkUsernameAvailability(data.username);
-        if (!isAvailable) {
-          form.setError("username", {
-            type: "manual",
-            message: usernameUnavailableMessage(false),
-          });
-          setIsSubmitting(false);
-          return;
-        }
-      }
-
-      const result = await updateOrganization({
-        ...data,
-        id: organization.id,
-        description: data.description || "",
-        website: data.website || "",
-        logoUrl:
-          data.logoUrl === undefined ? organization.logo_url : data.logoUrl,
-        autoJoinDomain: organization.auto_join_domain ?? null,
-        showMembersPublicly: data.showMembersPublicly,
-      });
-
-      if (result.error) {
-        toast.error(result.error);
+      if (!("success" in result) || !result.success) {
+        setNotice(
+          result.error || "Couldn’t confirm that update. Please refresh.",
+        );
         return;
       }
-
-      toast.success("Organization updated successfully!");
-
-      // Navigate to the updated organization page after a short delay
-      setTimeout(() => {
-        router.push(`/organization/${data.username}`);
+      toast.success(
+        visibilityOnly
+          ? "Member visibility saved."
+          : "Organization profile saved.",
+      );
+      form.reset(data);
+      if (!visibilityOnly && data.username !== organization.username) {
+        router.replace("/organization/" + data.username + "/settings");
+      } else {
         router.refresh();
-      }, 1000);
-    } catch (error) {
-      safeConsole.error("Error updating organization:", error);
-      toast.error("Failed to update organization. Please try again.");
+      }
+    } catch {
+      setNotice("Couldn’t confirm your changes. Refresh before trying again.");
     } finally {
-      setIsSubmitting(false);
+      setSaving(false);
+      pending.current = false;
     }
   };
-
-  const saveButton = (
-    <Button
-      type="submit"
-      disabled={
-        isSubmitting ||
-        !hasChanges ||
-        (formValues.username !== organization.username && !usernameAvailable)
-      }
-    >
-      {isSubmitting ? (
-        <>
-          <Loader2 className="animate-spin" />
-          Saving...
-        </>
-      ) : (
-        "Save changes"
-      )}
-    </Button>
-  );
-  const saveHint = hasChanges ? "You have unsaved changes." : undefined;
 
   return (
     <>
-      <form onSubmit={form.handleSubmit(onSubmit)}>
-        {section === "general" ? (
+      <FormProvider {...form}>
+        <form
+          noValidate
+          onSubmit={form.handleSubmit(submit)}
+          aria-busy={saving}
+        >
           <SettingsSection
-            title="Profile"
-            description="How your organization appears across Let's Assist."
+            title={visibilityOnly ? "Member visibility" : "Profile"}
+            description={
+              visibilityOnly
+                ? "Choose whether visitors can see who belongs to your organization."
+                : "How your organization appears across Let’s Assist."
+            }
             contentClassName="gap-6"
-            footer={saveButton}
-            footerHint={saveHint}
+            footerHint={changed ? "You have unsaved changes." : undefined}
+            footer={
+              <Button type="submit" disabled={saving || !changed}>
+                {saving && <Spinner />}
+                {saving ? "Saving…" : "Save changes"}
+              </Button>
+            }
           >
-            <OrganizationProfileFields
-              form={form}
-              isUploading={isUploading}
-              checkingUsername={checkingUsername}
-              usernameAvailable={usernameAvailable}
-              descriptionLength={descriptionLength}
-              onImageUpload={handleImageUpload}
-              onRemoveLogo={handleRemoveLogo}
-              onUsernameEdited={() => setUsernameAvailable(null)}
-              onUsernameBlur={handleUsernameBlur}
-              onDescriptionLengthChange={setDescriptionLength}
-            />
-          </SettingsSection>
-        ) : (
-          <SettingsSection
-            title="Member visibility"
-            description="Choose whether people outside the organization can see who belongs to it."
-            footer={saveButton}
-            footerHint={saveHint}
-          >
-            <Controller
-              control={form.control}
-              name="showMembersPublicly"
-              render={({ field, fieldState }) => (
-                <Field
-                  orientation="horizontal"
-                  data-invalid={fieldState.invalid}
-                >
-                  <FieldContent>
-                    <FieldLabel htmlFor={field.name}>
-                      Show members publicly
-                    </FieldLabel>
-                    <FieldDescription id="show-members-publicly-description">
-                      Allow visitors to see the list of organization members
-                    </FieldDescription>
-                    {fieldState.invalid && (
-                      <FieldError errors={[fieldState.error]} />
-                    )}
-                  </FieldContent>
-                  <Switch
-                    id={field.name}
-                    aria-label="Show members publicly"
-                    aria-describedby="show-members-publicly-description"
-                    checked={field.value ?? true}
-                    onCheckedChange={field.onChange}
-                    aria-invalid={fieldState.invalid}
-                  />
-                </Field>
+            <fieldset className="grid min-w-0 gap-6" disabled={saving}>
+              {visibilityOnly ? (
+                <OrganizationMemberVisibility />
+              ) : (
+                <OrganizationProfileFields
+                  currentUsername={initial.username}
+                  checkUsername={checkUsernameAvailability}
+                />
               )}
-            />
+            </fieldset>
+            {notice && (
+              <Alert variant="destructive" role="alert">
+                <AlertDescription>{notice}</AlertDescription>
+              </Alert>
+            )}
           </SettingsSection>
-        )}
-      </form>
-      {section === "general" && (
+        </form>
+      </FormProvider>
+      {!visibilityOnly && (
         <SettingsSection
           title="Billing"
           description="Review monthly member and plugin estimates."
           footer={
             <Link
-              href={`/organization/${organization.username || organization.id}/billing`}
+              href={
+                "/organization/" +
+                (organization.username || organization.id) +
+                "/billing"
+              }
               prefetch={false}
               className="text-sm font-medium underline"
             >
@@ -378,20 +171,6 @@ export default function EditOrganizationForm({
           }
         />
       )}
-
-      <Dialog open={showCropper} onOpenChange={setShowCropper}>
-        <DialogContent className="sm:max-w-md">
-          <DialogTitle className="sr-only">Image Cropper</DialogTitle>
-          {showCropper && (
-            <ImageCropper
-              imageSrc={tempImageUrl}
-              onCropComplete={handleCropComplete}
-              onCancel={handleCropCancel}
-              isUploading={isUploading}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

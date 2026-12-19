@@ -3,9 +3,10 @@ import { safeConsole } from "@/lib/safe-console";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import MembersTab from "@/app/organization/[id]/MembersTab";
 import ProjectsTab from "@/app/organization/[id]/ProjectsTab";
-import { useState, useEffect } from "react";
+import { useEffect } from "react";
+import { useHydrated } from "@/hooks/useHydrated";
+import { useOrganizationPreview } from "./organization-preview";
 import type { ReactNode } from "react";
 import {
   LayoutDashboard,
@@ -27,14 +28,17 @@ import {
 } from "./organization-navigation-destinations";
 import type {
   Organization,
-  Project,
   OrganizationTabBehavior,
   ResolvedOrganizationPluginSurface,
   OrganizationNavigationBehavior,
 } from "@/types";
 import { OrganizationOverviewTab } from "./OrganizationOverviewTab";
 import { OrganizationTabsNavigation } from "./OrganizationTabsNavigation";
-import { resolveOrganizationTabAlias } from "@/lib/plugins/active-organization-plugin-tabs";
+import type { OrganizationProject } from "@/lib/organization/project-list";
+import {
+  resolveActiveOrganizationTab,
+  resolveOrganizationTabAlias,
+} from "@/lib/plugins/active-organization-plugin-tabs";
 
 type OrganizationMember = {
   id: string;
@@ -57,6 +61,13 @@ type OrganizationMember = {
     | null;
 };
 
+const MembersTab = dynamic(() => import("@/app/organization/[id]/MembersTab"), {
+  loading: () => (
+    <p role="status" className="text-muted-foreground py-6 text-sm">
+      Loading members…
+    </p>
+  ),
+});
 const ReportsTab = dynamic(() => import("@/app/organization/[id]/ReportsTab"));
 
 function navigateWithFullDocument(href: string) {
@@ -79,10 +90,15 @@ export type OrganizationPluginRouteTabLink = {
 interface OrganizationTabsProps {
   organization: OrganizationWithWebsite;
   members: OrganizationMember[];
-  projects: Project[];
+  projects: OrganizationProject[];
+  memberCount?: number | null;
+  loadError?: string;
+  organizerTools?: boolean;
+  showProjectSummary?: boolean;
   userRole: string | null;
   currentUserId: string | undefined;
   reportSummary?: {
+    scope?: "public" | "organization";
     totalHours: number;
   } | null;
   organizationSlug?: string;
@@ -118,6 +134,10 @@ interface OrganizationTabsProps {
 export default function OrganizationTabs({
   organization,
   members,
+  memberCount = members?.length,
+  loadError,
+  organizerTools = false,
+  showProjectSummary = true,
   projects,
   userRole,
   currentUserId,
@@ -137,19 +157,9 @@ export default function OrganizationTabs({
 }: OrganizationTabsProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = useState(
-    resolveOrganizationTabAlias(
-      searchParams.get("tab") ||
-        pluginNavigationOverrides.defaultTab ||
-        "overview",
-      pluginNavigationOverrides.tabAliases,
-    ),
-  );
-  const [navigationHydrated, setNavigationHydrated] = useState(false);
-
-  useEffect(() => {
-    setNavigationHydrated(true);
-  }, []);
+  const navigationHydrated = useHydrated();
+  const preview = useOrganizationPreview();
+  const localTab = preview?.tab;
   const rolePriority = { public: 0, member: 1, staff: 2, admin: 3 } as const;
   const viewerPriority =
     userRole === "admin" || userRole === "staff" || userRole === "member"
@@ -172,16 +182,6 @@ export default function OrganizationTabs({
   );
   const morePluginTabs = pluginTabs.filter(
     (tab) => tab.navigationSection === "more",
-  );
-  const activePluginParentValue = pluginTabs.find(
-    (tab) => tab.value === activeTab,
-  )?.parentValue;
-  /**
-   * The utility menu reads as selected both for a directly active entry and for
-   * the entry that owns the active child tab.
-   */
-  const activeMoreTab = morePluginTabs.find((tab) =>
-    isNavigationValueActive(tab.value, activeTab, activePluginParentValue),
   );
   const routeBackedTabs = new Map<string, string>();
   for (const tab of visiblePluginRouteTabs) {
@@ -221,6 +221,29 @@ export default function OrganizationTabs({
     canViewReports &&
     (!coreTabReplacements.reports || routeBackedTabs.has("reports"));
 
+  const activeTab = resolveActiveOrganizationTab({
+    requestedTab: localTab ?? searchParams.get("tab") ?? undefined,
+    defaultTab: pluginNavigationOverrides.defaultTab,
+    aliases: pluginNavigationOverrides.tabAliases,
+    availableTabs: [
+      ...(showOverviewTab ? ["overview"] : []),
+      ...(showMembersTab ? ["members"] : []),
+      ...(showProjectsTab ? ["projects"] : []),
+      ...(showReportsTab ? ["reports"] : []),
+      ...pluginTabs.map((t) => t.value),
+      ...visiblePluginRouteTabs.map((t) => t.value),
+    ],
+  });
+  const activePluginParentValue = pluginTabs.find(
+    (tab) => tab.value === activeTab,
+  )?.parentValue;
+  /**
+   * The utility menu reads as selected both for a directly active entry and for
+   * the entry that owns the active child tab.
+   */
+  const activeMoreTab = morePluginTabs.find((tab) =>
+    isNavigationValueActive(tab.value, activeTab, activePluginParentValue),
+  );
   // Every organization uses the same page navigation: line tabs from tablet
   // width up and one section switcher on phones (OrganizationTabsNavigation).
   const sectionGroupLabel =
@@ -310,53 +333,21 @@ export default function OrganizationTabs({
   const activeDestinationLabel = activeDestination?.label ?? sectionGroupLabel;
 
   useEffect(() => {
+    if (localTab !== undefined) return;
     const requestedTab = searchParams.get("tab");
-    const tab = requestedTab
-      ? resolveOrganizationTabAlias(
-          requestedTab,
-          pluginNavigationOverrides.tabAliases,
-        )
-      : null;
-    const validTabs = [
-      ...(showOverviewTab ? ["overview"] : []),
-      ...(showMembersTab ? ["members"] : []),
-      ...(showProjectsTab ? ["projects"] : []),
-      ...(showReportsTab ? ["reports"] : []),
-      ...pluginTabs.map((t) => t.value),
-      ...visiblePluginRouteTabs.map((t) => t.value),
-    ];
-    const configuredDefault = pluginNavigationOverrides.defaultTab;
-    const fallbackTab =
-      configuredDefault && validTabs.includes(configuredDefault)
-        ? configuredDefault
-        : (validTabs[0] ?? "overview");
-    const nextTab = tab && validTabs.includes(tab) ? tab : fallbackTab;
-
-    setActiveTab((current) => (current === nextTab ? current : nextTab));
-
-    if (requestedTab && requestedTab !== nextTab) {
+    if (requestedTab && requestedTab !== activeTab) {
       const params = new URLSearchParams(searchParams.toString());
-      params.set("tab", nextTab);
+      params.set("tab", activeTab);
       router.replace(`?${params.toString()}`, { scroll: false });
     }
-  }, [
-    pluginNavigationOverrides.defaultTab,
-    pluginNavigationOverrides.tabAliases,
-    pluginTabs,
-    router,
-    searchParams,
-    showMembersTab,
-    showOverviewTab,
-    showProjectsTab,
-    showReportsTab,
-    visiblePluginRouteTabs,
-  ]);
+  }, [activeTab, localTab, router, searchParams]);
 
   const handleTabChange = (value: string) => {
     const canonicalValue = resolveOrganizationTabAlias(
       value,
       pluginNavigationOverrides.tabAliases,
     );
+    if (preview) return preview.selectTab(canonicalValue);
     const routeHref = routeBackedTabs.get(canonicalValue);
     if (routeHref) {
       if (pluginNavigationOverrides.fullDocumentTabNavigation) {
@@ -400,8 +391,9 @@ export default function OrganizationTabs({
     return (
       <DropdownMenuItem
         key={`section-${destination.value}`}
+        onClick={preview ? () => handleTabChange(destination.value) : undefined}
         render={
-          pluginNavigationOverrides.fullDocumentTabNavigation ? (
+          preview ? undefined : pluginNavigationOverrides.fullDocumentTabNavigation ? (
             <a href={destination.href ?? getTabHref(destination.value)} />
           ) : (
             <Link href={destination.href ?? getTabHref(destination.value)} />
@@ -421,36 +413,21 @@ export default function OrganizationTabs({
   };
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const docEl = document.documentElement;
-    let raf: number | null = null;
-
+    if (activeTab !== "reports" || localTab !== undefined) return;
+    const root = document.documentElement;
+    const original = root.style.scrollbarGutter;
     const updateGutter = () => {
-      if (activeTab !== "reports") {
-        docEl.style.removeProperty("scrollbar-gutter");
-        return;
-      }
-
-      const needsScroll = docEl.scrollHeight - docEl.clientHeight > 1;
-      if (needsScroll) {
-        docEl.style.scrollbarGutter = "stable";
-      } else {
-        docEl.style.removeProperty("scrollbar-gutter");
-      }
+      root.style.scrollbarGutter =
+        root.scrollHeight - root.clientHeight > 1 ? "stable" : original;
     };
-
-    raf = window.requestAnimationFrame(updateGutter);
+    const frame = window.requestAnimationFrame(updateGutter);
     window.addEventListener("resize", updateGutter);
-
     return () => {
-      if (raf) {
-        window.cancelAnimationFrame(raf);
-      }
-      docEl.style.removeProperty("scrollbar-gutter");
+      window.cancelAnimationFrame(frame);
+      root.style.scrollbarGutter = original;
       window.removeEventListener("resize", updateGutter);
     };
-  }, [activeTab]);
+  }, [activeTab, localTab]);
 
   // Validate input data
   if (!Array.isArray(members)) {
@@ -499,7 +476,24 @@ export default function OrganizationTabs({
         )}
       />
 
-      {!pluginNavigationOverrides.hideOverviewTab &&
+      {loadError && (
+        <TabsContent value={activeTab}>
+          <Alert variant="destructive">
+            <AlertDescription>
+              {loadError}{" "}
+              <button
+                type="button"
+                className="font-medium underline"
+                onClick={() => router.refresh()}
+              >
+                Try again
+              </button>
+            </AlertDescription>
+          </Alert>
+        </TabsContent>
+      )}
+      {!loadError &&
+        !pluginNavigationOverrides.hideOverviewTab &&
         !isCoreReplaced("overview") && (
           <OrganizationOverviewTab
             emailPreferencesHref={
@@ -509,9 +503,13 @@ export default function OrganizationTabs({
             }
             organization={organization}
             organizationCreatedLabel={organizationCreatedLabel}
+            currentUserId={demoReportsContent ? undefined : currentUserId}
+            organizerTools={organizerTools}
+            showProjectSummary={showProjectSummary}
             projects={projects}
-            memberCount={members.length}
-            totalHours={reportSummary?.totalHours ?? 0}
+            memberCount={memberCount}
+            totalHours={reportSummary?.totalHours ?? null}
+            hoursScope={reportSummary?.scope}
             pluginOverviewExtensions={pluginOverviewExtensions}
             userRole={userRole}
             projectsHref={
@@ -523,7 +521,8 @@ export default function OrganizationTabs({
           />
         )}
 
-      {canViewMembers &&
+      {!loadError &&
+        canViewMembers &&
         !pluginNavigationOverrides.hideMembersTab &&
         !isCoreReplaced("members") && (
           <TabsContent value="members">
@@ -542,11 +541,18 @@ export default function OrganizationTabs({
           </TabsContent>
         )}
 
-      {!pluginNavigationOverrides.hideProjectsTab &&
+      {!loadError &&
+        !pluginNavigationOverrides.hideProjectsTab &&
         !isCoreReplaced("projects") && (
-          <TabsContent value="projects">
+          <TabsContent
+            value="projects"
+            ref={preview?.projectsPanel}
+            aria-label="Projects"
+            className="rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+          >
             <ProjectsTab
-              currentUserId={currentUserId}
+              currentUserId={demoReportsContent ? undefined : currentUserId}
+              demo={Boolean(demoReportsContent)}
               projects={projects}
               organizationId={organization.id}
               userRole={userRole}

@@ -1,7 +1,7 @@
 "use client";
 
 import { estimateSendingCents } from "./sending-estimate";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ProjectEmailAudiences } from "@/app/projects/_components/ProjectEmailAudiences";
@@ -22,118 +22,115 @@ import {
 } from "@/components/ui/native-select";
 import { useProjectSearch } from "../reports/useProjectSearch";
 import {
+  previewOutreachAudience,
   draftOutreachAnnouncement,
   listOutreachProjects,
   confirmOutreachAnnouncement,
 } from "./actions";
 import {
-  outreachData,
+  adminOutreachData,
   type OutreachProject,
   type OutreachAudience,
 } from "./outreach-form";
 
-import type { OutreachDraft as Draft } from "@/lib/organization/outreach/types";
+import type { OutreachSession } from "./use-outreach-session";
 const usd = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
 });
-async function findOpenEvents({
-  organizationId,
-  search,
-  page,
-}: {
-  organizationId: string;
-  search: string;
-  page: number;
-}) {
-  const result = await listOutreachProjects(
-    outreachData(organizationId, { search, page: String(page) }),
-  );
-  return result.ok ? result.data : { error: result.error };
-}
-
 export function OutreachAnnouncement({
-  organizationId,
+  session,
   initialProject,
   centsPerThousand,
   initialAudiences,
   onQueued,
 }: {
-  organizationId: string;
+  session: OutreachSession;
   initialProject?: OutreachProject;
   centsPerThousand: number | null;
   initialAudiences: OutreachAudience[];
-  onQueued: (count: number) => void;
+  onQueued: (count: number, reviewed: number) => void;
 }) {
   const [project, setProject] = useState(initialProject);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
+  const { scope } = session;
+  const findOpenEvents = useCallback(
+    async ({ search, page }: { search: string; page: number }) => {
+      const result = await listOutreachProjects(
+        adminOutreachData(scope, { search, page: String(page) }),
+      );
+      return result.ok ? result.data : { error: result.error };
+    },
+    [scope],
+  );
   const result = useProjectSearch<OutreachProject>(
     findOpenEvents,
-    organizationId,
+    scope.organizationId,
     search,
     page,
   );
   const [audiences, setAudiences] = useState(initialAudiences);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [requestId, setRequestId] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { run, pending, error, estimate, draft, setDraft, invalidate } =
+    session;
+  const busy = pending !== null;
   const projects = result && "projects" in result ? result.projects : [];
   const options =
     project && !projects.some((p) => p.id === project.id)
       ? [project, ...projects]
       : projects;
-  function invalidate() {
-    setDraft(null);
-    setRequestId("");
-    setError("");
+  function countRecipients() {
+    if (!project || !audiences.length) return;
+    return run(
+      "count",
+      () =>
+        previewOutreachAudience(
+          adminOutreachData(
+            session.scope,
+            { projectId: project.id },
+            audiences,
+          ),
+        ),
+      (result) => session.setEstimate(result.recipientCount),
+    );
   }
-  async function preview() {
-    if (!project || !audiences.length || busy) return;
-    setBusy(true);
-    setError("");
-    const key = requestId || crypto.randomUUID();
-    setRequestId(key);
-    try {
-      const data = outreachData(
-        organizationId,
-        { projectId: project.id, requestId: key },
-        audiences,
-      );
-      if (subject.trim()) data.set("subject", subject.trim());
-      if (body.trim()) data.set("body", body.trim());
-      const response = await draftOutreachAnnouncement(data);
-      if (response.ok) setDraft(response.data);
-      else setError(response.error);
-    } catch {
-      setError("Could not prepare the announcement. Try again.");
-    } finally {
-      setBusy(false);
-    }
+
+  function preview() {
+    if (!project || !audiences.length) return;
+    return run(
+      "preview",
+      () => {
+        const data = adminOutreachData(
+          session.scope,
+          { projectId: project.id, requestId: session.draftKey() },
+          audiences,
+        );
+        if (subject.trim()) data.set("subject", subject.trim());
+        if (body.trim()) data.set("body", body.trim());
+        return draftOutreachAnnouncement(data);
+      },
+      setDraft,
+    );
   }
-  async function queue() {
-    if (!draft || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const response = await confirmOutreachAnnouncement(
-        outreachData(organizationId, { campaignId: draft.campaignId }),
-      );
-      if (response.ok) {
-        setDraft(null);
-        setRequestId("");
-        onQueued(response.data.queuedCount);
-      } else setError(response.error);
-    } catch {
-      setError(
-        "Could not confirm the queue status. Retry to check this announcement.",
-      );
-    } finally {
-      setBusy(false);
-    }
+
+  function queue() {
+    if (!draft || !draft.recipientCount) return;
+    return run(
+      "confirm",
+      () =>
+        confirmOutreachAnnouncement(
+          adminOutreachData(session.scope, { campaignId: draft.campaignId }),
+        ),
+      (receipt) => {
+        invalidate();
+        setSubject("");
+        setBody("");
+        setAudiences([]);
+        onQueued(receipt.queuedCount, draft.recipientCount);
+      },
+    );
   }
   return (
     <Card>
@@ -143,11 +140,11 @@ export function OutreachAnnouncement({
         </CardTitle>
         <CardDescription>
           {draft
-            ? "Check the message and eligible audience before queuing delivery."
+            ? "Review this list within 24 hours. We check eligibility again when you queue and before sending."
             : "Choose an event that is open for signups and the people you want to invite."}
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-5">
+      <CardContent className="grid min-w-0 gap-5 [overflow-wrap:anywhere]">
         {draft ? (
           <>
             <div className="border-border grid gap-2 rounded-lg border p-4">
@@ -165,9 +162,8 @@ export function OutreachAnnouncement({
               </p>
               {draft.recipientCount === 0 && (
                 <p className="text-muted-foreground text-sm">
-                  No new recipients qualify. Check the selected groups, their
-                  consent, and whether they already received an invitation to
-                  this event.
+                  No new recipients qualify. Check the groups and their consent.
+                  Each address can only be queued once per event.
                 </p>
               )}
               {centsPerThousand !== null && (
@@ -207,7 +203,11 @@ export function OutreachAnnouncement({
               <Button disabled={busy || !draft.recipientCount} onClick={queue}>
                 {busy ? "Queuing…" : "Confirm and queue"}
               </Button>
-              <Button variant="outline" disabled={busy} onClick={invalidate}>
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => invalidate()}
+              >
                 Edit announcement
               </Button>
             </div>
@@ -301,6 +301,22 @@ export function OutreachAnnouncement({
                 setAudiences(values);
               }}
             />
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy || !project || !audiences.length}
+                onClick={countRecipients}
+              >
+                {pending === "count" ? "Checking…" : "Check audience"}
+              </Button>
+              <p role="status" className="text-muted-foreground text-sm">
+                {estimate === null
+                  ? "See how many people qualify without creating a draft."
+                  : `${estimate.toLocaleString()} eligible ${estimate === 1 ? "recipient" : "recipients"} at last check. Preview to review the latest count.`}
+              </p>
+            </div>
             <div className="grid gap-2">
               <Label htmlFor="outreach-subject">Subject (optional)</Label>
               <Input
@@ -308,7 +324,7 @@ export function OutreachAnnouncement({
                 maxLength={160}
                 value={subject}
                 onChange={(e) => {
-                  invalidate();
+                  invalidate(false);
                   setSubject(e.target.value);
                 }}
                 placeholder="Use the event announcement subject"
@@ -322,7 +338,7 @@ export function OutreachAnnouncement({
                 rows={4}
                 value={body}
                 onChange={(e) => {
-                  invalidate();
+                  invalidate(false);
                   setBody(e.target.value);
                 }}
                 placeholder="Use the event invitation or write your own"
@@ -333,8 +349,13 @@ export function OutreachAnnouncement({
                 disabled={busy || !project || !audiences.length}
                 onClick={preview}
               >
-                {busy ? "Preparing…" : "Preview announcement"}
+                {pending === "preview" ? "Preparing…" : "Preview announcement"}
               </Button>
+              <p className="text-muted-foreground mt-2 text-xs">
+                A preview adds a draft to History. You can switch tabs here
+                without losing your message. Leaving this page clears the
+                editor.
+              </p>
             </div>
           </fieldset>
         )}

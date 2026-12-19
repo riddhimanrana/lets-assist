@@ -1,5 +1,11 @@
 import "server-only";
 
+import {
+  chunkReportSourceIds,
+  createReportSourceBudget,
+  readReportSourcePages,
+  REPORT_SOURCE_MAX_PROJECTS,
+} from "@/lib/organization/report/source-pages";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { getPublicProfileByUsername, type PublicProfileRecord } from "./public";
@@ -11,38 +17,52 @@ const FIELDS =
 export async function getVisibleProfileByUsername(username: string) {
   const { user, error } = await getAuthUser();
   if (error) throw new Error("Profile access is temporarily unavailable.");
-  if (!user) return getPublicProfileByUsername(username);
+  if (!user)
+    return { ...(await getPublicProfileByUsername(username)), isOwner: false };
   const admin = getAdminClient();
   const result = await admin
     .from("profiles")
     .select(FIELDS)
     .eq("username", username)
     .maybeSingle<PublicProfileRecord>();
-  if (result.error || !result.data) return result;
   const profile = result.data;
-  if (profile.id === user.id || profile.profile_visibility === "public")
-    return result;
-  const { data: memberships, error: membershipError } = await admin
-    .from("organization_members")
-    .select("organization_id")
-    .eq("user_id", profile.id)
-    .eq("status", "active");
-  if (membershipError)
-    throw new Error("Profile access is temporarily unavailable.");
-  const ids = (memberships ?? []).map((m) => m.organization_id);
-  if (!ids.length) return { data: null, error: null };
-  let viewer = admin
-    .from("organization_members")
-    .select("organization_id")
-    .eq("user_id", user.id)
-    .eq("status", "active")
-    .in("organization_id", ids);
-  if (profile.profile_visibility !== "organization_only")
-    viewer = viewer.eq("role", "admin");
-  const access = await viewer.limit(1);
-  if (access.error)
-    throw new Error("Profile access is temporarily unavailable.");
-  return { data: access.data?.length ? profile : null, error: null };
+  const isOwner = profile?.id === user.id;
+  if (
+    result.error ||
+    !profile ||
+    isOwner ||
+    profile.profile_visibility === "public"
+  )
+    return { ...result, isOwner };
+  const memberships = await readReportSourcePages<{
+    id: string;
+    organization_id: string;
+  }>((after, limit) => {
+    const query = admin
+      .from("organization_members")
+      .select("id, organization_id", after ? undefined : { count: "exact" })
+      .eq("user_id", profile.id)
+      .eq("status", "active");
+    if (after) query.gt("id", after);
+    return query.order("id", { ascending: true }).limit(limit);
+  }, createReportSourceBudget(REPORT_SOURCE_MAX_PROJECTS));
+  for (const ids of chunkReportSourceIds(
+    memberships.map((m) => m.organization_id),
+  )) {
+    const viewer = admin
+      .from("organization_members")
+      .select("organization_id")
+      .eq("user_id", user.id)
+      .eq("status", "active")
+      .in("organization_id", ids);
+    if (profile.profile_visibility !== "organization_only")
+      viewer.eq("role", "admin");
+    const access = await viewer.limit(1);
+    if (access.error)
+      throw new Error("Profile access is temporarily unavailable.");
+    if (access.data?.length) return { ...result, isOwner: false };
+  }
+  return { data: null, error: null, isOwner: false };
 }
 
 /** Admins see identities only for active members of their own organization. */

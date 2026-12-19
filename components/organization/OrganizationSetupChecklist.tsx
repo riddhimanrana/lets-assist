@@ -39,22 +39,30 @@ export default function OrganizationSetupChecklist({
   const { items, completedCount, totalCount } = checklist;
   const percent = totalCount === 0 ? 0 : (completedCount / totalCount) * 100;
 
-  function dismiss() {
+  function changeVisibility(dismissed: boolean) {
     startTransition(async () => {
-      const result = await setOrganizationSetupChecklistDismissed(
-        organizationId,
-        true,
-      );
-
-      if ("error" in result) {
-        toast.error(result.error);
-        return;
+      try {
+        const result = await setOrganizationSetupChecklistDismissed(
+          organizationId,
+          dismissed,
+        );
+        if ("error" in result) {
+          toast.error(result.error);
+          return;
+        }
+        setHidden(dismissed);
+        if (dismissed) {
+          toast.success("Setup checklist hidden for admins", {
+            action: { label: "Undo", onClick: () => changeVisibility(false) },
+          });
+        } else {
+          toast.success("Setup checklist restored");
+        }
+      } catch {
+        toast.error(
+          "Couldn’t confirm the change. Refresh to check the checklist.",
+        );
       }
-
-      setHidden(true);
-      toast.success("Setup checklist hidden", {
-        description: "You can still finish these steps from settings.",
-      });
     });
   }
 
@@ -66,11 +74,11 @@ export default function OrganizationSetupChecklist({
           stay mounted while collapsed, so each link is one press away. */}
       <Card className="gap-0 py-0">
         <Collapsible open={open} onOpenChange={setOpen}>
-          <div className="flex items-center gap-2 py-2 pr-2 pl-4">
+          <div className="flex flex-wrap items-center gap-2 py-2 pr-2 pl-4">
             <div className="grid min-w-0 flex-1 gap-1">
               <h2
                 id="organization-setup-heading"
-                className="truncate text-sm font-medium"
+                className="text-sm font-medium"
               >
                 Finish setting up your organization
               </h2>
@@ -90,11 +98,11 @@ export default function OrganizationSetupChecklist({
               <Button
                 variant="ghost"
                 size="sm"
-                className="hidden max-w-64 sm:inline-flex lg:max-w-md"
+                className="order-last w-full justify-start sm:order-none sm:w-auto sm:max-w-56 lg:max-w-md"
                 nativeButton={false}
                 render={<Link href={nextItem.href} />}
               >
-                <span className="truncate">Next: {nextItem.title}</span>
+                <span className="truncate">{nextItem.title}</span>
                 <ChevronRight data-icon="inline-end" aria-hidden="true" />
               </Button>
             ) : null}
@@ -117,9 +125,10 @@ export default function OrganizationSetupChecklist({
               variant="ghost"
               size="icon"
               className="shrink-0"
-              onClick={dismiss}
+              onClick={() => changeVisibility(true)}
               disabled={isPending}
               aria-label="Hide the setup checklist"
+              title="Hide for all admins"
             >
               <X aria-hidden="true" />
             </Button>
@@ -131,7 +140,7 @@ export default function OrganizationSetupChecklist({
                 <li key={item.id}>
                   <Link
                     href={item.href}
-                    aria-current={item.complete ? undefined : "step"}
+                    aria-current={item.id === nextItem?.id ? "step" : undefined}
                     className="hover:bg-muted focus-visible:ring-ring/50 flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors outline-none focus-visible:ring-[3px]"
                   >
                     <span

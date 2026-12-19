@@ -31,6 +31,7 @@ export type PluginDisplayPreferencesClient = Pick<SupabaseClient, "from">;
 export type PluginDisplayPreferencesWriteClient = Pick<SupabaseClient, "from">;
 
 type PreferenceRow = {
+  updated_at?: unknown;
   show_plugin_content?: unknown;
   hidden_plugin_keys?: unknown;
 };
@@ -61,61 +62,84 @@ export async function loadPluginDisplayPreferences(
 ): Promise<PluginDisplayPreferences> {
   if (!userId) return { showPluginContent: false, hiddenPluginKeys: [] };
 
-  const { data, error } = (await supabase
-    .from(PLUGIN_DISPLAY_PREFERENCES_TABLE)
-    .select("show_plugin_content, hidden_plugin_keys")
-    .eq("user_id", userId)) as {
-    data: PreferenceRow[] | null;
-    error: unknown;
-  };
-
-  if (error) {
+  try {
+    const row = await readRow(supabase, userId);
+    return row ? toPreferences(row) : { ...DEFAULT_PLUGIN_DISPLAY_PREFERENCES };
+  } catch {
     safeConsole.warn(
-      "[plugin-display-preferences] Failed to read preferences; hiding plugin content:",
-      error,
+      "[plugin-display-preferences] Could not read preferences. Hiding plugin content.",
     );
     return { showPluginContent: false, hiddenPluginKeys: [] };
   }
+}
 
-  const row = data?.[0];
-  if (!row) return { ...DEFAULT_PLUGIN_DISPLAY_PREFERENCES };
+const fields = "show_plugin_content,hidden_plugin_keys,updated_at";
 
+function toPreferences(row: PreferenceRow) {
+  if (
+    typeof row.show_plugin_content !== "boolean" ||
+    !Array.isArray(row.hidden_plugin_keys)
+  )
+    throw new Error("Invalid plugin preferences");
   return {
-    showPluginContent: row.show_plugin_content !== false,
+    showPluginContent: row.show_plugin_content,
     hiddenPluginKeys: sanitizeHiddenKeys(row.hidden_plugin_keys),
   };
 }
 
-/**
- * Writes the viewer's preference, creating the row on first change.
- *
- * Kept beside the read so every statement against this table lives in one
- * module with a literal table name — which is also what lets the repository's
- * direct-write scanner resolve the target.
- */
+async function readRow(
+  supabase: PluginDisplayPreferencesClient,
+  userId: string,
+) {
+  const { data, error } = await supabase
+    .from(PLUGIN_DISPLAY_PREFERENCES_TABLE)
+    .select(fields)
+    .eq("user_id", userId);
+  if (error || !Array.isArray(data) || data.length > 1)
+    throw new Error("Could not read plugin preferences");
+  return data[0] as PreferenceRow | undefined;
+}
+
+export type DisplaySnapshot = PluginDisplayPreferences & {
+  revision: string | null;
+};
+function snapshot(row?: PreferenceRow): DisplaySnapshot {
+  if (!row) return { ...DEFAULT_PLUGIN_DISPLAY_PREFERENCES, revision: null };
+  if (typeof row.updated_at !== "string" || !row.updated_at)
+    throw new Error("Missing settings revision");
+  return { ...toPreferences(row), revision: row.updated_at };
+}
+
+/** The settings editor must never save a fallback for an unreadable row. */
+export async function readPluginDisplaySnapshot(
+  client: PluginDisplayPreferencesClient,
+  userId: string,
+) {
+  return snapshot(await readRow(client, userId));
+}
+
+/** First save inserts only. Later saves compare the database-managed revision. */
 export async function savePluginDisplayPreferences(
   supabase: PluginDisplayPreferencesWriteClient,
   userId: string,
-  values: { showPluginContent?: boolean; hiddenPluginKeys?: string[] },
-): Promise<{ error: unknown }> {
-  const { error } = await supabase
-    .from(PLUGIN_DISPLAY_PREFERENCES_TABLE)
-    .upsert(
-      {
-        user_id: userId,
-        ...(values.showPluginContent === undefined
-          ? {}
-          : { show_plugin_content: values.showPluginContent }),
-        ...(values.hiddenPluginKeys === undefined
-          ? {}
-          : {
-              hidden_plugin_keys: sanitizeHiddenKeys(values.hiddenPluginKeys),
-            }),
-      },
-      { onConflict: "user_id" },
-    );
-
-  return { error: error ?? null };
+  values: { showPluginContent: boolean } | { hiddenPluginKeys: string[] },
+  revision: string | null,
+): Promise<DisplaySnapshot | null> {
+  const patch =
+    "showPluginContent" in values
+      ? { show_plugin_content: values.showPluginContent }
+      : { hidden_plugin_keys: sanitizeHiddenKeys(values.hiddenPluginKeys) };
+  const table = supabase.from(PLUGIN_DISPLAY_PREFERENCES_TABLE);
+  const write =
+    revision === null
+      ? table.upsert(
+          { user_id: userId, ...patch },
+          { onConflict: "user_id", ignoreDuplicates: true },
+        )
+      : table.update(patch).eq("user_id", userId).eq("updated_at", revision);
+  const { data, error } = await write.select(fields).maybeSingle();
+  if (error) throw new Error("Could not save plugin preferences");
+  return data ? snapshot(data) : null;
 }
 
 /**

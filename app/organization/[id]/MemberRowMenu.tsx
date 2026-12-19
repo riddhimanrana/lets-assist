@@ -68,7 +68,7 @@ export function MemberRowMenu({
   onRemove: (member: { id: string; name: string }) => void;
 }) {
   const name = getMemberName(member);
-  const actionName = getMemberProfile(member)?.full_name || "Member";
+  const actionName = getMemberProfile(member)?.full_name || name;
   const roles = assignableMemberRoles({ viewerRole, currentUserId, member });
   const canManage = roles.length > 0;
 
@@ -84,7 +84,7 @@ export function MemberRowMenu({
               disabled={processing}
             >
               {processing ? (
-                <Loader2 className="animate-spin" />
+                <Loader2 className="motion-safe:animate-spin" />
               ) : (
                 <MoreHorizontal />
               )}

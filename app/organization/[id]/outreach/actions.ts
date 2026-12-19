@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import * as receipts from "./receipts";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { hasActiveOrganizationAdminMembership } from "@/lib/organization/active-membership";
@@ -62,12 +63,18 @@ async function withAdmin<T>(
 ): Promise<OutreachResult<T>> {
   try {
     const organizationId = id(form, "organizationId");
-    const { user, requiresMfa } = await getAuthUser({
+    const { user, requiresMfa, error } = await getAuthUser({
       sensitive: true,
       checkMfa: true,
     });
-    if (!user || requiresMfa)
+    if (!user || requiresMfa || error)
       throw new InputError("Sign in to manage organization outreach.");
+    // Bind the open workspace to the original admin. The session remains
+    // authoritative for every database call, including a retried confirmation.
+    if (form.get("expectedAccountId") !== user.id)
+      throw new InputError(
+        "Your account changed. Reload this page to manage outreach.",
+      );
     const client = getAdminClient();
     if (
       !(await hasActiveOrganizationAdminMembership(
@@ -124,28 +131,34 @@ export async function listOutreachProjects(form: FormData) {
       .safeParse(form.get("page") ?? "0");
     if (!search.success || !page.success)
       throw new InputError("Enter a valid event search and page number.");
-    return value(
-      await client.rpc("manage_organization_outreach_campaign", {
-        ...scope,
-        p_action: "projects",
-        p_input: {
-          search: search.data,
-          page: page.data,
-          projectId: form.get("projectId") ? id(form, "projectId") : undefined,
-        },
-      }),
+    return receipts.projects.parse(
+      value(
+        await client.rpc("manage_organization_outreach_campaign", {
+          ...scope,
+          p_action: "projects",
+          p_input: {
+            search: search.data,
+            page: page.data,
+            projectId: form.get("projectId")
+              ? id(form, "projectId")
+              : undefined,
+          },
+        }),
+      ),
     );
   });
 }
 
 export async function previewOutreachAudience(form: FormData) {
   return withAdmin<{ recipientCount: number }>(form, async (client, scope) =>
-    value(
-      await client.rpc("manage_organization_outreach_campaign", {
-        ...scope,
-        p_action: "preview",
-        p_input: projectAudience(form),
-      }),
+    receipts.eligible.parse(
+      value(
+        await client.rpc("manage_organization_outreach_campaign", {
+          ...scope,
+          p_action: "preview",
+          p_input: projectAudience(form),
+        }),
+      ),
     ),
   );
 }
@@ -162,16 +175,18 @@ export async function draftOutreachAnnouncement(form: FormData) {
         body: form.get("body") ?? undefined,
       });
     if (!fields.success) throw new InputError(messages.invalid_message);
-    return value(
-      await client.rpc("manage_organization_outreach_campaign", {
-        ...scope,
-        p_action: "draft",
-        p_input: {
-          ...projectAudience(form),
-          ...fields.data,
-          requestId: form.has("requestId") ? id(form, "requestId") : undefined,
-        },
-      }),
+    return receipts.announcement.parse(
+      value(
+        await client.rpc("manage_organization_outreach_campaign", {
+          ...scope,
+          p_action: "draft",
+          p_input: {
+            ...projectAudience(form),
+            ...fields.data,
+            requestId: id(form, "requestId"),
+          },
+        }),
+      ),
     );
   });
 }
@@ -179,14 +194,23 @@ export async function draftOutreachAnnouncement(form: FormData) {
 export async function confirmOutreachAnnouncement(form: FormData) {
   return withAdmin<{ campaignId: string; queuedCount: number }>(
     form,
-    async (client, scope) =>
-      value(
-        await client.rpc("manage_organization_outreach_campaign", {
-          ...scope,
-          p_action: "confirm",
-          p_input: { campaignId: id(form, "campaignId") },
-        }),
-      ),
+    async (client, scope) => {
+      const campaignId = id(form, "campaignId");
+      const receipt = receipts.queueReceipt.safeParse(
+        value(
+          await client.rpc("manage_organization_outreach_campaign", {
+            ...scope,
+            p_action: "confirm",
+            p_input: { campaignId },
+          }),
+        ),
+      );
+      if (!receipt.success || receipt.data.campaignId !== campaignId)
+        throw new InputError(
+          "Could not verify the queue receipt. Retry this confirmation or check History.",
+        );
+      return receipt.data;
+    },
   );
 }
 
@@ -194,12 +218,14 @@ export async function getOutreachHistory(form: FormData) {
   return withAdmin<{ campaigns: OutreachCampaign[]; workerEnabled: boolean }>(
     form,
     async (client, scope) => ({
-      ...value<{ campaigns: OutreachCampaign[] }>(
-        await client.rpc("manage_organization_outreach_campaign", {
-          ...scope,
-          p_action: "history",
-          p_input: {},
-        }),
+      ...receipts.history.parse(
+        value(
+          await client.rpc("manage_organization_outreach_campaign", {
+            ...scope,
+            p_action: "history",
+            p_input: {},
+          }),
+        ),
       ),
       workerEnabled:
         process.env.ORGANIZATION_OUTREACH_WORKER_ENABLED === "true",
@@ -216,13 +242,15 @@ export async function previewOutreachImport(form: FormData) {
         );
       },
     );
-    const batch = value<{ importId: string }>(
-      await client.rpc("manage_organization_outreach_import", {
-        ...scope,
-        p_import: null,
-        p_emails: emails,
-        p_consent: false,
-      }),
+    const batch = receipts.importPreview.parse(
+      value(
+        await client.rpc("manage_organization_outreach_import", {
+          ...scope,
+          p_import: null,
+          p_emails: emails,
+          p_consent: false,
+        }),
+      ),
     );
     return { ...preview, importId: batch.importId };
   });
@@ -232,13 +260,15 @@ export async function confirmOutreachImport(form: FormData) {
   return withAdmin<{ importedCount: number }>(form, async (client, scope) => {
     if (form.get("consent") !== "true")
       throw new InputError(messages.import_confirmation_required);
-    return value(
-      await client.rpc("manage_organization_outreach_import", {
-        ...scope,
-        p_import: id(form, "importId"),
-        p_emails: null,
-        p_consent: true,
-      }),
+    return receipts.importReceipt.parse(
+      value(
+        await client.rpc("manage_organization_outreach_import", {
+          ...scope,
+          p_import: id(form, "importId"),
+          p_emails: null,
+          p_consent: true,
+        }),
+      ),
     );
   });
 }
@@ -249,10 +279,23 @@ async function myPreference(
 ): Promise<OutreachResult<{ subscribed: boolean; canSubscribe: boolean }>> {
   try {
     const organizationId = id(form, "organizationId");
-    const { user } = await getAuthUser({ sensitive: true, checkMfa: true });
-    if (!user)
+    const { user, requiresMfa, error } = await getAuthUser({
+      sensitive: true,
+      checkMfa: true,
+    });
+    if (!user?.email || requiresMfa || error)
       throw new InputError(
         "Sign in with a verified email address to manage event emails.",
+      );
+    // Only the authenticated principal supplies the RPC actor. A form opened
+    // before a sign-in or address change is no longer the choice they saw.
+    if (
+      (write || form.has("expectedAccountId")) &&
+      (form.get("expectedAccountId") !== user.id ||
+        form.get("expectedEmail") !== user.email)
+    )
+      throw new InputError(
+        "Your account or email address changed. Reload before trying again.",
       );
     const choice = form.get("subscribed");
     if (write && choice !== "true" && choice !== "false")
