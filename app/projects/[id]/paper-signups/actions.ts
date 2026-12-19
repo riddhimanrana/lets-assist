@@ -22,7 +22,17 @@ import {
 } from "@/lib/ai/paper-signup-schema";
 import { requirePaperScanAccess } from "./access";
 
-const OBJECT_PATH_SEGMENT = "[0-9a-fA-F-]{36}";
+// Compare the project as literal text. Only the generated batch directory
+// and photo name have a pattern, shared by registration and orphan cleanup.
+const PHOTO_SUFFIX =
+  /^[0-9a-fA-F-]{36}\/[0-9]+_[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)$/u;
+
+function isProjectPhoto(projectId: string, path: string) {
+  const prefix = `paper_signups/${projectId}/`;
+  return (
+    path.startsWith(prefix) && PHOTO_SUFFIX.test(path.slice(prefix.length))
+  );
+}
 
 const createBatchSchema = z
   .object({
@@ -68,12 +78,7 @@ export async function createPaperScanBatch(input: {
   if (!access.ok) return { error: access.error };
   const { admin, project, userId } = access;
 
-  // The path prefix binds each object to this project; without this check a
-  // caller could register another project's photos into their own batch.
-  const pathPattern = new RegExp(
-    `^paper_signups/${projectId}/${OBJECT_PATH_SEGMENT}/[0-9]+_[A-Za-z0-9_-]+\\.(jpg|jpeg|png|webp)$`,
-  );
-  if (!images.every((image) => pathPattern.test(image.objectPath))) {
+  if (!images.every((image) => isProjectPhoto(projectId, image.objectPath))) {
     return {
       error: "One or more uploaded photos are not valid for this project.",
     };
@@ -147,10 +152,11 @@ export async function queueOrphanedPaperScanUploads(input: {
   if (!user) return { error: "Authentication required." };
   const admin = getAdminClient();
 
-  const pathPattern = new RegExp(
-    `^paper_signups/${parsed.data.projectId}/${OBJECT_PATH_SEGMENT}/[0-9]+_[A-Za-z0-9_-]+\\.(jpg|jpeg|png|webp)$`,
-  );
-  if (!parsed.data.objectPaths.every((path) => pathPattern.test(path))) {
+  if (
+    !parsed.data.objectPaths.every((path) =>
+      isProjectPhoto(parsed.data.projectId, path),
+    )
+  ) {
     return { error: "Invalid scan cleanup path." };
   }
 

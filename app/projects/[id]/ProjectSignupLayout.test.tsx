@@ -167,7 +167,7 @@ describe("previous slot signup layout with current state guards", () => {
     ]);
     expect(html).toContain("Morning cleanup");
     expect(html).toContain("Afternoon cleanup");
-    expect(html.replace(/<[^>]*>/g, "")).toContain("3 of 5 spots left");
+    expect(html).toContain(">3</span> of 5 spots left</span>");
     expect(html.match(/<li class="rounded-lg border/g)).toHaveLength(2);
     expect(html).toContain("<h2>Volunteer opportunities</h2>");
     expect(html).not.toContain("Choose a slot");
