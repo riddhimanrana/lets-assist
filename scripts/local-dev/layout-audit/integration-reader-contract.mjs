@@ -26,9 +26,9 @@ export const INTEGRATION_SOURCE_HASHES = Object.freeze({
   "app/organization/[id]/settings/OrganizationSettingsShell.tsx":
     "47f3bb55e2acf2a28af43427b7db1b273b1ca977e12b9cc4bf7dd8e41915492d",
   "app/organization/[id]/settings/OrganizationCalendarSettings.tsx":
-    "d8981c7ba8ff854167f075208b113b3f8e87020459b362b92acc68fd3959e66e",
+    "ad62822f49b9f0d360b5e7ceb7ae01e01d3e8b1f964fc7b86e163e7422c2071c",
   "app/organization/[id]/settings/OrganizationSheetsSettings.tsx":
-    "dd83a2f9a70561db3b3b929975571db293c61a8a09a255fa897cf132e075e7a1",
+    "7856c2565592fcef1ddba02b1e1c03ffe80044d09e23b3b63c7d6e163d4a6178",
   "app/organization/[id]/calendar/actions.ts":
     "97dc6f4c2c94e322cd6e548f17d2fbbd5c6264539d8a96e5d9b79b660f462f58",
   "app/organization/[id]/reports/sheets-actions.ts":
