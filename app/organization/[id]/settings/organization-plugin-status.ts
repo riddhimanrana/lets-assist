@@ -6,6 +6,15 @@ import {
 
 type Plugin = OrganizationPluginAdminSetting;
 
+export function pluginAccessLabels(plugin: Plugin) {
+  return [
+    ...new Set([
+      ...plugin.requiredScopes.map(formatScopeLabel),
+      ...plugin.dataAccess,
+    ]),
+  ];
+}
+
 /** One view of availability for badges, filters and buttons. Writes still go
  * through the authorized, leased plugin transition on the server. */
 export function getPluginStatus(plugin: Plugin) {
@@ -82,7 +91,7 @@ export function pluginCatalog(plugins: Plugin[], search = "") {
         plugin.detailedDescription,
         plugin.ownerName,
         ...plugin.capabilityHighlights,
-        ...plugin.requiredScopes.map(formatScopeLabel),
+        ...pluginAccessLabels(plugin),
         ...plugin.dataAccessPurposes,
       ]
         .join(" ")

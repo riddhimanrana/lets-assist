@@ -156,14 +156,30 @@ test("the installed plugin marketplace works with a phone keyboard and recovers 
   await expect(dialog.getByText("No matching plugins")).toBeVisible();
   await dialog.getByRole("button", { name: "Clear filters" }).press("Enter");
   await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await expect(
+    dialog.getByRole("button", { name: "Configure", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    dialog.getByRole("link", { name: "Email support about settings" }),
+  ).toHaveAttribute("href", /^mailto:support@lets-assist\.com/);
   await dialog
     .getByText("Features and permissions", { exact: true })
     .first()
     .press("Enter");
-  await expect(
-    dialog.getByText("Access requested", { exact: true }).first(),
-  ).toBeVisible();
-  await expectNoHorizontalOverflow(page);
+  const access = dialog.getByText("Access requested", { exact: true }).first();
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
+  await expect(access).toBeVisible();
+  for (const size of [
+    { width: 320, height: 825 },
+    { width: 650, height: 320 },
+  ]) {
+    await page.setViewportSize(size);
+    await access.scrollIntoViewIfNeeded();
+    await expect(access).toBeInViewport();
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expectNoHorizontalOverflow(page);
+  }
   await page.keyboard.press("Escape");
   await expect(open).toBeFocused();
 });

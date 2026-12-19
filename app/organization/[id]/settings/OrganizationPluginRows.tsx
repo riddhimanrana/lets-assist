@@ -32,17 +32,16 @@ import type { OrganizationPluginAdminSetting } from "@/types";
 import {
   formatLastUpdated,
   formatOwnerTypeLabel,
-  formatScopeLabel,
   type PluginRowActions,
 } from "./organization-plugin-helpers";
 
-import { getPluginStatus } from "./organization-plugin-status";
+import {
+  getPluginStatus,
+  pluginAccessLabels,
+} from "./organization-plugin-status";
 
 function PluginDetails({ plugin }: { plugin: OrganizationPluginAdminSetting }) {
-  const permissions = [
-    ...plugin.requiredScopes.map(formatScopeLabel),
-    ...plugin.dataAccess,
-  ];
+  const permissions = pluginAccessLabels(plugin);
   if (!plugin.capabilityHighlights.length && !permissions.length) return null;
   return (
     <details className="text-sm">
@@ -226,6 +225,14 @@ export function InstalledPluginRow({
         )}
         {notice && <p className="text-warning text-sm">{notice}</p>}
         <PluginDetails plugin={plugin} />
+        {plugin.visibility === "private" && plugin.entitled && (
+          <a
+            href="mailto:support@lets-assist.com?subject=Private%20plugin%20settings"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring w-fit rounded-sm py-1 text-sm underline underline-offset-4 focus-visible:ring-2"
+          >
+            Email support about settings
+          </a>
+        )}
       </ItemContent>
 
       <ItemActions className="max-w-full flex-wrap">
@@ -298,15 +305,17 @@ export function InstalledPluginRow({
           </Button>
         ) : null}
 
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => actions.onConfigure(plugin)}
-          disabled={busy || !canConfigure}
-        >
-          <Settings2 data-icon="inline-start" />
-          Configure
-        </Button>
+        {canConfigure && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => actions.onConfigure(plugin)}
+            disabled={busy}
+          >
+            <Settings2 data-icon="inline-start" />
+            Configure
+          </Button>
+        )}
 
         <DropdownMenu>
           <DropdownMenuTrigger

@@ -32,6 +32,19 @@ test("an installed plugin row exposes the enable switch, configure, update and t
   expect(html).toContain('aria-label="More actions for Fictional plugin"');
 });
 
+test("privately managed settings offer a support contact instead of a disabled editor", () => {
+  const html = renderToStaticMarkup(
+    <InstalledPluginRow
+      plugin={{ ...plugin, visibility: "private", privateCodebase: true }}
+      actions={actions}
+    />,
+  );
+  expect(html).not.toContain("Configure");
+  expect(html).toContain("mailto:support@lets-assist.com");
+  expect(html).toContain("Email support about settings");
+  expect(html).toContain('aria-label="Disable Fictional plugin"');
+});
+
 test("a forced plugin cannot be switched off from its row", () => {
   const html = renderToStaticMarkup(
     <InstalledPluginRow
@@ -119,6 +132,9 @@ test("features, permission labels and human data purposes are searchable and ins
     candidate,
   ]);
   expect(pluginCatalog([candidate], "Read member list").all).toEqual([
+    candidate,
+  ]);
+  expect(pluginCatalog([candidate], "interviews (Staff only)").all).toEqual([
     candidate,
   ]);
   expect(pluginCatalog([candidate], "other").all).toEqual([]);
