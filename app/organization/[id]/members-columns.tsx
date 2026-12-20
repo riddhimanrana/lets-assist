@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ColumnDef } from "@/lib/table/legacy";
+import { cn } from "@/lib/utils";
 
 import { MemberRoleBadge } from "./MemberRoleBadge";
 import { MemberRowMenu } from "./MemberRowMenu";
@@ -68,7 +69,7 @@ function SortableHeader({
   return (
     <Button
       variant="ghost"
-      className="-ml-2.5"
+      className="max-sm:-ml-1 max-sm:gap-1 max-sm:px-1 max-sm:text-xs sm:-ml-2.5"
       onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
     >
       {label}
@@ -98,7 +99,12 @@ export function buildMemberColumns(ctx: MembersColumnContext): MemberColumn[] {
     cell: ({ row }) => {
       const profile = getMemberProfile(row.original);
       return (
-        <div className="flex items-center gap-3">
+        <div
+          className={cn(
+            "flex items-center gap-3",
+            ctx.canViewHours && "max-sm:pr-12",
+          )}
+        >
           <Avatar className="size-9 shrink-0">
             <AvatarImage
               src={profile?.avatar_url || undefined}
@@ -169,10 +175,12 @@ export function buildMemberColumns(ctx: MembersColumnContext): MemberColumn[] {
       ) : (
         <Button
           variant="ghost"
-          className="-ml-2.5 tabular-nums"
-          aria-label={`View hours for ${getMemberName(row.original)}`}
+          className="max-sm:px-1 sm:-ml-2.5 tabular-nums"
           onClick={() => ctx.onViewHours(row.original)}
         >
+          <span className="sr-only">
+            View hours for {getMemberName(row.original)},{" "}
+          </span>
           {formatHours(ctx.memberHours[row.original.user_id]?.totalHours || 0)}
         </Button>
       ),

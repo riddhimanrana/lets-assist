@@ -22,7 +22,9 @@ Use the [isolated local environment](environments.md) with local mail capture.
    certificates for different shifts on one project, check that the student
    dashboard counts the project once and includes the hours from both shifts.
    Follow the club link back to the organization. As an organizer, filter the
-   roster and export hours for those people and that date range.
+   roster and export hours for those people and that date range. On a phone,
+   check a long email address and tap the hours total to see the events.
+   Switch to a student account and confirm the contact details stay private.
 5. **Plan for growth.** In **Settings → General → View organization billing**,
    compare the current estimate with a 125-member roster. Show which plugins
    need a quote. Only an active admin can review these costs. Use the

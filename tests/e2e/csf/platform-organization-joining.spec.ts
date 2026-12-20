@@ -111,7 +111,10 @@ test("an admin can budget for a growing roster without creating a payment or exp
     await expect(
       page.getByText("$5.00 more than the current estimate"),
     ).toBeVisible();
-    await expect(page.getByText(/No payment is needed/)).toBeVisible();
+    await expect(page.getByText(/No payment is due/)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Test checkout" }),
+    ).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: /Stripe test checkout/ }),
     ).toHaveCount(0);
@@ -212,6 +215,29 @@ test("an administrator exports the filtered roster and a member cannot see other
     expect(csv).toContain("Grove Student");
     expect(csv).not.toContain("Grove Classmate");
     expect(csv).not.toContain("@local.test");
+    await page.setViewportSize({ width: 360, height: 800 });
+    const roster = page.getByRole("table", { name: "Members" });
+    await expect(
+      roster.getByText(student.email, { exact: true }),
+    ).toBeVisible();
+    await checkWidth(page);
+    await expect
+      .poll(() =>
+        roster.evaluate((table) => {
+          const container = table.parentElement!;
+          return container.scrollWidth - container.clientWidth;
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+    await expect(
+      roster.getByRole("button", { name: "Actions for Grove Student" }),
+    ).toBeVisible();
+    await roster
+      .getByRole("button", { name: /View hours for Grove Student/ })
+      .click();
+    await expect(
+      page.getByRole("dialog", { name: "Grove Student" }),
+    ).toBeVisible();
     await loginWithEmail(studentPage, student.email, membersPath);
     await expect(
       studentPage.getByRole("searchbox", { name: "Search members" }),

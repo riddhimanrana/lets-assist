@@ -65,14 +65,18 @@ mock.module("next/navigation", () => ({
   useRouter: () => ({ refresh: mock() }),
 }));
 let historyEnabled = false;
+let checkoutEnabled = true;
 mock.module("@/lib/payments/organization/sandbox", () => ({
   billingReceiptSandbox: () =>
     historyEnabled ? { webhookSecret: "whsec_test" } : null,
-  billingSandbox: () => ({
-    key: "sk_test_fixture",
-    origin: "http://localhost:3000",
-    webhookSecret: "whsec_test",
-  }),
+  billingSandbox: () =>
+    checkoutEnabled
+      ? {
+          key: "sk_test_fixture",
+          origin: "http://localhost:3000",
+          webhookSecret: "whsec_test",
+        }
+      : null,
 }));
 const { default: Page } = await import("./page");
 const { startTestCheckout, endTestCheckout } = await import("./actions");
@@ -83,8 +87,35 @@ const load = (returned = false) =>
   });
 beforeEach(() => {
   historyEnabled = false;
+  checkoutEnabled = true;
   rpc.mockClear();
   auth.mockClear();
+});
+
+test("outside a sandbox even a checkout return URL only shows pricing and planning", async () => {
+  checkoutEnabled = false;
+  const html = renderToStaticMarkup(await load(true));
+  expect(html).toContain("Membership budget planner");
+  expect(html).toContain("$15.00");
+  expect(html).toContain("No payment is due");
+  expect(html).not.toContain("Test checkout");
+  expect(html).not.toContain("Test payment history");
+  expect(html).not.toContain("Stripe");
+  expect(rpc).toHaveBeenCalledTimes(1);
+});
+
+test("a paused sandbox can still check an outstanding payment", async () => {
+  checkoutEnabled = false;
+  historyEnabled = true;
+  rpc.mockResolvedValueOnce({ data: snapshot, error: null });
+  rpc.mockResolvedValueOnce({
+    data: [{ ...quote, state: "open" }],
+    error: null,
+  });
+  const html = renderToStaticMarkup(await load(true));
+  expect(html).toContain("Check receipt");
+  expect(html).toContain("Test payment history");
+  expect(html).not.toContain("Resume test checkout");
 });
 
 test("active sessions can be resumed or closed, stale quotes can only close, elapsed windows wait", async () => {

@@ -46,6 +46,10 @@ In **Membership budget planner**, change the headcount to compare a future
 roster with the current estimate. The planner holds plugins fixed and never
 sends the hypothetical headcount to Checkout.
 
+Production shows the estimate and planner. No payment is due. Only a configured
+sandbox shows test checkout and receipt details. Pausing new checkouts there
+still lets admins check pending receipts.
+
 The estimate uses UTC calendar months. Rate changes require a forward migration.
 When preparing a custom quote, record expected headcount, seasonal use,
 chapters, requested plugins and support, included seats, overage rate, discounts

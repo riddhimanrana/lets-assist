@@ -71,8 +71,8 @@ export function MembersToolbar({
 }) {
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <InputGroup className="sm:max-w-xs">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <InputGroup className="col-span-full sm:max-w-xs">
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>
@@ -93,7 +93,14 @@ export function MembersToolbar({
             value && onRoleFilterChange(value as MemberRoleFilter)
           }
         >
-          <SelectTrigger aria-label="Filter by role" className="w-full sm:w-36">
+          <SelectTrigger
+            aria-label="Filter by role"
+            className={
+              showStatusFilter
+                ? "w-full sm:w-36"
+                : "col-span-full w-full sm:w-36"
+            }
+          >
             <SelectValue>{ROLE_FILTER_LABELS[roleFilter]}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -129,7 +136,11 @@ export function MembersToolbar({
           </Select>
         )}
         {onClearFilters && (
-          <Button variant="ghost" onClick={onClearFilters}>
+          <Button
+            variant="ghost"
+            className="col-span-full"
+            onClick={onClearFilters}
+          >
             Clear filters
           </Button>
         )}
@@ -145,7 +156,11 @@ export function MembersToolbar({
             onChange={onDateRangeChange}
             placeholder={dateRange?.from ? undefined : "Lifetime"}
             showQuickSelect={true}
-            className="sm:w-auto"
+            className={
+              dateRange?.from
+                ? "sm:w-auto"
+                : "max-sm:grid max-sm:grid-cols-2 sm:w-auto"
+            }
           />
           {dateRange?.from && (
             <Button

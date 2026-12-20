@@ -42,9 +42,9 @@ export default async function BillingPage({
   const { quote } = estimate;
   const { checkout: status, attempt } = await searchParams;
   const sandbox = billingSandbox();
-  const activity = billingReceiptSandbox()
-    ? await readTestActivity(user.id, estimate.id)
-    : [];
+  const receipts = billingReceiptSandbox();
+  const activity = receipts ? await readTestActivity(user.id, estimate.id) : [];
+  const showTestBilling = Boolean(sandbox || receipts);
   const month = monthName(quote.period);
   // Existing Stripe return URLs carry no session identifier. A previous
   // month's open checkout can still settle after the next estimate opens.
@@ -67,7 +67,11 @@ export default async function BillingPage({
       />
       <SettingsSection
         title={month + " estimate"}
-        description="Proposed monthly pricing in USD, based on current active membership and enabled plugins."
+        description={
+          showTestBilling
+            ? "Proposed monthly pricing in USD, based on current active membership and enabled plugins."
+            : "No payment is due. This estimate uses proposed monthly prices in USD for active members and enabled plugins."
+        }
       >
         <dl className="grid gap-4">
           <div className="flex justify-between gap-4">
@@ -138,17 +142,20 @@ export default async function BillingPage({
           </p>
         )}
       </SettingsSection>
-      <TestCheckout
-        estimate={estimate}
-        origin={sandbox?.origin}
-        status={earlierPending && status === "returned" ? undefined : status}
-        attempt={attempt}
-      />
+      {showTestBilling && (
+        <TestCheckout
+          estimate={estimate}
+          origin={sandbox?.origin}
+          status={earlierPending && status === "returned" ? undefined : status}
+          attempt={attempt}
+        />
+      )}
       {activity === null ? (
         <p role="alert">
           Test payment history could not load. Refresh to try again.
         </p>
       ) : (
+        showTestBilling &&
         (activity.length > 0 || status === "returned") && (
           <SettingsSection
             title="Test payment history"

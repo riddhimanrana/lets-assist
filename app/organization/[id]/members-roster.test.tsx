@@ -152,9 +152,11 @@ describe("hours periods", () => {
 function RosterTable({
   staffAccess,
   searching = false,
+  hoursUnavailable = true,
 }: {
   staffAccess: boolean;
   searching?: boolean;
+  hoursUnavailable?: boolean;
 }) {
   const table = useReactTable({
     data: searching ? [] : members,
@@ -165,7 +167,7 @@ function RosterTable({
       showDirectory: staffAccess,
       memberHours: { student: { totalHours: 17, eventCount: 5 } },
       loadingHours: false,
-      hoursUnavailable: true,
+      hoursUnavailable,
       directory,
       loadingDirectory: false,
       processingMember: null,
@@ -203,4 +205,15 @@ test("students can sort names without rendering staff controls, contact fields o
   const pending = renderToStaticMarkup(<RosterTable staffAccess searching />);
   expect(pending).toContain("Searching member emails");
   expect(pending).not.toContain("No members match");
+});
+
+test("each member has one staff contact, one hours action and one menu across layouts", () => {
+  const html = renderToStaticMarkup(
+    <RosterTable staffAccess hoursUnavailable={false} />,
+  );
+  expect(html.match(/club@example\.test/g)).toHaveLength(1);
+  expect(html).not.toContain("private@example.test");
+  expect(html.match(/Actions for Zoë {2}Rivera/g)).toHaveLength(1);
+  expect(html.match(/View hours for Zoë {2}Rivera/g)).toHaveLength(1);
+  expect(html).toContain("17h");
 });
