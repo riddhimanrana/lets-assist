@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 type QueryResult = { data: unknown; error: unknown };
 type Props = Record<string, unknown>;
 
-const JOIN_CODE = "FICTIONAL-JOIN-CODE";
+const JOIN_CODE = "023456";
 const organization = {
   id: "organization-1",
   name: "Fictional Volunteers",
@@ -17,14 +17,14 @@ const state: {
   lookup: QueryResult;
   authReads: number;
   lookups: { table: string; filter: unknown[] }[];
-  loaders: Props[];
+  confirmations: Props[];
   signInCards: Props[];
 } = {
   user: { id: "viewer" },
   lookup: { data: organization, error: null },
   authReads: 0,
   lookups: [],
-  loaders: [],
+  confirmations: [],
   signInCards: [],
 };
 
@@ -38,10 +38,10 @@ mock.module("next/navigation", () => ({
     },
   }),
 }));
-mock.module("./JoinLoader", () => ({
+mock.module("./JoinConfirmation", () => ({
   default: (props: Props) => {
-    state.loaders.push(props);
-    return <div data-stub="join-loader" />;
+    state.confirmations.push(props);
+    return <div data-stub="join-confirmation" />;
   },
 }));
 mock.module("./JoinSignInCard", () => ({
@@ -52,6 +52,15 @@ mock.module("./JoinSignInCard", () => ({
 }));
 mock.module("@/lib/supabase/server", () => ({
   createClient: async () => ({
+    from: (table: string) => {
+      expect(table).toBe("organization_members");
+      const q = {
+        select: () => q,
+        eq: () => q,
+        maybeSingle: async () => ({ data: null, error: null }),
+      };
+      return q;
+    },
     auth: {
       getUser: async () => {
         state.authReads += 1;
@@ -91,7 +100,7 @@ describe("organization join lookup errors", () => {
     state.lookup = { data: organization, error: null };
     state.authReads = 0;
     state.lookups = [];
-    state.loaders = [];
+    state.confirmations = [];
     state.signInCards = [];
   });
 
@@ -116,11 +125,11 @@ describe("organization join lookup errors", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain("We couldn&#x27;t check this join link");
     expect(html).toContain(">Try again</button>");
-    expect(html).not.toContain("join-loader");
+    expect(html).not.toContain("join-confirmation");
     expect(html).not.toContain("join-sign-in-card");
     expect(html).not.toContain(JOIN_CODE);
     expect(html).not.toContain("fictional failure");
-    expect(state.loaders).toEqual([]);
+    expect(state.confirmations).toEqual([]);
     expect(state.signInCards).toEqual([]);
     expect(state.lookups).toHaveLength(1);
 
@@ -140,21 +149,44 @@ describe("organization join lookup errors", () => {
     const html = await render();
 
     expect(html).toContain("We couldn&#x27;t check this join link");
-    expect(state.loaders).toEqual([]);
+    expect(state.confirmations).toEqual([]);
     expect(state.signInCards).toEqual([]);
   });
 
-  test("a successful lookup with no organization keeps the invalid-code redirect", async () => {
+  test("a retired link lets the visitor enter a replacement code", async () => {
     state.lookup = { data: null, error: null };
-
-    await expect(load({ code: JOIN_CODE })).rejects.toThrow(
-      "redirect:/organization?error=invalid-code",
-    );
-    expect(state.loaders).toEqual([]);
+    const html = await render();
+    expect(html).toContain("latest code");
+    expect(html).toContain("Review organization");
+    expect(html).not.toContain(JOIN_CODE);
+    expect(state.confirmations).toEqual([]);
   });
 
-  test("a missing code keeps its redirect and reads nothing", async () => {
-    await expect(load({})).rejects.toThrow(/^redirect:\/organization$/);
+  test("codes scoped to another organization cannot open a confirmation", async () => {
+    const html = renderToStaticMarkup(
+      await load({ code: JOIN_CODE, org: "someone-else" }),
+    );
+    expect(html).toContain("latest code");
+    expect(html).not.toContain(organization.name);
+    expect(state.confirmations).toEqual([]);
+  });
+
+  test("missing, malformed and repeated codes offer code entry without reading any capability", async () => {
+    for (const value of [
+      undefined,
+      "",
+      "12345",
+      "abc",
+      [JOIN_CODE, JOIN_CODE],
+    ]) {
+      const html = renderToStaticMarkup(
+        await JoinOrganizationPage({
+          searchParams: Promise.resolve({ code: value }),
+        }),
+      );
+      expect(html).toContain("Review organization");
+      expect(html).not.toContain(JOIN_CODE);
+    }
     expect(state.authReads).toBe(0);
     expect(state.lookups).toEqual([]);
   });
@@ -162,11 +194,12 @@ describe("organization join lookup errors", () => {
   test("a signed-in visitor with a valid code still reaches the join step", async () => {
     const html = await render();
 
-    expect(html).toContain("join-loader");
+    expect(html).toContain("join-confirmation");
     expect(html).not.toContain('role="alert"');
-    expect(state.loaders).toEqual([
+    expect(state.confirmations).toEqual([
       {
-        organizationId: "organization-1",
+        membershipStatus: null,
+        email: undefined,
         code: JOIN_CODE,
         userId: "viewer",
         organization,
@@ -183,8 +216,8 @@ describe("organization join lookup errors", () => {
     const html = await render();
 
     expect(html).toContain("join-sign-in-card");
-    expect(html).not.toContain("join-loader");
+    expect(html).not.toContain("join-confirmation");
     expect(state.signInCards).toEqual([{ organization, joinCode: JOIN_CODE }]);
-    expect(state.loaders).toEqual([]);
+    expect(state.confirmations).toEqual([]);
   });
 });

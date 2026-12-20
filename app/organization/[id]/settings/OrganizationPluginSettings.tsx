@@ -1,6 +1,7 @@
 "use client";
 
 import { Puzzle, Store } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -52,6 +53,8 @@ export default function OrganizationPluginSettings({
     null,
   );
   const [loading, setLoading] = useState(true);
+  const readId = useRef(0);
+  const changePending = useRef(false);
   const [updatingActionId, setUpdatingActionId] = useState<string | null>(null);
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   const [pluginActionConfirmation, setPluginActionConfirmation] =
@@ -61,26 +64,35 @@ export default function OrganizationPluginSettings({
     useState<OrganizationPluginAdminSetting | null>(null);
 
   const loadSettings = useCallback(async () => {
+    const request = ++readId.current;
+    setLoading(true);
+    let next: OrganizationPluginSettingsResult;
     try {
-      setLoading(true);
-      const settingsResult =
-        await getOrganizationPluginSettings(organizationId);
-      setResult(settingsResult);
+      next = await getOrganizationPluginSettings(organizationId);
     } catch {
-      setResult({
+      next = {
         plugins: [],
-        error: "Failed to load plugin settings. Please try again.",
-      });
-    } finally {
-      setLoading(false);
+        error: "We could not load the current plugin settings.",
+      };
     }
+    if (request !== readId.current) return;
+    setResult(next);
+    if (next.error) setMarketplaceOpen(false);
+    setLoading(false);
+    return next;
   }, [organizationId]);
 
   useEffect(() => {
     void loadSettings();
+    return () => {
+      readId.current++;
+    };
   }, [loadSettings]);
 
-  const plugins = useMemo(() => result?.plugins ?? [], [result]);
+  const plugins = useMemo(
+    () => (result?.error ? [] : (result?.plugins ?? [])),
+    [result],
+  );
   const enabledCount = useMemo(
     () => plugins.filter((plugin) => plugin.enabled).length,
     [plugins],
@@ -102,7 +114,9 @@ export default function OrganizationPluginSettings({
   const settingsEditor = usePluginSettingsEditor({
     organizationId,
     plugins,
-    loadSettings,
+    loadSettings: async () => {
+      await loadSettings();
+    },
   });
   const installedPluginList = useMemo(
     () => plugins.filter((plugin) => plugin.installed),
@@ -115,34 +129,76 @@ export default function OrganizationPluginSettings({
   const isPluginActionSubmitting =
     Boolean(activePluginActionId) && updatingActionId === activePluginActionId;
 
-  const handleTogglePlugin = async (
-    plugin: OrganizationPluginAdminSetting,
-    enabled: boolean,
+  const handlePluginChange = async (
+    pluginKey: string,
+    change: { kind: "toggle"; enabled: boolean } | { kind: "update" },
   ) => {
-    setUpdatingActionId(`${plugin.key}:toggle`);
-
-    const response = await setOrganizationPluginInstallState({
-      organizationId,
-      pluginKey: plugin.key,
-      enabled,
-    });
-
-    if (!response.success) {
-      toast.error(response.error || "Failed to update plugin state");
-      setUpdatingActionId(null);
+    if (
+      changePending.current ||
+      loading ||
+      updatingActionId ||
+      !result ||
+      result.error
+    )
       return;
-    }
+    const request = readId.current;
+    changePending.current = true;
+    setUpdatingActionId(`${pluginKey}:${change.kind}`);
+    try {
+      const response =
+        change.kind === "toggle"
+          ? await setOrganizationPluginInstallState({
+              organizationId,
+              pluginKey,
+              enabled: change.enabled,
+            })
+          : await updateOrganizationPluginToLatest({
+              organizationId,
+              pluginKey,
+            });
+      if (request !== readId.current) return;
+      if (!response.success) {
+        toast.error(response.error || "Could not update the plugin.");
+        return;
+      }
 
-    if (enabled && !plugin.installed) {
-      toast.success("Plugin installed");
-    } else if (enabled) {
-      toast.success("Plugin enabled");
-    } else {
-      toast.success("Plugin disabled");
+      const current = await loadSettings();
+      if (!current) return;
+      const plugin = current.plugins.find((item) => item.key === pluginKey);
+      if (
+        current.error ||
+        !plugin?.installed ||
+        (change.kind === "toggle"
+          ? plugin.enabled !== change.enabled
+          : !plugin.installedVersion ||
+            plugin.installedVersion !== plugin.latestVersion)
+      ) {
+        toast.error(
+          "We could not verify the change. Check the current plugin settings before trying again.",
+        );
+        return;
+      }
+      toast.success(
+        change.kind === "update"
+          ? "Plugin updated to latest version"
+          : change.enabled
+            ? "Plugin enabled"
+            : "Plugin disabled",
+      );
+    } catch {
+      if (request !== readId.current) return;
+      // A lost response can follow a committed change. Discard stale controls
+      // and repeat only the read, never the mutation.
+      setMarketplaceOpen(false);
+      setResult(null);
+      toast.error(
+        "We could not confirm the change. Check the refreshed plugin settings before trying again.",
+      );
+      await loadSettings();
+    } finally {
+      changePending.current = false;
+      setUpdatingActionId(null);
     }
-
-    await loadSettings();
-    setUpdatingActionId(null);
   };
 
   const handleRequestPluginAction = (
@@ -226,25 +282,6 @@ export default function OrganizationPluginSettings({
     }
   };
 
-  const handleUpdatePlugin = async (pluginKey: string) => {
-    setUpdatingActionId(`${pluginKey}:update`);
-
-    const response = await updateOrganizationPluginToLatest({
-      organizationId,
-      pluginKey,
-    });
-
-    if (!response.success) {
-      toast.error(response.error || "Failed to update plugin");
-      setUpdatingActionId(null);
-      return;
-    }
-
-    toast.success("Plugin updated to latest version");
-    await loadSettings();
-    setUpdatingActionId(null);
-  };
-
   const handleApplicationRuntime = async (
     plugin: OrganizationPluginAdminSetting,
     enabled: boolean,
@@ -299,17 +336,25 @@ export default function OrganizationPluginSettings({
   const rowActions: PluginRowActions = {
     updatingActionId,
     onToggle: (plugin, enabled) => {
-      void handleTogglePlugin(plugin, enabled);
+      void handlePluginChange(plugin.key, { kind: "toggle", enabled });
     },
-    onRequestAction: handleRequestPluginAction,
-    onRequestDataDeletion: handleRequestDataDeletion,
+    onRequestAction: (plugin, intent) => {
+      if (!changePending.current) handleRequestPluginAction(plugin, intent);
+    },
+    onRequestDataDeletion: (plugin) => {
+      if (!changePending.current) handleRequestDataDeletion(plugin);
+    },
     onUpdate: (pluginKey) => {
-      void handleUpdatePlugin(pluginKey);
+      void handlePluginChange(pluginKey, { kind: "update" });
     },
     handleApplicationRuntime: (plugin, enabled) => {
-      void handleApplicationRuntime(plugin, enabled);
+      if (!changePending.current)
+        void handleApplicationRuntime(plugin, enabled);
     },
-    onConfigure: settingsEditor.handleOpenSettingsEditor,
+    onConfigure: (plugin) => {
+      if (!changePending.current)
+        settingsEditor.handleOpenSettingsEditor(plugin);
+    },
   };
 
   return (
@@ -317,7 +362,19 @@ export default function OrganizationPluginSettings({
       <SettingsSection
         id="organization-plugins"
         title="Organization plugins"
-        description="Installed plugins and their settings. Embedded plugin code ships through a platform deployment before an update can be installed."
+        description={
+          <>
+            Manage installed plugins. Embedded updates become available after a
+            platform release.{" "}
+            <Link
+              href={`/organization/${organizationId}/billing#plugin-prices`}
+              prefetch={false}
+              className="underline underline-offset-4"
+            >
+              Review plugin prices
+            </Link>
+          </>
+        }
         footerHint={
           <>
             Want something custom? Email{" "}
@@ -335,7 +392,7 @@ export default function OrganizationPluginSettings({
             <Button
               type="button"
               onClick={() => setMarketplaceOpen(true)}
-              disabled={plugins.length === 0}
+              disabled={plugins.length === 0 || loading || !!updatingActionId}
             >
               <Store data-icon="inline-start" />
               Open plugin marketplace
@@ -357,7 +414,19 @@ export default function OrganizationPluginSettings({
         {result?.error ? (
           <Alert variant="destructive">
             <AlertTitle>Unable to load plugins</AlertTitle>
-            <AlertDescription>{result.error}</AlertDescription>
+            <AlertDescription>
+              {result.error}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-busy={loading}
+                disabled={loading}
+                onClick={() => void loadSettings()}
+              >
+                {loading ? "Refreshing…" : "Retry loading plugins"}
+              </Button>
+            </AlertDescription>
           </Alert>
         ) : null}
 

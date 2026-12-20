@@ -39,12 +39,14 @@ export function InviteShell({
  */
 export function InviteCard({
   organization,
+  title,
   badge,
   description,
   children,
   footer,
 }: {
   organization?: InviteOrganization | null;
+  title?: React.ReactNode;
   badge?: React.ReactNode;
   description?: React.ReactNode;
   children?: React.ReactNode;
@@ -53,7 +55,7 @@ export function InviteCard({
   const name = organization?.name || "this organization";
 
   return (
-    <Card className="w-full max-w-sm">
+    <Card className="w-full min-w-0 max-w-sm wrap-anywhere">
       <CardHeader className="justify-items-center gap-2 text-center">
         <Avatar className="mb-1 size-14">
           <AvatarImage src={organization?.logo_url || undefined} alt="" />
@@ -61,8 +63,16 @@ export function InviteCard({
             <Building2 className="text-muted-foreground size-6" />
           </AvatarFallback>
         </Avatar>
-        <CardTitle className="text-lg text-balance">
-          Join <span>{name}</span>
+        <CardTitle
+          role="heading"
+          aria-level={1}
+          className="text-lg text-balance"
+        >
+          {title ?? (
+            <>
+              Join <span>{name}</span>
+            </>
+          )}
         </CardTitle>
         {organization?.username ? (
           <CardDescription>@{organization.username}</CardDescription>

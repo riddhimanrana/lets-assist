@@ -176,6 +176,24 @@ for (const [name, change] of [
     },
   ],
   [
+    "show join code",
+    (r) => {
+      r.approvedActions[0].exportedName = "getOrganizationJoinCode";
+    },
+  ],
+  [
+    "search for a recipient",
+    (r) => {
+      r.body = JSON.stringify([INVITATION_ORG_ID, "pending", 1, 10, "student"]);
+    },
+  ],
+  [
+    "cancel several invitations",
+    (r) => {
+      r.approvedActions[0].exportedName = "cancelInvitations";
+    },
+  ],
+  [
     "cancel invitation",
     (r) => {
       r.approvedActions[0].exportedName = "cancelInvitation";

@@ -1,6 +1,9 @@
 import { expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 mock.module("../../create/actions", () => ({
+  getOrganizationJoinCode: async () => {
+    throw new Error("Server rendering must not read the code");
+  },
   regenerateJoinCode: async () => {
     throw new Error("Rendering must not regenerate a code");
   },
@@ -8,15 +11,17 @@ mock.module("../../create/actions", () => ({
 const { default: JoinCodeAdminDisplay } =
   await import("./JoinCodeAdminDisplay");
 
-test("organization join settings expose separate code and membership link controls", () => {
+test("reviewing invitation history does not load or expose the school join code", () => {
   const html = renderToStaticMarkup(
     <JoinCodeAdminDisplay
       organizationId="fictional-organization"
-      joinCode="654321"
+      organizationName="Fictional school"
     />,
   );
-  expect(html).toContain('aria-label="Copy join code"');
-  expect(html).toContain("Copy invitation link");
-  expect(html).toContain('value="654321"');
+  expect(html).toContain("Show join code and QR card");
+  expect(html).toContain('aria-expanded="false"');
+  expect(html).not.toContain("Loading join code");
+  expect(html).not.toContain("organization/join?code=");
+  expect(html).not.toContain("Copy invitation link");
   expect(html).not.toContain("staff_token");
 });

@@ -48,5 +48,18 @@ export function resolveSettingsSection(
 ): SettingsSectionId {
   if (!value) return "general";
   const match = SETTINGS_SECTIONS.find((section) => section.value === value);
-  return match ? match.value : (SECTION_ALIASES[value] ?? "general");
+  if (match) return match.value;
+  return Object.hasOwn(SECTION_ALIASES, value)
+    ? SECTION_ALIASES[value]
+    : "general";
+}
+
+export function settingsReturnPath(id: string, section?: string | string[]) {
+  const path = `/organization/${encodeURIComponent(id)}/settings`;
+  if (
+    typeof section !== "string" ||
+    resolveSettingsSection(section) === "general"
+  )
+    return path;
+  return path + "?" + new URLSearchParams({ section });
 }

@@ -77,30 +77,35 @@ class AdminOrganizationQuery {
   }
 
   update() {
-    return {
-      eq: () => ({
-        select: () => ({
-          single: async () => {
-            rotationAttempts += 1;
-            if (deactivateAfterFirstRotation && rotationAttempts === 1) {
-              membershipStatus = "inactive";
-            }
-            if (collisionAttemptsRemaining > 0) {
-              collisionAttemptsRemaining -= 1;
-              return {
-                data: null,
-                error: {
-                  code: "23505",
-                  message:
-                    'duplicate key value violates unique constraint "organizations_join_code_unique_idx"',
-                },
-              };
-            }
-            return { data: { join_code: "654321" }, error: null };
-          },
-        }),
+    let matches = true;
+    const query = {
+      eq: (key: string, value: unknown) => {
+        if (key === "join_code" && value !== "654321") matches = false;
+        return query;
+      },
+      select: () => ({
+        maybeSingle: async () => {
+          if (!matches) return { data: null, error: null };
+          rotationAttempts += 1;
+          if (deactivateAfterFirstRotation && rotationAttempts === 1) {
+            membershipStatus = "inactive";
+          }
+          if (collisionAttemptsRemaining > 0) {
+            collisionAttemptsRemaining -= 1;
+            return {
+              data: null,
+              error: {
+                code: "23505",
+                message:
+                  'duplicate key value violates unique constraint "organizations_join_code_unique_idx"',
+              },
+            };
+          }
+          return { data: { join_code: "654321" }, error: null };
+        },
       }),
     };
+    return query;
   }
 }
 
@@ -187,4 +192,10 @@ describe("join-code active membership boundaries", () => {
     });
     expect(privilegedReads).toBe(0);
   });
+});
+
+test("a stale code cannot overwrite a second admin's rotation", async () => {
+  const result = await regenerateJoinCode("org-1", "000123");
+  expect(result.error).toContain("Reload");
+  expect(rotationAttempts).toBe(0);
 });

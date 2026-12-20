@@ -229,7 +229,7 @@ describe("organization directory cards", () => {
     expect(untrusted).not.toContain("More actions");
     // An organization admin role is not global creation eligibility.
     expect(untrusted).not.toContain('href="/organization/create"');
-    // The Trusted Member reason stays next to the disabled action, and its
+    // The Trusted Member reason explains how to apply, and its
     // link is a green content link with its own focus ring.
     expect(untrusted).toContain(
       "Trusted Member access is required to create organizations.",
@@ -263,7 +263,7 @@ describe("organization directory cards", () => {
     expect(occurrences(html, SIGN_UP_LINK)).toBe(1);
     expect(html).toContain('href="/login?redirect=/organization"');
     expect(html).not.toContain("Verify certificates");
-    expect(html).not.toContain("Join with code");
+    expect(html).toContain("Join with code");
     expect(html).not.toContain('href="/organization/create"');
     expect(html).not.toContain("Admin");
   });

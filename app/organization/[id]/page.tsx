@@ -5,9 +5,12 @@ import { loadVisibleOrganizationReport } from "./server/overview-report-read";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { format } from "date-fns";
+import { resolveReportWindow } from "@/lib/organization/report/window";
+import { OrganizationDataNotice } from "@/components/organization/OrganizationOverviewTab";
 import { formatUtcCalendarDateLabel } from "@/lib/date-format";
-import { getOrganizationMemberProfiles } from "@/lib/profile/visible";
-import { getPublicProfilesByIds } from "@/lib/profile/public";
+import { readVisibleRoster } from "./member-roster-profiles";
+import type { OrganizationMember } from "./members-shared";
 import { Metadata } from "next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import OrganizationHeader from "@/components/organization/OrganizationHeader";
@@ -49,25 +52,6 @@ type OrganizationMemberRecord = {
   user_id: string;
   role: string;
   status: string | null;
-};
-
-type OrganizationMemberRow = {
-  id: string;
-  role: "admin" | "staff" | "member";
-  joined_at: string;
-  user_id: string;
-  organization_id: string;
-};
-
-type ProfileRow = {
-  id: string;
-  username: string | null;
-  full_name: string | null;
-  avatar_url: string | null;
-};
-
-type FormattedOrganizationMember = OrganizationMemberRow & {
-  profiles: ProfileRow | null;
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -235,93 +219,52 @@ export default async function OrganizationPage({
 
   // Check if members should be visible
   // Members are visible if: show_members_publicly is true OR user is a member
-  const canViewMembers =
+  const memberListVisible =
     organizationExperience?.members !== "hidden" &&
-    (organization.show_members_publicly !== false || !!userRole);
+    (organization.show_members_publicly === true || !!userRole);
   const coreDataScope = getOrganizationCoreDataScope({
-    canViewMembers,
+    canViewMembers: memberListVisible,
     navigation: navOverrides,
   });
 
   let memberCount = organization.public_member_count ?? 0;
 
   // Hidden core tabs do not need the platform member list or profile lookup.
-  let formattedMembers: FormattedOrganizationMember[] = [];
-
+  let formattedMembers: OrganizationMember[] = [];
+  let memberReadFailed = false;
   if (coreDataScope.memberRows) {
-    const memberSource = userRole
-      ? readClient.from("organization_members")
-      : readClient.from("organization_public_member_read_model");
-    const { data: membersData, error: membersError } = (await memberSource
-      .select("id, role, joined_at, user_id, organization_id")
-      .eq("organization_id", organization.id)
-      .order("role", { ascending: false })) as {
-      data: OrganizationMemberRow[] | null;
-      error: { message: string } | null;
-    };
-
-    if (membersError) {
-      safeConsole.error("Error fetching organization members:", membersError);
+    try {
+      formattedMembers = await readVisibleRoster({
+        client: readClient,
+        organizationId: organization.id,
+        viewerRole: userRole,
+        viewerId: effectiveUserId,
+        remote: previewSource === "remote",
+      });
+      memberCount = formattedMembers.length;
+    } catch (error) {
+      safeConsole.error("Error fetching organization members:", error);
+      memberReadFailed = true;
     }
-
-    memberCount = membersData?.length ?? memberCount;
-
-    // Get the list of user IDs
-    const userIds = membersData?.map((member) => member.user_id) || [];
-
-    // No need to query profiles if there are no members
-    let profilesData: ProfileRow[] = [];
-    if (userIds.length > 0) {
-      const { data: profiles, error: profilesError } =
-        (await getPublicProfilesByIds(userIds)) as {
-          data: ProfileRow[] | null;
-          error: { message?: string } | null;
-        };
-
-      if (profilesError) {
-        safeConsole.error("Error fetching member profiles:", profilesError);
-      } else {
-        profilesData = profiles || [];
-        if (previewSource !== "remote" && userRole) {
-          const privateProfiles = await getOrganizationMemberProfiles(
-            organization.id,
-            userIds,
-          );
-          const byId = new Map(
-            profilesData.map((profile) => [profile.id, profile]),
-          );
-          for (const profile of privateProfiles.data ?? [])
-            byId.set(profile.id, profile);
-          profilesData = [...byId.values()];
-        }
-      }
-    }
-
-    // Combine the data
-    formattedMembers =
-      membersData?.map((member) => {
-        const profile =
-          profilesData.find((p) => p.id === member.user_id) ||
-          (previewSource === "remote"
-            ? {
-                id: member.user_id,
-                username: `remote_${member.user_id.slice(0, 8)}`,
-                full_name: `Remote ${member.role.charAt(0).toUpperCase() + member.role.slice(1)}`,
-                avatar_url: null,
-              }
-            : null);
-        return {
-          ...member,
-          profiles: profile,
-        };
-      }) || [];
   }
+  const canViewMembers = memberListVisible && !memberReadFailed;
 
-  // Get organization projects
-  const { data: projects } =
-    organizationExperience?.projects === "hidden" || !coreDataScope.projects
-      ? { data: [] }
-      : await readOrganizationProjects(readClient, organization.id, userRole);
+  // A hidden public directory reports a placeholder zero. Never display it as
+  // the size of the club, or pass a hidden count on to the overview.
+  const showMemberCount = canViewMembers && !navOverrides.hideMemberCount;
+  const projectsHidden =
+    organizationExperience?.projects === "hidden" || !coreDataScope.projects;
+  const projectResult = projectsHidden
+    ? null
+    : await readOrganizationProjects(readClient, organization.id, userRole);
+  const projectState = projectsHidden
+    ? "hidden"
+    : (projectResult?.error ?? "ready");
+  const projects = projectResult?.data ?? [];
+
+  // Use the same default reporting window as the public and staff summaries.
+  const { monthStart, monthEnd } = resolveReportWindow();
+  const reportPeriod = `${format(monthStart, "MMM yyyy")} – ${format(monthEnd, "MMM yyyy")}`;
 
   const organizationCreatedLabel = formatUtcCalendarDateLabel(
     organization.created_at,
@@ -333,6 +276,9 @@ export default async function OrganizationPage({
       getStaffReport: () => getOrganizationReportData(organization.id),
       getPublicSummary: () =>
         getPublicOrganizationReportSummary(organization.id),
+    }).catch((error: unknown) => {
+      safeConsole.error("Error generating report data:", error);
+      return null;
     }),
     pluginRole && !navOverrides.hideOverviewTab
       ? resolveOrganizationPluginSurfaces({
@@ -364,7 +310,10 @@ export default async function OrganizationPage({
   // workspace, which is enough to introduce a scrollbar and re-wrap rows inside
   // it.
   const setupChecklist =
-    userRole === "admin" && !organizationExperience
+    userRole === "admin" &&
+    !organizationExperience &&
+    !memberReadFailed &&
+    projectState === "ready"
       ? await loadOrganizationSetupChecklist({
           organizationId: organization.id,
           organizationSlug: organization.username ?? organization.id,
@@ -372,7 +321,7 @@ export default async function OrganizationPage({
           description: organization.description ?? null,
           type: organization.type ?? null,
           memberCount,
-          projectCount: projects?.length ?? 0,
+          projectCount: projects.length,
         })
       : null;
 
@@ -449,7 +398,9 @@ export default async function OrganizationPage({
     canUseCoreReplacement("members")
       ? ["members"]
       : []),
-    ...(!navOverrides.hideProjectsTab && canUseCoreReplacement("projects")
+    ...(!navOverrides.hideProjectsTab &&
+    (!projectsHidden || navOverrides.coreTabReplacements?.projects) &&
+    canUseCoreReplacement("projects")
       ? ["projects"]
       : []),
     ...(!navOverrides.hideReportsTab &&
@@ -518,8 +469,8 @@ export default async function OrganizationPage({
         <OrganizationHeader
           organization={organizationForDisplay}
           userRole={userRole}
-          memberCount={memberCount}
-          showMemberCount={!navOverrides.hideMemberCount}
+          memberCount={showMemberCount ? memberCount : 0}
+          showMemberCount={showMemberCount}
           showInviteAction={!navOverrides.hideInviteAction}
           showProjectAction={!navOverrides.hideProjectAction}
           showMembersLink={
@@ -528,6 +479,8 @@ export default async function OrganizationPage({
           }
           compact={navOverrides.compactHeader}
         />
+
+        {memberReadFailed && <OrganizationDataNotice kind="members" />}
 
         {setupChecklist?.shouldShow && (
           <OrganizationSetupChecklist
@@ -554,10 +507,14 @@ export default async function OrganizationPage({
             }
             organization={organizationForDisplay}
             members={formattedMembers}
-            projects={projects || []}
+            memberCount={showMemberCount ? memberCount : null}
+            projects={projects}
+            projectState={projectState}
             userRole={userRole}
             currentUserId={effectiveUserId}
-            reportSummary={reportSummary}
+            reportSummary={
+              reportSummary ? { ...reportSummary, period: reportPeriod } : null
+            }
             organizationSlug={organizationForDisplay.username}
             organizationCreatedLabel={organizationCreatedLabel}
             canViewMembers={canViewMembers}

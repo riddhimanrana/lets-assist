@@ -8,15 +8,17 @@ export const INVITATION_ROUTE =
   "/organization/local-platform-org/settings?section=invitations";
 export const INVITATION_SOURCE_HASHES = Object.freeze({
   "app/organization/[id]/settings/page.tsx":
-    "5866cd00ad686e5920e3b71dacf21b9d54186a2fbe9e2db53fe313291d2cdd45",
+    "57635b57a33ef487d0768fda21c234b9e28077aa3d1755624c3b825f50eb0e7d",
   "app/organization/[id]/settings/OrganizationSettingsShell.tsx":
     "47f3bb55e2acf2a28af43427b7db1b273b1ca977e12b9cc4bf7dd8e41915492d",
   "app/organization/[id]/settings/StaffLinkDisplay.tsx":
     "7600f8cfd27b3847aee75cb29cc5b623d3964f0be0fba59042a31ee0bc1fd22f",
+  "app/organization/[id]/settings/JoinCodeAdminDisplay.tsx":
+    "4a78c2fac2b6990179223c80bd69b0a07166bcf5221e00f88cac18a8e8572610",
   "app/organization/[id]/settings/PendingInvitations.tsx":
-    "8779548ac69fc4450295e3f10426511495b7bf2e1054b8a7a7f8bc380d42f7e9",
+    "7f34f89e0d180d532831199ef0c72bfc5bf014cb75345d6b2370d028398a5fec",
   "app/organization/[id]/settings/BulkImportSection.tsx":
-    "0534f7726235eed46901525f41a4ee9f95bf7058e42ef41262f7479574b49ce3",
+    "71192eb758f710b4b675f0fd834411595d679ca5a71cc8e45d94911c46f6d448",
   "app/organization/[id]/settings/actions.ts":
     "39513ccf7d7b8ff1fd689adc2633b12fb7b1880edae89f7d92f0b00d008481a1",
   "app/organization/[id]/settings/server/profile.ts":
@@ -24,7 +26,7 @@ export const INVITATION_SOURCE_HASHES = Object.freeze({
   "app/organization/[id]/admin/actions.ts":
     "be4702d85ab4f1575a4d0b42a98729751147ea6de57534d8f4143a036b50ab11",
   "app/organization/[id]/admin/server/invitations.ts":
-    "3e8f674ff9f6ee0ebe23cd622f387a89b4ccb23213b4521ddcf9216ce211858b",
+    "08d2108c9766a669cfc155e17adac64bdb10f8660df80c0e67aa3bbd88e5624f",
   "lib/organization/enrollment-admission.ts":
     "fc7bc7de19c628a1cbdb0ab7f68965d14ec03071be1723d8086188870e3e61d1",
   "lib/organization/active-membership.ts":
