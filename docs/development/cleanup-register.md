@@ -2,9 +2,9 @@
 
 ## December 19 organization journeys
 
-This candidate targets Development. The [walkthrough and product priorities](organization-experience.md)
-describe the intended experience. Local mail checks use synthetic addresses.
-Hosted acceptance, external delivery and production deployment are separate.
+The [walkthrough and product priorities](organization-experience.md) describe
+the student and organizer flows. Local mail checks use synthetic addresses.
+The integration and release PRs track hosted acceptance and deployment.
 
 | Finding               | Correction or remaining work                                                                                                                                                                                                                                   | Verification                                                                                                                                                  |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,19 +19,32 @@ Hosted acceptance, external delivery and production deployment are separate.
 
 ### Local verification
 
-The 526 database files ran 14,067 assertions. One Sheets lock timing check
-failed under load. All 38 assertions in that file passed on rerun. Two
-unit test files also exceeded five seconds under load and passed separately.
-The remaining database workflows, architecture audits, lint and TypeScript
-checks passed. The cron checks made no outbound requests.
+The final local PR check passed all 13 steps with a separate temporary
+directory and the full PostgreSQL installation. Both unit groups passed
+across 1,580 files. The integration and release rehearsals ran the four
+tests that require an isolated database. The clean replay passed all 14,067
+assertions in 526 database files, including the Sheets lock test that timed
+out earlier. Architecture audits, lint and TypeScript passed.
 
-The automated browser run combined the platform suite with school workflows
+The release rehearsal upgraded a disposable 740 database through 750.
+An unexpected grant rolled back the transaction. After a simulated lost
+response, the controller verified the saved SQL without applying it twice.
+The organizer retained the same file access on 749 and 750.
+
+All 82 platform browser tests passed in one run. The roster kept its hours
+and member actions visible at 360 pixels. The local inbox received one
+eligible invitation. Restored project drafts wait for working controls.
+Two identical content rejections kept the draft and returned focus to the
+error each time. The next submission created one project. The cron checks
+passed 919 assertions without dispatching a job or sending an external request.
+
+An earlier browser run combined the platform suite with school workflows
 on the same isolated app. It allowed extra startup time. Of 99 scenarios,
 95 passed initially. A class dialog and a calendar request check failed,
 which left two class scenarios unrun. A rerun caught the class test typing
 into a disabled field. After waiting for the page and input to be ready,
-all ten tests in the two affected files passed. The invitation test captured
-one message in the local inbox.
+all ten tests in the two affected files passed. The calendar test now waits
+for the signed-in email before checking the client navigation response.
 
 A separate rehearsal used simulated Stripe sessions and the isolated
 database. The test verified a $5 estimate for 125 fictional members, session
@@ -39,7 +52,7 @@ reuse, expiration, replacement, signature rejection and a single receipt
 after replay. The transaction rolled back. The runner removed the isolated
 stack and checked for remaining Docker resources.
 
-### Database review before a release
+### Database review for migration 750
 
 Migration `20261219233720_protect_organization_join_and_removal.sql` follows
 the 749 ledger. In a fresh isolated replay, the application inventory went
@@ -48,9 +61,9 @@ from 1,527 to 1,529 objects. Two new functions restrict execution to the service
 `organization_test_checkout_history(uuid,uuid)`. The only changed object
 was `remove_organization_member_with_autojoin_suppression(uuid,uuid,uuid)`.
 The original two-argument join remains available to older clients. The new
-confirmation requires the new function. Keep the catalog review and approved
-schema-before-app release steps in [the deployment procedure](deployment.md).
-The derived migration checksum is not a release approval.
+confirmation requires the new function. The approved 750 catalog retains
+the 749 Storage policies. The [deployment procedure](deployment.md) verifies
+the ledger, catalog and recorded SQL before the app can go live.
 
 ## December 15 platform and delivery changes
 
