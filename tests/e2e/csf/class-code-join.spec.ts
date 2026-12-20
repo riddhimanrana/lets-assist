@@ -278,6 +278,8 @@ async function searchJoinName(
   page: Page,
   names: { first: string; last: string },
 ) {
+  // The server renders the heading before the dialog's client code loads.
+  await page.waitForLoadState("load");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Join your class" });
   await expect(dialog).toBeVisible();
@@ -952,6 +954,7 @@ test.describe("signed-out CSF connection states", () => {
     await expect(page.getByRole("button", { name: "Continue" })).toBeVisible();
     const joinCode = page.getByLabel("Join code");
     await expect(joinCode).toHaveAttribute("inputmode", "text");
+    await expect(joinCode).toBeEnabled();
     await joinCode.pressSequentially("A");
     await expect(joinCode).toHaveValue("A");
     await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
