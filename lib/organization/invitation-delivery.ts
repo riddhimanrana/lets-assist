@@ -51,8 +51,6 @@ async function runInvitationDelivery({
   let claim = supabase
     .from("organization_invitations")
     .update({
-      ...renewal,
-      status: "pending",
       email_delivery_status: "pending",
       email_delivery_error: null,
       last_email_attempt_at: attemptedAt,
@@ -92,10 +90,14 @@ async function runInvitationDelivery({
       ? UNKNOWN
       : skipped
         ? "Invitation email was not sent. Check the email configuration before retrying."
-        : "Invitation email was refused before acceptance. Check the delivery record before retrying.";
-  const { data: settled, error: settleError } = await supabase
+        : "Email was not accepted. Check the address in invitation history before resending.";
+  // A refused reminder must not reactivate an expired link or extend its life.
+  // Never overwrite acceptance/cancellation that happened during dispatch.
+  const renew = accepted && renewal;
+  let settlement = supabase
     .from("organization_invitations")
     .update({
+      ...(renew ? { ...renewal, status: "pending" } : {}),
       email_delivery_status: accepted
         ? "sent"
         : unknown
@@ -104,13 +106,19 @@ async function runInvitationDelivery({
             ? "skipped"
             : "failed",
       email_delivery_error: message,
-      last_email_sent_at: accepted ? attemptedAt : null,
-      email_message_id: accepted ? result.messageId : null,
-      email_transport: accepted ? result.transport : null,
+      ...(accepted
+        ? {
+            last_email_sent_at: attemptedAt,
+            email_message_id: result.messageId,
+            email_transport: result.transport,
+          }
+        : {}),
     })
     .eq("id", invitationId)
     .eq("last_email_attempt_at", attemptedAt)
-    .eq("email_delivery_status", "pending")
+    .eq("email_delivery_status", "pending");
+  if (renew) settlement = settlement.eq("status", previousStatus);
+  const { data: settled, error: settleError } = await settlement
     .select("id")
     .maybeSingle();
   if (settleError || settled?.id !== invitationId)

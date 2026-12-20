@@ -24,9 +24,9 @@ export default function BulkImportSection({
   return (
     <>
       <SettingsSection
-        title="Bulk import"
-        description="Invite many members or staff at once by email."
-        footerHint="Upload a CSV or Excel file, or paste a list of emails."
+        title="Email invitations"
+        description="Invite a student, a group of members or your staff. Each person receives a private link for their email address."
+        footerHint="Paste email addresses or upload a CSV or Excel file."
         footer={
           <BulkImportDialog
             organizationId={organizationId}
@@ -37,11 +37,11 @@ export default function BulkImportSection({
 
       <SettingsSection
         title="Invitation history"
-        description="Email invitations sent for this organization and where each one stands."
+        description="Pending means the person has not joined yet. Email sent means the provider accepted the message. Inbox delivery can't be confirmed here."
       >
         <PendingInvitations
           organizationId={organizationId}
-          refreshKey={refreshKey}
+          key={`${organizationId}:${refreshKey}`}
         />
       </SettingsSection>
     </>

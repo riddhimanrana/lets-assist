@@ -36,10 +36,7 @@ interface SignupClientProps {
   redirectPath?: string;
   staffToken?: string;
   orgUsername?: string;
-  inviteToken?: string;
   prefilledEmail?: string;
-  prefilledName?: string;
-  prefilledPhone?: string;
 }
 
 const signupSchema = z.object({
@@ -55,10 +52,7 @@ export default function SignupClient({
   redirectPath,
   staffToken,
   orgUsername,
-  inviteToken: _inviteToken,
   prefilledEmail,
-  prefilledName,
-  prefilledPhone,
 }: SignupClientProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -72,15 +66,13 @@ export default function SignupClient({
   const router = useRouter();
   const isStaffInvite = !!(staffToken && orgUsername);
   const normalizedPrefilledEmail = prefilledEmail?.trim() ?? "";
-  const normalizedPrefilledName = prefilledName?.trim() ?? "";
-  const normalizedPrefilledPhone = prefilledPhone?.trim() ?? "";
 
   const form = useForm<SignupValues>({
     resolver: zodResolver(signupSchema),
     defaultValues: {
-      fullName: normalizedPrefilledName,
+      fullName: "",
       email: normalizedPrefilledEmail,
-      phone: normalizedPrefilledPhone,
+      phone: "",
       password: "",
     },
   });
@@ -189,6 +181,8 @@ export default function SignupClient({
         </CardHeader>
         <CardContent className="space-y-4 p-6 sm:p-7 sm:pt-6">
           <form
+            method="post"
+            noValidate
             onSubmit={form.handleSubmit(onSubmit)}
             aria-busy={isLoading}
             className="space-y-3.5"
@@ -232,14 +226,10 @@ export default function SignupClient({
                     className="text-[13px] font-semibold"
                   >
                     Full name
-                    {normalizedPrefilledName && (
-                      <span className="ml-2 text-xs text-muted-foreground font-normal italic">
-                        (auto-filled by org admin)
-                      </span>
-                    )}
                   </FieldLabel>
                   <Input
                     id={field.name}
+                    autoComplete="name"
                     placeholder="John Doe"
                     {...field}
                     aria-invalid={fieldState.invalid}
@@ -261,14 +251,11 @@ export default function SignupClient({
                     className="text-[13px] font-semibold"
                   >
                     Email
-                    {normalizedPrefilledEmail && (
-                      <span className="ml-2 text-xs text-muted-foreground font-normal italic">
-                        (auto-filled by org admin)
-                      </span>
-                    )}
                   </FieldLabel>
                   <Input
                     id={field.name}
+                    type="email"
+                    autoComplete="email"
                     placeholder="m@example.com"
                     {...field}
                     aria-invalid={fieldState.invalid}
@@ -290,14 +277,11 @@ export default function SignupClient({
                     className="text-[13px] font-semibold"
                   >
                     Phone number (optional)
-                    {normalizedPrefilledPhone && (
-                      <span className="ml-2 text-xs text-muted-foreground font-normal italic">
-                        (auto-filled by org admin)
-                      </span>
-                    )}
                   </FieldLabel>
                   <Input
                     id={field.name}
+                    type="tel"
+                    autoComplete="tel"
                     placeholder="+1 555-1234"
                     {...field}
                     aria-invalid={fieldState.invalid}
@@ -323,6 +307,7 @@ export default function SignupClient({
                   <Input
                     id={field.name}
                     type="password"
+                    autoComplete="new-password"
                     {...field}
                     aria-invalid={fieldState.invalid}
                     aria-describedby="signup-password-rules"

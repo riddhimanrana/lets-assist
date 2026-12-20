@@ -22,6 +22,16 @@ mock.module("next/navigation", () => ({
   },
 }));
 
+const provider = mock(
+  async (_request: { options: { redirectTo: string } }) => ({
+    data: { url: "https://accounts.example.test/" },
+    error: null,
+  }),
+);
+mock.module("@/lib/supabase/server", () => ({
+  createClient: async () => ({ auth: { signInWithOAuth: provider } }),
+}));
+const { signInWithGoogle } = await import("../login/actions");
 const { runOnCanonicalAuthOrigin } = await import("./canonical-auth-request");
 
 const originalEnv = {
@@ -34,6 +44,7 @@ const originalEnv = {
 beforeEach(() => {
   requestHost = "lets-assist.com";
   redirects.length = 0;
+  provider.mockClear();
   process.env.NEXT_PUBLIC_SITE_URL = "https://lets-assist.com";
   delete process.env.VERCEL_URL;
   delete process.env.VERCEL;
@@ -48,20 +59,40 @@ afterEach(() => {
 });
 
 describe("runOnCanonicalAuthOrigin", () => {
-  test("Google login preserves invite and continuation context on canonical navigation", async () => {
-    const loginActions = await Bun.file(
-      new URL("../login/actions.ts", import.meta.url),
-    ).text();
+  for (const destination of [
+    "/organization/join/invite?token=00000000-0000-4000-8000-000000000001",
+    "/organization/join?code=023456&org=00000000-0000-4000-8000-000000000002",
+  ]) {
+    test(`Google login retains ${destination} during the host change and callback`, async () => {
+      requestHost = "stale-alias.example";
+      await expect(signInWithGoogle(destination)).rejects.toBeInstanceOf(
+        RedirectSignal,
+      );
+      const login = new URL(redirects[0]);
+      expect(login.pathname).toBe("/login");
+      expect(login.searchParams.get("redirect")).toBe(destination);
+      expect(provider).not.toHaveBeenCalled();
+      requestHost = login.host;
+      await signInWithGoogle(login.searchParams.get("redirect"));
+      expect(provider).toHaveBeenCalledTimes(1);
+      const callback = new URL(provider.mock.calls[0][0].options.redirectTo);
+      expect(callback.pathname).toBe("/auth/callback");
+      expect(callback.searchParams.get("redirectAfterAuth")).toBe(destination);
+    });
+  }
 
-    expect(loginActions).toContain(
-      "const canonicalLoginPath = loginParams.size",
-    );
-    expect(loginActions).toContain('loginParams.set("redirectAfterAuth"');
-    expect(loginActions).toContain('loginParams.set("staffToken"');
-    expect(loginActions).toContain('loginParams.set("orgUsername"');
-    expect(loginActions).toContain(
-      "runOnCanonicalAuthOrigin(canonicalLoginPath",
-    );
+  test("the canonical login page receives legacy staff query names", async () => {
+    requestHost = "stale-alias.example";
+    await expect(
+      signInWithGoogle("/home", {
+        staffToken: "fictional-staff-token",
+        orgUsername: "example",
+      }),
+    ).rejects.toBeInstanceOf(RedirectSignal);
+    const login = new URL(redirects[0]);
+    expect(login.searchParams.get("staff_token")).toBe("fictional-staff-token");
+    expect(login.searchParams.get("org")).toBe("example");
+    expect(provider).not.toHaveBeenCalled();
   });
 
   test("redirects a non-canonical hosted browser before the provider can write a PKCE cookie", async () => {

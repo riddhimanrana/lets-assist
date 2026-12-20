@@ -7,6 +7,7 @@ import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
 
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { getAdminClient } from "@/lib/supabase/admin";
@@ -19,6 +20,14 @@ type AcceptInvitationResult = {
   redirectUrl?: string;
 };
 
+type AcceptanceRow = Parameters<
+  typeof applyImportedProfileData
+>[0]["invitation"] & {
+  status: string;
+  accepted_by: string | null;
+  organization: { username: string } | null;
+};
+
 export async function acceptInvitation(
   token: string,
 ): Promise<AcceptInvitationResult> {
@@ -28,9 +37,23 @@ export async function acceptInvitation(
   }
   if (isOrganizationEnrollmentPaused())
     return { success: false, error: ENROLLMENT_PAUSED_MESSAGE };
-  const supabase = await createClient({ invitationToken: token });
-  const { user } = await getAuthUser();
+  const { user, error, requiresMfa } = await getAuthUser({
+    sensitive: true,
+    checkMfa: true,
+  });
 
+  if (error && !isAuthSessionMissingError(error)) {
+    return {
+      success: false,
+      error: "We could not verify your account. Please try again.",
+    };
+  }
+  if (requiresMfa) {
+    return {
+      success: false,
+      error: "Refresh this page to finish two-step verification.",
+    };
+  }
   if (!user) {
     return {
       success: false,
@@ -39,28 +62,32 @@ export async function acceptInvitation(
   }
 
   // Get the invitation
+  const supabase = await createClient({ invitationToken: token });
   const { data: invitation, error: invitationReadError } = await supabase
     .from("organization_invitations")
     .select(
       `
-      *,
-      organization:organizations!organization_invitations_organization_id_fkey(name, username)
+      email, status, accepted_by, import_job_id, invited_full_name,
+      invited_phone, invited_profile_data,
+      organization:organizations!organization_invitations_organization_id_fkey(username)
     `,
     )
     .eq("token", token)
-    .single();
+    .single<AcceptanceRow>();
 
   // A missing row is PGRST116. Any other failure says nothing about whether
   // the invitation exists.
   if (invitationReadError && invitationReadError.code !== "PGRST116") {
-    safeConsole.error("Error loading invitation:", invitationReadError);
+    safeConsole.error("Error loading invitation", {
+      code: invitationReadError.code,
+    });
     return {
       success: false,
       error: "Could not load this invitation. Please try again.",
     };
   }
 
-  if (!invitation) {
+  if (!invitation?.organization?.username) {
     return { success: false, error: "Invitation not found" };
   }
 
@@ -86,7 +113,7 @@ export async function acceptInvitation(
   if (!signedInEmail || signedInEmail !== invitedEmail) {
     return {
       success: false,
-      error: `This invitation was sent to ${invitation.email}. Please sign in with that email to continue.`,
+      error: "Sign in with the email address that received this invitation.",
     };
   }
 
@@ -119,7 +146,7 @@ export async function acceptInvitation(
     invitation,
   });
 
-  const org = invitation.organization as { username: string };
+  const org = invitation.organization;
 
   // Check if user was just created (within last 2 minutes)
   // If so, redirect to home/dashboard for onboarding first

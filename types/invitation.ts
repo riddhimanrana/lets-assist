@@ -45,6 +45,7 @@ export interface BulkInviteResult {
   success: boolean;
   error?: string;
   invitationId?: string;
+  skipped?: boolean;
 }
 
 export interface BulkInviteResponse {
@@ -54,8 +55,27 @@ export interface BulkInviteResponse {
   results: BulkInviteResult[];
 }
 
+export type InvitationHistoryRow = Pick<
+  OrganizationInvitation,
+  | "id"
+  | "email"
+  | "role"
+  | "status"
+  | "invited_full_name"
+  | "expires_at"
+  | "created_at"
+  | "last_email_attempt_at"
+  | "last_email_sent_at"
+  | "email_delivery_status"
+  | "email_delivery_error"
+>;
+
+export type InvitationHistoryFilter =
+  OrganizationInvitation["status"] | "all" | "attention";
+
 export interface OrganizationInvitationsPage {
-  invitations: OrganizationInvitationWithDetails[];
+  invitations: InvitationHistoryRow[];
+  error?: string;
   total: number;
   page: number;
   pageSize: number;

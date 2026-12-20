@@ -4,7 +4,7 @@ import SignupClient from "./SignupClient";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { applyStaffInviteForUser } from "@/lib/organization/staff-invite";
 import { buildStaffInviteRedirectPath } from "@/lib/organization/staff-invite-outcome";
-import { getAdminClient } from "@/lib/supabase/admin";
+import { authContinuation } from "@/lib/organization/invitation-preview";
 
 export const metadata: Metadata = {
   title: "Sign Up",
@@ -25,25 +25,12 @@ interface SignupPageProps {
 }
 
 export default async function SignupPage({ searchParams }: SignupPageProps) {
-  const {
-    redirect: redirectPath,
-    staff_token,
-    org,
-    email,
-    invite_token,
-    member_token,
-    token,
-  } = await searchParams;
-
-  const inviteToken = invite_token || member_token || token;
-
+  const params = await searchParams;
+  const { staff_token, org } = params;
+  const { destination, invitation, email } = authContinuation(params);
   const { user } = await getAuthUser({ allowMfaPending: true });
 
-  if (user && inviteToken && !staff_token) {
-    const inviteParams = new URLSearchParams({ token: inviteToken });
-    if (org) inviteParams.set("org", org);
-    redirect(`/organization/join/invite?${inviteParams.toString()}`);
-  }
+  if (user && invitation) redirect(destination);
 
   if (staff_token && org) {
     if (user) {
@@ -57,61 +44,14 @@ export default async function SignupPage({ searchParams }: SignupPageProps) {
     }
   }
 
-  let finalRedirectPath = redirectPath ?? "";
-  if (inviteToken && !finalRedirectPath) {
-    const inviteParams = new URLSearchParams({ token: inviteToken });
-    if (org) inviteParams.set("org", org);
-    finalRedirectPath = `/organization/join/invite?${inviteParams.toString()}`;
-  }
-
-  let prefilledEmail = email;
-  let prefilledName;
-  let prefilledPhone;
-
-  if (inviteToken) {
-    const admin = getAdminClient();
-    const { data: invite } = await admin
-      .from("organization_invitations")
-      .select("email, invited_full_name, invited_phone, invited_profile_data")
-      .eq("token", inviteToken)
-      .single();
-
-    if (invite) {
-      if (!prefilledEmail && invite.email) {
-        prefilledEmail = invite.email;
-      }
-
-      // Use invited_full_name first, then fall back to profile_data
-      prefilledName = invite.invited_full_name;
-      if (!prefilledName && invite.invited_profile_data) {
-        const profileData = invite.invited_profile_data as Record<
-          string,
-          string
-        > | null;
-        prefilledName = profileData?.full_name || profileData?.fullName;
-      }
-
-      // Use invited_phone first, then fall back to profile_data
-      prefilledPhone = invite.invited_phone;
-      if (!prefilledPhone && invite.invited_profile_data) {
-        const profileData = invite.invited_profile_data as Record<
-          string,
-          string
-        > | null;
-        prefilledPhone = profileData?.phone;
-      }
-    }
-  }
-
+  // Imported profile fields belong to the verified recipient. The acceptance
+  // action can fill missing fields after the email check and successful join.
   return (
     <SignupClient
-      redirectPath={finalRedirectPath}
+      redirectPath={destination}
       staffToken={staff_token}
-      orgUsername={org}
-      inviteToken={inviteToken}
-      prefilledEmail={prefilledEmail}
-      prefilledName={prefilledName || undefined}
-      prefilledPhone={prefilledPhone || undefined}
+      orgUsername={staff_token ? org : undefined}
+      prefilledEmail={email}
     />
   );
 }

@@ -31,13 +31,15 @@ export async function signInWithGoogle(
   inviteContext?: { staffToken?: string; orgUsername?: string } | null,
 ) {
   const loginParams = new URLSearchParams();
+  // The canonical page takes login query names. The OAuth callback below
+  // uses its own names, after the browser is on the correct host.
   if (redirectAfterAuth)
-    loginParams.set("redirectAfterAuth", redirectAfterAuth);
+    loginParams.set("redirect", resolvePostAuthRedirectPath(redirectAfterAuth));
   if (inviteContext?.staffToken) {
-    loginParams.set("staffToken", inviteContext.staffToken);
+    loginParams.set("staff_token", inviteContext.staffToken);
   }
   if (inviteContext?.orgUsername) {
-    loginParams.set("orgUsername", inviteContext.orgUsername);
+    loginParams.set("org", inviteContext.orgUsername);
   }
   const canonicalLoginPath = loginParams.size
     ? `/login?${loginParams.toString()}`

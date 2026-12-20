@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { CheckCircle2 } from "lucide-react";
+import { acceptInvitation } from "@/app/organization/[id]/admin/actions";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Empty,
   EmptyContent,
@@ -15,14 +17,17 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
-import { CheckCircle2, XCircle } from "lucide-react";
-import { InviteCard, InviteShell } from "../InviteCard";
-import { acceptInvitation } from "@/app/organization/[id]/admin/actions";
-import type { OrganizationInvitationWithDetails } from "@/types/invitation";
+import { useHydrated } from "@/hooks/useHydrated";
+import {
+  invitationPath,
+  type InvitationPreview,
+} from "@/lib/organization/invitation-preview";
 import { createClient } from "@/lib/supabase/client";
+import { InviteCard, InviteShell } from "../InviteCard";
+import { SwitchAccountButton } from "./SwitchAccountButton";
 
 interface InviteAcceptClientProps {
-  invitation: OrganizationInvitationWithDetails;
+  invitation: Extract<InvitationPreview, { role: string }>;
   token: string;
 }
 
@@ -33,138 +38,74 @@ export default function InviteAcceptClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [destination, setDestination] = useState<string | null>(null);
+  const { organization, role, state, accountEmail, expiresAt } = invitation;
+  const hydrated = useHydrated();
+  const returnPath = invitationPath(token);
+  const authQuery = new URLSearchParams({ redirect: returnPath });
 
-  const org = invitation.organization as
-    { name: string; username: string; logo_url: string | null } | undefined;
-  const invitedEmail = invitation.email?.trim() || "";
-
-  const authLinks = useMemo(() => {
-    const params = new URLSearchParams();
-    params.set("invite_token", token);
-    params.set("member_token", token);
-
-    if (org?.username) {
-      params.set("org", org.username);
-    }
-
-    if (invitedEmail) {
-      params.set("email", invitedEmail);
-    }
-
-    const query = params.toString();
-
-    return {
-      login: `/login?${query}`,
-      signup: `/signup?${query}`,
-    };
-  }, [invitedEmail, org?.username, token]);
-
-  const isExpired = new Date(invitation.expires_at) < new Date();
-  const isAlreadyUsed = invitation.status !== "pending";
-
-  // Check authentication status
+  // A different tab may sign in or switch accounts while this page is open.
   useEffect(() => {
-    const checkAuth = async () => {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      setIsAuthenticated(!!user);
-    };
-    checkAuth();
-
-    // Listen for auth changes
-    const supabase = createClient();
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      setIsAuthenticated(!!session?.user);
+    } = createClient().auth.onAuthStateChange((event, session) => {
+      if (
+        (event === "SIGNED_IN" && session?.user.email !== accountEmail) ||
+        (event === "SIGNED_OUT" && state !== "signed-out") ||
+        event === "USER_UPDATED"
+      )
+        router.refresh();
     });
+    return () => subscription.unsubscribe();
+  }, [accountEmail, router, state]);
 
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, []);
+  useEffect(() => {
+    if (!destination) return;
+    const timer = window.setTimeout(() => router.replace(destination), 1500);
+    return () => window.clearTimeout(timer);
+  }, [destination, router]);
 
-  const handleAccept = () => {
+  function handleAccept() {
     setError(null);
     startTransition(async () => {
-      const result = await acceptInvitation(token);
-
-      if (result.success) {
-        setSuccess(true);
-        setTimeout(() => {
-          router.push(result.redirectUrl || `/organization/${org?.username}`);
-        }, 1500);
-      } else {
-        setError(result.error || "Something went wrong");
+      try {
+        const result = await acceptInvitation(token);
+        if (result.success) {
+          setDestination(
+            result.redirectUrl || `/organization/${organization.username}`,
+          );
+        } else {
+          setError(
+            result.error || "We could not accept your invitation. Try again.",
+          );
+        }
+      } catch {
+        setError(
+          "We could not confirm your membership. Check your connection and try again.",
+        );
       }
     });
-  };
-
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("en-US", {
-      month: "long",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
-
-  // Show loading while checking auth
-  if (isAuthenticated === null) {
-    return (
-      <InviteShell>
-        <Spinner className="text-muted-foreground size-6" />
-      </InviteShell>
-    );
   }
 
-  // Show success state
-  if (success) {
+  if (destination) {
     return (
       <InviteShell>
-        <Empty>
+        <Empty role="status">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <CheckCircle2 className="text-success" />
             </EmptyMedia>
             <EmptyTitle role="heading" aria-level={1}>
-              Welcome to {org?.name}!
+              Welcome to {organization.name}!
             </EmptyTitle>
             <EmptyDescription>
-              You&apos;ve successfully joined as a {invitation.role}.
-              Redirecting you now...
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </InviteShell>
-    );
-  }
-
-  // Show error state for expired/used invitations
-  if (isExpired || isAlreadyUsed) {
-    return (
-      <InviteShell>
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <XCircle />
-            </EmptyMedia>
-            <EmptyTitle role="heading" aria-level={1}>
-              {isExpired ? "Invitation expired" : "Invitation already used"}
-            </EmptyTitle>
-            <EmptyDescription>
-              {isExpired
-                ? "This invitation has expired. Please contact the organization administrator for a new invitation."
-                : `This invitation has already been ${invitation.status}.`}
+              Invitation accepted. Opening your organization…
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button asChild>
-              <Link href="/">Go to homepage</Link>
-            </Button>
+            <Link className={buttonVariants()} href={destination}>
+              Continue
+            </Link>
           </EmptyContent>
         </Empty>
       </InviteShell>
@@ -174,65 +115,97 @@ export default function InviteAcceptClient({
   return (
     <InviteShell>
       <InviteCard
-        organization={org}
+        organization={organization}
         badge={
           <Badge
-            variant={invitation.role === "staff" ? "default" : "secondary"}
+            variant={role === "staff" ? "default" : "secondary"}
             className="capitalize"
           >
-            {invitation.role}
+            {role}
           </Badge>
         }
         description={
-          invitation.role === "staff"
-            ? "As a staff member, you'll be able to verify volunteer hours and help manage organization activities."
-            : "As a member, you'll be able to take part in volunteer opportunities and track your community service hours."
+          role === "staff"
+            ? "Help manage volunteer projects and verify service hours as a staff member."
+            : "Find volunteer opportunities and track your service hours with this organization."
         }
         footer={
-          isAuthenticated ? (
+          state === "signed-out" ? (
             <>
-              <Button onClick={handleAccept} disabled={isPending}>
-                {isPending ? (
-                  <>
-                    <Spinner data-icon="inline-start" />
-                    Accepting...
-                  </>
-                ) : (
-                  "Accept Invitation"
-                )}
-              </Button>
-              <Button variant="outline" asChild>
-                <Link href="/">Decline</Link>
-              </Button>
+              <Link className={buttonVariants()} href={`/login?${authQuery}`}>
+                Sign in
+              </Link>
+              <Link
+                className={buttonVariants({ variant: "outline" })}
+                href={`/signup?${authQuery}`}
+              >
+                Create account
+              </Link>
             </>
           ) : (
             <>
-              <Button asChild>
-                <Link href={authLinks.login}>Sign in</Link>
-              </Button>
-              <Button variant="outline" asChild>
-                <Link href={authLinks.signup}>Sign up</Link>
-              </Button>
+              {state === "ready" ? (
+                <Button
+                  onClick={handleAccept}
+                  disabled={isPending || !hydrated}
+                >
+                  {isPending ? (
+                    <>
+                      <Spinner data-icon="inline-start" />
+                      Accepting…
+                    </>
+                  ) : (
+                    "Accept Invitation"
+                  )}
+                </Button>
+              ) : (
+                <SwitchAccountButton
+                  returnPath={returnPath}
+                  variant="default"
+                />
+              )}
+              <Link
+                className={buttonVariants({ variant: "outline" })}
+                href="/organization"
+              >
+                Not now
+              </Link>
             </>
           )
         }
       >
+        {state === "wrong-account" ? (
+          <Alert>
+            <AlertDescription className="wrap-anywhere">
+              {accountEmail ? `You are signed in as ${accountEmail}. ` : ""}
+              This invitation is for a different account. Switch to the email
+              address that received it.
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <p className="text-center text-sm wrap-anywhere">
+            {state === "ready"
+              ? `Signed in as ${accountEmail}`
+              : "Use the email address that received this invitation."}
+          </p>
+        )}
         <p className="text-muted-foreground text-center text-sm">
-          Invitation expires {formatDate(invitation.expires_at)}
+          Expires{" "}
+          <time dateTime={expiresAt}>
+            {new Date(expiresAt).toLocaleString("en-US", {
+              year: "numeric",
+              month: "short",
+              day: "numeric",
+              hour: "numeric",
+              minute: "2-digit",
+              timeZoneName: "short",
+              timeZone: hydrated ? undefined : "UTC",
+            })}
+          </time>
         </p>
-
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-
-        {!isAuthenticated && (
-          <Alert>
-            <AlertDescription>
-              Please sign in or create an account with{" "}
-              <strong>{invitedEmail}</strong> to accept this invitation.
-            </AlertDescription>
           </Alert>
         )}
       </InviteCard>

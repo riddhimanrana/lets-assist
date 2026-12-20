@@ -9,7 +9,6 @@ import {
   Preview,
   Link,
 } from "react-email";
-import * as React from "react";
 import EmailButton from "./_components/EmailButton";
 import EmailHeader from "./_components/EmailHeader";
 import EmailFooter from "./_components/EmailFooter";
@@ -33,12 +32,16 @@ export default function OrganizationInvitation({
   inviteUrl = "https://lets-assist.com/organization/join/invite?token=abc123",
   expiresAt = "April 11, 2026",
 }: OrganizationInvitationProps) {
-  const roleDisplay = role === "staff" ? "Staff Member" : "Member";
+  const roleDisplay = role === "staff" ? "Staff member" : "Member";
   const roleDescription =
     role === "staff"
-      ? "As a staff member, you'll have elevated permissions including the ability to verify volunteer hours and help manage organization activities."
-      : "As a member, you'll be able to participate in volunteer opportunities and track your community service hours.";
+      ? "Help manage volunteer activities. Your organization sets which tasks you can perform."
+      : "Find volunteer opportunities and track your service hours.";
 
+  const organizationUrl = new URL(
+    `/organization/${encodeURIComponent(organizationUsername)}`,
+    inviteUrl,
+  ).href;
   return (
     <Html lang="en">
       <Head>
@@ -77,7 +80,7 @@ export default function OrganizationInvitation({
 
             {/* Content */}
             <Section style={content} className="content">
-              <Heading style={heading1}>You're Invited!</Heading>
+              <Heading style={heading1}>Join {organizationName}</Heading>
               {recipientName ? (
                 <Text style={paragraph}>
                   Hi <strong>{recipientName}</strong>,
@@ -90,26 +93,26 @@ export default function OrganizationInvitation({
 
               {/* Role Box */}
               <Section style={roleBox} className="roleBox">
-                <Text style={roleLabel}>Your Role</Text>
+                <Text style={roleLabel}>Your role</Text>
                 <Text style={roleValue}>{roleDisplay}</Text>
                 <Text style={roleDescriptionStyle}>{roleDescription}</Text>
               </Section>
 
               <Text style={paragraph}>
-                Click the button below to accept your invitation and get
-                started.
+                Sign in or create an account with the email address that
+                received this invitation. Then review and accept it to join.
               </Text>
 
               {/* Action Button */}
               <Section style={buttonContainer}>
-                <EmailButton href={inviteUrl}>Accept Invitation</EmailButton>
+                <EmailButton href={inviteUrl}>Review invitation</EmailButton>
               </Section>
 
               {/* Link fallback */}
               <Section style={linkSection}>
                 <Text style={smallText}>
-                  Having trouble with the button? Copy and paste this link into
-                  your browser:
+                  If the button does not work, copy this private link into your
+                  browser. Keep this link private.
                 </Text>
                 <Text style={linkText}>
                   <Link href={inviteUrl} style={link}>
@@ -121,8 +124,8 @@ export default function OrganizationInvitation({
               {/* Expiration notice */}
               <Section style={noticeBox}>
                 <Text style={noticeText}>
-                  ⏰ This invitation expires on <strong>{expiresAt}</strong>.
-                  Please accept it before then.
+                  Accept by <strong>{expiresAt}</strong>. If the link expires,
+                  ask your organizer to resend it.
                 </Text>
               </Section>
 
@@ -130,12 +133,8 @@ export default function OrganizationInvitation({
               <Section style={infoSection}>
                 <Text style={infoLabel}>About {organizationName}</Text>
                 <Text style={infoText}>
-                  Visit the organization page to learn more:{" "}
-                  <Link
-                    href={`https://lets-assist.com/organization/${organizationUsername}`}
-                    style={link}
-                  >
-                    lets-assist.com/organization/{organizationUsername}
+                  <Link href={organizationUrl} style={link}>
+                    View the organization page
                   </Link>
                 </Text>
               </Section>

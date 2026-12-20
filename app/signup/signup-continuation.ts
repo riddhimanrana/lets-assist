@@ -15,6 +15,10 @@ export function signupContinuationDescription(
 ): string {
   const path = (redirectPath ?? "").trim();
   if (!path) return "Enter your details below to create your account";
+  if (path.startsWith("/organization/join/invite?"))
+    return "Use the email address that received your invitation. After verification, sign in to accept it.";
+  if (path.startsWith("/organization/join?"))
+    return "After you verify your email, sign in to review your organization and join.";
   return path.startsWith("/projects/")
     ? "Sign up to continue with your project signup"
     : "Sign up to continue where you left off";

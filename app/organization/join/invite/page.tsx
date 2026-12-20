@@ -1,9 +1,9 @@
-import { Metadata } from "next";
+import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { CheckCircle2, CircleX } from "lucide-react";
 import { getInvitationByToken } from "@/app/organization/[id]/admin/actions";
-import { CircleX } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ReadLoadError } from "@/components/projects/ReadLoadError";
+import { buttonVariants } from "@/components/ui/button-variants";
 import {
   Empty,
   EmptyContent,
@@ -15,72 +15,92 @@ import {
 import { InviteShell } from "../InviteCard";
 import InviteAcceptClient from "./InviteAcceptClient";
 
-type Props = {
-  searchParams: Promise<{ token?: string }>;
+export const metadata: Metadata = {
+  title: "Organization invitation",
+  robots: { index: false, follow: false },
+  referrer: "same-origin",
 };
 
-export async function generateMetadata({
+const messages = {
+  missing: {
+    title: "Invitation Not Found",
+    detail:
+      "Open the latest invitation email, or ask the organizer for a new link.",
+  },
+  expired: {
+    title: "Invitation expired",
+    detail: "Ask the organizer to send a new invitation to your email address.",
+  },
+  cancelled: {
+    title: "Invitation cancelled",
+    detail:
+      "This link is no longer active. Contact the organizer if you still need access.",
+  },
+  used: {
+    title: "Invitation already accepted",
+    detail:
+      "Sign in with the account you used to accept this invitation to find the organization.",
+  },
+  accepted: {
+    title: "Invitation accepted",
+    detail:
+      "You have already accepted this invitation. If you need access again, contact an administrator.",
+  },
+};
+
+export default async function InviteAcceptPage({
   searchParams,
-}: Props): Promise<Metadata> {
-  const { token } = await searchParams;
+}: {
+  searchParams: Promise<{ token?: string | string[] }>;
+}) {
+  const search = await searchParams;
+  const token = typeof search.token === "string" ? search.token : "";
+  const invitation = token ? await getInvitationByToken(token) : null;
 
-  if (!token) {
-    return {
-      title: "Invalid Invitation",
-      description: "This invitation link is invalid.",
-    };
-  }
-
-  const invitation = await getInvitationByToken(token);
-
-  if (!invitation) {
-    return {
-      title: "Invitation Not Found",
-      description: "This invitation could not be found.",
-    };
-  }
-
-  const org = invitation.organization as { name: string } | undefined;
-
-  return {
-    title: `Join ${org?.name || "Organization"} | Let's Assist`,
-    description: `You've been invited to join ${org?.name || "an organization"} on Let's Assist.`,
-  };
-}
-
-export default async function InviteAcceptPage({ searchParams }: Props) {
-  const { token } = await searchParams;
-
-  if (!token) {
-    redirect("/");
-  }
-
-  const invitation = await getInvitationByToken(token);
-
-  if (!invitation) {
+  if (invitation?.state === "unavailable") {
     return (
       <InviteShell>
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <CircleX />
-            </EmptyMedia>
-            <EmptyTitle role="heading" aria-level={1}>
-              Invitation Not Found
-            </EmptyTitle>
-            <EmptyDescription>
-              This invitation link is invalid or has already been used.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button asChild>
-              <Link href="/">Go to homepage</Link>
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <ReadLoadError
+          className="max-w-sm"
+          title="We couldn't check your invitation"
+        />
       </InviteShell>
     );
   }
 
-  return <InviteAcceptClient invitation={invitation} token={token} />;
+  if (invitation && "organization" in invitation) {
+    return (
+      <InviteAcceptClient key={token} invitation={invitation} token={token} />
+    );
+  }
+
+  const accepted = invitation?.state === "accepted";
+  const message = messages[invitation?.state ?? "missing"];
+  return (
+    <InviteShell>
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            {accepted ? <CheckCircle2 /> : <CircleX />}
+          </EmptyMedia>
+          <EmptyTitle role="heading" aria-level={1}>
+            {message.title}
+          </EmptyTitle>
+          <EmptyDescription>{message.detail}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Link
+            className={buttonVariants()}
+            href={
+              accepted
+                ? `/organization/${invitation.username}`
+                : "/organization"
+            }
+          >
+            {accepted ? "Open organization" : "View organizations"}
+          </Link>
+        </EmptyContent>
+      </Empty>
+    </InviteShell>
+  );
 }

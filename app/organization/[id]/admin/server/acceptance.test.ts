@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { AuthSessionMissingError } from "@supabase/supabase-js";
 
 const TOKEN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 let actor: {
@@ -7,6 +8,13 @@ let actor: {
   user_metadata: Record<string, string>;
 } | null;
 let invitation: Record<string, unknown>;
+let authError: Error | null;
+let requiresMfa: boolean;
+const getAuthUser = mock(async (_options: unknown) => ({
+  user: actor,
+  error: authError,
+  requiresMfa,
+}));
 let readError: { code: string } | null;
 const rpc = mock(async () => ({
   data: { status: "accepted", joined_now: false },
@@ -22,9 +30,7 @@ mock.module("server-only", () => ({}));
 mock.module("@/lib/supabase/server", () => ({
   createClient: async () => ({ from: () => query }),
 }));
-mock.module("@/lib/supabase/auth-helpers", () => ({
-  getAuthUser: async () => ({ user: actor }),
-}));
+mock.module("@/lib/supabase/auth-helpers", () => ({ getAuthUser }));
 mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => ({ rpc }),
 }));
@@ -33,6 +39,9 @@ const { acceptInvitation } = await import("./acceptance");
 
 beforeEach(() => {
   actor = { id: "actor", email: "invitee@example.test", user_metadata: {} };
+  authError = null;
+  requiresMfa = false;
+  getAuthUser.mockClear();
   invitation = {
     token: TOKEN,
     email: "Invitee@example.test",
@@ -96,16 +105,41 @@ describe("transactional invitation acceptance", () => {
   });
   test("different email is refused before mutation", async () => {
     actor!.email = "other@example.test";
-    expect((await acceptInvitation(TOKEN)).success).toBe(false);
+    const response = await acceptInvitation(TOKEN);
+    expect(response.success).toBe(false);
+    expect(response.error).toContain("email address");
+    expect(response.error).not.toContain(invitation.email as string);
     expect(rpc).not.toHaveBeenCalled();
   });
   test("signed-out user is refused", async () => {
     actor = null;
-    expect((await acceptInvitation(TOKEN)).success).toBe(false);
+    authError = new AuthSessionMissingError();
+    expect((await acceptInvitation(TOKEN)).error).toContain("sign in");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  test("the mutation checks for unfinished two-step verification", async () => {
+    actor = null;
+    requiresMfa = true;
+    expect((await acceptInvitation(TOKEN)).error).toContain("two-step");
+    expect(getAuthUser).toHaveBeenCalledWith({
+      sensitive: true,
+      checkMfa: true,
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  test("auth outages offer a retry without claiming the user signed out", async () => {
+    actor = null;
+    authError = new Error("provider unavailable");
+    expect((await acceptInvitation(TOKEN)).error).toContain("try again");
     expect(rpc).not.toHaveBeenCalled();
   });
   test("read failures do not trigger acceptance", async () => {
     readError = { code: "08006" };
+    expect((await acceptInvitation(TOKEN)).success).toBe(false);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  test("a missing organization cannot trigger a mutation before a broken redirect", async () => {
+    invitation.organization = null;
     expect((await acceptInvitation(TOKEN)).success).toBe(false);
     expect(rpc).not.toHaveBeenCalled();
   });
