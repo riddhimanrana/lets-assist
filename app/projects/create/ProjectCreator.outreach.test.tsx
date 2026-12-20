@@ -40,6 +40,15 @@ function finalStep(organizationId?: string) {
 }
 
 describe("audience choices while creating a project", () => {
+  test("a restored organization draft cannot accept clicks before its controls are ready", () => {
+    const buttons =
+      finalStep(adminOrg).match(/<button\b[^>]*>[\s\S]*?<\/button>/gu) ?? [];
+    for (const name of ["Back", "Create project"]) {
+      const button = buttons.find((html) => html.includes(name + "</button>"));
+      expect(button).toMatch(/^<button\b[^>]*\sdisabled(?:=|\s|>)/u);
+    }
+  });
+
   test("an admin sees their choices before publishing and cannot submit a campaign from the wizard", () => {
     const html = finalStep(adminOrg);
     expect(html).toContain("Email volunteers");

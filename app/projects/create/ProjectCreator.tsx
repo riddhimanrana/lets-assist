@@ -99,7 +99,9 @@ export default function ProjectCreator({
   const uploads = useProjectFileUploads();
   const { uploadProjectFiles } = uploads;
 
-  const [hasProfanity, setHasProfanity] = useState<boolean>(false);
+  const [contentError, setContentError] = useState<{ message: string } | null>(
+    null,
+  );
 
   // AI Assistant state
   const [showAIAssistant, setShowAIAssistant] = useState(false);
@@ -326,16 +328,17 @@ export default function ProjectCreator({
       toast.dismiss(profanityToast);
 
       if (!profanityCheck.success || profanityCheck.hasProfanity) {
-        setHasProfanity(profanityCheck.hasProfanity);
-        toast.error(
-          profanityCheck.error ||
-            "Please fix the flagged content before creating your project",
-        );
+        // Refocus the alert on every rejection, even when the message repeats.
+        setContentError({
+          message:
+            profanityCheck.error ||
+            "Review the title, location and description, then try again.",
+        });
         setIsSubmitting(false);
         return;
       }
 
-      setHasProfanity(false);
+      setContentError(null);
 
       // Prevent any pending autosave from firing during submission
       if (autosaveTimerRef.current) {
@@ -555,7 +558,7 @@ export default function ProjectCreator({
         showLocationPointer={showLocationPointer}
         onLocationPointerDismiss={() => setShowLocationPointer(false)}
         showWaiverReuploadNotice={showWaiverReuploadNotice}
-        hasProfanity={hasProfanity}
+        contentError={contentError}
       />
 
       <CreateActionBar
@@ -573,7 +576,10 @@ export default function ProjectCreator({
             : undefined
         }
         autosaveStatus={autosaveDraftId ? autosaveStatus : null}
-        onBack={prevStep}
+        onBack={() => {
+          setContentError(null);
+          prevStep();
+        }}
         onPrimary={handleSubmit}
       />
     </div>
