@@ -87,12 +87,9 @@ export function downloadMemberDetailsCsv({
   const today = new Date().toISOString().split("T")[0];
   const cleanName = memberName.replace(/\s+/g, "-").toLowerCase();
   let filename = `${cleanName}-volunteer-data-lifetime-${today}`;
-  if (dateRange?.from && dateRange?.to) {
+  if (dateRange?.from) {
     const fromDate = format(dateRange.from, "yyyy-MM-dd");
-    const toDate = format(
-      new Date(dateRange.to.getTime() - 24 * 60 * 60 * 1000),
-      "yyyy-MM-dd",
-    );
+    const toDate = format(dateRange.to ?? dateRange.from, "yyyy-MM-dd");
     filename = `${cleanName}-volunteer-data-${fromDate}-to-${toDate}`;
   }
   a.download = `${filename}.csv`;

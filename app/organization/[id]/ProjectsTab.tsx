@@ -8,6 +8,10 @@ import { format } from "date-fns";
 import { Plus, Search } from "lucide-react";
 
 import { PlusIcon, useAnimatedIcon } from "@/components/icons/animated";
+import {
+  OrganizationDataNotice,
+  type ProjectReadState,
+} from "@/components/organization/OrganizationOverviewTab";
 import { EmptyStateIcon } from "@/components/organization/EmptyStateIcon";
 import { SectionHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -47,6 +51,7 @@ import { getProjectEventDate, getProjectStatus } from "@/utils/project";
 
 interface ProjectsTabProps {
   projects: Project[];
+  projectState?: ProjectReadState;
   userRole: string | null;
   organizationId: string;
   currentUserId?: string;
@@ -105,7 +110,17 @@ function formatProjectEventDate(project: Project): string | null {
   }
 }
 
-export default function ProjectsTab({
+export default function ProjectsTab(props: ProjectsTabProps) {
+  if (props.projectState === "hidden") return null;
+  if (props.projectState && props.projectState !== "ready") {
+    return <OrganizationDataNotice kind={props.projectState} />;
+  }
+  return <ProjectList {...props} />;
+}
+
+const PROJECTS_PER_PAGE = 24;
+
+function ProjectList({
   projects,
   userRole,
   organizationId,
@@ -114,7 +129,12 @@ export default function ProjectsTab({
 }: ProjectsTabProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [visibleCount, setVisibleCount] = useState(PROJECTS_PER_PAGE);
   const createIcon = useAnimatedIcon();
+  const changeStatus = (next: StatusFilter) => {
+    setStatusFilter(next);
+    setVisibleCount(PROJECTS_PER_PAGE);
+  };
 
   const projectsWithStatus = useMemo(
     () =>
@@ -134,14 +154,22 @@ export default function ProjectsTab({
   }, [projectsWithStatus]);
 
   const trimmedSearch = searchTerm.trim().toLowerCase();
-  const filteredProjects = projectsWithStatus.filter(({ project, status }) => {
-    if (statusFilter !== "all" && status !== statusFilter) return false;
-    if (!trimmedSearch) return true;
-    return [project.title, project.description || "", project.location || ""]
-      .join("\n")
-      .toLowerCase()
-      .includes(trimmedSearch);
-  });
+  const filteredProjects = useMemo(
+    () =>
+      projectsWithStatus.filter(({ project, status }) => {
+        if (statusFilter !== "all" && status !== statusFilter) return false;
+        if (!trimmedSearch) return true;
+        return [
+          project.title,
+          project.description || "",
+          project.location || "",
+        ]
+          .join("\n")
+          .toLowerCase()
+          .includes(trimmedSearch);
+      }),
+    [projectsWithStatus, statusFilter, trimmedSearch],
+  );
 
   const canCreateProjects = userRole === "admin" || userRole === "staff";
   const createHref = `/projects/create?org=${organizationId}`;
@@ -183,7 +211,10 @@ export default function ProjectsTab({
             aria-label="Search projects"
             placeholder="Search projects"
             value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
+            onChange={(event) => {
+              setSearchTerm(event.target.value);
+              setVisibleCount(PROJECTS_PER_PAGE);
+            }}
           />
         </InputGroup>
 
@@ -193,7 +224,7 @@ export default function ProjectsTab({
           value={statusFilter}
           onChange={(event) => {
             if (isStatusFilter(event.target.value)) {
-              setStatusFilter(event.target.value);
+              changeStatus(event.target.value);
             }
           }}
         >
@@ -214,7 +245,7 @@ export default function ProjectsTab({
               key={filter.value}
               active={statusFilter === filter.value}
               aria-pressed={statusFilter === filter.value}
-              onClick={() => setStatusFilter(filter.value)}
+              onClick={() => changeStatus(filter.value)}
             >
               {filter.label}
               <span className="text-muted-foreground tabular-nums">
@@ -233,31 +264,66 @@ export default function ProjectsTab({
         />
       )}
 
-      {filteredProjects.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredProjects.map(({ project, status }) => (
-            <div key={project.id} className="grid content-start gap-2">
-              <ProjectCard project={project} status={status} />
-              {currentUserId &&
-                canManageProjectAccess({
-                  creatorId: project.creator_id,
-                  userId: currentUserId,
-                  organizationRole: userRole,
-                  canBeManagedByStaff: project.can_be_managed_by_staff,
-                }) && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="justify-self-end"
-                    nativeButton={false}
-                    render={<Link href={`/projects/${project.id}/hours`} />}
-                  >
-                    Volunteer hours
-                  </Button>
-                )}
-            </div>
-          ))}
+      {(trimmedSearch || statusFilter !== "all") && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span role="status" className="text-muted-foreground text-sm">
+            {filteredProjects.length.toLocaleString()} of{" "}
+            {projects.length.toLocaleString()} projects
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setSearchTerm("");
+              changeStatus("all");
+            }}
+          >
+            Clear filters
+          </Button>
         </div>
+      )}
+      {filteredProjects.length > 0 ? (
+        <>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {filteredProjects
+              .slice(0, visibleCount)
+              .map(({ project, status }) => (
+                <div key={project.id} className="grid content-start gap-2">
+                  <ProjectCard project={project} status={status} />
+                  {currentUserId &&
+                    canManageProjectAccess({
+                      creatorId: project.creator_id,
+                      userId: currentUserId,
+                      organizationRole: userRole,
+                      canBeManagedByStaff: project.can_be_managed_by_staff,
+                    }) && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="justify-self-end"
+                        nativeButton={false}
+                        render={<Link href={`/projects/${project.id}/hours`} />}
+                      >
+                        Volunteer hours
+                      </Button>
+                    )}
+                </div>
+              ))}
+          </div>
+          {filteredProjects.length > visibleCount && (
+            <Button
+              variant="outline"
+              className="justify-self-center"
+              onClick={() =>
+                setVisibleCount((current) => current + PROJECTS_PER_PAGE)
+              }
+            >
+              Show more projects (
+              {(filteredProjects.length - visibleCount).toLocaleString()}{" "}
+              remaining)
+            </Button>
+          )}
+        </>
       ) : (
         <Empty className="border">
           <EmptyHeader>

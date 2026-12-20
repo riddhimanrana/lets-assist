@@ -42,12 +42,15 @@ export function MembersToolbar({
   roleFilter,
   onRoleFilterChange,
   showStatusFilter,
+  directoryReady,
+  onClearFilters,
   statusFilter,
   onStatusFilterChange,
   showHoursControls,
   dateRange,
   onDateRangeChange,
   isExporting,
+  canExport,
   onExportHours,
 }: {
   search: string;
@@ -55,17 +58,20 @@ export function MembersToolbar({
   roleFilter: MemberRoleFilter;
   onRoleFilterChange: (value: MemberRoleFilter) => void;
   showStatusFilter: boolean;
+  directoryReady: boolean;
+  onClearFilters?: () => void;
   statusFilter: MemberStatusFilter;
   onStatusFilterChange: (value: MemberStatusFilter) => void;
   showHoursControls: boolean;
   dateRange: MemberHoursPeriod;
   onDateRangeChange: (value: MemberHoursPeriod) => void;
   isExporting: boolean;
+  canExport: boolean;
   onExportHours: () => void;
 }) {
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <InputGroup className="sm:max-w-xs">
           <InputGroupAddon>
             <Search />
@@ -74,7 +80,7 @@ export function MembersToolbar({
             type="search"
             aria-label="Search members"
             placeholder={
-              showStatusFilter ? "Search by name or email" : "Search members"
+              directoryReady ? "Name, @username or email" : "Name or @username"
             }
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
@@ -101,6 +107,7 @@ export function MembersToolbar({
 
         {showStatusFilter && (
           <Select
+            disabled={!directoryReady}
             value={statusFilter}
             onValueChange={(value) =>
               value && onStatusFilterChange(value as MemberStatusFilter)
@@ -121,12 +128,17 @@ export function MembersToolbar({
             </SelectContent>
           </Select>
         )}
+        {onClearFilters && (
+          <Button variant="ghost" onClick={onClearFilters}>
+            Clear filters
+          </Button>
+        )}
       </div>
 
       {showHoursControls && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <span className="text-muted-foreground text-sm whitespace-nowrap">
-            Hours period
+            Hours by issue date
           </span>
           <DateRangePicker
             value={dateRange}
@@ -135,11 +147,19 @@ export function MembersToolbar({
             showQuickSelect={true}
             className="sm:w-auto"
           />
+          {dateRange?.from && (
+            <Button
+              variant="ghost"
+              onClick={() => onDateRangeChange(undefined)}
+            >
+              Clear dates
+            </Button>
+          )}
           <Button
             variant="outline"
             className="sm:ml-auto"
             onClick={onExportHours}
-            disabled={isExporting}
+            disabled={!canExport || isExporting}
           >
             {isExporting ? (
               <Loader2 data-icon="inline-start" className="animate-spin" />

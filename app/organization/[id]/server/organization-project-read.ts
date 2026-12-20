@@ -1,5 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { PROJECT_CLIENT_SELECT } from "@/lib/projects/client-projection";
+import {
+  createReportSourceBudget,
+  readReportSourcePages,
+  REPORT_SOURCE_MAX_PROJECTS,
+  ReportSourceError,
+  type ReportSourcePage,
+} from "@/lib/organization/report/source-pages";
+import { safeConsole } from "@/lib/safe-console";
+import type { Project } from "@/types";
 import { PUBLISHED_WORKFLOW_FILTER } from "@/lib/projects/published-workflow-filter";
 
 // Troop 941 explicitly opted into member discovery of its existing unlisted
@@ -14,7 +22,7 @@ const TROOP_941_ORGANIZATION_ID = "26bc1fa3-7f83-403c-bde1-2737bb71ca79";
  */
 const MANAGING_ROLES = new Set(["admin", "staff"]);
 
-export function readOrganizationProjects(
+export async function readOrganizationProjects(
   client: SupabaseClient,
   organizationId: string,
   viewerRole: string | null,
@@ -23,25 +31,52 @@ export function readOrganizationProjects(
   const isManager = viewerRole !== null && MANAGING_ROLES.has(viewerRole);
   const showTroopUnlisted =
     isMember && !isManager && organizationId === TROOP_941_ORGANIZATION_ID;
-  const query = client
-    .from("projects")
-    .select(PROJECT_CLIENT_SELECT)
-    .eq("organization_id", organizationId)
-    .or(PUBLISHED_WORKFLOW_FILTER);
+  try {
+    const projects = await readReportSourcePages<Project>((after, limit) => {
+      // The organization cards need dates, access flags and display text. Omit
+      // unrelated project data (documents, signup forms, calendar IDs) on every page.
+      let query = client
+        .from("projects")
+        .select(
+          "id, title, description, location, event_type, verification_method, require_login, creator_id, schedule, status, visibility, organization_id, can_be_managed_by_staff, pause_signups, created_at, project_timezone, workflow_status",
+          after === null ? { count: "exact" } : undefined,
+        )
+        .eq("organization_id", organizationId)
+        .or(PUBLISHED_WORKFLOW_FILTER)
+        .order("id", { ascending: true })
+        .limit(limit);
+      if (after !== null) query = query.gt("id", after);
 
-  if (isManager) {
-    query.in("visibility", ["public", "organization_only", "unlisted"]);
-  } else if (showTroopUnlisted) {
-    // Preserve existing listed results. Only the additional unlisted branch
-    // excludes cancelled records and explicitly named test fixtures.
-    query.or(
-      "visibility.in.(public,organization_only),and(visibility.eq.unlisted,status.neq.cancelled,title.not.ilike.TEST:*,title.not.ilike.[TEST]*)",
+      if (isManager) {
+        query.in("visibility", ["public", "organization_only", "unlisted"]);
+      } else if (showTroopUnlisted) {
+        // Preserve existing listed results. Only the additional unlisted branch
+        // excludes cancelled records and explicitly named test fixtures.
+        query.or(
+          "visibility.in.(public,organization_only),and(visibility.eq.unlisted,status.neq.cancelled,title.not.ilike.TEST:*,title.not.ilike.[TEST]*)",
+        );
+      } else {
+        query.in(
+          "visibility",
+          isMember ? ["public", "organization_only"] : ["public"],
+        );
+      }
+      return query as unknown as PromiseLike<ReportSourcePage<Project>>;
+    }, createReportSourceBudget(REPORT_SOURCE_MAX_PROJECTS));
+
+    // The cursor orders by id. Restore newest first only after all pages agree.
+    projects.sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
     );
-  } else {
-    query.in(
-      "visibility",
-      isMember ? ["public", "organization_only"] : ["public"],
-    );
+    return { data: projects, error: null };
+  } catch (error) {
+    safeConsole.error("Error fetching projects:", error);
+    return {
+      data: null,
+      error:
+        error instanceof ReportSourceError && error.reason === "too_large"
+          ? ("too_large" as const)
+          : ("unavailable" as const),
+    };
   }
-  return query.order("created_at", { ascending: false });
 }

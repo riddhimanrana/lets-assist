@@ -35,16 +35,24 @@ type MembersTableInstance = ReturnType<
 export function MembersTable({
   table,
   hasFilters,
+  searchingDirectory,
   onClearFilters,
 }: {
   table: MembersTableInstance;
   hasFilters: boolean;
+  searchingDirectory: boolean;
   onClearFilters: () => void;
 }) {
   const rows = table.getRowModel().rows;
   const total = table.getFilteredRowModel().rows.length;
 
   if (total === 0) {
+    if (searchingDirectory)
+      return (
+        <p role="status" className="text-muted-foreground text-sm">
+          Searching member emails…
+        </p>
+      );
     return (
       <Empty className="border">
         <EmptyHeader>
@@ -82,7 +90,21 @@ export function MembersTable({
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id} className="hover:bg-transparent">
               {headerGroup.headers.map((header) => (
-                <TableHead key={header.id} className="px-4">
+                <TableHead
+                  key={header.id}
+                  className={
+                    header.column.id === "actions"
+                      ? "bg-background sticky right-0 px-2 sm:px-4"
+                      : "px-4"
+                  }
+                  aria-sort={
+                    header.column.getIsSorted() === "asc"
+                      ? "ascending"
+                      : header.column.getIsSorted() === "desc"
+                        ? "descending"
+                        : undefined
+                  }
+                >
                   {header.isPlaceholder
                     ? null
                     : flexRender(
@@ -98,7 +120,14 @@ export function MembersTable({
           {rows.map((row) => (
             <TableRow key={row.id}>
               {row.getVisibleCells().map((cell) => (
-                <TableCell key={cell.id} className="px-4 py-3">
+                <TableCell
+                  key={cell.id}
+                  className={
+                    cell.column.id === "actions"
+                      ? "bg-background sticky right-0 px-2 py-3 sm:px-4"
+                      : "px-4 py-3"
+                  }
+                >
                   {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </TableCell>
               ))}
@@ -108,7 +137,7 @@ export function MembersTable({
       </Table>
 
       <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
-        <p className="text-muted-foreground text-sm tabular-nums">
+        <p role="status" className="text-muted-foreground text-sm tabular-nums">
           {first}–{last} of {total}
         </p>
         <Pagination className="mx-0 w-auto justify-end">
