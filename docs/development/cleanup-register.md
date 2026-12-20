@@ -1,5 +1,35 @@
 # Repository cleanup register
 
+## December 19 organization journeys
+
+This candidate targets Development. The [walkthrough and product priorities](organization-experience.md)
+describe the intended experience. Local mail checks use synthetic addresses.
+Hosted acceptance, external delivery and production deployment are separate.
+
+| Finding               | Correction or remaining work                                                                                                                                                                                                                                                                                                                | Verification                                                                                                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ORG-JOIN (P1)         | Prevent enrollment just by opening a link. Bind confirmation to the current account and verify the organization and code in one transaction. Reject stale code replacements.                                                                                                                                                                | Join parser, page, action, rotation and membership tests. Browser scenarios cover QR decoding, account context and stale links.                                                                        |
+| ORG-ADMIN (P1)        | Recheck the active actor and a second active administrator inside the existing removal transaction. Preserve suppression of automatic domain rejoining.                                                                                                                                                                                     | Self-service and manager tests, pgTAP denial cases and competing departures with an inactive backup.                                                                                                   |
+| ORG-MAIL (P2)         | Give pasted and uploaded contacts a review step. Retain the first headerless address, reject ambiguous headers, show skipped rows and keep send status separate from acceptance.                                                                                                                                                            | Parser and preview route tests, synthetic delivery failures, local invitation and account-switch journeys.                                                                                             |
+| ORG-ACCESS (P1, open) | The app withholds the invited mailbox and imported fields from previews. The existing Data API policy still lets a bearer of an exact invitation token read its full row. Replace dependent reads with a narrow server projection, then retire that access under the coordinated permissions procedure. Treat forwarded links as sensitive. | The current database contract is explicitly exercised by `organization_integration_active_access.test.sql`. Require signed-out and wrong-account denial tests at the database boundary before closure. |
+| ORG-IMPORT (P2, open) | A unique pending invitation, send claim and conditional row settlement limit duplicate work. Parallel resumes of an import still lack a single job lease. Reconcile a lost response against the existing invitation and rows before offering automated resume.                                                                              | Exercise overlapping workers and interruption after provider acceptance before promising automatic recovery.                                                                                           |
+| ORG-READS (P2)        | Fix partial directory, roster and project reads, incorrect hours periods, duplicate project counts and stale filtered exports. Signal failed or incomplete reads and honor privacy controls.                                                                                                                                                | Synthetic multi-page and outage tests, date boundaries, role checks, CSV output and student dashboard regressions.                                                                                     |
+| ORG-SETTINGS (P2)     | Preserve the requested settings section after login. Reload authoritative plugin state after uncertain requests. Keep codes hidden while reviewing invitation history.                                                                                                                                                                      | Section routing, plugin recovery and restricted layout-reader tests.                                                                                                                                   |
+| ORG-BILLING (P2)      | Keep the receipt endpoint available when checkout pauses. Prevent retries on expired sessions and preserve the original month's totals. Only active admins can read the history or close a session.                                                                                                                                         | Fake Stripe sessions, signed test events, server action and billing page tests, role and history checks in pgTAP. See [payment testing](payment-boundary.md).                                          |
+
+### Database review before a release
+
+Migration `20261219233720_protect_organization_join_and_removal.sql` follows
+the 749 ledger. In a fresh isolated replay, the application inventory went
+from 1,527 to 1,529 objects. Two new functions restrict execution to the service role,
+`join_reviewed_organization_with_code(uuid,text,uuid)` and
+`organization_test_checkout_history(uuid,uuid)`. The only changed object
+was `remove_organization_member_with_autojoin_suppression(uuid,uuid,uuid)`.
+The original two-argument join remains available to older clients. The new
+confirmation requires the new function. Keep the catalog review and approved
+schema-before-app release steps in [the deployment procedure](deployment.md).
+The derived migration checksum is not a release approval.
+
 ## December 15 platform and delivery changes
 
 This table tracks the implementation and its local checks. The integration
