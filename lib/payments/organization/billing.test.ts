@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import Stripe from "stripe";
-import { openTestCheckout, BILLING_SCOPE } from "./checkout";
-import { billingSandbox } from "./sandbox";
+import { openTestCheckout, closeTestCheckout, BILLING_SCOPE } from "./checkout";
+import { billingReceiptSandbox, billingSandbox } from "./sandbox";
 import type { BillingEstimate } from "./store";
 import { receiveTestCheckout } from "./webhook";
 
@@ -24,6 +24,12 @@ const preview = {
   NEXT_PUBLIC_SUPABASE_URL: "https://fixture.supabase.co",
 };
 test("sandbox needs opt-in, a test key, a signing secret and an isolated target", () => {
+  expect(
+    billingSandbox({
+      ...local,
+      ORG_BILLING_STRIPE_TEST_KEY: "rk_test_fixture",
+    }),
+  ).not.toBeNull();
   expect(billingSandbox(local)?.origin).toBe("http://localhost:3000");
   expect(billingSandbox(preview)?.origin).toBe(
     "https://fixture-preview.vercel.app",
@@ -31,6 +37,7 @@ test("sandbox needs opt-in, a test key, a signing secret and an isolated target"
   for (const env of [
     { ...local, ORG_BILLING_TEST_CHECKOUT: "false" },
     { ...local, ORG_BILLING_STRIPE_TEST_KEY: "sk_live_fixture" },
+    { ...local, ORG_BILLING_STRIPE_TEST_KEY: "rk_live_fixture" },
     { ...local, ORG_BILLING_STRIPE_TEST_WEBHOOK_SECRET: "" },
     { ...local, CSF_LOCAL_FIXTURE_MODE: "1" },
     { ...local, NEXT_PUBLIC_SUPABASE_URL: "https://api.lets-assist.com" },
@@ -215,6 +222,73 @@ async function signed(value: unknown, tamper = false) {
     body: tamper ? payload + " " : payload,
   });
 }
+test("pausing checkout or rotating the API key preserves signed receipts only in the sandbox", async () => {
+  const paused = {
+    ...local,
+    ORG_BILLING_TEST_CHECKOUT: "false",
+    ORG_BILLING_STRIPE_TEST_KEY: undefined,
+  };
+  const record = mock(async () => {});
+  expect(billingSandbox(paused)).toBeNull();
+  const verifier = billingReceiptSandbox(paused);
+  expect(verifier).not.toHaveProperty("key");
+  expect(
+    (await receiveTestCheckout(await signed(event), verifier, record)).status,
+  ).toBe(204);
+  for (const env of [
+    { ...paused, NODE_ENV: "production" },
+    { ...paused, CSF_LOCAL_FIXTURE_MODE: "1" },
+    { ...preview, VERCEL_GIT_COMMIT_REF: "main" },
+    { ...paused, NEXT_PUBLIC_REMOTE_SUPABASE_URL: "https://other.invalid" },
+  ])
+    expect(billingReceiptSandbox(env)).toBeNull();
+  expect(record).toHaveBeenCalledTimes(1);
+});
+
+test("a changed estimate can expire only its exact previous session with a stable retry key", async () => {
+  const frozen = {
+    ...estimate,
+    checkout: { ...checkout, sessionId: session.id, matchesQuote: false },
+    quote: { ...estimate.quote, subtotalCents: 2040 },
+  };
+  const retrieve = mock(async () => session);
+  const expire = mock(
+    async (
+      _id: string,
+      _params: Stripe.Checkout.SessionExpireParams,
+      _options: Stripe.RequestOptions,
+    ) => ({ ...session, status: "expired" as const }),
+  );
+  const api = { retrieve, expire };
+  await expect(closeTestCheckout(frozen, "replacement", api)).rejects.toThrow();
+  expect(retrieve).not.toHaveBeenCalled();
+  for (const changed of [
+    { ...session, livemode: true },
+    { ...session, amount_total: 2040 },
+    { ...session, id: "cs_test_other" },
+    { ...session, client_reference_id: "other" },
+    { ...session, metadata: { ...session.metadata, organization_id: "other" } },
+  ])
+    await expect(
+      closeTestCheckout(frozen, operation, {
+        retrieve: async () => changed,
+        expire,
+      }),
+    ).rejects.toThrow();
+  await closeTestCheckout(frozen, operation, {
+    retrieve: async () => ({ ...session, status: "complete" }),
+    expire,
+  });
+  expect(expire).not.toHaveBeenCalled();
+  await closeTestCheckout(frozen, operation, api);
+  await closeTestCheckout(frozen, operation, api);
+  expect(expire.mock.calls[0]).toEqual([
+    session.id,
+    {},
+    { idempotencyKey: "organization-test-expire-" + operation },
+  ]);
+  expect(expire.mock.calls[0]).toEqual(expire.mock.calls[1]);
+});
 test("signed checkout completion is acknowledged only after recording its exact terminal event", async () => {
   const record = mock(async () => {});
   record.mockImplementationOnce(async () => {
@@ -265,6 +339,14 @@ test("tampered, live, unpaid and unrelated events never mutate a billing operati
     { ...event, livemode: true },
     { ...event, account: "acct_fixture" },
     change({ payment_status: "unpaid" }),
+    change({ client_reference_id: "bad-id" }),
+    change({ amount_total: -1 }),
+    change({ id: null }),
+    {
+      ...event,
+      type: "checkout.session.expired",
+      data: { object: { ...event.data.object, status: "expired" } },
+    },
     change({ currency: "cad" }),
     change({ livemode: true }),
   ]) {
