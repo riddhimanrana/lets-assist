@@ -32,7 +32,10 @@ import type {
   ResolvedOrganizationPluginSurface,
   OrganizationNavigationBehavior,
 } from "@/types";
-import { OrganizationOverviewTab } from "./OrganizationOverviewTab";
+import {
+  OrganizationOverviewTab,
+  type ProjectReadState,
+} from "./OrganizationOverviewTab";
 import { OrganizationTabsNavigation } from "./OrganizationTabsNavigation";
 import { resolveOrganizationTabAlias } from "@/lib/plugins/active-organization-plugin-tabs";
 
@@ -79,11 +82,14 @@ export type OrganizationPluginRouteTabLink = {
 interface OrganizationTabsProps {
   organization: OrganizationWithWebsite;
   members: OrganizationMember[];
+  memberCount?: number | null;
   projects: Project[];
+  projectState?: ProjectReadState;
   userRole: string | null;
   currentUserId: string | undefined;
   reportSummary?: {
     totalHours: number;
+    period?: string;
   } | null;
   organizationSlug?: string;
   organizationCreatedLabel: string;
@@ -118,7 +124,9 @@ interface OrganizationTabsProps {
 export default function OrganizationTabs({
   organization,
   members,
+  memberCount = members?.length ?? null,
   projects,
+  projectState = "ready",
   userRole,
   currentUserId,
   reportSummary,
@@ -216,6 +224,7 @@ export default function OrganizationTabs({
     (!coreTabReplacements.members || routeBackedTabs.has("members"));
   const showProjectsTab =
     !pluginNavigationOverrides.hideProjectsTab &&
+    (projectState !== "hidden" || isCoreReplaced("projects")) &&
     (!coreTabReplacements.projects || routeBackedTabs.has("projects"));
   const showReportsTab =
     canViewReports &&
@@ -510,8 +519,14 @@ export default function OrganizationTabs({
             organization={organization}
             organizationCreatedLabel={organizationCreatedLabel}
             projects={projects}
-            memberCount={members.length}
-            totalHours={reportSummary?.totalHours ?? 0}
+            projectState={projectState}
+            memberCount={
+              !canViewMembers || pluginNavigationOverrides.hideMemberCount
+                ? null
+                : memberCount
+            }
+            totalHours={reportSummary?.totalHours ?? null}
+            reportPeriod={reportSummary?.period}
             pluginOverviewExtensions={pluginOverviewExtensions}
             userRole={userRole}
             projectsHref={
@@ -542,20 +557,20 @@ export default function OrganizationTabs({
           </TabsContent>
         )}
 
-      {!pluginNavigationOverrides.hideProjectsTab &&
-        !isCoreReplaced("projects") && (
-          <TabsContent value="projects">
-            <ProjectsTab
-              currentUserId={currentUserId}
-              projects={projects}
-              organizationId={organization.id}
-              userRole={userRole}
-              showCreateAction={
-                pluginNavigationOverrides.hideProjectAction === true
-              }
-            />
-          </TabsContent>
-        )}
+      {showProjectsTab && !isCoreReplaced("projects") && (
+        <TabsContent value="projects">
+          <ProjectsTab
+            currentUserId={currentUserId}
+            projects={projects}
+            projectState={projectState}
+            organizationId={organization.id}
+            userRole={userRole}
+            showCreateAction={
+              pluginNavigationOverrides.hideProjectAction === true
+            }
+          />
+        </TabsContent>
+      )}
 
       {canViewReports && !isCoreReplaced("reports") && (
         <TabsContent value="reports">

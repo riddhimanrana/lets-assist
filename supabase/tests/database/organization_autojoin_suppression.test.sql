@@ -2,7 +2,7 @@ BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 
-SELECT extensions.plan(27);
+SELECT extensions.plan(38);
 
 WITH client_roles(role_name) AS (
   VALUES ('anon'), ('authenticated')
@@ -283,6 +283,61 @@ SELECT extensions.ok(
   ) = 0,
   'the legacy pre-verification auto-join trigger helper is a no-op'
 );
+
+-- A member with an old administrative role cannot authorize a removal or
+-- stand in for the administrator who is leaving.
+UPDATE public.organization_members SET role = 'admin', status = 'inactive'
+WHERE id = 'fb200000-0000-4000-8000-000000000002';
+SELECT extensions.throws_ok($$
+  SELECT public.remove_organization_member_with_autojoin_suppression(
+    'fb100000-0000-4000-8000-000000000001',
+    'fb200000-0000-4000-8000-000000000001',
+    'fb000000-0000-4000-8000-000000000002')
+$$, '42501', 'not authorized to remove this organization member',
+  'an inactive admin cannot remove members');
+SELECT extensions.throws_ok($$
+  SELECT public.remove_organization_member_with_autojoin_suppression(
+    'fb100000-0000-4000-8000-000000000001',
+    'fb200000-0000-4000-8000-000000000001',
+    'fb000000-0000-4000-8000-000000000001')
+$$, '23514', 'cannot remove the final organization admin',
+  'an inactive backup cannot allow the final active admin to leave');
+SELECT extensions.ok(NOT EXISTS (
+  SELECT 1 FROM public.organization_autojoin_suppressions
+  WHERE organization_id = 'fb100000-0000-4000-8000-000000000001'
+    AND user_id = 'fb000000-0000-4000-8000-000000000001'
+), 'failed departures do not suppress the account');
+UPDATE public.organization_members SET status = 'active'
+WHERE id = 'fb200000-0000-4000-8000-000000000002';
+SELECT extensions.ok(public.remove_organization_member_with_autojoin_suppression(
+  'fb100000-0000-4000-8000-000000000001',
+  'fb200000-0000-4000-8000-000000000001',
+  'fb000000-0000-4000-8000-000000000001'
+), 'the same departure succeeds with active coverage');
+
+SELECT extensions.ok(NOT has_function_privilege('anon',
+  'public.join_reviewed_organization_with_code(uuid,text,uuid)', 'EXECUTE'),
+  'a public preview cannot enroll anyone');
+SELECT extensions.ok(NOT has_function_privilege('authenticated',
+  'public.join_reviewed_organization_with_code(uuid,text,uuid)', 'EXECUTE'),
+  'a browser cannot submit an arbitrary account to the reviewed join');
+SELECT extensions.ok(has_function_privilege('service_role',
+  'public.join_reviewed_organization_with_code(uuid,text,uuid)', 'EXECUTE'),
+  'the authenticated server action can commit a reviewed join');
+SELECT extensions.is((SELECT count(*) FROM public.join_reviewed_organization_with_code(
+  'fb000000-0000-4000-8000-000000000001', '720001', 'fb100000-0000-4000-8000-000000000002'
+)), 0::bigint, 'a valid code is rejected when it belongs to another school');
+SELECT extensions.ok(EXISTS (
+  SELECT 1 FROM public.organization_autojoin_suppressions
+  WHERE organization_id = 'fb100000-0000-4000-8000-000000000001'
+    AND user_id = 'fb000000-0000-4000-8000-000000000001'
+), 'a mismatched confirmation preserves the voluntary departure');
+SELECT extensions.is((SELECT join_status FROM public.join_reviewed_organization_with_code(
+  'fb000000-0000-4000-8000-000000000001', '720001', 'fb100000-0000-4000-8000-000000000001'
+)), 'joined', 'a matching confirmation can rejoin as a member');
+SELECT extensions.is((SELECT join_status FROM public.join_reviewed_organization_with_code(
+  'fb000000-0000-4000-8000-000000000001', '720001', 'fb100000-0000-4000-8000-000000000001'
+)), 'already_member', 'a repeat confirmation is idempotent');
 
 SELECT * FROM extensions.finish();
 

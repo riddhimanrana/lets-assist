@@ -70,9 +70,9 @@ export function deriveOrganizationSetupChecklist(
     },
     {
       id: "invite",
-      title: "Invite your team",
-      description: "Add the other admins and staff who will run things.",
-      href: `/organization/${slug}?tab=members`,
+      title: "Invite members",
+      description: "Share a join code or invite members by email.",
+      href: `/organization/${slug}/settings?section=invitations`,
       // The creator is a member from the moment the organization exists, so
       // anyone beyond them is the honest threshold.
       complete: snapshot.memberCount > 1,
@@ -81,7 +81,7 @@ export function deriveOrganizationSetupChecklist(
       id: "plugin",
       title: "Set up your plugin",
       description: "Turn on the tools your organization was given access to.",
-      href: `/organization/${slug}/settings`,
+      href: `/organization/${slug}/settings?section=plugins`,
       complete: snapshot.hasEnabledPlugin,
     },
     {

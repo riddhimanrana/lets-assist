@@ -133,3 +133,13 @@ describe("deriveOrganizationSetupChecklist", () => {
     }
   });
 });
+
+test("setup sends administrators straight to the right settings section", () => {
+  const list = deriveOrganizationSetupChecklist(snapshot()).items;
+  expect(list.find((item) => item.id === "invite")?.href).toBe(
+    "/organization/riverside/settings?section=invitations",
+  );
+  expect(list.find((item) => item.id === "plugin")?.href).toBe(
+    "/organization/riverside/settings?section=plugins",
+  );
+});

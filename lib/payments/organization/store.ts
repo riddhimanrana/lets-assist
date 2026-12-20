@@ -42,6 +42,33 @@ const billingEstimate = z.object({
 
 export type BillingEstimate = z.infer<typeof billingEstimate>;
 
+const activity = z
+  .array(
+    billingEstimate.shape.quote
+      .pick({
+        period: true,
+        activeMembers: true,
+        membershipCents: true,
+        pluginCents: true,
+        subtotalCents: true,
+      })
+      .extend({ state: z.enum(["open", "paid"]) }),
+  )
+  .max(12);
+
+export async function readTestActivity(actor: string, org: string) {
+  const { data, error } = await getAdminClient().rpc(
+    "organization_test_checkout_history",
+    {
+      p_actor: actor,
+      p_org: org,
+    },
+  );
+  const result = activity.safeParse(data);
+  if (error || !result.success) return null;
+  return result.data;
+}
+
 export async function readBillingEstimate(
   actor: string,
   identifier: string,

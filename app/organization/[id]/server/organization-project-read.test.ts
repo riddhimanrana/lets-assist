@@ -96,10 +96,37 @@ type Row = Record<string, string | null>;
 // NULL workflow_status counts as published in the projects RLS policies.
 const PUBLISHED_WORKFLOW_FILTER =
   "workflow_status.is.null,workflow_status.eq.published";
-function client(input: Row[] = records) {
-  let rows: Row[] = input;
+function client(
+  input: Row[] = records,
+  options: {
+    failAfterFirst?: boolean;
+    count?: number;
+    cursors?: string[];
+  } = {},
+) {
+  let rows: Row[] = [];
+  let cursor: string | null = null;
+  let pageSize = 0;
+  let countRequested = false;
   const query = {
-    select: () => query,
+    select(fields: string, config?: { count: string }) {
+      expect(fields).not.toContain("signup_form_schema");
+      expect(fields).toContain("can_be_managed_by_staff");
+      countRequested = config?.count === "exact";
+      return query;
+    },
+    gt(field: string, after: string) {
+      expect(field).toBe("id");
+      options.cursors?.push(after);
+      cursor = after;
+      rows = rows.filter((item) => (item.id ?? "") > after);
+      return query;
+    },
+    limit(requested: number) {
+      expect(requested).toBeLessThanOrEqual(500);
+      pageSize = requested;
+      return query;
+    },
     eq: (field: string, value: string) => {
       rows = rows.filter((r) => r[field] === value);
       return query;
@@ -128,11 +155,31 @@ function client(input: Row[] = records) {
       );
       return query;
     },
-    order: async () => ({ data: rows, error: null }),
+    order(field: string) {
+      expect(field).toBe("id");
+      rows.sort((a, b) => ((a.id ?? "") < (b.id ?? "") ? -1 : 1));
+      return query;
+    },
+    then(resolve: (result: unknown) => void) {
+      if (cursor && options.failAfterFirst)
+        return resolve({ data: null, error: "unavailable" });
+      resolve({
+        data: rows.slice(0, pageSize),
+        error: null,
+        count: countRequested ? (options.count ?? rows.length) : null,
+      });
+    },
   };
-  return { from: () => query } as unknown as Parameters<
-    typeof readOrganizationProjects
-  >[0];
+  return {
+    from: () => {
+      rows = input.map((row, index) => ({
+        created_at: new Date(Date.UTC(2026, 0, 1) - index * 1000).toISOString(),
+        ...row,
+      }));
+      cursor = null;
+      return query;
+    },
+  } as unknown as Parameters<typeof readOrganizationProjects>[0];
 }
 test("public organization discovery includes completed public projects and excludes unlisted, drafts and other organizations", async () => {
   expect(
@@ -227,4 +274,48 @@ test("Troop admins see every unlisted project they manage", async () => {
     "test-bracket",
     "cancelled",
   ]);
+});
+
+const largeProjectList = Array.from({ length: 1001 }, (_, i) => ({
+  ...records[0],
+  id: String(1001 - i).padStart(4, "0"),
+}));
+test("all project pages retain organization and visibility filters, then restore newest first", async () => {
+  const cursors: string[] = [];
+  const result = await readOrganizationProjects(
+    client([...largeProjectList, ...records.slice(1, 4), records[7]], {
+      cursors,
+    }),
+    "one",
+    null,
+  );
+  expect(result.error).toBeNull();
+  expect(result.data?.map((row) => row.id)).toEqual(
+    largeProjectList.map((row) => row.id),
+  );
+  expect(cursors).toEqual(["0500", "1000"]);
+});
+
+test("a failed later page or changed source never becomes empty or partial success", async () => {
+  for (const options of [{ failAfterFirst: true }, { count: 1002 }]) {
+    expect(
+      await readOrganizationProjects(
+        client(largeProjectList, options),
+        "one",
+        "admin",
+      ),
+    ).toEqual({ data: null, error: "unavailable" });
+  }
+});
+
+test("an oversized project list stops after its first bounded page", async () => {
+  const cursors: string[] = [];
+  expect(
+    await readOrganizationProjects(
+      client(largeProjectList, { count: 10001, cursors }),
+      "one",
+      "staff",
+    ),
+  ).toEqual({ data: null, error: "too_large" });
+  expect(cursors).toEqual([]);
 });

@@ -21,6 +21,7 @@ import {
 } from "@/lib/organization/invitation-utils";
 import type {
   ContactImportCreateResponse,
+  ContactImportFilePreview,
   ContactImportParseSummary,
   ContactImportRole,
   OrganizationContactImportJob,
@@ -49,10 +50,12 @@ function ResultRow({
         ) : tone === "warning" ? (
           <AlertCircle className="text-warning size-4 shrink-0" />
         ) : null}
-        <span className="truncate font-mono text-sm">{label}</span>
+        <span className="font-mono text-sm wrap-anywhere">{label}</span>
       </span>
       {detail ? (
-        <span className="text-muted-foreground text-xs">{detail}</span>
+        <span className="text-muted-foreground text-xs wrap-anywhere">
+          {detail}
+        </span>
       ) : null}
     </li>
   );
@@ -64,6 +67,9 @@ function ResultList({ children }: { children: ReactNode }) {
 
 export function BulkImportPreviewStep({
   emails,
+  fileName,
+  filePreview,
+  skipped,
   role,
   invitationDuration,
   isPending,
@@ -71,41 +77,159 @@ export function BulkImportPreviewStep({
   onSubmit,
 }: {
   emails: string[];
+  fileName?: string;
+  filePreview?: Extract<ContactImportFilePreview, { success: true }>;
+  skipped: number;
   role: ContactImportRole;
   invitationDuration: InvitationDuration;
   isPending: boolean;
   onBack: () => void;
   onSubmit: () => void;
 }) {
+  const fromFile = fileName !== undefined;
+  const count = fromFile
+    ? (filePreview?.summary.validRows ?? 0)
+    : emails.length;
+  const skippedRows =
+    (filePreview?.summary.invalidRows ?? 0) +
+    (filePreview?.summary.skippedEmptyRows ?? 0);
+  const duplicates = filePreview?.summary.duplicateRows ?? 0;
   return (
     <>
       <DialogHeader>
         <DialogTitle>Review invitations</DialogTitle>
         <DialogDescription>
-          {emails.length} {emails.length === 1 ? "person" : "people"} will be
-          invited as {role}. Invitations expire in{" "}
+          {fromFile
+            ? "Review the people you want to invite"
+            : `Invite ${count} ${count === 1 ? "person" : "people"}`}{" "}
+          as{" "}
+          {role === "member"
+            ? count === 1 && !fromFile
+              ? "a member"
+              : "members"
+            : "staff"}
+          . Each link expires in{" "}
           {getInvitationDurationLabel(invitationDuration)}.
         </DialogDescription>
       </DialogHeader>
 
-      <ScrollArea className="max-h-75">
-        <ResultList>
-          {emails.map((email, index) => (
-            <ResultRow key={index} tone="neutral" label={email} />
-          ))}
-        </ResultList>
-      </ScrollArea>
+      {role === "staff" && (
+        <Alert variant="warning">
+          <AlertCircle />
+          <AlertTitle>Staff access</AlertTitle>
+          <AlertDescription>
+            Everyone who accepts will be able to help manage this organization.
+            For students and volunteers, go back and choose Members.
+          </AlertDescription>
+        </Alert>
+      )}
+      {fromFile ? (
+        <div className="grid min-w-0 gap-2 text-sm">
+          <p className="font-medium wrap-anywhere">{fileName}</p>
+          {!filePreview ? (
+            <p role="status">Checking file recipients…</p>
+          ) : (
+            <>
+              <p role="status" className="font-medium">
+                {count
+                  ? `${count} valid recipient${count === 1 ? "" : "s"}`
+                  : "No valid recipients found"}
+              </p>
+              {skippedRows > 0 && (
+                <div className="text-muted-foreground">
+                  <p>
+                    {`${skippedRows} row${skippedRows === 1 ? "" : "s"} skipped`}
+                    {duplicates > 0 &&
+                      `, including ${duplicates} duplicate${duplicates === 1 ? "" : "s"}`}
+                    .
+                  </p>
+                  {filePreview.invalidRowNumbers.length > 0 && (
+                    <p className="wrap-anywhere">
+                      {filePreview.invalidRowNumbers.length <
+                      filePreview.summary.invalidRows
+                        ? "First skipped rows"
+                        : filePreview.invalidRowNumbers.length === 1
+                          ? "Skipped row"
+                          : "Skipped rows"}{" "}
+                      {filePreview.invalidRowNumbers.join(", ")}
+                    </p>
+                  )}
+                </div>
+              )}
+              {count > 0 ? (
+                <>
+                  {count > 10 && (
+                    <p>Showing the first 10 of {count} recipients.</p>
+                  )}
+                  <div
+                    className="max-h-56 overflow-y-auto"
+                    role="region"
+                    aria-label="File recipients"
+                    tabIndex={0}
+                  >
+                    <ResultList>
+                      {filePreview.sample
+                        .slice(0, 10)
+                        .map(({ email, rowNumber }) => (
+                          <ResultRow
+                            key={rowNumber}
+                            tone="neutral"
+                            label={email}
+                            detail={`Row ${rowNumber}`}
+                          />
+                        ))}
+                    </ResultList>
+                  </div>
+                  <p className="text-muted-foreground">
+                    Existing members and pending invitations will be skipped
+                    when sending.
+                  </p>
+                </>
+              ) : (
+                <p>
+                  Go back and choose a file with an email column and one address
+                  per row.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <>
+          {skipped > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {skipped} duplicate or unrecognized{" "}
+              {skipped === 1 ? "entry" : "entries"} excluded. Go back to edit
+              the list.
+            </p>
+          )}
+          <ScrollArea className="max-h-75">
+            <ResultList>
+              {emails.map((email) => (
+                <ResultRow key={email} tone="neutral" label={email} />
+              ))}
+            </ResultList>
+          </ScrollArea>
+        </>
+      )}
+      {isPending && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Keep this page open until sending finishes.
+        </p>
+      )}
 
       <DialogFooter>
         <Button variant="outline" onClick={onBack} disabled={isPending}>
           Back
         </Button>
-        <Button onClick={onSubmit} disabled={isPending}>
+        <Button onClick={onSubmit} disabled={isPending || count <= 0}>
           {isPending ? (
             <>
               <Loader2 className="animate-spin" />
               Sending invitations...
             </>
+          ) : fromFile ? (
+            "Send invitations"
           ) : (
             `Send ${emails.length} invitation${emails.length !== 1 ? "s" : ""}`
           )}
@@ -118,39 +242,78 @@ export function BulkImportPreviewStep({
 export function BulkImportManualResultStep({
   result,
   onDone,
+  parseSummary,
+  invalidRowsPreview,
 }: {
   result: BulkInviteResponse;
   onDone: () => void;
+  parseSummary: ContactImportParseSummary | null;
+  invalidRowsPreview: ContactImportCreateResponse["invalidRowsPreview"];
 }) {
+  const skippedRows = parseSummary?.invalidRows ?? 0;
+  const problems = result.results.filter((row) => !row.success);
+  const sent = result.results.filter((row) => row.success);
+  const allSent =
+    result.total > 0 && result.successful === result.total && !skippedRows;
   return (
     <>
       <DialogHeader>
         <DialogTitle>
-          {result.successful === result.total
-            ? "All invitations sent"
-            : result.successful > 0
-              ? "Invitations partially sent"
-              : "Failed to send invitations"}
+          {allSent
+            ? "Invitations sent"
+            : result.total === 0
+              ? "No valid contacts found"
+              : "Invitation results"}
         </DialogTitle>
         <DialogDescription>
-          {result.successful} of {result.total} invitation
-          {result.total !== 1 ? "s" : ""} sent successfully.
+          {result.total === 0
+            ? "No emails were sent."
+            : `${result.successful} of ${result.total} email${result.total === 1 ? "" : "s"} accepted for sending.`}
+          {skippedRows > 0 &&
+            ` ${skippedRows} file ${skippedRows === 1 ? "row was" : "rows were"} skipped, including ${parseSummary?.duplicateRows ?? 0} duplicates.`}
         </DialogDescription>
       </DialogHeader>
-
+      {problems.some((item) => item.invitationId) && (
+        <Alert variant="warning">
+          <AlertCircle />
+          <AlertTitle>Check invitation history</AlertTitle>
+          <AlertDescription>
+            Some invitations were saved without a confirmed send. Filter by
+            Needs attention before resending.
+          </AlertDescription>
+        </Alert>
+      )}
       <ScrollArea className="max-h-75">
         <ResultList>
-          {result.results.map((item, index) => (
+          {invalidRowsPreview?.map((row) => (
+            <ResultRow
+              key={`invalid-${row.rowNumber}`}
+              tone="warning"
+              label={`Row ${row.rowNumber} · ${row.email || "Missing email"}`}
+              detail={row.reason}
+            />
+          ))}
+          {[...problems, ...sent].map((item, index) => (
             <ResultRow
               key={index}
-              tone={item.success ? "success" : "destructive"}
+              tone={
+                item.success
+                  ? "success"
+                  : item.skipped
+                    ? "warning"
+                    : "destructive"
+              }
               label={item.email}
               detail={item.error}
             />
           ))}
         </ResultList>
       </ScrollArea>
-
+      {skippedRows > (invalidRowsPreview?.length ?? 0) && (
+        <p className="text-muted-foreground text-sm">
+          Showing the first {invalidRowsPreview?.length ?? 0} skipped rows.
+        </p>
+      )}
       <DialogFooter>
         <Button onClick={onDone}>Done</Button>
       </DialogFooter>
@@ -174,8 +337,7 @@ export function BulkImportProcessingStep({
       <DialogHeader>
         <DialogTitle>Processing import</DialogTitle>
         <DialogDescription>
-          Sending invitations in safe batches. You can keep this open to track
-          progress.
+          Keep this page open until all invitation batches finish.
         </DialogDescription>
       </DialogHeader>
 
@@ -236,10 +398,9 @@ export function BulkImportJobResultStep({
               : "Import finished"}
         </DialogTitle>
         <DialogDescription>
-          {importJob.successful_invites} invitation
-          {importJob.successful_invites !== 1 ? "s" : ""} sent out of{" "}
-          {importJob.valid_rows} valid contact
-          {importJob.valid_rows !== 1 ? "s" : ""}.
+          {importJob.successful_invites} of {importJob.valid_rows}{" "}
+          {importJob.valid_rows === 1 ? "email" : "emails"} accepted for
+          sending.
         </DialogDescription>
       </DialogHeader>
 
@@ -247,7 +408,7 @@ export function BulkImportJobResultStep({
         <StatStrip
           items={[
             {
-              label: "Successful invites",
+              label: "Email accepted",
               value: importJob.successful_invites,
             },
             { label: "Failed or skipped", value: importJob.failed_invites },
@@ -277,9 +438,7 @@ export function BulkImportJobResultStep({
             <div className="grid gap-4">
               {invalidRowsPreview && invalidRowsPreview.length > 0 && (
                 <div className="grid gap-2">
-                  <h3 className="text-sm font-medium">
-                    Invalid rows (parse stage)
-                  </h3>
+                  <h3 className="text-sm font-medium">Skipped file rows</h3>
                   <ResultList>
                     {invalidRowsPreview.map((row) => (
                       <ResultRow
@@ -296,7 +455,7 @@ export function BulkImportJobResultStep({
               {failedRowsPreview.length > 0 && (
                 <div className="grid gap-2">
                   <h3 className="text-sm font-medium">
-                    Failed or skipped rows (delivery stage)
+                    Failed or skipped invitations
                   </h3>
                   <ResultList>
                     {failedRowsPreview.map((row) => (
@@ -314,14 +473,22 @@ export function BulkImportJobResultStep({
               )}
             </div>
           </ScrollArea>
-        ) : (
+        ) : importJob.status === "completed" &&
+          importJob.valid_rows > 0 &&
+          importJob.successful_invites === importJob.valid_rows &&
+          !importJob.invalid_rows ? (
           <Alert variant="success">
             <CheckCircle2 />
-            <AlertTitle>No row-level issues</AlertTitle>
+            <AlertTitle>Invitations sent</AlertTitle>
             <AlertDescription>
-              All valid contacts in this batch were invited successfully.
+              The email provider accepted every invitation in this file.
             </AlertDescription>
           </Alert>
+        ) : null}
+        {importJob.failed_invites > 0 && (
+          <p className="text-sm text-muted-foreground">
+            Check the email status in invitation history before resending.
+          </p>
         )}
 
         {importJob.last_error && (

@@ -2,7 +2,7 @@
 
 import { format } from "date-fns";
 import { tz } from "@date-fns/tz";
-import { ArrowUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import Link from "next/link";
 
 import { NoAvatar } from "@/components/shared/NoAvatar";
@@ -10,7 +10,8 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ColumnDef, FilterFn } from "@/lib/table/legacy";
+import type { ColumnDef } from "@/lib/table/legacy";
+import { cn } from "@/lib/utils";
 
 import { MemberRoleBadge } from "./MemberRoleBadge";
 import { MemberRowMenu } from "./MemberRowMenu";
@@ -38,6 +39,7 @@ export type MembersColumnContext = {
   showDirectory: boolean;
   memberHours: MemberHoursMap;
   loadingHours: boolean;
+  hoursUnavailable?: boolean;
   directory: MemberDirectoryMap;
   loadingDirectory: boolean;
   processingMember: string | null;
@@ -51,24 +53,6 @@ export type MembersColumnContext = {
   onRemove: (member: { id: string; name: string }) => void;
 };
 
-/** Search across name and username, plus email for staff and admins. */
-export function createMemberSearchFilter(
-  directory: MemberDirectoryMap,
-): FilterFn<OrganizationMember> {
-  return (row, _columnId, filterValue) => {
-    const search = String(filterValue).toLowerCase();
-    const profile = getMemberProfile(row.original);
-    const fullName = profile?.full_name?.toLowerCase() || "";
-    const username = profile?.username?.toLowerCase() || "";
-    const email = directory[row.original.id]?.email?.toLowerCase() || "";
-    return (
-      fullName.includes(search) ||
-      username.includes(search) ||
-      (email !== "" && email.includes(search))
-    );
-  };
-}
-
 function SortableHeader({
   column,
   label,
@@ -76,14 +60,24 @@ function SortableHeader({
   column: HeaderColumn;
   label: string;
 }) {
+  const Icon =
+    column.getIsSorted() === "asc"
+      ? ArrowUp
+      : column.getIsSorted() === "desc"
+        ? ArrowDown
+        : ArrowUpDown;
   return (
     <Button
       variant="ghost"
-      className="-ml-2.5"
+      className="max-sm:-ml-1 max-sm:gap-1 max-sm:px-1 max-sm:text-xs sm:-ml-2.5"
       onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
     >
       {label}
-      <ArrowUpDown data-icon="inline-end" className="text-muted-foreground" />
+      <Icon
+        aria-hidden="true"
+        data-icon="inline-end"
+        className="text-muted-foreground"
+      />
     </Button>
   );
 }
@@ -100,12 +94,17 @@ function statusLabel(status: string) {
 export function buildMemberColumns(ctx: MembersColumnContext): MemberColumn[] {
   const memberColumn: MemberColumn = {
     id: "member",
-    header: "Member",
+    header: ({ column }) => <SortableHeader column={column} label="Member" />,
     accessorFn: (row) => getMemberName(row),
     cell: ({ row }) => {
       const profile = getMemberProfile(row.original);
       return (
-        <div className="flex items-center gap-3">
+        <div
+          className={cn(
+            "flex items-center gap-3",
+            ctx.canViewHours && "max-sm:pr-12",
+          )}
+        >
           <Avatar className="size-9 shrink-0">
             <AvatarImage
               src={profile?.avatar_url || undefined}
@@ -125,7 +124,7 @@ export function buildMemberColumns(ctx: MembersColumnContext): MemberColumn[] {
               </Link>
             ) : (
               <span className="truncate text-sm font-medium">
-                Private member
+                {getMemberName(row.original)}
               </span>
             )}
             {profile?.username && (
@@ -167,15 +166,21 @@ export function buildMemberColumns(ctx: MembersColumnContext): MemberColumn[] {
     header: ({ column }) => <SortableHeader column={column} label="Hours" />,
     accessorFn: (row) => ctx.memberHours[row.user_id]?.totalHours || 0,
     cell: ({ row }) =>
-      ctx.loadingHours ? (
+      ctx.hoursUnavailable ? (
+        <span className="text-muted-foreground" aria-label="Unavailable">
+          N/A
+        </span>
+      ) : ctx.loadingHours ? (
         <Skeleton className="h-4 w-12" />
       ) : (
         <Button
           variant="ghost"
-          className="-ml-2.5 tabular-nums"
-          aria-label={`View hours for ${getMemberName(row.original)}`}
+          className="max-sm:px-1 sm:-ml-2.5 tabular-nums"
           onClick={() => ctx.onViewHours(row.original)}
         >
+          <span className="sr-only">
+            View hours for {getMemberName(row.original)},{" "}
+          </span>
           {formatHours(ctx.memberHours[row.original.user_id]?.totalHours || 0)}
         </Button>
       ),
@@ -186,7 +191,11 @@ export function buildMemberColumns(ctx: MembersColumnContext): MemberColumn[] {
     header: ({ column }) => <SortableHeader column={column} label="Events" />,
     accessorFn: (row) => ctx.memberHours[row.user_id]?.eventCount || 0,
     cell: ({ row }) =>
-      ctx.loadingHours ? (
+      ctx.hoursUnavailable ? (
+        <span className="text-muted-foreground" aria-label="Unavailable">
+          N/A
+        </span>
+      ) : ctx.loadingHours ? (
         <Skeleton className="h-4 w-8" />
       ) : (
         <span className="text-sm tabular-nums">
@@ -255,6 +264,7 @@ export function buildMemberColumns(ctx: MembersColumnContext): MemberColumn[] {
         member={row.original}
         viewerRole={ctx.viewerRole}
         currentUserId={ctx.currentUserId}
+        inactive={ctx.directory[row.original.id]?.status === "inactive"}
         processing={ctx.processingMember === row.original.id}
         onViewHours={ctx.onViewHours}
         onUpdateRole={ctx.onUpdateRole}

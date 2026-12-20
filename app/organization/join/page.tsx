@@ -1,88 +1,120 @@
+import type { Metadata } from "next";
+import Link from "next/link";
 import { ReadLoadError } from "@/components/projects/ReadLoadError";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { safeConsole } from "@/lib/safe-console";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { redirect } from "next/navigation";
-import { InviteShell } from "./InviteCard";
+import { normalizeJoinCode } from "@/lib/organization/join-code";
+import { InviteCard, InviteShell } from "./InviteCard";
 import JoinSignInCard from "./JoinSignInCard";
-import { Metadata } from "next";
-import JoinLoader from "./JoinLoader";
+import JoinConfirmation from "./JoinConfirmation";
+import { JoinCodeForm } from "./JoinCodeForm";
 
 export const metadata: Metadata = {
-  title: "Join Organization",
-  description: "Join an organization on Let's Assist",
+  title: "Join an organization",
+  description: "Review an organization before joining on Let's Assist",
+  robots: { index: false, follow: false },
+  referrer: "no-referrer",
 };
 
 interface Props {
-  searchParams: Promise<{ [key: string]: string | undefined }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
 
-type JoinOrganization = {
-  id: string;
-  name: string;
-  username: string;
-  logo_url: string | null;
-};
+function CodeEntry({ error }: { error?: string }) {
+  return (
+    <InviteShell>
+      <InviteCard
+        title="Join an organization"
+        description="Enter the six digits from your organizer or paste their join link."
+        footer={
+          <Link
+            className={buttonVariants({ variant: "ghost" })}
+            href="/organization"
+          >
+            Browse organizations
+          </Link>
+        }
+      >
+        <JoinCodeForm initialError={error} />
+      </InviteCard>
+    </InviteShell>
+  );
+}
 
-export default async function JoinOrganizationPage({
-  searchParams,
-}: Props): Promise<React.ReactElement> {
+function readFailure(code?: string) {
+  // Database messages can include the bearer code. Log only the error class.
+  safeConsole.error("Error looking up organization join code.", { code });
+  return (
+    <InviteShell>
+      <div className="w-full max-w-sm">
+        <ReadLoadError title="We couldn't check this join link" />
+      </div>
+    </InviteShell>
+  );
+}
+
+export default async function JoinOrganizationPage({ searchParams }: Props) {
   const search = await searchParams;
-  const code = search.code;
-  if (!code) {
-    redirect("/organization");
-  }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  // Find organization by join code
-  const admin = getAdminClient();
-  const { data: organization, error: lookupError } = (await admin
-    .from("organizations")
-    .select("id, name, username, logo_url")
-    .eq("join_code", code)
-    .maybeSingle()) as {
-    data: JoinOrganization | null;
-    error: { message: string; code?: string } | null;
-  };
-
-  // A failed lookup says nothing about the code, so it is not reported as an
-  // invalid code and nothing joins. Retrying reruns this read from the URL.
-  // Only the error class is logged: the message can repeat the request.
-  if (lookupError) {
-    safeConsole.error("Error looking up organization join code.", {
-      code: lookupError.code,
-    });
+  const code = normalizeJoinCode(search.code);
+  if (!code || Array.isArray(search.org)) {
     return (
-      <InviteShell>
-        <div className="w-full max-w-sm">
-          <ReadLoadError title="We couldn't check this join link" />
-        </div>
-      </InviteShell>
+      <CodeEntry
+        error={
+          search.code === undefined
+            ? undefined
+            : "This link is incomplete or invalid. Enter a six-digit organization code."
+        }
+      />
     );
   }
 
-  if (!organization) {
-    redirect("/organization?error=invalid-code");
+  const admin = getAdminClient();
+  const supabase = await createClient();
+  const [auth, lookup] = await Promise.all([
+    supabase.auth.getUser(),
+    admin
+      .from("organizations")
+      .select("id, name, username, logo_url")
+      .eq("join_code", code)
+      .maybeSingle(),
+  ]);
+  if (lookup.error) return readFailure(lookup.error.code);
+  const organization = lookup.data;
+  if (
+    !organization ||
+    (search.org !== undefined && organization.id !== search.org)
+  ) {
+    return (
+      <CodeEntry error="This code does not match a current invitation. Ask your organizer for the latest code." />
+    );
   }
-
+  const user = auth.data.user;
+  if (!user) {
+    return (
+      <InviteShell>
+        <JoinSignInCard organization={organization} joinCode={code} />
+      </InviteShell>
+    );
+  }
+  const membership = await supabase
+    .from("organization_members")
+    .select("status")
+    .eq("organization_id", organization.id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (membership.error) return readFailure(membership.error.code);
   return (
     <InviteShell>
-      {user ? (
-        // Signed in: join automatically, showing which organization it is.
-        <JoinLoader
-          organizationId={organization.id}
-          code={code}
-          userId={user.id}
-          organization={organization}
-        />
-      ) : (
-        // Signed out: ask to sign in or sign up first.
-        <JoinSignInCard organization={organization} joinCode={code} />
-      )}
+      <JoinConfirmation
+        key={organization.id + user.id}
+        code={code}
+        userId={user.id}
+        email={user.email}
+        membershipStatus={membership.data?.status ?? null}
+        organization={organization}
+      />
     </InviteShell>
   );
 }

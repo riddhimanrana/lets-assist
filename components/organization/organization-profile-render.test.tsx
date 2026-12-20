@@ -236,6 +236,10 @@ describe("organization overview tab", () => {
     projects: Project[];
     userRole: string | null;
     projectsHref?: string;
+    projectState?: "ready" | "unavailable" | "too_large" | "hidden";
+    totalHours?: number | null;
+    memberCount?: number | null;
+    reportPeriod?: string;
     demoAdminToolsContent?: ReactElement;
   }) =>
     inTabs(
@@ -267,6 +271,51 @@ describe("organization overview tab", () => {
     expect(html).toContain("48.5h");
     expect(html).not.toContain("Cancelled");
     expect(html).not.toContain("Last 6 months");
+  });
+
+  test("shows the actual report period and keeps genuine zeros distinct from failed reads", () => {
+    const reportPeriod = "Mar 2025 – Feb 2026";
+    const zero = overview({
+      projects: [],
+      userRole: "admin",
+      memberCount: 0,
+      totalHours: 0,
+      reportPeriod,
+    });
+    expect(zero).toContain("Members");
+    expect(zero).toContain("0.0h");
+    expect(zero).toContain(reportPeriod);
+    expect(zero).not.toContain("Retry");
+    const unavailable = overview({
+      projects: [],
+      userRole: "admin",
+      memberCount: null,
+      totalHours: null,
+      projectState: "unavailable",
+    });
+    expect(unavailable).not.toContain("Members");
+    expect(unavailable).not.toContain("0.0h");
+    expect(unavailable).not.toContain("No projects to display");
+    expect(unavailable).not.toContain("Upcoming");
+    expect(unavailable).not.toContain("New project");
+    expect(unavailable).toContain("Retry hours");
+    expect(unavailable).toContain("Retry projects");
+    expect(unavailable).toContain("About");
+  });
+
+  test("private and plugin-hidden rows do not become false zero counts", () => {
+    const hidden = overview({
+      projects: [project({})],
+      userRole: null,
+      projectState: "hidden",
+      memberCount: null,
+    });
+    expect(hidden).not.toContain("Members");
+    expect(hidden).not.toContain("Recent projects");
+    expect(hidden).not.toContain("Projects");
+    expect(hidden).not.toContain("Weekend food drive");
+    expect(hidden).not.toContain("Retry");
+    expect(hidden).toContain("About");
   });
 
   test("counts cancelled projects once there are any", () => {
@@ -412,7 +461,40 @@ describe("organization projects tab", () => {
     projects: Project[];
     userRole: string | null;
     showCreateAction?: boolean;
+    projectState?: "ready" | "unavailable" | "too_large" | "hidden";
   }) => renderToStaticMarkup(<ProjectsTab organizationId="org-1" {...props} />);
+
+  test("failed reads offer recovery without empty prompts, private rows or partial exports", () => {
+    for (const projectState of ["unavailable", "too_large"] as const) {
+      const html = tab({
+        projects: [project({})],
+        userRole: "admin",
+        projectState,
+        showCreateAction: true,
+      });
+      expect(html).not.toContain("New project");
+      expect(html).not.toContain("No projects to display");
+      expect(html).not.toContain("Weekend food drive");
+      expect(html).not.toContain("Export");
+      expect(html).toContain(
+        projectState === "unavailable" ? "Retry projects" : "Contact support",
+      );
+    }
+    expect(
+      tab({ projects: [project({})], userRole: null, projectState: "hidden" }),
+    ).toBe("");
+  });
+
+  test("a large project list counts every project and initially renders one batch", () => {
+    const projects = Array.from({ length: 25 }, (_, i) =>
+      project({ id: String(i), title: `Fictional project ${i}` }),
+    );
+    const html = tab({ projects, userRole: null });
+    expect(html).toContain("25 projects");
+    expect(html).toContain("Fictional project 23");
+    expect(html).not.toContain("Fictional project 24");
+    expect(html).toContain("Show more projects (1 remaining)");
+  });
 
   test("shows the event date rather than the created date", () => {
     const html = tab({ projects: [project({})], userRole: null });

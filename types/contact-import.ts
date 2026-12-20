@@ -32,6 +32,15 @@ export interface ContactImportParseSummary {
   skippedEmptyRows: number;
 }
 
+export type ContactImportFilePreview =
+  | {
+      success: true;
+      summary: ContactImportParseSummary;
+      sample: Array<Pick<ContactImportParsedRow, "rowNumber" | "email">>;
+      invalidRowNumbers: number[];
+    }
+  | { success: false; error: string };
+
 export interface OrganizationContactImportJob {
   id: string;
   organization_id: string;

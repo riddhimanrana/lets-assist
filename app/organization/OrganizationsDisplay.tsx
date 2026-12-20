@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { FileCheck, Plus, Search, SearchX } from "lucide-react";
+import { FileCheck, Search, SearchX } from "lucide-react";
 import { PlusIcon, useAnimatedIcon } from "@/components/icons/animated";
 import { PageHeader, SectionHeader } from "@/components/layout/PageHeader";
 import { EmptyStateIcon } from "@/components/organization/EmptyStateIcon";
@@ -30,6 +30,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ReadLoadError } from "@/components/projects/ReadLoadError";
+import {
+  normalizeJoinCode,
+  organizationJoinPath,
+} from "@/lib/organization/join-code";
 import { TEXT_LINK_CLASS } from "@/lib/text-link";
 import type { Organization } from "@/types";
 import { CsvVerificationModal } from "./CsvVerificationModal";
@@ -70,6 +75,8 @@ interface OrganizationsDisplayProps {
   applicationStatus?: boolean | null;
   sourceBadge?: "local-only" | "remote-preview";
   previewWarning?: string | null;
+  membershipReadFailed?: boolean;
+  directoryReadFailed?: boolean;
 }
 
 const SORT_OPTIONS = [
@@ -129,6 +136,8 @@ export default function OrganizationsDisplay({
   applicationStatus = undefined,
   sourceBadge: _sourceBadge = "local-only",
   previewWarning = null,
+  membershipReadFailed = false,
+  directoryReadFailed = false,
 }: OrganizationsDisplayProps) {
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortValue>("verified-first");
@@ -139,7 +148,9 @@ export default function OrganizationsDisplay({
     isLoggedIn,
     canCreate,
   });
-  const query = search.toLowerCase().trim();
+  const query = search.toLowerCase().trim().replace(/^@/, "");
+  const code = normalizeJoinCode(search);
+  const [visibleCount, setVisibleCount] = useState(24);
 
   const { userOrgs, otherOrgs } = useMemo(() => {
     const roleByOrgId = new Map<string, OrganizationRole>();
@@ -181,7 +192,7 @@ export default function OrganizationsDisplay({
         <PageHeader
           className="min-w-0 flex-1"
           title="Organizations"
-          description="Join or create organizations to collaborate on projects"
+          description="Find your school or group, or join with a code from your organizer."
           meta={
             isLoggedIn && !canCreate ? (
               applicationStatus === false ? (
@@ -208,13 +219,17 @@ export default function OrganizationsDisplay({
         >
           {isLoggedIn ? (
             <>
+              <JoinOrganizationDialog
+                trigger={
+                  !canCreate ? <Button>Join with code</Button> : undefined
+                }
+              />
               <CsvVerificationModal>
                 <Button variant="outline">
                   <FileCheck data-icon="inline-start" aria-hidden="true" />
                   Verify certificates
                 </Button>
               </CsvVerificationModal>
-              <JoinOrganizationDialog />
               {canCreate ? (
                 <Button asChild {...createIcon.triggerProps}>
                   <Link href="/organization/create">
@@ -227,15 +242,11 @@ export default function OrganizationsDisplay({
                     Create organization
                   </Link>
                 </Button>
-              ) : (
-                <Button disabled>
-                  <Plus data-icon="inline-start" aria-hidden="true" />
-                  Create organization
-                </Button>
-              )}
+              ) : null}
             </>
           ) : (
             <>
+              <JoinOrganizationDialog />
               <Button asChild className={SIGN_UP_BUTTON_CLASS}>
                 <Link href={SIGN_UP_HREF}>{SIGN_UP_LABEL}</Link>
               </Button>
@@ -247,6 +258,15 @@ export default function OrganizationsDisplay({
         </div>
       </div>
 
+      {directoryReadFailed || membershipReadFailed ? (
+        <ReadLoadError
+          title={
+            directoryReadFailed
+              ? "We could not load the organization directory"
+              : "We could not load all your memberships"
+          }
+        />
+      ) : null}
       {previewWarning ? (
         <Alert variant="warning">
           <AlertDescription>{previewWarning}</AlertDescription>
@@ -263,7 +283,10 @@ export default function OrganizationsDisplay({
             placeholder="Search organizations..."
             aria-label="Search organizations"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setVisibleCount(24);
+              setSearch(e.target.value);
+            }}
           />
         </InputGroup>
 
@@ -291,24 +314,37 @@ export default function OrganizationsDisplay({
         </Select>
       </div>
 
+      {code && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+          <span>Looking to join with a six-digit code?</span>
+          <Button asChild variant="outline" size="sm">
+            <Link prefetch={false} href={organizationJoinPath({ code })}>
+              Review organization
+            </Link>
+          </Button>
+        </div>
+      )}
       {!hasResults ? (
-        hasAnyOrganization && query ? (
+        directoryReadFailed ||
+        membershipReadFailed ||
+        code ? null : hasAnyOrganization && query ? (
           <Empty className="border p-6 sm:p-12">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <SearchX aria-hidden="true" />
               </EmptyMedia>
-              <EmptyTitle>
+              <EmptyTitle className="wrap-anywhere">
                 No results for &quot;{search.trim()}&quot;
               </EmptyTitle>
               <EmptyDescription>
-                Try a different name or keyword.
+                Try a name or @username, or ask the organizer for a join code.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
               <Button variant="outline" onClick={() => setSearch("")}>
                 Clear search
               </Button>
+              <JoinOrganizationDialog />
             </EmptyContent>
           </Empty>
         ) : (
@@ -370,7 +406,7 @@ export default function OrganizationsDisplay({
             <section className="grid gap-3">
               <SectionHeader title="Discover" />
               <div className={CARD_GRID}>
-                {otherOrgs.map((org) => (
+                {otherOrgs.slice(0, visibleCount).map((org) => (
                   <OrganizationCard
                     key={org.id}
                     org={org}
@@ -378,6 +414,16 @@ export default function OrganizationsDisplay({
                   />
                 ))}
               </div>
+              {visibleCount < otherOrgs.length && (
+                <Button
+                  variant="outline"
+                  className="mx-auto"
+                  onClick={() => setVisibleCount((n) => n + 24)}
+                >
+                  Show more organizations ({otherOrgs.length - visibleCount}{" "}
+                  left)
+                </Button>
+              )}
             </section>
           )}
         </>

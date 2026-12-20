@@ -1,14 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
   Mail,
   RefreshCw,
-  Trash2,
+  XCircle,
 } from "lucide-react";
-
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Empty,
   EmptyDescription,
@@ -28,13 +28,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/components/ui/pagination";
 import {
   Select,
   SelectContent,
@@ -45,219 +38,183 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  deleteInvitations,
   getOrganizationInvitations,
-  cancelInvitation,
   resendInvitation,
 } from "@/app/organization/[id]/admin/actions";
-import type { OrganizationInvitationWithDetails } from "@/types/invitation";
-import { type InvitationDuration } from "@/lib/organization/invitation-utils";
-
+import { cancelInvitations } from "@/app/organization/[id]/admin/server/invitations";
+import type {
+  InvitationHistoryFilter,
+  InvitationHistoryRow,
+  OrganizationInvitationsPage,
+} from "@/types/invitation";
+import {
+  getInvitationDurationLabel,
+  type InvitationDuration,
+} from "@/lib/organization/invitation-utils";
 import PendingInvitationsTable from "./PendingInvitationsTable";
-
-interface PendingInvitationsProps {
-  organizationId: string;
-  refreshKey?: number;
-}
-
-type StatusFilter = "pending" | "accepted" | "expired" | "cancelled" | "all";
 
 const STATUS_FILTER_OPTIONS = [
   { value: "pending", label: "Pending" },
+  { value: "attention", label: "Needs attention" },
   { value: "accepted", label: "Accepted" },
   { value: "expired", label: "Expired" },
   { value: "cancelled", label: "Cancelled" },
   { value: "all", label: "All" },
 ] as const;
-
 const PAGE_SIZE = 10;
+type Action =
+  | {
+      type: "resend";
+      invitation: InvitationHistoryRow;
+      duration: InvitationDuration;
+    }
+  | { type: "cancel"; ids: string[] };
+type Message = { success: boolean; text: string };
+type Query = { filter: InvitationHistoryFilter; term: string; page: number };
+const initial: Query = { filter: "pending", term: "", page: 1 };
 
 export default function PendingInvitations({
   organizationId,
-  refreshKey = 0,
-}: PendingInvitationsProps) {
-  const [invitations, setInvitations] = useState<
-    OrganizationInvitationWithDetails[]
-  >([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("pending");
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalInvitations, setTotalInvitations] = useState(0);
-  const [selectedInvitationIds, setSelectedInvitationIds] = useState<string[]>(
-    [],
+}: {
+  organizationId: string;
+}) {
+  const [query, setQuery] = useState(initial);
+  const [search, setSearch] = useState("");
+  const [history, setHistory] = useState<OrganizationInvitationsPage | null>(
+    null,
   );
-  const [actionPending, setActionPending] = useState<string | null>(null);
-  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<{
-    invitationIds: string[];
-    isBulk: boolean;
-  } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirmation, setConfirmation] = useState<Action | null>(null);
+  const [busy, setBusy] = useState<Action | null>(null);
+  const locked = useRef(false);
+  const [message, setMessage] = useState<Message | null>(null);
 
-  const loadInvitations = useCallback(
-    async (targetPage: number) => {
-      setIsLoading(true);
-      setError(null);
+  function changeQuery(next: Query) {
+    setSelected([]);
+    setHistory(null);
+    setQuery(next);
+  }
 
+  useEffect(() => {
+    if (search.trim() === query.term) return;
+    const timer = window.setTimeout(
+      () => changeQuery({ ...query, term: search.trim(), page: 1 }),
+      300,
+    );
+    return () => window.clearTimeout(timer);
+  }, [search, query]);
+
+  useEffect(() => {
+    let stale = false;
+    async function load() {
       try {
         const result = await getOrganizationInvitations(
           organizationId,
-          statusFilter,
-          targetPage,
+          query.filter,
+          query.page,
           PAGE_SIZE,
+          ...(query.term ? [query.term] : []),
         );
-
-        setInvitations(result.invitations);
-        setPage(result.page);
-        setTotalPages(result.totalPages);
-        setTotalInvitations(result.total);
-        setSelectedInvitationIds([]);
+        if (stale) return;
+        if (!result.error && query.page > result.totalPages) {
+          changeQuery({ ...query, page: result.totalPages });
+          return;
+        }
+        setHistory(result);
       } catch {
-        setError("Failed to load invitations");
-      } finally {
-        setIsLoading(false);
+        if (!stale)
+          setHistory({
+            invitations: [],
+            page: query.page,
+            pageSize: PAGE_SIZE,
+            totalPages: 1,
+            total: 0,
+            error: "Could not load invitation history. Refresh to try again.",
+          });
       }
-    },
-    [organizationId, statusFilter],
-  );
-
-  useEffect(() => {
-    void loadInvitations(page);
-  }, [loadInvitations, page, refreshKey]);
-
-  const handleFilterChange = (value: StatusFilter) => {
-    setStatusFilter(value);
-    setPage(1);
-  };
-
-  const handleCancel = async (invitationId: string) => {
-    setActionPending(invitationId);
-    setError(null);
-    setSuccessMessage(null);
-
-    const result = await cancelInvitation(invitationId);
-
-    if (result.success) {
-      setSuccessMessage("Invitation cancelled");
-      await loadInvitations(page);
-    } else {
-      setError(result.error || "Failed to cancel invitation");
     }
+    void load();
+    return () => {
+      stale = true;
+    };
+  }, [organizationId, query]);
 
-    setActionPending(null);
-  };
-
-  const handleResend = async (
-    invitationId: string,
-    invitationDuration: InvitationDuration,
-  ) => {
-    setActionPending(invitationId);
-    setError(null);
-    setSuccessMessage(null);
-
-    const result = await resendInvitation(invitationId, invitationDuration);
-
-    if (result.success) {
-      setSuccessMessage("Invitation email resent");
-      await loadInvitations(page);
-    } else {
-      setError(result.error || "Failed to resend invitation");
+  async function submit(action: Action) {
+    if (locked.current) return;
+    locked.current = true;
+    setBusy(action);
+    setConfirmation(null);
+    setMessage(null);
+    try {
+      if (action.type === "resend") {
+        const result = await resendInvitation(
+          action.invitation.id,
+          action.duration,
+        );
+        setMessage({
+          success: result.success,
+          text: result.success
+            ? `Email accepted for sending to ${action.invitation.email}. The link expires in ${getInvitationDurationLabel(action.duration)}.`
+            : result.error || "Could not resend the invitation.",
+        });
+      } else {
+        const result = await cancelInvitations({
+          organizationId,
+          invitationIds: action.ids,
+        });
+        const count = result.cancelled ?? 0;
+        setMessage({
+          success: result.success,
+          text: result.success
+            ? count === action.ids.length
+              ? `${count} invitation${count === 1 ? "" : "s"} cancelled.`
+              : `${count} of ${action.ids.length} invitations cancelled. The others are no longer pending.`
+            : result.error || "Could not cancel the invitations.",
+        });
+      }
+    } catch {
+      setMessage({
+        success: false,
+        text: "The request could not be confirmed. Check invitation history before trying again.",
+      });
+    } finally {
+      locked.current = false;
+      setBusy(null);
+      changeQuery({ ...query });
     }
+  }
 
-    setActionPending(null);
-  };
-
-  // Deleting is permanent, so it always goes through the confirm dialog.
-  const requestDeleteInvitations = (
-    invitationIds: string[],
-    isBulk = false,
-  ) => {
-    if (invitationIds.length === 0) {
-      return;
-    }
-
-    setPendingDelete({ invitationIds, isBulk });
-  };
-
-  const handleDeleteInvitations = async (
-    invitationIds: string[],
-    isBulk = false,
-  ) => {
-    if (invitationIds.length === 0) {
-      return;
-    }
-
-    setPendingDelete(null);
-    setError(null);
-    setSuccessMessage(null);
-
-    if (isBulk) {
-      setIsBulkDeleting(true);
-    } else {
-      setActionPending(invitationIds[0]);
-    }
-
-    const result = await deleteInvitations({
-      organizationId,
-      invitationIds,
-    });
-
-    if (result.success) {
-      setSuccessMessage(
-        result.deleted && result.deleted > 1
-          ? `${result.deleted} invitations deleted`
-          : "Invitation deleted",
-      );
-      await loadInvitations(page);
-    } else {
-      setError(result.error || "Failed to delete invitation(s)");
-    }
-
-    if (isBulk) {
-      setIsBulkDeleting(false);
-    } else {
-      setActionPending(null);
-    }
-  };
-
-  // Clear messages after 5 seconds
-  useEffect(() => {
-    if (successMessage || error) {
-      const timer = setTimeout(() => {
-        setSuccessMessage(null);
-        setError(null);
-      }, 5000);
-      return () => clearTimeout(timer);
-    }
-  }, [successMessage, error]);
-
-  const selectedCount = selectedInvitationIds.length;
-  const pagedSummary = useMemo(() => {
-    if (totalInvitations === 0) {
-      return "0 invitations";
-    }
-
-    const from = (page - 1) * PAGE_SIZE + 1;
-    const to = Math.min(page * PAGE_SIZE, totalInvitations);
-    return `${from}-${to} of ${totalInvitations}`;
-  }, [page, totalInvitations]);
-
-  const filterLabel =
-    STATUS_FILTER_OPTIONS.find((option) => option.value === statusFilter)
-      ?.label ?? "All";
-  const deleteCount = pendingDelete?.invitationIds.length ?? 0;
-
+  const cancelIds = confirmation?.type === "cancel" ? confirmation.ids : [];
+  const singleCancel =
+    cancelIds.length === 1
+      ? history?.invitations.find((i) => i.id === cancelIds[0])
+      : null;
+  const filterLabel = STATUS_FILTER_OPTIONS.find(
+    (option) => option.value === query.filter,
+  )?.label;
+  const isFiltered = Boolean(query.term) || query.filter !== "all";
   return (
-    <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="grid min-w-0 gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="search"
+          aria-label="Search invitations by email"
+          placeholder="Search by email"
+          disabled={!!busy}
+          value={search}
+          maxLength={254}
+          className="min-w-0 flex-[1_1_12rem]"
+          onChange={(event) => setSearch(event.target.value)}
+        />
         <Select
           items={STATUS_FILTER_OPTIONS}
-          value={statusFilter}
-          onValueChange={(v) => handleFilterChange(v as StatusFilter)}
+          disabled={!!busy}
+          value={query.filter}
+          onValueChange={(value) => {
+            if (value) changeQuery({ ...query, filter: value, page: 1 });
+          }}
         >
-          <SelectTrigger className="w-40" aria-label="Filter by status">
+          <SelectTrigger className="w-44" aria-label="Filter by status">
             <SelectValue placeholder="Pending" />
           </SelectTrigger>
           <SelectContent>
@@ -270,175 +227,181 @@ export default function PendingInvitations({
             </SelectGroup>
           </SelectContent>
         </Select>
-
+        <Button
+          variant="ghost"
+          onClick={() => changeQuery({ ...query })}
+          disabled={!history || !!busy}
+        >
+          <RefreshCw className={!history ? "animate-spin" : undefined} />
+          Refresh
+        </Button>
+      </div>
+      {query.filter === "attention" && (
+        <p className="text-sm text-muted-foreground">
+          These invitations have a failed, skipped, unconfirmed or missing email
+          attempt. Check the status before resending.
+        </p>
+      )}
+      {selected.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          {selectedCount > 0 ? (
-            <>
-              <span className="text-muted-foreground text-sm">
-                {selectedCount} selected
-              </span>
-              <Button
-                variant="destructive-ghost"
-                onClick={() =>
-                  requestDeleteInvitations(selectedInvitationIds, true)
-                }
-                disabled={isBulkDeleting}
-              >
-                <Trash2 />
-                {isBulkDeleting ? "Deleting..." : "Delete selected"}
-              </Button>
-            </>
-          ) : null}
+          <span className="text-sm text-muted-foreground">
+            {selected.length} selected
+          </span>
           <Button
-            variant="ghost"
-            onClick={() => void loadInvitations(page)}
-            disabled={isLoading}
+            variant="destructive-ghost"
+            onClick={() => setConfirmation({ type: "cancel", ids: selected })}
+            disabled={!!busy}
           >
-            <RefreshCw className={isLoading ? "animate-spin" : undefined} />
-            Refresh
+            <XCircle />
+            Cancel selected
           </Button>
         </div>
-      </div>
-
-      {error && (
-        <Alert variant="destructive">
-          <AlertCircle />
-          <AlertDescription>{error}</AlertDescription>
+      )}
+      {message && (
+        <Alert
+          variant={message.success ? "success" : "destructive"}
+          role={message.success ? "status" : "alert"}
+        >
+          {message.success ? <CheckCircle2 /> : <AlertCircle />}
+          <AlertDescription className="wrap-anywhere">
+            {message.text}
+          </AlertDescription>
         </Alert>
       )}
-
-      {successMessage && (
-        <Alert variant="success">
-          <CheckCircle2 />
-          <AlertDescription>{successMessage}</AlertDescription>
-        </Alert>
-      )}
-
-      {isLoading ? (
+      {!history ? (
         <div className="grid gap-2" aria-busy="true" aria-live="polite">
           <span className="sr-only">Loading invitations</span>
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
         </div>
-      ) : invitations.length === 0 ? (
-        <Empty className="border p-8">
+      ) : history.error ? (
+        <Alert variant="destructive">
+          <AlertCircle />
+          <AlertDescription>{history.error}</AlertDescription>
+        </Alert>
+      ) : history.invitations.length === 0 ? (
+        <Empty className="border p-6">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <Mail />
             </EmptyMedia>
             <EmptyTitle>
-              {statusFilter === "all"
-                ? "No invitations yet"
-                : `No ${filterLabel.toLowerCase()} invitations`}
+              {query.term
+                ? "No matching invitations"
+                : query.filter === "attention"
+                  ? "No emails need attention"
+                  : query.filter === "all"
+                    ? "No invitations yet"
+                    : `No ${filterLabel?.toLowerCase()} invitations`}
             </EmptyTitle>
             <EmptyDescription>
-              {statusFilter === "all"
-                ? "Invitations you send with bulk import show up here."
-                : "Try another status, or send invitations with bulk import."}
+              {query.term
+                ? "Check the email address or clear the filters."
+                : "Invitations you create here appear in this history."}
             </EmptyDescription>
           </EmptyHeader>
+          {isFiltered && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSearch("");
+                changeQuery({ ...initial, filter: "all" });
+              }}
+            >
+              View all invitations
+            </Button>
+          )}
         </Empty>
       ) : (
-        <PendingInvitationsTable
-          invitations={invitations}
-          selectedIds={selectedInvitationIds}
-          busyInvitationId={actionPending}
-          onSelectedIdsChange={setSelectedInvitationIds}
-          onResend={(id, duration) => void handleResend(id, duration)}
-          onCancel={(id) => void handleCancel(id)}
-          onDelete={(id) => requestDeleteInvitations([id])}
-        />
+        <>
+          <PendingInvitationsTable
+            invitations={history.invitations}
+            selectedIds={selected}
+            busy={!!busy}
+            busyInvitationId={
+              busy?.type === "resend"
+                ? busy.invitation.id
+                : (busy?.ids[0] ?? null)
+            }
+            onSelectedIdsChange={setSelected}
+            onResend={(invitation, duration) =>
+              setConfirmation({ type: "resend", invitation, duration })
+            }
+            onCancel={(ids) => setConfirmation({ type: "cancel", ids })}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted-foreground" role="status">
+              {history.total} invitation{history.total === 1 ? "" : "s"}
+            </p>
+            {history.totalPages > 1 && (
+              <nav
+                aria-label="Invitation pages"
+                className="flex flex-wrap items-center gap-2"
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!!busy || query.page === 1}
+                  onClick={() =>
+                    changeQuery({ ...query, page: query.page - 1 })
+                  }
+                >
+                  Previous
+                </Button>
+                <span className="text-sm">
+                  Page {query.page} of {history.totalPages}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!!busy || query.page === history.totalPages}
+                  onClick={() =>
+                    changeQuery({ ...query, page: query.page + 1 })
+                  }
+                >
+                  Next
+                </Button>
+              </nav>
+            )}
+          </div>
+        </>
       )}
-
-      {totalInvitations > 0 ? (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-muted-foreground text-sm">
-            Showing {pagedSummary}
-          </p>
-          {totalPages > 1 ? (
-            <Pagination className="mx-0 w-auto justify-start sm:justify-end">
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious
-                    href="#"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      if (page > 1 && !isLoading) {
-                        setPage((previous) => Math.max(1, previous - 1));
-                      }
-                    }}
-                    aria-disabled={page <= 1 || isLoading}
-                    className={
-                      page <= 1 || isLoading
-                        ? "pointer-events-none opacity-50"
-                        : ""
-                    }
-                  />
-                </PaginationItem>
-                <PaginationItem>
-                  <span className="text-muted-foreground px-3 text-sm">
-                    Page {page} of {totalPages}
-                  </span>
-                </PaginationItem>
-                <PaginationItem>
-                  <PaginationNext
-                    href="#"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      if (page < totalPages && !isLoading) {
-                        setPage((previous) =>
-                          Math.min(totalPages, previous + 1),
-                        );
-                      }
-                    }}
-                    aria-disabled={page >= totalPages || isLoading}
-                    className={
-                      page >= totalPages || isLoading
-                        ? "pointer-events-none opacity-50"
-                        : ""
-                    }
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
-          ) : null}
-        </div>
-      ) : null}
-
       <AlertDialog
-        open={pendingDelete !== null}
+        open={!!confirmation}
         onOpenChange={(open) => {
-          if (!open) setPendingDelete(null);
+          if (!open) setConfirmation(null);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {deleteCount === 1
-                ? "Delete this invitation?"
-                : `Delete ${deleteCount} invitations?`}
+              {confirmation?.type === "resend"
+                ? "Resend invitation?"
+                : cancelIds.length === 1
+                  ? "Cancel this invitation?"
+                  : `Cancel ${cancelIds.length} invitations?`}
             </AlertDialogTitle>
-            <AlertDialogDescription>
-              This permanently removes{" "}
-              {deleteCount === 1 ? "the invitation" : "these invitations"} from
-              the history. This cannot be undone.
+            <AlertDialogDescription className="wrap-anywhere">
+              {confirmation?.type === "resend"
+                ? `Send a ${confirmation.invitation.role} invitation to ${confirmation.invitation.email}? The link will be valid for ${getInvitationDurationLabel(confirmation.duration)} from now.`
+                : `${singleCancel ? `The link for ${singleCancel.email} will stop working.` : "The selected invitation links will stop working."} Your invitation history will be kept. Existing memberships will not change.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>Go back</AlertDialogCancel>
             <AlertDialogAction
-              variant="destructive"
+              variant={
+                confirmation?.type === "resend" ? "default" : "destructive"
+              }
               onClick={() => {
-                if (pendingDelete) {
-                  void handleDeleteInvitations(
-                    pendingDelete.invitationIds,
-                    pendingDelete.isBulk,
-                  );
-                }
+                if (confirmation) void submit(confirmation);
               }}
             >
-              Delete
+              {confirmation?.type === "resend"
+                ? "Resend email"
+                : cancelIds.length === 1
+                  ? "Cancel invitation"
+                  : "Cancel invitations"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

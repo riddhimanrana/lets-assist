@@ -1,10 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
-import { deliverInvitation } from "./invitation-delivery";
-import OrganizationInvitation from "@/emails/organization-invitation";
-import { parseContactImportFile } from "@/lib/organization/contact-import-parser";
+import { sendOrganizationInvitations } from "./invitation-delivery-batch";
+import { hasActiveOrganizationAdminMembership as isOrgAdmin } from "./active-membership";
 import {
-  getInvitationBaseUrl,
-  getInvitationExpirationDetails,
+  contactImportError,
+  parseContactImportFile,
+} from "@/lib/organization/contact-import-parser";
+import {
   normalizeInvitationDuration,
   type InvitationDuration,
 } from "@/lib/organization/invitation-utils";
@@ -14,7 +15,7 @@ import type {
   ContactImportRole,
   OrganizationContactImportJob,
 } from "@/types/contact-import";
-import type { BulkInviteResponse, BulkInviteResult } from "@/types/invitation";
+import type { BulkInviteResponse } from "@/types/invitation";
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -87,21 +88,6 @@ function toJob(row: ContactImportJobRow): OrganizationContactImportJob {
   };
 }
 
-async function isOrgAdmin(
-  supabase: SupabaseClient,
-  organizationId: string,
-  userId: string,
-): Promise<boolean> {
-  const { data } = await supabase
-    .from("organization_members")
-    .select("role")
-    .eq("organization_id", organizationId)
-    .eq("user_id", userId)
-    .single();
-
-  return data?.role === "admin";
-}
-
 async function getOrganizationContext(
   supabase: SupabaseClient,
   organizationId: string,
@@ -172,10 +158,7 @@ export async function createContactImportJobFromFile(params: {
   } catch (error) {
     return {
       success: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Failed to parse uploaded file.",
+      error: contactImportError(error),
     };
   }
 
@@ -383,10 +366,6 @@ export async function processContactImportJobBatch(params: {
     job.invitation_duration,
   );
   const inviterName = await getInviterName(supabase, job.created_by);
-  const baseUrl = getInvitationBaseUrl();
-  const { expiresAtIso, expiresAtDisplay } =
-    getInvitationExpirationDetails(invitationDuration);
-
   if (!job.started_at) {
     await supabase
       .from("organization_contact_import_jobs")
@@ -454,172 +433,87 @@ export async function processContactImportJobBatch(params: {
     };
   }
 
-  const { data: existingMembers } = await supabase
-    .from("organization_members")
-    .select("profiles(email)")
-    .eq("organization_id", job.organization_id);
-
-  const existingMemberEmails = new Set(
-    (existingMembers || [])
-      .map((member) => {
-        const profile = member.profiles as
-          { email: string } | { email: string }[] | null;
-        if (Array.isArray(profile)) {
-          return profile[0]?.email?.toLowerCase();
-        }
-        return profile?.email?.toLowerCase();
-      })
-      .filter((email): email is string => Boolean(email)),
-  );
-
-  const { data: pendingInvitations } = await supabase
-    .from("organization_invitations")
-    .select("email")
-    .eq("organization_id", job.organization_id)
-    .eq("status", "pending");
-
-  const pendingInvitationEmails = new Set(
-    (pendingInvitations || [])
-      .map((invitation) => invitation.email?.toLowerCase())
-      .filter((email): email is string => Boolean(email)),
-  );
-
   let invitedCount = 0;
   let skippedCount = 0;
   let failedCount = 0;
   let lastErrorMessage: string | null = null;
-
-  const failedRowsPreview: Array<{
-    row_number: number;
-    email: string;
-    error: string | null;
-    status: "failed" | "skipped";
-  }> = [];
-
-  for (const row of pendingRows) {
-    const lowerEmail = row.email.toLowerCase();
-
-    const markRow = async (
-      status: "invited" | "skipped" | "failed",
-      error: string | null,
-      invitationId?: string,
-    ) => {
-      await supabase
+  const failedRowsPreview: NonNullable<
+    ContactImportProcessResponse["failedRowsPreview"]
+  > = [];
+  let saveFailed = false;
+  await sendOrganizationInvitations({
+    supabase,
+    organization,
+    invitationDuration,
+    inviterName,
+    invitedBy: job.created_by,
+    role: job.role,
+    importJobId: job.id,
+    contacts: pendingRows.map((row) => ({
+      email: row.email,
+      fullName: row.full_name,
+      profileData: row.profile_data,
+    })),
+    async recordResult(index, result) {
+      const row = pendingRows[index];
+      const status = result.success
+        ? "invited"
+        : result.skipped
+          ? "skipped"
+          : "failed";
+      const reason = result.error ?? null;
+      const { data: saved, error } = await supabase
         .from("organization_contact_import_rows")
         .update({
           status,
-          error,
-          invitation_id: invitationId ?? null,
+          error: reason,
+          invitation_id: result.invitationId ?? null,
         })
-        .eq("id", row.id);
+        .eq("organization_id", job.organization_id)
+        .eq("job_id", job.id)
+        .eq("id", row.id)
+        .eq("status", "pending")
+        .select("id")
+        .maybeSingle();
+      if (error || !saved) saveFailed = true;
+      if (status === "invited") {
+        invitedCount++;
+        return;
+      }
+      if (status === "skipped") skippedCount++;
+      else {
+        failedCount++;
+        lastErrorMessage = reason;
+      }
+      failedRowsPreview.push({
+        row_number: row.row_number,
+        email: row.email,
+        error: reason,
+        status,
+      });
+    },
+  });
+  if (saveFailed)
+    return {
+      success: false,
+      error:
+        "Could not confirm the import results. Check invitation history before retrying.",
     };
 
-    if (existingMemberEmails.has(lowerEmail)) {
-      const reason = "Already a member of this organization";
-      await markRow("skipped", reason);
-      skippedCount++;
-      failedRowsPreview.push({
-        row_number: row.row_number,
-        email: row.email,
-        error: reason,
-        status: "skipped",
-      });
-      continue;
-    }
-
-    if (pendingInvitationEmails.has(lowerEmail)) {
-      const reason = "Already has a pending invitation";
-      await markRow("skipped", reason);
-      skippedCount++;
-      failedRowsPreview.push({
-        row_number: row.row_number,
-        email: row.email,
-        error: reason,
-        status: "skipped",
-      });
-      continue;
-    }
-
-    const { data: invitationData, error: invitationError } = await supabase
-      .from("organization_invitations")
-      .insert({
-        organization_id: job.organization_id,
-        import_job_id: job.id,
-        email: lowerEmail,
-        role: job.role,
-        invited_by: job.created_by,
-        invitation_duration: invitationDuration,
-        expires_at: expiresAtIso,
-        invited_full_name: row.full_name,
-        invited_phone: row.profile_data?.phone || null,
-        invited_profile_data: row.profile_data || {},
-      })
-      .select("id, token")
-      .single();
-
-    if (invitationError || !invitationData) {
-      const reason =
-        invitationError?.message || "Failed to create invitation record";
-      await markRow("failed", reason);
-      failedCount++;
-      lastErrorMessage = reason;
-      failedRowsPreview.push({
-        row_number: row.row_number,
-        email: row.email,
-        error: reason,
-        status: "failed",
-      });
-      continue;
-    }
-
-    const inviteUrl = `${baseUrl}/organization/join/invite?token=${invitationData.token}`;
-    pendingInvitationEmails.add(lowerEmail);
-    const emailResult = await deliverInvitation({
-      supabase,
-      invitationId: invitationData.id,
-      email: {
-        to: lowerEmail,
-        subject: `You're invited to join ${organization.name} on Let's Assist`,
-        react: OrganizationInvitation({
-          organizationName: organization.name,
-          organizationUsername: organization.username,
-          inviterName,
-          recipientName: row.full_name,
-          role: job.role,
-          inviteUrl,
-          expiresAt: expiresAtDisplay,
-        }),
-        type: "transactional",
-      },
-    });
-
-    if (!emailResult.success) {
-      const reason = emailResult.error;
-      await markRow("failed", reason, invitationData.id);
-      failedCount++;
-      lastErrorMessage = reason;
-      failedRowsPreview.push({
-        row_number: row.row_number,
-        email: row.email,
-        error: reason,
-        status: "failed",
-      });
-      continue;
-    }
-
-    await markRow("invited", null, invitationData.id);
-    invitedCount++;
-    pendingInvitationEmails.add(lowerEmail);
-  }
-
-  const { count: remainingPendingRows } = await supabase
+  const { count: remainingPendingRows, error: remainingError } = await supabase
     .from("organization_contact_import_rows")
     .select("id", { count: "exact", head: true })
     .eq("job_id", job.id)
     .eq("status", "pending");
 
+  if (remainingError || remainingPendingRows === null)
+    return {
+      success: false,
+      error:
+        "Could not check the remaining rows. Check invitation history before retrying.",
+    };
   const nextStatus: ContactImportJobRow["status"] =
-    (remainingPendingRows || 0) === 0 ? "completed" : "pending";
+    remainingPendingRows === 0 ? "completed" : "pending";
 
   const { data: updatedJobData, error: updateJobError } = await supabase
     .from("organization_contact_import_jobs")
@@ -644,7 +538,8 @@ export async function processContactImportJobBatch(params: {
   if (updateJobError || !updatedJobData) {
     return {
       success: false,
-      error: updateJobError?.message || "Failed to update import job progress.",
+      error:
+        "Could not save import progress. Check invitation history before retrying.",
     };
   }
 
@@ -726,10 +621,7 @@ export async function importContactsDirectFromFile(params: {
         failed: 0,
         results: [],
       },
-      error:
-        error instanceof Error
-          ? error.message
-          : "Failed to parse uploaded file.",
+      error: contactImportError(error),
     };
   }
 
@@ -752,141 +644,15 @@ export async function importContactsDirectFromFile(params: {
   }
 
   const inviterName = await getInviterName(supabase, userId);
-  const baseUrl = getInvitationBaseUrl();
-  const { expiresAtIso, expiresAtDisplay } =
-    getInvitationExpirationDetails(invitationDuration);
-
-  const { data: existingMembers } = await supabase
-    .from("organization_members")
-    .select("profiles(email)")
-    .eq("organization_id", organization.id);
-
-  const existingMemberEmails = new Set(
-    (existingMembers || [])
-      .map((member) => {
-        const profile = member.profiles as
-          { email: string } | { email: string }[] | null;
-        if (Array.isArray(profile)) {
-          return profile[0]?.email?.toLowerCase();
-        }
-        return profile?.email?.toLowerCase();
-      })
-      .filter((email): email is string => Boolean(email)),
-  );
-
-  const { data: pendingInvitations } = await supabase
-    .from("organization_invitations")
-    .select("email")
-    .eq("organization_id", organization.id)
-    .eq("status", "pending");
-
-  const pendingInvitationEmails = new Set(
-    (pendingInvitations || [])
-      .map((invitation) => invitation.email?.toLowerCase())
-      .filter((email): email is string => Boolean(email)),
-  );
-
-  const results: BulkInviteResult[] = [];
-  let successful = 0;
-  let failed = 0;
-
-  for (const row of parsed.rows) {
-    const lowerEmail = row.email.toLowerCase();
-
-    if (existingMemberEmails.has(lowerEmail)) {
-      results.push({
-        email: lowerEmail,
-        success: false,
-        error: "Already a member of this organization",
-      });
-      failed++;
-      continue;
-    }
-
-    if (pendingInvitationEmails.has(lowerEmail)) {
-      results.push({
-        email: lowerEmail,
-        success: false,
-        error: "Already has a pending invitation",
-      });
-      failed++;
-      continue;
-    }
-
-    const { data: invitationData, error: invitationError } = await supabase
-      .from("organization_invitations")
-      .insert({
-        organization_id: organization.id,
-        email: lowerEmail,
-        role,
-        invited_by: userId,
-        invitation_duration: invitationDuration,
-        expires_at: expiresAtIso,
-        invited_full_name: row.fullName,
-        invited_phone: row.profileData.phone || null,
-        invited_profile_data: row.profileData || {},
-      })
-      .select("id, token")
-      .single();
-
-    if (invitationError || !invitationData) {
-      results.push({
-        email: lowerEmail,
-        success: false,
-        error: invitationError?.message || "Failed to create invitation",
-      });
-      failed++;
-      continue;
-    }
-
-    const inviteUrl = `${baseUrl}/organization/join/invite?token=${invitationData.token}`;
-
-    pendingInvitationEmails.add(lowerEmail);
-    const emailResult = await deliverInvitation({
-      supabase,
-      invitationId: invitationData.id,
-      email: {
-        to: lowerEmail,
-        subject: `You're invited to join ${organization.name} on Let's Assist`,
-        react: OrganizationInvitation({
-          organizationName: organization.name,
-          organizationUsername: organization.username,
-          inviterName,
-          recipientName: row.fullName,
-          role,
-          inviteUrl,
-          expiresAt: expiresAtDisplay,
-        }),
-        type: "transactional",
-      },
-    });
-
-    if (!emailResult.success) {
-      results.push({
-        email: lowerEmail,
-        success: false,
-        error: emailResult.error,
-        invitationId: invitationData.id,
-      });
-      failed++;
-      continue;
-    }
-
-    results.push({
-      email: lowerEmail,
-      success: true,
-      invitationId: invitationData.id,
-    });
-    successful++;
-    pendingInvitationEmails.add(lowerEmail);
-  }
-
-  const directResult: BulkInviteResponse = {
-    total: parsed.rows.length,
-    successful,
-    failed,
-    results,
-  };
+  const directResult = await sendOrganizationInvitations({
+    supabase,
+    organization,
+    invitationDuration,
+    inviterName,
+    invitedBy: userId,
+    role,
+    contacts: parsed.rows,
+  });
 
   return {
     success: true,

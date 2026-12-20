@@ -29,11 +29,13 @@ the two plugin browser checks with a caller-supplied fixture password.
 To rehearse the release controllers, run `bun run check:release-db` with Docker,
 the pinned Supabase CLI and `psql` available. This optional check creates an
 unseeded, isolated 740 database from the committed migration prefix, exercises
-the 741, 742, 748 and 749 transactions in order, then verifies competing
+the 741, 742, 748, 749 and 750 transactions in order, then verifies competing
 file edits and trusted member grants with two PostgreSQL sessions. Each case
 requires evidence of real lock contention. The rehearsal checks the same
-organizer's file access on 748 and 749 and compares the aggregate inventory
-before linking, after linking and after removal. The output includes the full 749
+organizer's file access on 748, 749 and 750 and compares the aggregate inventory
+before linking, after linking and after removal. On 750 it also verifies rollback
+after an incorrect grant, the old join function and recovery after a lost
+commit response. The output includes the full 749
 transaction time with client startup and a separate read-only measurement
 of the final catalog check. Neither measures the hosted lock duration.
 The check removes its own stack and

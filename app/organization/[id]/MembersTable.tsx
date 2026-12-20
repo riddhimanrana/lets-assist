@@ -25,6 +25,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { flexRender, type useReactTable } from "@/lib/table/legacy";
+import { cn } from "@/lib/utils";
 
 import type { OrganizationMember } from "./members-shared";
 
@@ -32,19 +33,43 @@ type MembersTableInstance = ReturnType<
   typeof useReactTable<OrganizationMember>
 >;
 
+// Keep one set of role-checked cells and controls at every width.
+const phoneCells: Record<string, string> = {
+  member: "max-sm:col-span-full",
+  actions:
+    "max-sm:absolute max-sm:top-3 max-sm:right-3 sm:bg-background sm:sticky sm:right-0",
+  email: "max-sm:col-span-full max-sm:whitespace-normal max-sm:wrap-anywhere",
+  hours: "max-sm:flex max-sm:items-center",
+};
+
+const phoneLabels: Record<string, string> = {
+  hours: "Hours",
+  events: "Events",
+  joined_at: "Joined",
+  last_activity: "Last activity",
+};
+
 export function MembersTable({
   table,
   hasFilters,
+  searchingDirectory,
   onClearFilters,
 }: {
   table: MembersTableInstance;
   hasFilters: boolean;
+  searchingDirectory: boolean;
   onClearFilters: () => void;
 }) {
   const rows = table.getRowModel().rows;
   const total = table.getFilteredRowModel().rows.length;
 
   if (total === 0) {
+    if (searchingDirectory)
+      return (
+        <p role="status" className="text-muted-foreground text-sm">
+          Searching member emails…
+        </p>
+      );
     return (
       <Empty className="border">
         <EmptyHeader>
@@ -76,13 +101,33 @@ export function MembersTable({
   const last = first + rows.length - 1;
 
   return (
-    <div className="overflow-hidden rounded-lg border">
-      <Table aria-label="Members">
-        <TableHeader>
+    <div className="overflow-hidden rounded-lg border sm:[&>[data-slot=table-container]]:scroll-pr-18">
+      <Table aria-label="Members" className="max-sm:block">
+        <TableHeader className="max-sm:block">
           {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id} className="hover:bg-transparent">
+            <TableRow
+              key={headerGroup.id}
+              className="hover:bg-transparent max-sm:flex max-sm:flex-wrap max-sm:gap-x-2 max-sm:px-3 max-sm:py-1"
+            >
               {headerGroup.headers.map((header) => (
-                <TableHead key={header.id} className="px-4">
+                <TableHead
+                  key={header.id}
+                  className={cn(
+                    "sm:px-4",
+                    header.column.id === "actions" &&
+                      "sm:bg-background sm:sticky sm:right-0",
+                    ["actions", "email", "status"].includes(header.column.id)
+                      ? "max-sm:sr-only"
+                      : "max-sm:h-auto max-sm:p-0",
+                  )}
+                  aria-sort={
+                    header.column.getIsSorted() === "asc"
+                      ? "ascending"
+                      : header.column.getIsSorted() === "desc"
+                        ? "descending"
+                        : undefined
+                  }
+                >
                   {header.isPlaceholder
                     ? null
                     : flexRender(
@@ -94,11 +139,33 @@ export function MembersTable({
             </TableRow>
           ))}
         </TableHeader>
-        <TableBody>
+        <TableBody className="max-sm:block">
           {rows.map((row) => (
-            <TableRow key={row.id}>
+            <TableRow
+              key={row.id}
+              className="max-sm:relative max-sm:grid max-sm:grid-cols-2 max-sm:items-center max-sm:gap-2 max-sm:px-4 max-sm:py-3"
+            >
               {row.getVisibleCells().map((cell) => (
-                <TableCell key={cell.id} className="px-4 py-3">
+                <TableCell
+                  key={cell.id}
+                  className={cn(
+                    "max-sm:min-w-0 max-sm:p-0 sm:px-4 sm:py-3",
+                    phoneCells[cell.column.id],
+                  )}
+                >
+                  {phoneLabels[cell.column.id] && (
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "text-muted-foreground mr-1 text-xs sm:hidden",
+                        (cell.column.id === "joined_at" ||
+                          cell.column.id === "last_activity") &&
+                          "block",
+                      )}
+                    >
+                      {phoneLabels[cell.column.id]}
+                    </span>
+                  )}
                   {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </TableCell>
               ))}
@@ -108,7 +175,7 @@ export function MembersTable({
       </Table>
 
       <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
-        <p className="text-muted-foreground text-sm tabular-nums">
+        <p role="status" className="text-muted-foreground text-sm tabular-nums">
           {first}–{last} of {total}
         </p>
         <Pagination className="mx-0 w-auto justify-end">

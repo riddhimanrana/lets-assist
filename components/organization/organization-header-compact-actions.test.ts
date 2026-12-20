@@ -126,7 +126,8 @@ describe("organization header actions by role", () => {
 
   test("Join opens the join-code dialog instead of pointing elsewhere", () => {
     expect(actionsSource).toContain("onClick={() => setShowJoinDialog(true)}");
-    expect(actionsSource).toContain("<JoinOrganizationCodeDialog");
+    expect(actionsSource).toContain("<JoinOrganizationDialog");
+    expect(actionsSource).toContain("organizationId={organization.id}");
     expect(actionsSource).not.toContain("toast.info(");
   });
 

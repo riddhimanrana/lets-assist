@@ -1,4 +1,4 @@
-// Only called by the opt-in disposable database rehearsal at 748 and 749.
+// Only called by the opt-in disposable database rehearsal.
 // No provider URLs, env files, or externally supplied SQL.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -142,10 +142,10 @@ export function verifyProjectStorageAccess(query, version) {
   );
 }
 
-export async function verifyReleaseRaces(env, query) {
+export async function verifyReleaseRaces(env, query, expectedHead) {
   assert.equal(
     query("SELECT max(version) FROM supabase_migrations.schema_migrations"),
-    "20261215100108",
+    expectedHead,
   );
   query(`BEGIN; ${fixture} COMMIT;`);
   const inventory = readFileSync(

@@ -13,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import {
   type SortingState,
   getCoreRowModel,
-  getFilteredRowModel,
   getPaginationRowModel,
   getSortedRowModel,
   useReactTable,
@@ -23,12 +22,11 @@ import MemberDetailsDialog from "./MemberDetailsDialog";
 import { MembersTable } from "./MembersTable";
 import { MembersToolbar } from "./MembersToolbar";
 import { RemoveMemberDialog } from "./RemoveMemberDialog";
-import {
-  buildMemberColumns,
-  createMemberSearchFilter,
-} from "./members-columns";
+import { buildMemberColumns } from "./members-columns";
 import { downloadMemberHoursCsv } from "./members-export";
+import { filterMembers } from "./members-shared";
 import type {
+  MemberDirectoryMap,
   MemberHoursMap,
   MemberHoursPeriod,
   MemberRoleFilter,
@@ -36,7 +34,11 @@ import type {
   OrganizationMember,
 } from "./members-shared";
 import { useMemberActions } from "./use-member-actions";
-import { useMemberDirectory, useMemberHours } from "./use-member-hours";
+import {
+  useMemberDirectory,
+  useMemberHours,
+  type DemoDetails,
+} from "./use-member-hours";
 
 interface MembersTabProps {
   members: OrganizationMember[];
@@ -50,23 +52,27 @@ interface MembersTabProps {
    */
   membersHiddenFromPublic?: boolean;
   demoMemberHours?: MemberHoursMap;
-  demoMemberDetails?: Record<
-    string,
-    {
-      events: Array<{
-        id: string;
-        projectTitle: string;
-        eventDate: string;
-        hours: number;
-        isCertified: boolean;
-        organizationName: string;
-      }>;
-      totalHours: number;
-    }
-  >;
+  demoMemberDetails?: DemoDetails;
 }
 
-export default function MembersTab({
+const EMPTY_HOURS: MemberHoursMap = {};
+const EMPTY_DIRECTORY: MemberDirectoryMap = {};
+
+// Never retain staff-only results, open dialogs or filters across viewers or organizations.
+export default function MembersTab(props: MembersTabProps) {
+  return (
+    <MemberRoster
+      key={JSON.stringify([
+        props.organizationId,
+        props.currentUserId,
+        props.userRole,
+      ])}
+      {...props}
+    />
+  );
+}
+
+function MemberRoster({
   members,
   userRole,
   organizationId,
@@ -80,9 +86,10 @@ export default function MembersTab({
   const [globalFilter, setGlobalFilter] = useState("");
   const [roleFilter, setRoleFilter] = useState<MemberRoleFilter>("all");
   const [statusFilter, setStatusFilter] = useState<MemberStatusFilter>("all");
-  const [selectedMember, setSelectedMember] =
-    useState<OrganizationMember | null>(null);
-  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedMember = selectedId
+    ? members.find((member) => member.id === selectedId)
+    : null;
   const [isExporting, setIsExporting] = useState(false);
   const exportIcon = useAnimatedIcon();
   const [dateRange, setDateRange] = useState<MemberHoursPeriod>(undefined);
@@ -94,16 +101,16 @@ export default function MembersTab({
   const showVisibilityNote =
     !!userRole && (membersHiddenFromPublic || !canViewMembers);
 
-  const { memberHours, loadingHours } = useMemberHours({
+  const hours = useMemberHours({
     organizationId,
     enabled: canViewHours,
     dateRange,
     demoMemberHours,
+    demoMemberDetails,
   });
-  const { directory, loadingDirectory } = useMemberDirectory({
-    organizationId,
-    enabled: showDirectory,
-  });
+  const memberHours = hours.data ?? EMPTY_HOURS;
+  const directoryRead = useMemberDirectory(organizationId, showDirectory);
+  const directory = directoryRead.data ?? EMPTY_DIRECTORY;
   const {
     processingMember,
     removingMember,
@@ -112,43 +119,26 @@ export default function MembersTab({
     handleRemoveConfirm,
   } = useMemberActions({ organizationId, currentUserId });
 
-  const handleViewDetails = (member: OrganizationMember) => {
-    setSelectedMember(member);
-    setIsDetailsOpen(true);
-  };
-
   const visibleMembers = useMemo(
     () =>
-      members.filter((member) => {
-        if (roleFilter !== "all" && member.role !== roleFilter) return false;
-        if (showDirectory && !loadingDirectory && statusFilter !== "all") {
-          return directory[member.id]?.status === statusFilter;
-        }
-        return true;
-      }),
-    [
-      members,
-      roleFilter,
-      statusFilter,
-      showDirectory,
-      loadingDirectory,
-      directory,
-    ],
+      filterMembers(members, globalFilter, roleFilter, statusFilter, directory),
+    [members, globalFilter, roleFilter, statusFilter, directory],
   );
 
   const columns = useMemo(
     () =>
       buildMemberColumns({
-        viewerRole: userRole,
+        viewerRole: demoMemberHours ? null : userRole,
         currentUserId,
         canViewHours,
         showDirectory,
         memberHours,
-        loadingHours,
+        loadingHours: hours.loading,
+        hoursUnavailable: hours.failed,
         directory,
-        loadingDirectory,
+        loadingDirectory: directoryRead.loading,
         processingMember,
-        onViewHours: handleViewDetails,
+        onViewHours: (member) => setSelectedId(member.id),
         onUpdateRole: handleUpdateRole,
         onRemove: setRemovingMember,
       }),
@@ -159,42 +149,55 @@ export default function MembersTab({
       canViewHours,
       showDirectory,
       memberHours,
-      loadingHours,
+      hours.loading,
+      hours.failed,
+      demoMemberHours,
       directory,
-      loadingDirectory,
+      directoryRead.loading,
       processingMember,
       organizationId,
     ],
   );
 
-  const globalFilterFn = useMemo(
-    () => createMemberSearchFilter(directory),
-    [directory],
+  // The table caches each accessor on its row. Refresh those rows when a
+  // different period finishes loading under an existing hours or events sort.
+  const hoursForSort = sorting.some(
+    ({ id }) => id === "hours" || id === "events",
+  )
+    ? memberHours
+    : null;
+  const tableRows = useMemo(
+    () => (hoursForSort ? visibleMembers.slice() : visibleMembers),
+    [hoursForSort, visibleMembers],
   );
-
   const table = useReactTable({
-    data: visibleMembers,
+    data: tableRows,
     columns,
     onSortingChange: setSorting,
-    onGlobalFilterChange: setGlobalFilter,
-    globalFilterFn,
     getCoreRowModel: getCoreRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    state: { sorting, globalFilter },
+    state: { sorting },
   });
 
+  const canExport = Boolean(
+    hours.data &&
+    visibleMembers.length &&
+    (!showDirectory ||
+      directoryRead.data ||
+      (!globalFilter.trim() && statusFilter === "all")),
+  );
   const handleExportCSV = () => {
+    if (!canExport) return;
     setIsExporting(true);
     try {
       // Export what the current search and filters show.
       downloadMemberHoursCsv({
-        members: table.getFilteredRowModel().rows.map((row) => row.original),
+        members: table.getSortedRowModel().rows.map((row) => row.original),
         memberHours,
         dateRange,
       });
-      toast.success("Member hours exported successfully");
+      toast.success("Member hours download started");
     } catch (error) {
       safeConsole.error("Error exporting member hours:", error);
       toast.error("Failed to export member hours");
@@ -205,6 +208,11 @@ export default function MembersTab({
 
   const hasFilters =
     globalFilter !== "" || roleFilter !== "all" || statusFilter !== "all";
+  const clearFilters = () => {
+    setGlobalFilter("");
+    setRoleFilter("all");
+    setStatusFilter("all");
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -223,7 +231,7 @@ export default function MembersTab({
         title="Members"
         description={`${members.length} member${members.length === 1 ? "" : "s"} in this organization`}
         actions={
-          isAdmin ? (
+          isAdmin && !demoMemberHours ? (
             <Button
               variant="outline"
               nativeButton={false}
@@ -252,23 +260,50 @@ export default function MembersTab({
         roleFilter={roleFilter}
         onRoleFilterChange={setRoleFilter}
         showStatusFilter={showDirectory}
+        directoryReady={!!directoryRead.data}
+        onClearFilters={
+          hasFilters && visibleMembers.length > 0 ? clearFilters : undefined
+        }
         statusFilter={statusFilter}
         onStatusFilterChange={setStatusFilter}
         showHoursControls={canViewHours}
         dateRange={dateRange}
         onDateRangeChange={setDateRange}
         isExporting={isExporting}
+        canExport={canExport}
         onExportHours={handleExportCSV}
       />
+
+      {directoryRead.failed && (
+        <Alert variant="warning">
+          <AlertTitle>
+            Member contact and activity details are unavailable
+          </AlertTitle>
+          <AlertDescription>
+            Email search and status filters need the member directory.
+            <Button variant="outline" size="sm" onClick={directoryRead.retry}>
+              Retry directory
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {hours.failed && (
+        <Alert variant="warning">
+          <AlertTitle>Could not load hours for this period</AlertTitle>
+          <AlertDescription>
+            Export will be available when the hours load.
+            <Button variant="outline" size="sm" onClick={hours.retry}>
+              Retry hours
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
       <MembersTable
         table={table}
         hasFilters={hasFilters}
-        onClearFilters={() => {
-          setGlobalFilter("");
-          setRoleFilter("all");
-          setStatusFilter("all");
-        }}
+        searchingDirectory={directoryRead.loading && !!globalFilter.trim()}
+        onClearFilters={clearFilters}
       />
 
       <RemoveMemberDialog
@@ -278,16 +313,17 @@ export default function MembersTab({
         onConfirm={handleRemoveConfirm}
       />
 
-      <MemberDetailsDialog
-        isOpen={isDetailsOpen}
-        onClose={() => {
-          setIsDetailsOpen(false);
-          setSelectedMember(null);
-        }}
-        member={selectedMember}
-        organizationId={organizationId}
-        demoMemberDetails={demoMemberDetails}
-      />
+      {canViewHours && selectedMember && (
+        <MemberDetailsDialog
+          key={selectedMember.id}
+          isOpen
+          onClose={() => setSelectedId(null)}
+          member={selectedMember}
+          organizationId={organizationId}
+          initialDateRange={dateRange}
+          demoMemberDetails={demoMemberDetails}
+        />
+      )}
     </div>
   );
 }

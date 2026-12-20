@@ -1,5 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { createClient } from "@supabase/supabase-js";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { AuthUser } from "@/lib/supabase/types";
 
 const viewer: AuthUser = {
@@ -57,8 +59,10 @@ const db = createClient("https://fixture.invalid", "synthetic", {
   },
 });
 mock.module("server-only", () => ({}));
+mock.module("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
 mock.module("@/lib/supabase/server", () => ({ createClient: async () => db }));
 const { loadVolunteerDashboardData } = await import("./dashboard-data");
+const { VolunteerDashboardView } = await import("./VolunteerDashboardView");
 
 function certificate(index: number) {
   return {
@@ -74,6 +78,8 @@ function certificate(index: number) {
     projects: {
       project_timezone: "America/New_York",
       organizations: {
+        id: "club-1",
+        username: "synthetic",
         name: "Synthetic",
         logo_url: "https://example.test/logo.png",
       },
@@ -112,6 +118,66 @@ test("reads all three resources concurrently with narrow owner-scoped queries", 
   expect(data.goals).toBeNull();
   expect(data.sessionsUnavailable).toBe(false);
 });
+test("two sessions of one project contribute both shifts and one club project", async () => {
+  tables.certificates = [
+    certificate(1),
+    {
+      ...certificate(2),
+      event_start: "2026-04-02T12:00Z",
+      event_end: "2026-04-02T14:00Z",
+      credited_minutes: 90,
+    },
+    { ...certificate(3), type: "self-reported", project_id: "unverified" },
+  ];
+  const data = await loadVolunteerDashboardData(viewer);
+  expect(data.statistics.totalHours).toBe(2);
+  expect(data.statistics.totalProjects).toBe(1);
+  expect(data.statistics.organizations).toEqual([
+    {
+      key: "org:club-1",
+      name: "Synthetic",
+      slug: "synthetic",
+      logoUrl: "https://example.test/logo.png",
+      projects: 1,
+      hours: 2,
+    },
+  ]);
+  expect(data.uiCertificates).toHaveLength(3);
+  const html = renderToStaticMarkup(
+    createElement(VolunteerDashboardView, data),
+  );
+  expect(html).toContain('href="/organization/synthetic"');
+  expect(html).toContain("1 project • 2h");
+});
+test("same-name clubs stay distinct and a historical name alone never links to either", async () => {
+  const other = certificate(2);
+  other.projects.organizations.id = "club-2";
+  other.projects.organizations.username = "another-school";
+  tables.certificates = [
+    certificate(1),
+    { ...other, project_id: "second" },
+    { ...certificate(3), project_id: "third", credited_minutes: 60 },
+    { ...certificate(4), project_id: null, projects: null },
+  ];
+  const data = await loadVolunteerDashboardData(viewer);
+  const { statistics } = data;
+  expect(statistics.totalProjects).toBe(3);
+  expect(statistics.organizations).toMatchObject([
+    { slug: "synthetic", projects: 2, hours: 1.5 },
+    { slug: "another-school", projects: 1, hours: 0.5 },
+    { slug: null, logoUrl: null, projects: 0, hours: 0.5 },
+  ]);
+  const html = renderToStaticMarkup(
+    createElement(VolunteerDashboardView, data),
+  );
+  expect(html).toContain("Synthetic (@synthetic)");
+  expect(html).toContain("Synthetic (@another-school)");
+  expect(html.match(/href="\/organization\/[^"]+"/g)).toEqual([
+    'href="/organization/synthetic"',
+    'href="/organization/another-school"',
+  ]);
+  expect(html).not.toContain("0 projects");
+});
 test("continues past the API row ceiling and counts each project once", async () => {
   tables.certificates = Array.from({ length: 1001 }, (_, i) => certificate(i));
   tables.certificates.push({
@@ -125,6 +191,10 @@ test("continues past the API row ceiling and counts each project once", async ()
   expect(data.statistics.totalHours).toBe(500.5);
   expect(data.selfReportedHours).toBe(2);
   expect(data.statistics.totalProjects).toBe(1);
+  expect(data.statistics.organizations[0]).toMatchObject({
+    projects: 1,
+    hours: 500.5,
+  });
   expect(
     requests
       .filter((r) => r.table === "certificates")

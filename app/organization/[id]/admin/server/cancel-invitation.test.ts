@@ -57,7 +57,7 @@ test("a concurrent acceptance cannot be overwritten or reported as cancelled", a
   changeAuthorized = true;
   expect(await cancelInvitation("invitation")).toEqual({
     success: false,
-    error: "Couldn’t cancel this invitation. Refresh the list.",
+    error: "Could not cancel this invitation. Refresh the list.",
   });
   expect(status).toBe("accepted");
 });

@@ -1,5 +1,70 @@
 # Repository cleanup register
 
+## December 19 organization journeys
+
+The [walkthrough and product priorities](organization-experience.md) describe
+the student and organizer flows. Local mail checks use synthetic addresses.
+The integration and release PRs track hosted acceptance and deployment.
+
+| Finding               | Correction or remaining work                                                                                                                                                                                                                                   | Verification                                                                                                                                                  |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ORG-JOIN (P1)         | Prevent enrollment just by opening a link. Bind confirmation to the current account and verify the organization and code in one transaction. Reject stale code replacements.                                                                                   | Join parser, page, action, rotation and membership tests. Browser scenarios cover QR decoding, account context and stale links.                               |
+| ORG-ADMIN (P1)        | Recheck the active actor and a second active administrator inside the existing removal transaction. Preserve suppression of automatic domain rejoining.                                                                                                        | Self-service and manager tests, pgTAP denial cases and competing departures with an inactive backup.                                                          |
+| ORG-MAIL (P2)         | Give pasted and uploaded contacts a review step. Retain the first headerless address, reject ambiguous headers, show skipped rows and keep send status separate from acceptance.                                                                               | Parser and preview route tests, synthetic delivery failures, local invitation and account-switch journeys.                                                    |
+| ORG-ACCESS (P1, open) | The application limits invitation previews. Coordinate the remaining database access changes with the rollout of the corresponding server reads. Keep previously issued invitations working.                                                                   | Require signed-out and wrong-account denial tests at the database boundary before closure.                                                                    |
+| ORG-IMPORT (P2, open) | A unique pending invitation, send claim and conditional row settlement limit duplicate work. Parallel resumes of an import still lack a single job lease. Reconcile a lost response against the existing invitation and rows before offering automated resume. | Exercise overlapping workers and interruption after provider acceptance before promising automatic recovery.                                                  |
+| ORG-READS (P2)        | Fix partial directory, roster and project reads, incorrect hours periods, duplicate project counts and stale filtered exports. Signal failed or incomplete reads and honor privacy controls.                                                                   | Synthetic multi-page and outage tests, date boundaries, role checks, CSV output and student dashboard regressions.                                            |
+| ORG-SETTINGS (P2)     | Preserve the requested settings section after login. Reload authoritative plugin state after uncertain requests. Keep codes hidden while reviewing invitation history.                                                                                         | Section routing, plugin recovery and restricted layout-reader tests.                                                                                          |
+| ORG-BILLING (P2)      | Keep the receipt endpoint available when checkout pauses. Prevent retries on expired sessions and preserve the original month's totals. Only active admins can read the history or close a session.                                                            | Fake Stripe sessions, signed test events, server action and billing page tests, role and history checks in pgTAP. See [payment testing](payment-boundary.md). |
+
+### Local verification
+
+The final local PR check passed all 13 steps with a separate temporary
+directory and the full PostgreSQL installation. Both unit groups passed
+across 1,580 files. The integration and release rehearsals ran the four
+tests that require an isolated database. The clean replay passed all 14,067
+assertions in 526 database files, including the Sheets lock test that timed
+out earlier. Architecture audits, lint and TypeScript passed.
+
+The release rehearsal upgraded a disposable 740 database through 750.
+An unexpected grant rolled back the transaction. After a simulated lost
+response, the controller verified the saved SQL without applying it twice.
+The organizer retained the same file access on 749 and 750.
+
+All 82 platform browser tests passed in one run. The roster kept its hours
+and member actions visible at 360 pixels. The local inbox received one
+eligible invitation. Restored project drafts wait for working controls.
+Two identical content rejections kept the draft and returned focus to the
+error each time. The next submission created one project. The cron checks
+passed 919 assertions without dispatching a job or sending an external request.
+
+An earlier browser run combined the platform suite with school workflows
+on the same isolated app. It allowed extra startup time. Of 99 scenarios,
+95 passed initially. A class dialog and a calendar request check failed,
+which left two class scenarios unrun. A rerun caught the class test typing
+into a disabled field. After waiting for the page and input to be ready,
+all ten tests in the two affected files passed. The calendar test now waits
+for the signed-in email before checking the client navigation response.
+
+A separate rehearsal used simulated Stripe sessions and the isolated
+database. The test verified a $5 estimate for 125 fictional members, session
+reuse, expiration, replacement, signature rejection and a single receipt
+after replay. The transaction rolled back. The runner removed the isolated
+stack and checked for remaining Docker resources.
+
+### Database review for migration 750
+
+Migration `20261219233720_protect_organization_join_and_removal.sql` follows
+the 749 ledger. In a fresh isolated replay, the application inventory went
+from 1,527 to 1,529 objects. Two new functions restrict execution to the service role,
+`join_reviewed_organization_with_code(uuid,text,uuid)` and
+`organization_test_checkout_history(uuid,uuid)`. The only changed object
+was `remove_organization_member_with_autojoin_suppression(uuid,uuid,uuid)`.
+The original two-argument join remains available to older clients. The new
+confirmation requires the new function. The approved 750 catalog retains
+the 749 Storage policies. The [deployment procedure](deployment.md) verifies
+the ledger, catalog and recorded SQL before the app can go live.
+
 ## December 15 platform and delivery changes
 
 This table tracks the implementation and its local checks. The integration

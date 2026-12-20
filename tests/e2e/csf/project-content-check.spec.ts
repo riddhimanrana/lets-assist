@@ -438,7 +438,7 @@ test("content rejection keeps the draft and a valid retry creates one project", 
         return;
       }
       contentRequests++;
-      if (rejectedRequests === 0) {
+      if (rejectedRequests < 2) {
         rejectedRequests++;
         // Forward invalid input to the real action and retain its real response.
         await route.continue({
@@ -453,16 +453,23 @@ test("content rejection keeps the draft and a valid retry creates one project", 
       name: "Create project",
       exact: true,
     });
-    await create.click();
-    await expect(
-      page.getByText(
+    const issue = page.getByRole("alert").filter({
+      hasText:
         "Check the title, location, and description lengths and try again.",
-        { exact: true },
-      ),
-    ).toBeVisible();
-    expect(rejectedRequests).toBe(1);
-    expect(contentRequests).toBe(1);
-    expect(await readProjects()).toEqual([]);
+    });
+    for (const attempt of [1, 2]) {
+      await expect(create).toBeEnabled();
+      if (attempt === 1) await create.click();
+      else await create.press("Enter");
+      await expect(issue).toBeVisible();
+      await expect(issue).toBeFocused();
+      await expect(page.getByText("Ready to create your project")).toHaveCount(
+        0,
+      );
+      expect(rejectedRequests).toBe(attempt);
+      expect(contentRequests).toBe(attempt);
+      expect(await readProjects()).toEqual([]);
+    }
     expect(new URL(page.url()).pathname).toBe("/projects/create");
     const { data: retained, error: retainedError } = await fixture.admin
       .from("project_drafts")
@@ -482,8 +489,8 @@ test("content rejection keeps the draft and a valid retry creates one project", 
     expect(created).toHaveLength(1);
     expect(new URL(page.url()).pathname).toBe(`/projects/${created[0].id}`);
     expect(created[0].workflow_status).toBe("published");
-    expect(contentRequests).toBe(2);
-    expect(rejectedRequests).toBe(1);
+    expect(contentRequests).toBe(3);
+    expect(rejectedRequests).toBe(2);
     const { data: consumed, error: consumedError } = await fixture.admin
       .from("project_drafts")
       .select("id")

@@ -14,7 +14,10 @@ import {
   getSlotDetails,
   parseScheduleDateTime,
 } from "@/utils/project";
-import { dashboardOrganizationLogos } from "./dashboard-identity";
+import {
+  dashboardOrganizationIdentity,
+  type OrganizationIdentity,
+} from "./dashboard-identity";
 import { goalSnapshot } from "./goal-snapshot";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
@@ -24,7 +27,7 @@ const certificateColumns = `
   event_timezone, credited_minutes, volunteer_email, organization_name,
   project_id, issued_at, volunteer_name, project_location, check_in_method,
   projects!certificates_project_id_fkey(
-    project_timezone,organizations!projects_organization_id_fkey(id,name,logo_url)
+    project_timezone,organizations!projects_organization_id_fkey(id,username,name,logo_url)
   )
 `;
 type Certificate = {
@@ -46,7 +49,7 @@ type Certificate = {
   check_in_method: string | null;
   projects: {
     project_timezone: string | null;
-    organizations: { id: string; name: string; logo_url: string | null } | null;
+    organizations: OrganizationIdentity | null;
   } | null;
 };
 
@@ -104,11 +107,16 @@ function legacyHours(row: Certificate) {
 }
 
 function summarizeCertificates(certificates: Certificate[], now: Date) {
-  const logos = dashboardOrganizationLogos(certificates);
   const organizations = new Map<
     string,
-    { name: string; hours: number; projects: number; logoUrl: string | null }
+    {
+      name: string;
+      hours: number;
+      projectIds: Set<string>;
+      identity: OrganizationIdentity | null;
+    }
   >();
+  const nameCounts = new Map<string, number>();
   const projects = new Set<string>();
   const months = new Map<string, number>();
   let selfReportedHours = 0;
@@ -127,15 +135,23 @@ function summarizeCertificates(certificates: Certificate[], now: Date) {
       if (row.project_id) projects.add(row.project_id);
       const name = row.organization_name;
       if (name) {
-        const summary = organizations.get(name) ?? {
-          name,
-          hours: 0,
-          projects: 0,
-          logoUrl: logos.get(name) ?? null,
-        };
+        // A club can issue a certificate for every shift of one project.
+        // Never attribute a historical name alone to a current club.
+        const org = dashboardOrganizationIdentity(row);
+        const key = org ? `org:${org.id}` : `snapshot:${name}`;
+        let summary = organizations.get(key);
+        if (!summary) {
+          summary = {
+            name,
+            hours: 0,
+            projectIds: new Set<string>(),
+            identity: org,
+          };
+          organizations.set(key, summary);
+          nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+        }
         summary.hours += hours;
-        summary.projects++;
-        organizations.set(name, summary);
+        if (row.project_id) summary.projectIds.add(row.project_id);
       }
       const issued = new Date(row.issued_at);
       if (Number.isFinite(issued.getTime())) {
@@ -182,7 +198,20 @@ function summarizeCertificates(certificates: Certificate[], now: Date) {
       totalHours,
       totalProjects: projects.size,
       recentActivity,
-      organizations: [...organizations.values()],
+      organizations: Array.from(
+        organizations,
+        ([key, { name, hours, projectIds, identity }]) => ({
+          key,
+          name:
+            identity?.username && nameCounts.get(name) !== 1
+              ? `${name} (@${identity.username})`
+              : name,
+          hours,
+          projects: projectIds.size,
+          logoUrl: identity?.logo_url ?? null,
+          slug: identity?.username || identity?.id || null,
+        }),
+      ),
     },
   };
 }
