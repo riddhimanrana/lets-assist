@@ -16,6 +16,8 @@ import {
   release748Receipt,
   release749Head,
   release749Receipt,
+  release750Head,
+  release750Receipt,
 } from "./reviewed-forward-releases.mjs";
 
 const fixture = historicalReleaseTestFixture(release748Head);
@@ -140,6 +142,8 @@ function provider({
           {
             valid:
               bad !== "742" &&
+              !(bad === "749" && sql.includes(release749Receipt)) &&
+              !(bad === "750" && sql.includes(release750Receipt)) &&
               !(bad === "748" && sql.includes(release748Receipt)),
           },
         ];
@@ -150,6 +154,7 @@ function provider({
           {
             valid:
               !(worker && sql.includes("csf_release_worker_controls")) &&
+              !(bad === "750" && sql.includes(release750Receipt)) &&
               !(bad === "749" && sql.includes(release749Receipt)) &&
               !(bad === "748" && sql.includes(release748Receipt)) &&
               !(bad === "742" && sql.includes(classifierReceipt)),
@@ -327,6 +332,80 @@ test("the app still needs all three release receipts and the exact 749 catalog",
   for (const bad of ["742", "748", "749", "catalog"]) {
     const db = provider({ target, initial: target.versions, bad });
     await assert.rejects(verifySchema(upgrade, db.fetcher), /receipt|catalog/u);
+    assert.equal(db.writes(), 0);
+  }
+});
+
+const organization = historicalReleaseTestFixture(release750Head);
+after(organization.dispose);
+const rollout = { ...config, cwd: organization.cwd };
+const school = prepareMigration(rollout.cwd);
+
+test("750 requires 749, preserves its storage policies and checks the three organization functions", () => {
+  assert.deepEqual(school.prefix, target.versions);
+  assert.deepEqual(school.versions, [...target.versions, "20261219233720"]);
+  assert.ok(school.preflight.includes(release749Receipt));
+  assert.ok(!school.preflight.includes(release750Receipt));
+  assert.equal(
+    school.query.match(/INSERT INTO supabase_migrations\.schema_migrations/gu)
+      ?.length,
+    1,
+  );
+  const post = school.query.slice(
+    school.query.lastIndexOf("DO $release_750_check$"),
+  );
+  for (const proof of [
+    classifierReceipt,
+    release748Receipt,
+    release749Receipt,
+    release750Receipt,
+  ])
+    assert.ok(post.includes(proof));
+  for (const sql of [school.preflight, post])
+    assert.ok(sql.includes("96687b5965adf8d824d5c37706cc4c2e"));
+  for (const functionName of [
+    "join_reviewed_organization_with_code",
+    "organization_test_checkout_history",
+  ]) {
+    assert.ok(!school.preflight.includes(functionName));
+    assert.ok(post.includes(functionName));
+  }
+  assert.ok(school.preflight.includes("08a555a1595877ac2aeec418bcc7cd02"));
+  assert.ok(post.includes("4d799025127c22dcea3208dbacfe9b55"));
+  assert.throws(() => prepareMigration(rollout.cwd, readFileSync, versions));
+  for (const version of [release749Head, release750Head])
+    assert.throws(
+      () =>
+        prepareMigration(rollout.cwd, (name, ...args) =>
+          name.includes("/" + version + "_")
+            ? "SELECT 1;"
+            : readFileSync(name, ...args),
+        ),
+      /reviewed bytes/u,
+    );
+});
+
+test("750 verifies the predecessor before writing and reconciles a lost response once", async () => {
+  for (const bad of ["742", "748", "749"]) {
+    const db = provider({ target: school, bad });
+    await assert.rejects(applyForwardMigrations(rollout, db.fetcher));
+    assert.equal(db.writes(), 0);
+  }
+  const db = provider({ target: school, lost: true });
+  const result = await applyForwardMigrations(rollout, db.fetcher);
+  assert.deepEqual(result.applied, [release750Head]);
+  assert.equal(result.responseLost, true);
+  assert.deepEqual(
+    (await applyForwardMigrations(rollout, db.fetcher)).applied,
+    [],
+  );
+  assert.equal(db.writes(), 1);
+});
+
+test("app promotion requires the exact 750 catalog and every release receipt", async () => {
+  for (const bad of ["742", "748", "749", "750", "catalog"]) {
+    const db = provider({ target: school, initial: school.versions, bad });
+    await assert.rejects(verifySchema(rollout, db.fetcher), /receipt|catalog/u);
     assert.equal(db.writes(), 0);
   }
 });

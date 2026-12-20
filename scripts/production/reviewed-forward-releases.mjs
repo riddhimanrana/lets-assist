@@ -12,6 +12,7 @@ import { ledgerDigest } from "./final-schema-manifest.mjs";
 import {
   adminQueuesLedger,
   linkedAssetsLedger,
+  organizationJoiningLedger,
 } from "./organization-access-catalog.mjs";
 import { postCutoverDigests } from "./post-cutover-digests.mjs";
 import { applicationRequestWritesOpenQuery } from "./request-write-fence.mjs";
@@ -28,6 +29,7 @@ const files748 = [
 ];
 const storagePolicyChange = "20261215100108_protect_linked_project_assets.sql";
 const files749 = [storagePolicyChange];
+const files750 = ["20261219233720_protect_organization_join_and_removal.sql"];
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const receiptFor = (files) =>
   files
@@ -38,6 +40,8 @@ export const release748Head = files748.at(-1).slice(0, 14);
 export const release748Receipt = receiptFor(files748);
 export const release749Head = files749.at(-1).slice(0, 14);
 export const release749Receipt = receiptFor(files749);
+export const release750Head = files750.at(-1).slice(0, 14);
+export const release750Receipt = receiptFor(files750);
 
 const releases = [
   {
@@ -55,6 +59,14 @@ const releases = [
     predecessor: adminQueuesLedger,
     sourceSha256:
       "7cf946bda942615c84fe2100c59052f8d2b8c8042df8e6b3326869f01dbb6205",
+  },
+  {
+    number: 750,
+    files: files750,
+    target: organizationJoiningLedger,
+    predecessor: linkedAssetsLedger,
+    sourceSha256:
+      "190d1d8afb166ff746fb754b02dd37a588a04070835a81781e39639c1b85f95d",
   },
 ];
 
@@ -109,6 +121,7 @@ function releaseGuard({ target, predecessor, number }, versions) {
       AND ${classifierReceipt}
       ${versions.includes(release748Head) ? `AND ${release748Receipt}` : ""}
       ${versions.includes(release749Head) ? `AND ${release749Receipt}` : ""}
+      ${versions.includes(release750Head) ? `AND ${release750Receipt}` : ""}
     ) IS DISTINCT FROM TRUE THEN
       RAISE EXCEPTION 'Release ledger, catalog or migration receipt differs';
     END IF;
