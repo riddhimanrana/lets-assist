@@ -35,6 +35,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { organizationCanonicalUrl } from "@/lib/organization/canonical-url";
 import type { PlatformDashboardCard } from "@/types";
 import { ActivityChart } from "./ActivityChart";
 import { AddVolunteerHoursModal } from "./AddVolunteerHoursModal";
@@ -163,15 +164,34 @@ export function VolunteerDashboardView({
                     <ul className="divide-y">
                       {statistics.organizations.map((org) => (
                         <li
-                          key={org.name}
+                          key={org.key}
                           className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"
                         >
                           <DashboardAvatar name={org.name} src={org.logoUrl} />
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-medium">{org.name}</p>
+                            {org.slug ? (
+                              <Link
+                                href={organizationCanonicalUrl(org.slug, {})}
+                                prefetch={false}
+                                className="hover:text-primary flex min-h-6 items-center gap-1 rounded-sm font-medium hover:underline focus-visible:outline-2"
+                              >
+                                <span className="truncate">{org.name}</span>
+                                <ChevronRight
+                                  className="size-3 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              </Link>
+                            ) : (
+                              <p className="truncate font-medium">{org.name}</p>
+                            )}
                             <p className="text-muted-foreground text-sm">
-                              {org.projects}{" "}
-                              {org.projects === 1 ? "project" : "projects"} •{" "}
+                              {org.projects > 0 && (
+                                <>
+                                  {org.projects}{" "}
+                                  {org.projects === 1 ? "project" : "projects"}{" "}
+                                  •{" "}
+                                </>
+                              )}
                               {formatTotalDuration(org.hours)}
                             </p>
                           </div>

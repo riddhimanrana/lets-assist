@@ -366,7 +366,7 @@ export default function EditOrganizationForm({
       {section === "general" && (
         <SettingsSection
           title="Billing"
-          description="Review monthly member and plugin estimates."
+          description="See what members and plugins cost each month. Try a different headcount without changing your roster."
           footer={
             <Link
               href={`/organization/${organization.username || organization.id}/billing`}

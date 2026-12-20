@@ -7,6 +7,7 @@ SELECT extensions.ok(
   AND NOT has_function_privilege('authenticated', f, 'EXECUTE'),
   f || ' is reserved for the service')
 FROM unnest(ARRAY['public.organization_billing_estimate(uuid,text,text,text)',
+                  'public.organization_test_checkout_history(uuid,uuid)',
                   'public.record_organization_test_session(uuid,uuid,text,bigint,text,text)']) f;
 SELECT extensions.ok(NOT has_table_privilege('authenticated', t, 'SELECT,UPDATE')
   AND NOT has_table_privilege('anon', t, 'SELECT,UPDATE'), t || ' is private')
@@ -89,6 +90,28 @@ SELECT extensions.throws_ok(format('SELECT public.record_organization_test_sessi
  'ad060000-0000-4000-8000-000000000001','cs_test_second','evt_conflict','expired'),'P0001',NULL,'contradictory transition is rejected') FROM retry_attempt;
 SELECT extensions.is((result#>>'{checkout,state}'),'paid','signed completion survives retries') FROM reserve;
 SELECT extensions.is((SELECT count(*)::int FROM private.organization_test_checkout_events WHERE event_id='evt_conflict'),0,'failed transition rolls back its receipt');
+
+CREATE TEMP VIEW history AS SELECT public.organization_test_checkout_history(
+  'ad061000-0000-4000-8000-000000000001','ad060000-0000-4000-8000-000000000001') AS result;
+SELECT extensions.is(jsonb_array_length(result),1,'history excludes expired checkouts') FROM history;
+SELECT extensions.is(result->0->>'state','paid','history reflects confirmed payment') FROM history;
+SELECT extensions.is((result->0->>'subtotalCents')::int,1020,'history preserves the reviewed total') FROM history;
+SELECT extensions.is((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(result->0) k),
+  ARRAY['activeMembers','membershipCents','period','pluginCents','state','subtotalCents'],
+  'history contains no provider, actor, return URL or session identifiers') FROM history;
+SELECT extensions.throws_ok(format('SELECT public.organization_test_checkout_history(%L,%L)',actor,org),
+  '42501',NULL,reason) FROM (VALUES
+  ('ad061000-0000-4000-8000-000000000001','ad060000-0000-4000-8000-000000000002','another organization history is private'),
+  ('ad061000-0000-4000-8000-000000000002','ad060000-0000-4000-8000-000000000001','staff cannot read payment history'),
+  ('ad061000-0000-4000-8000-000000000003','ad060000-0000-4000-8000-000000000001','member cannot read payment history'),
+  ('ad061000-0000-4000-8000-000000000104','ad060000-0000-4000-8000-000000000001','inactive admin cannot read history')
+) v(actor,org,reason);
+INSERT INTO private.organization_test_checkouts(organization_id,period,quote,return_origin,session_id)
+  SELECT organization_id, (period - make_interval(months => n))::date, quote, return_origin, 'cs_test_previous_' || n
+  FROM private.organization_test_checkouts CROSS JOIN generate_series(1,13) n WHERE session_id='cs_test_second';
+SELECT extensions.is(jsonb_array_length(result),12,'history is limited to the most recent 12 sessions') FROM history;
+SELECT extensions.is(result->0->>'state','paid','the current period comes first') FROM history;
+SELECT extensions.is(result->1->>'state','open','previous period awaiting confirmation remains visible') FROM history;
 
 RESET ROLE;
 SELECT * FROM extensions.finish();

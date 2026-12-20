@@ -1,13 +1,21 @@
 import "server-only";
 
 import * as XLSX from "xlsx";
-import { isValidEmail } from "@/utils/email-parser";
+import { invitationAddress } from "./invitation-delivery-addresses";
 import type {
   ContactImportFileType,
   ContactImportInvalidRow,
   ContactImportParseSummary,
   ContactImportParsedRow,
 } from "@/types/contact-import";
+
+class ContactImportValidationError extends Error {}
+
+export function contactImportError(error: unknown) {
+  return error instanceof ContactImportValidationError
+    ? error.message
+    : "We could not read this file. Try exporting the first worksheet as a CSV.";
+}
 
 const MAX_IMPORT_ROWS = 25_000;
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024;
@@ -118,6 +126,7 @@ function inferFileType(fileName: string): ContactImportFileType | null {
 
 function getIndexedRows(
   rawRows: unknown[],
+  firstRow: number,
 ): Array<{ sourceRowNumber: number; cells: string[] }> {
   const indexedRows: Array<{ sourceRowNumber: number; cells: string[] }> = [];
 
@@ -136,7 +145,7 @@ function getIndexedRows(
     }
 
     indexedRows.push({
-      sourceRowNumber: i + 1,
+      sourceRowNumber: firstRow + i + 1,
       cells,
     });
   }
@@ -148,20 +157,22 @@ export async function parseContactImportFile(
   file: File,
 ): Promise<ParsedContactImportResult> {
   if (!file || !file.name) {
-    throw new Error("Please choose a file to import.");
+    throw new ContactImportValidationError("Please choose a file to import.");
   }
 
   if (file.size === 0) {
-    throw new Error("The uploaded file is empty.");
+    throw new ContactImportValidationError("The uploaded file is empty.");
   }
 
   if (file.size > MAX_FILE_SIZE_BYTES) {
-    throw new Error("File is too large. Maximum supported size is 15MB.");
+    throw new ContactImportValidationError(
+      "File is too large. Maximum supported size is 15MB.",
+    );
   }
 
   const fileType = inferFileType(file.name);
   if (!fileType) {
-    throw new Error(
+    throw new ContactImportValidationError(
       "Unsupported file type. Please upload a CSV or Excel (.xlsx/.xls) file.",
     );
   }
@@ -171,30 +182,39 @@ export async function parseContactImportFile(
     type: "buffer",
     raw: false,
     dense: true,
+    sheets: 0,
     cellDates: false,
   });
 
   if (!workbook.SheetNames.length) {
-    throw new Error("No worksheet found in the uploaded file.");
+    throw new ContactImportValidationError(
+      "No worksheet found in the uploaded file.",
+    );
   }
 
   const firstSheetName = workbook.SheetNames[0];
   const worksheet = workbook.Sheets[firstSheetName];
 
   if (!worksheet) {
-    throw new Error(
+    throw new ContactImportValidationError(
       "Unable to read the first worksheet from the uploaded file.",
     );
   }
 
+  const range = XLSX.utils.decode_range(worksheet["!ref"] || "A1");
+  if (range.e.r - range.s.r > MAX_IMPORT_ROWS)
+    throw new ContactImportValidationError(
+      `This worksheet is too long. Keep up to ${MAX_IMPORT_ROWS} contacts and remove unused rows.`,
+    );
   const rawRows = XLSX.utils.sheet_to_json(worksheet, {
     header: 1,
     raw: false,
     defval: "",
-    blankrows: false,
+    // Preserve original row numbers for the organizer fixing a spreadsheet.
+    blankrows: true,
   }) as unknown[];
 
-  const indexedRows = getIndexedRows(rawRows);
+  const indexedRows = getIndexedRows(rawRows, range.s.r);
 
   if (indexedRows.length === 0) {
     return {
@@ -211,32 +231,40 @@ export async function parseContactImportFile(
     };
   }
 
-  if (indexedRows.length > MAX_IMPORT_ROWS + 1) {
-    throw new Error(
-      `Too many rows. Maximum supported rows per import: ${MAX_IMPORT_ROWS}.`,
-    );
-  }
-
   const firstDataCandidate = indexedRows[0];
   const normalizedFirstRow = firstDataCandidate.cells.map(normalizeHeader);
-  const emailHeaderIndex = normalizedFirstRow.findIndex((header) =>
-    hasMatchingHeader(header, EMAIL_HEADER_KEYS),
+  // Prefer the explicitly labelled recipient column to "Mailing address"
+  // or "Parent email". "Mail" on its own is also an accepted header.
+  const firstIsAddress = firstDataCandidate.cells[0]?.includes("@");
+  const explicit = normalizedFirstRow.filter((header) =>
+    EMAIL_HEADER_KEYS.includes(header),
   );
+  const candidates = explicit.length
+    ? explicit
+    : normalizedFirstRow.filter((header) => /e-?mail/u.test(header));
+  if (!firstIsAddress && candidates.length > 1) {
+    throw new ContactImportValidationError(
+      "Multiple email columns found. Use one 'email' column for the people you want to invite.",
+    );
+  }
+  const emailHeaderIndex = normalizedFirstRow.indexOf(candidates[0]);
   const nameHeaderIndex = normalizedFirstRow.findIndex((header) =>
     hasMatchingHeader(header, NAME_HEADER_KEYS),
   );
 
+  // A headerless first address can contain "gmail", "name" or "role".
   const hasHeaderRow =
-    emailHeaderIndex >= 0 ||
-    normalizedFirstRow.some(
-      (header) =>
-        header.includes("email") ||
-        header.includes("name") ||
-        header.includes("role"),
-    );
+    !firstIsAddress &&
+    (emailHeaderIndex >= 0 ||
+      normalizedFirstRow.some(
+        (header) =>
+          header.includes("email") ||
+          header.includes("name") ||
+          header.includes("role"),
+      ));
 
   if (hasHeaderRow && emailHeaderIndex < 0) {
-    throw new Error(
+    throw new ContactImportValidationError(
       "Could not find an email column. Add a header like 'email' or 'email address'.",
     );
   }
@@ -249,6 +277,11 @@ export async function parseContactImportFile(
       : -1;
 
   const rowStartIndex = hasHeaderRow ? 1 : 0;
+  if (indexedRows.length - rowStartIndex > MAX_IMPORT_ROWS) {
+    throw new ContactImportValidationError(
+      `Too many rows. Maximum supported rows per import: ${MAX_IMPORT_ROWS}.`,
+    );
+  }
   const validRows: ContactImportParsedRow[] = [];
   const invalidRows: ContactImportInvalidRow[] = [];
   const seenEmails = new Set<string>();
@@ -259,7 +292,6 @@ export async function parseContactImportFile(
   for (let i = rowStartIndex; i < indexedRows.length; i++) {
     const row = indexedRows[i];
     const rawEmail = row.cells[emailColumnIndex]?.trim() ?? "";
-    const normalizedEmail = rawEmail.toLowerCase();
 
     if (!rawEmail) {
       const isEntireRowEmpty = row.cells.every(
@@ -279,10 +311,11 @@ export async function parseContactImportFile(
       continue;
     }
 
-    if (!isValidEmail(normalizedEmail)) {
+    const normalizedEmail = invitationAddress(rawEmail);
+    if (!normalizedEmail) {
       invalidRows.push({
         rowNumber: row.sourceRowNumber,
-        email: normalizedEmail,
+        email: rawEmail.toLowerCase(),
         reason: "Invalid email format",
       });
       continue;

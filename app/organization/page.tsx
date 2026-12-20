@@ -7,6 +7,12 @@ import {
   getRemoteUserIdForLocalUser,
 } from "@/lib/supabase/preview-source";
 import { getServerPreviewSource } from "@/lib/supabase/preview-source.server";
+import {
+  chunkReportSourceIds,
+  createReportSourceBudget,
+  readReportSourcePages,
+  type ReportSourcePage,
+} from "@/lib/organization/report/source-pages";
 
 type OrganizationRow = Organization & {
   description?: string | null;
@@ -17,11 +23,28 @@ type OrganizationRow = Organization & {
   public_member_count?: number | null;
 };
 
+const directoryFields =
+  "id, name, username, description, logo_url, type, verified, created_at, show_members_publicly, public_member_count";
+
 type UserMembership = {
   role: "admin" | "staff" | "member";
   organization_id: string;
-  organizations?: OrganizationRow | null;
 };
+
+// Discovery is searched and sorted locally, so silently discarding everything
+// after the first API page also makes those schools impossible to find.
+async function readDirectoryRows<Row extends { id: string }>(
+  page: (
+    after: string | null,
+    limit: number,
+  ) => PromiseLike<ReportSourcePage<Row>>,
+) {
+  try {
+    return await readReportSourcePages(page, createReportSourceBudget(10_000));
+  } catch {
+    return null;
+  }
+}
 
 export const metadata: Metadata = {
   title: "Organizations",
@@ -60,140 +83,86 @@ export default async function OrganizationsPage() {
       Boolean(process.env.CSF_ISOLATED_WORK_DIR) ||
       isLoopbackUrl(process.env.NEXT_PUBLIC_SUPABASE_URL));
   const isLoggedIn = !!user;
-  let isTrusted = false;
-  let applicationStatus: boolean | null | undefined = undefined;
-  if (user) {
-    const { data: isTrustedMember } = await supabase.rpc("is_trusted_member", {
-      p_user: user.id,
-    });
-    isTrusted = isTrustedMember === true;
-
-    const { data: tmApp } = await supabase
-      .from("trusted_member")
-      .select("status")
-      .eq("id", user.id)
-      .maybeSingle();
-    applicationStatus = tmApp?.status ?? null;
-    if (!isTrusted && tmApp?.status === true) {
-      isTrusted = true;
-    }
-  }
-
-  // Fetch all organizations through the public-safe read model. The base
-  // organizations table contains join codes, staff tokens, and domain settings.
-  const { data: organizations } = (await readClient
-    .from("organization_public_read_model")
-    .select(
-      `
-      id,
-      name,
-      username,
-      description,
-      website,
-      logo_url,
-      type,
-      verified,
-      created_at,
-      show_members_publicly,
-      public_member_count
-    `,
-    )
-    .order("verified", { ascending: false })
-    .order("created_at", { ascending: false })) as {
-    data: OrganizationRow[] | null;
-    error: { message: string } | null;
-  };
-
-  const visibleOrganizations = isCsfFixturePresentation
-    ? (organizations || []).filter(
-        (organization) => organization.username === "dvhs-csf",
-      )
-    : organizations || [];
-
-  // `null` marks an organization that hides its member list — the read model
-  // reports 0 for those, which would otherwise read as "no members".
-  const orgMemberCounts = visibleOrganizations.reduce(
-    (acc, organization) => {
-      acc[organization.id] =
-        organization.show_members_publicly === false
-          ? null
-          : (organization.public_member_count ?? null);
-      return acc;
-    },
-    {} as Record<string, number | null>,
-  );
-
-  // If user is logged in, fetch their organization memberships
-  let userMemberships: UserMembership[] = [];
-  if (isLoggedIn && user) {
-    const effectiveUserId = usingRemotePreview
+  const effectiveUserId =
+    user && usingRemotePreview
       ? getRemoteUserIdForLocalUser(user.email) || user.id
-      : user.id;
-    const { data: memberships } = (await readClient
-      .from("organization_members")
-      .select(
-        `
-        role,
-        organization_id
-      `,
-      )
-      .eq("user_id", effectiveUserId)
-      .order("role", { ascending: false })) as {
-      data: Array<Omit<UserMembership, "organizations">> | null;
-      error: { message: string } | null;
-    }; // Admin first, then staff, then member
+      : user?.id;
 
-    const organizationIds = (memberships || []).map(
-      (membership) => membership.organization_id,
-    );
-    let membershipOrganizations: OrganizationRow[] = [];
-    if (organizationIds.length > 0) {
-      const { data } = (await readClient
+  // Share the public-safe rows between "Your organizations" and Discover.
+  // Never fetch the base table or send its join and staff capabilities.
+  const [directory, memberships, trust, application] = await Promise.all([
+    readDirectoryRows<OrganizationRow>((after, limit) => {
+      const query = readClient
         .from("organization_public_read_model")
-        .select(
-          `
-          id,
-          name,
-          username,
-          description,
-          website,
-          logo_url,
-          type,
-          verified,
-          created_at,
-          show_members_publicly,
-          public_member_count
-        `,
-        )
-        .in("id", organizationIds)) as {
-        data: OrganizationRow[] | null;
-        error: { message: string } | null;
-      };
-      membershipOrganizations = data || [];
-    }
-
-    const organizationById = new Map(
-      membershipOrganizations.map((organization) => [
-        organization.id,
-        organization,
-      ]),
-    );
-
-    userMemberships = (memberships || [])
-      .map((membership) => ({
-        ...membership,
-        organizations: organizationById.get(membership.organization_id) ?? null,
-      }))
-      .filter(
-        (membership) =>
-          !isCsfFixturePresentation ||
-          membership.organizations?.username === "dvhs-csf",
-      );
+        .select(directoryFields, after ? undefined : { count: "exact" })
+        .order("id")
+        .limit(limit);
+      if (isCsfFixturePresentation) query.eq("username", "dvhs-csf");
+      if (after) query.gt("id", after);
+      return query;
+    }),
+    effectiveUserId
+      ? readDirectoryRows<UserMembership & { id: string }>((after, limit) => {
+          const query = readClient
+            .from("organization_members")
+            .select(
+              "id, role, organization_id",
+              after ? undefined : { count: "exact" },
+            )
+            .eq("user_id", effectiveUserId)
+            .eq("status", "active")
+            .order("id")
+            .limit(limit);
+          if (after) query.gt("id", after);
+          return query;
+        })
+      : [],
+    user ? supabase.rpc("is_trusted_member", { p_user: user.id }) : null,
+    user
+      ? supabase
+          .from("trusted_member")
+          .select("status")
+          .eq("id", user.id)
+          .maybeSingle()
+      : null,
+  ]);
+  const applicationStatus = application?.data?.status ?? null;
+  const isTrusted = trust?.data === true || applicationStatus === true;
+  const organizations = directory ?? [];
+  const active = memberships ?? [];
+  const byId = new Map(organizations.map((org) => [org.id, org]));
+  // Keep a student's schools accessible during a discovery outage and when
+  // only a subset of fictional schools are listed in the local directory.
+  const missing = active
+    .map((row) => row.organization_id)
+    .filter((id) => !byId.has(id));
+  let membershipReadFailed = !memberships;
+  for (const ids of chunkReportSourceIds(missing)) {
+    const extra = await readClient
+      .from("organization_public_read_model")
+      .select(directoryFields)
+      .in("id", ids);
+    if (extra.error || extra.data?.length !== ids.length)
+      membershipReadFailed = true;
+    for (const org of (extra.data ?? []) as OrganizationRow[])
+      byId.set(org.id, org);
   }
+  const userMemberships = active.map((row) => ({
+    role: row.role,
+    organizations: byId.get(row.organization_id) ?? null,
+  }));
+  const orgMemberCounts = Object.fromEntries(
+    [...byId.values()].map((org) => [
+      org.id,
+      org.show_members_publicly === false
+        ? null
+        : (org.public_member_count ?? null),
+    ]),
+  );
 
   return (
     <OrganizationsDisplay
-      organizations={visibleOrganizations}
+      organizations={organizations}
       memberCounts={orgMemberCounts}
       isLoggedIn={isLoggedIn}
       userMemberships={userMemberships}
@@ -201,6 +170,8 @@ export default async function OrganizationsPage() {
       applicationStatus={applicationStatus}
       sourceBadge={sourceBadge}
       previewWarning={previewWarning}
+      directoryReadFailed={!directory}
+      membershipReadFailed={membershipReadFailed}
     />
   );
 }

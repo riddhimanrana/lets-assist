@@ -17,39 +17,21 @@ import {
 
 import {
   MEMBER_ROLE_LABELS,
+  assignableMemberRoles,
   getMemberName,
-  getMemberProfile,
   type OrganizationMember,
 } from "./members-shared";
 
 type MemberRole = OrganizationMember["role"];
 
-/**
- * Roles the viewer may assign to this member. Admins can assign any role;
- * staff can only promote a regular member to staff. Nobody edits themselves.
- */
-export function assignableMemberRoles({
-  viewerRole,
-  currentUserId,
-  member,
-}: {
-  viewerRole: string | null;
-  currentUserId: string | undefined;
-  member: OrganizationMember;
-}): MemberRole[] {
-  if (member.user_id === currentUserId) return [];
-  if (viewerRole === "admin") return ["admin", "staff", "member"];
-  if (viewerRole === "staff" && member.role === "member") {
-    return ["staff", "member"];
-  }
-  return [];
-}
+export { assignableMemberRoles } from "./members-shared";
 
 export function MemberRowMenu({
   member,
   viewerRole,
   currentUserId,
   processing,
+  inactive,
   onViewHours,
   onUpdateRole,
   onRemove,
@@ -58,6 +40,7 @@ export function MemberRowMenu({
   viewerRole: string | null;
   currentUserId: string | undefined;
   processing: boolean;
+  inactive: boolean;
   onViewHours: (member: OrganizationMember) => void;
   onUpdateRole: (
     memberId: string,
@@ -68,7 +51,7 @@ export function MemberRowMenu({
   onRemove: (member: { id: string; name: string }) => void;
 }) {
   const name = getMemberName(member);
-  const actionName = getMemberProfile(member)?.full_name || "Member";
+
   const roles = assignableMemberRoles({ viewerRole, currentUserId, member });
   const canManage = roles.length > 0;
 
@@ -100,32 +83,29 @@ export function MemberRowMenu({
           {canManage && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Role</DropdownMenuLabel>
-                <DropdownMenuRadioGroup
-                  value={member.role}
-                  onValueChange={(value) => {
-                    const newRole = value as MemberRole;
-                    if (newRole === member.role) return;
-                    onUpdateRole(
-                      member.id,
-                      member.user_id,
-                      actionName,
-                      newRole,
-                    );
-                  }}
-                >
-                  {roles.map((role) => (
-                    <DropdownMenuRadioItem key={role} value={role}>
-                      {MEMBER_ROLE_LABELS[role]}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
+              {!inactive && (
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Role</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={member.role}
+                    onValueChange={(value) => {
+                      const newRole = value as MemberRole;
+                      if (newRole === member.role) return;
+                      onUpdateRole(member.id, member.user_id, name, newRole);
+                    }}
+                  >
+                    {roles.map((role) => (
+                      <DropdownMenuRadioItem key={role} value={role}>
+                        {MEMBER_ROLE_LABELS[role]}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuGroup>
+              )}
+              {!inactive && <DropdownMenuSeparator />}
               <DropdownMenuItem
                 variant="destructive"
-                onClick={() => onRemove({ id: member.id, name: actionName })}
+                onClick={() => onRemove({ id: member.id, name })}
               >
                 <UserRoundX />
                 Remove from organization

@@ -8,6 +8,7 @@ import {
   useAnimatedIcon,
 } from "@/components/icons/animated";
 import { Button } from "@/components/ui/button";
+import { useHydrated } from "@/hooks/useHydrated";
 import { cn } from "@/lib/utils";
 
 export type AutosaveStatus = "idle" | "saving" | "saved" | "error";
@@ -46,10 +47,15 @@ export function CreateActionBar({
 }) {
   const continueIcon = useAnimatedIcon();
   const createIcon = useAnimatedIcon();
+  const hydrated = useHydrated();
 
   return (
     <div className="bg-card sticky bottom-4 z-20 flex items-center justify-between gap-3 rounded-xl border p-2 shadow-md">
-      <Button variant="outline" onClick={onBack} disabled={backDisabled}>
+      <Button
+        variant="outline"
+        onClick={onBack}
+        disabled={!hydrated || backDisabled}
+      >
         <ChevronLeft data-icon="inline-start" aria-hidden="true" />
         Back
       </Button>
@@ -78,7 +84,7 @@ export function CreateActionBar({
         {isFinalStep ? (
           <Button
             onClick={onPrimary}
-            disabled={primaryDisabled}
+            disabled={!hydrated || primaryDisabled}
             aria-describedby={
               blockedReason ? "create-blocked-reason" : undefined
             }
@@ -103,7 +109,7 @@ export function CreateActionBar({
         ) : (
           <Button
             onClick={onPrimary}
-            disabled={primaryDisabled}
+            disabled={!hydrated || primaryDisabled}
             {...continueIcon.triggerProps}
           >
             Continue

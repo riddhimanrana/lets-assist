@@ -1,117 +1,146 @@
 "use client";
-import { safeConsole } from "@/lib/safe-console";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { getOrganizationMembers } from "./admin/actions";
-import { getMemberVolunteerHours } from "./member-hours-actions";
-import type {
-  MemberDirectoryMap,
-  MemberHoursMap,
-  MemberHoursPeriod,
+import { getOrganizationMembers } from "./admin/server/members";
+import type { MemberEventDetail } from "./member-details-export";
+import {
+  getMemberEventDetails,
+  getMemberVolunteerHours,
+} from "./member-hours-actions";
+import {
+  memberHoursWindow,
+  type MemberDirectoryMap,
+  type MemberHoursMap,
+  type MemberHoursPeriod,
 } from "./members-shared";
 
-/** Loads hours per member for staff and admins, for the chosen period. */
+type Details = { events: MemberEventDetail[]; totalHours: number };
+export type DemoDetails = Record<string, Details>;
+
+// A result only belongs to the exact organization, member and period that
+// requested it. Clear it on the render that changes the query, before effects run.
+function useRosterRead<T>(enabled: boolean, load: () => Promise<T>) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    request: typeof load;
+    attempt: number;
+    data: T | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    void load().then(
+      (data) => {
+        if (!cancelled) setResult({ request: load, attempt, data });
+      },
+      () => {
+        if (!cancelled) setResult({ request: load, attempt, data: null });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, load, attempt]);
+
+  const current =
+    enabled && result?.request === load && result.attempt === attempt
+      ? result
+      : null;
+  return {
+    data: current?.data,
+    loading: enabled && !current,
+    failed: current?.data === null,
+    retry: () => setAttempt((count) => count + 1),
+  };
+}
+
+function demoEvents(
+  details: Details | undefined,
+  dateRange: MemberHoursPeriod,
+): Details {
+  const period = memberHoursWindow(dateRange);
+  const events = (details?.events ?? []).filter((event) => {
+    if (!period) return true;
+    const date = new Date(event.eventDate);
+    return date >= period.from && date < period.to;
+  });
+  return {
+    events,
+    totalHours: events.reduce((sum, event) => sum + event.hours, 0),
+  };
+}
+
 export function useMemberHours({
   organizationId,
   enabled,
   dateRange,
   demoMemberHours,
+  demoMemberDetails,
 }: {
   organizationId: string;
   enabled: boolean;
   dateRange: MemberHoursPeriod;
   demoMemberHours?: MemberHoursMap;
+  demoMemberDetails?: DemoDetails;
 }) {
-  const [memberHours, setMemberHours] = useState<MemberHoursMap>({});
-  const [loadingHours, setLoadingHours] = useState(false);
-
-  useEffect(() => {
+  const load = useCallback(async (): Promise<MemberHoursMap> => {
     if (demoMemberHours) {
-      setMemberHours(demoMemberHours);
-      setLoadingHours(false);
-      return;
+      if (!demoMemberDetails || !dateRange?.from) return demoMemberHours;
+      return Object.fromEntries(
+        Object.keys(demoMemberHours).map((id) => {
+          const { events, totalHours } = demoEvents(
+            demoMemberDetails[id],
+            dateRange,
+          );
+          return [id, { totalHours, eventCount: events.length }];
+        }),
+      );
     }
-    if (!enabled || !organizationId) return;
-
-    let cancelled = false;
-    const load = async () => {
-      setLoadingHours(true);
-      try {
-        const dateRangeParam =
-          dateRange?.from && dateRange?.to
-            ? { from: dateRange.from, to: dateRange.to }
-            : undefined;
-        const result = await getMemberVolunteerHours(
-          organizationId,
-          dateRangeParam,
-        );
-        if (!cancelled && !result.error) {
-          setMemberHours(result.memberHours);
-        }
-      } catch (error) {
-        safeConsole.error("Error loading member hours:", error);
-      } finally {
-        if (!cancelled) setLoadingHours(false);
-      }
-    };
-    void load();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [demoMemberHours, enabled, organizationId, dateRange]);
-
-  return { memberHours, loadingHours };
+    const result = await getMemberVolunteerHours(
+      organizationId,
+      memberHoursWindow(dateRange),
+    );
+    if (result.error) throw new Error(result.error);
+    return result.memberHours;
+  }, [organizationId, dateRange, demoMemberHours, demoMemberDetails]);
+  return useRosterRead(enabled, load);
 }
 
-/**
- * Loads the staff-only directory fields (email, status, last activity) that
- * used to live on the separate members directory page.
- */
-export function useMemberDirectory({
-  organizationId,
-  enabled,
-}: {
-  organizationId: string;
-  enabled: boolean;
-}) {
-  const [directory, setDirectory] = useState<MemberDirectoryMap>({});
-  const [loadingDirectory, setLoadingDirectory] = useState(enabled);
-
-  useEffect(() => {
-    if (!enabled || !organizationId) {
-      setLoadingDirectory(false);
-      return;
+export function useMemberDirectory(organizationId: string, enabled: boolean) {
+  const load = useCallback(async () => {
+    const rows = await getOrganizationMembers(organizationId);
+    const directory: MemberDirectoryMap = {};
+    for (const row of rows) {
+      directory[row.id] = {
+        email: row.email ?? null,
+        status: row.status ?? null,
+        lastActivityAt: row.lastActivityAt ?? null,
+      };
     }
+    return directory;
+  }, [organizationId]);
+  return useRosterRead(enabled, load);
+}
 
-    let cancelled = false;
-    const load = async () => {
-      setLoadingDirectory(true);
-      try {
-        const rows = await getOrganizationMembers(organizationId);
-        if (cancelled) return;
-        const next: MemberDirectoryMap = {};
-        for (const row of rows) {
-          next[row.id] = {
-            email: row.email ?? null,
-            status: row.status ?? null,
-            lastActivityAt: row.lastActivityAt ?? null,
-          };
-        }
-        setDirectory(next);
-      } catch (error) {
-        safeConsole.error("Error loading member directory details:", error);
-      } finally {
-        if (!cancelled) setLoadingDirectory(false);
-      }
-    };
-    void load();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, organizationId]);
-
-  return { directory, loadingDirectory };
+export function useMemberDetails(
+  organizationId: string,
+  userId: string | undefined,
+  dateRange: MemberHoursPeriod,
+  demoMemberDetails?: DemoDetails,
+) {
+  const load = useCallback(async (): Promise<Details> => {
+    if (!userId) throw new Error("Member required.");
+    if (demoMemberDetails)
+      return demoEvents(demoMemberDetails[userId], dateRange);
+    const result = await getMemberEventDetails(
+      organizationId,
+      userId,
+      memberHoursWindow(dateRange),
+    );
+    if (result.error) throw new Error(result.error);
+    return result;
+  }, [organizationId, userId, dateRange, demoMemberDetails]);
+  return useRosterRead(!!userId, load);
 }

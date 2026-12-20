@@ -264,6 +264,32 @@ for other schema changes. After its catalog checks pass, use the app-only
 workflow with the already accepted application SHA. Controller-only changes
 do not require another Development application deployment.
 
+#### Organization joining and billing history (749 → 750)
+
+The 749 app can keep serving requests during this upgrade. Migration 750
+retains the two-argument join function. It adds a join that checks the
+organization the student reviewed, prevents removal of the last active admin
+and lets active admins read up to 12 months of test checkout history. Only
+the service role can call the three affected functions through the API.
+
+1. Match the hosted Development ledger and catalog to the reviewed 750
+   inventory. Verify the accepted app tree, the Production 749 receipts,
+   open request writes, disabled CSF workers and idle publication leases.
+   Save the current deployment identity and worker settings.
+2. Run **Apply accepted forward migrations** on `main` with the release SHA,
+   accepted Development SHA and `apply-forward-migrations:<release SHA>`.
+   The controller checks the 749 catalog under lock and commits the function
+   changes and receipt together. If the response is lost, check the ledger,
+   recorded SQL and catalog before considering another run.
+3. Confirm 750, then run **Deploy accepted Production app** with the same
+   SHAs and `deploy-app-only:<release SHA>`. Verify the alias, login,
+   protected routes and worker settings. Keep live checkout disabled.
+
+If app promotion fails, restore the recorded prior deployment through the
+workflow's rollback or the incident recovery procedure. Keep 750 in place.
+The 749 release workflow expects its original ledger and cannot redeploy
+against 750.
+
 #### Linked project files (748 → 749)
 
 749 does not contract access used by the 748 app. The disposable rehearsal

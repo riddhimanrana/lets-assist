@@ -3,15 +3,14 @@ import "server-only";
 import { isLoopbackUrl } from "@/lib/auth/turnstile-policy";
 import { assertDeploymentEnvironmentIsolation } from "@/scripts/verify-deployment-environment.mjs";
 
-export function billingSandbox(
+// A pause on new sessions must not strand signed receipts for existing ones.
+export function billingReceiptSandbox(
   env: Record<string, string | undefined> = process.env,
 ) {
-  const key = env.ORG_BILLING_STRIPE_TEST_KEY;
   const webhookSecret = env.ORG_BILLING_STRIPE_TEST_WEBHOOK_SECRET;
   if (
-    env.ORG_BILLING_TEST_CHECKOUT !== "true" ||
-    !key?.startsWith("sk_test_") ||
-    !webhookSecret?.startsWith("whsec_") ||
+    !webhookSecret ||
+    !/^whsec_[A-Za-z0-9_]+$/u.test(webhookSecret) ||
     env.CSF_LOCAL_FIXTURE_MODE === "1"
   )
     return null;
@@ -23,7 +22,7 @@ export function billingSandbox(
   ) {
     try {
       assertDeploymentEnvironmentIsolation(env);
-      return { key, webhookSecret, origin: "https://" + env.VERCEL_URL };
+      return { webhookSecret, origin: "https://" + env.VERCEL_URL };
     } catch {
       return null;
     }
@@ -39,10 +38,23 @@ export function billingSandbox(
     !env.NEXT_PUBLIC_REMOTE_SUPABASE_URL
   ) {
     return {
-      key,
       webhookSecret,
       origin: new URL(env.NEXT_PUBLIC_SITE_URL!).origin,
     };
   }
   return null;
+}
+
+export function billingSandbox(
+  env: Record<string, string | undefined> = process.env,
+) {
+  const key = env.ORG_BILLING_STRIPE_TEST_KEY;
+  if (
+    env.ORG_BILLING_TEST_CHECKOUT !== "true" ||
+    !key ||
+    !/^(sk|rk)_test_[A-Za-z0-9_]+$/u.test(key)
+  )
+    return null;
+  const receipts = billingReceiptSandbox(env);
+  return receipts && { ...receipts, key };
 }

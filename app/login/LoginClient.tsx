@@ -49,7 +49,6 @@ interface LoginClientProps {
   redirectPath?: string;
   staffToken?: string;
   orgUsername?: string;
-  inviteToken?: string;
   prefilledEmail?: string;
   localFixtureMode?: boolean;
 }
@@ -58,7 +57,6 @@ export default function LoginClient({
   redirectPath,
   staffToken,
   orgUsername,
-  inviteToken,
   prefilledEmail,
   localFixtureMode = false,
 }: LoginClientProps) {
@@ -203,14 +201,10 @@ export default function LoginClient({
         return;
       }
 
-      safeConsole.log(
-        "[LoginClient] Login successful, user:",
-        authData.user?.email,
-      );
-
-      const defaultRedirectUrl = isVerified
-        ? "/home?confirmed=true"
-        : resolvePostAuthRedirectPath(redirectPath);
+      const defaultRedirectUrl =
+        isVerified && !redirectPath
+          ? "/home?confirmed=true"
+          : resolvePostAuthRedirectPath(redirectPath);
 
       let finalRedirectUrl = defaultRedirectUrl;
 
@@ -219,21 +213,17 @@ export default function LoginClient({
         orgUsername,
       );
 
-      // Handle generic invite token (newer flow)
-      if (inviteToken) {
-        const inviteParams = new URLSearchParams({ token: inviteToken });
-        if (orgUsername) inviteParams.set("org", orgUsername);
-        finalRedirectUrl = `/organization/join/invite?${inviteParams.toString()}`;
-      }
-      // Handle staff token (legacy flow)
-      else if (affiliationResult.inviteOutcome) {
-        const inviteOutcome = affiliationResult.inviteOutcome;
-
-        if (inviteOutcome) {
-          finalRedirectUrl = buildStaffInviteRedirectPath(inviteOutcome, {
+      // An explicit join link takes precedence over an older saved staff link.
+      if (
+        affiliationResult.inviteOutcome &&
+        !/^\/organization\/join(?:\/invite)?\?/.test(defaultRedirectUrl)
+      ) {
+        finalRedirectUrl = buildStaffInviteRedirectPath(
+          affiliationResult.inviteOutcome,
+          {
             fallbackPath: defaultRedirectUrl,
-          });
-        }
+          },
+        );
       }
 
       navigateAfterAuth(finalRedirectUrl);
@@ -301,9 +291,13 @@ export default function LoginClient({
             <h1 className="text-2xl font-semibold tracking-tight">Login</h1>
           </CardTitle>
           <CardDescription className="text-sm leading-5">
-            {redirectPath
-              ? "Login to continue to the requested page"
-              : "Enter your email below to login to your account"}
+            {redirectPath?.startsWith("/organization/join/invite?")
+              ? "Sign in with the email address that received your invitation."
+              : redirectPath?.startsWith("/organization/join?")
+                ? "Sign in to review your organization and join."
+                : redirectPath
+                  ? "Login to continue to the requested page"
+                  : "Enter your email below to login to your account"}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5 p-6 sm:p-7">

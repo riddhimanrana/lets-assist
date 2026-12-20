@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { copyToClipboard, isMobileDevice } from "@/lib/utils";
 import type { Organization } from "@/types";
-import { JoinOrganizationCodeDialog } from "./JoinOrganizationCodeDialog";
+import { JoinOrganizationDialog } from "@/app/organization/JoinOrganizationDialog";
 import { LeaveOrganizationDialog } from "./LeaveOrganizationDialog";
 
 type Props = {
@@ -66,7 +66,7 @@ export function OrganizationHeaderActions({
   const organizationPath = `/organization/${organization.username || organization.id}`;
 
   const handleShare = async () => {
-    const url = window.location.href;
+    const url = new URL(organizationPath, window.location.origin).href;
     if (
       isMobileDevice() &&
       typeof navigator !== "undefined" &&
@@ -218,7 +218,9 @@ export function OrganizationHeaderActions({
       )}
 
       {userRole === null && (
-        <JoinOrganizationCodeDialog
+        <JoinOrganizationDialog
+          trigger={null}
+          organizationId={organization.id}
           organizationName={organization.name}
           open={showJoinDialog}
           onOpenChange={setShowJoinDialog}

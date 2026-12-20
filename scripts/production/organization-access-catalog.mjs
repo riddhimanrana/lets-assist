@@ -35,6 +35,11 @@ export const linkedAssetsLedger =
 const linkedAssetsManifestSha256 =
   "72fd8be1ec3a00ab71629299c73e1b781fa2ae20b80149b25ce1c94976f9088b";
 
+export const organizationJoiningLedger =
+  "c442997b615e4152875ff08909849ba39af3f85994ccce0bce8cc8413993f301";
+const organizationJoiningManifestSha256 =
+  "93b0f5fa76acc90bf3990f0f2a96188ef17818ad97470578e08cdc20e5134d07";
+
 function manifestHash(manifest) {
   return createHash("sha256")
     .update(JSON.stringify(manifest, null, 2) + "\n")
@@ -46,7 +51,9 @@ function reviewedCatalog(manifest, versions) {
   catalog = csfSubmissionDeletionCatalog(catalog);
   catalog = accountDeletionStorageCatalog(catalog);
   catalog = publicImageStorageCatalog(catalog, {
-    linkedAssets: manifest.ledger === linkedAssetsLedger,
+    linkedAssets:
+      manifest.ledger === linkedAssetsLedger ||
+      manifest.ledger === organizationJoiningLedger,
   });
   catalog = pausedSpeechDebateCatalog(catalog);
   catalog = publishedEmbedded732Catalog(catalog);
@@ -57,13 +64,17 @@ function reviewedCatalog(manifest, versions) {
 
 export function organizationAccessCatalog(versions) {
   const ledger = ledgerDigest(versions);
-  const assets = ledger === linkedAssetsLedger;
-  if (assets && ledgerDigest(versions.slice(0, -1)) !== adminQueuesLedger)
+  const joining = ledger === organizationJoiningLedger;
+  const assetVersions = joining ? versions.slice(0, -1) : versions;
+  const assets = ledgerDigest(assetVersions) === linkedAssetsLedger;
+  if (joining && !assets)
+    throw new Error("Organization joining requires the reviewed 749 ledger.");
+  if (assets && ledgerDigest(assetVersions.slice(0, -1)) !== adminQueuesLedger)
     throw new Error("The asset guard requires the reviewed 748 predecessor.");
   const hasAdmin = ledger === adminQueuesLedger || assets;
   if (ledger === outreachHoursHoldLedger || hasAdmin) {
     const predecessor = hasAdmin
-      ? versions.slice(0, assets ? -5 : -4)
+      ? assetVersions.slice(0, assets ? -5 : -4)
       : versions;
     if (ledgerDigest(predecessor) !== outreachHoursHoldLedger)
       throw new Error(
@@ -127,6 +138,38 @@ export function organizationAccessCatalog(versions) {
       if (manifestHash(manifest) !== linkedAssetsManifestSha256)
         throw new Error(
           "The complete 749 catalog differs from the reviewed manifest.",
+        );
+    }
+    if (joining) {
+      const removal = manifest.objects.find(
+        (item) =>
+          item.identity ===
+          "function:public.remove_organization_member_with_autojoin_suppression(p_organization_id uuid, p_membership_id uuid, p_removed_by uuid)",
+      );
+      if (removal?.digest !== "08a555a1595877ac2aeec418bcc7cd02")
+        throw new Error(
+          "The previous membership removal function is unrecognized.",
+        );
+      removal.digest = "4d799025127c22dcea3208dbacfe9b55";
+      manifest.objects.push(
+        {
+          identity:
+            "function:public.join_reviewed_organization_with_code(p_user_id uuid, p_join_code text, p_organization_id uuid)",
+          digest: "6d8a4668e32351de11334b91bc2a2d45",
+        },
+        {
+          identity:
+            "function:public.organization_test_checkout_history(p_actor uuid, p_org uuid)",
+          digest: "82c0c72539cd96f4efe9a6cebe7b3bc1",
+        },
+      );
+      manifest.objects.sort((a, b) =>
+        a.identity < b.identity ? -1 : a.identity > b.identity ? 1 : 0,
+      );
+      manifest.ledger = organizationJoiningLedger;
+      if (manifestHash(manifest) !== organizationJoiningManifestSha256)
+        throw new Error(
+          "The complete 750 catalog differs from the reviewed manifest.",
         );
     }
     return reviewedCatalog(manifest, versions);

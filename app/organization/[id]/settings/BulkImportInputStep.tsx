@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, FileSpreadsheet, Loader2 } from "lucide-react";
+import { AlertCircle, FileSpreadsheet } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -40,9 +40,10 @@ type BulkImportInputStepProps = {
   invitationDuration: InvitationDuration;
   emailInput: string;
   validEmailCount: number;
+  duplicates: number;
+  invalid: string[];
   selectedFile: File | null;
   uploadError: string | null;
-  isProcessingImport: boolean;
   onModeChange: (mode: ImportMode) => void;
   onRoleChange: (role: ContactImportRole) => void;
   onInvitationDurationChange: (duration: InvitationDuration) => void;
@@ -50,7 +51,6 @@ type BulkImportInputStepProps = {
   onFileChange: (file: File | null) => void;
   onCancel: () => void;
   onPreview: () => void;
-  onStartFileImport: () => void;
 };
 
 /** First step: who to invite, for how long, and the file or pasted list. */
@@ -60,9 +60,10 @@ export default function BulkImportInputStep({
   invitationDuration,
   emailInput,
   validEmailCount,
+  duplicates,
+  invalid,
   selectedFile,
   uploadError,
-  isProcessingImport,
   onModeChange,
   onRoleChange,
   onInvitationDurationChange,
@@ -70,17 +71,16 @@ export default function BulkImportInputStep({
   onFileChange,
   onCancel,
   onPreview,
-  onStartFileImport,
 }: BulkImportInputStepProps) {
   const hasValidEmails = validEmailCount > 0;
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Import members</DialogTitle>
+        <DialogTitle>Invite people</DialogTitle>
         <DialogDescription>
-          Upload a CSV or Excel file, or paste a copied list. The email column
-          is found automatically.
+          Enter one or more email addresses, or upload a roster. Each person
+          gets a private invitation link.
         </DialogDescription>
       </DialogHeader>
 
@@ -106,14 +106,14 @@ export default function BulkImportInputStep({
             </Select>
             <FieldDescription>
               {role === "staff"
-                ? "Staff can verify hours and help manage the organization."
-                : "Members can participate in volunteer opportunities."}
+                ? "Choose staff only for people who help manage the organization."
+                : "Choose members for students and volunteers."}
             </FieldDescription>
           </Field>
 
           <Field>
             <FieldLabel htmlFor="invitation-duration">
-              Invitation validity
+              Link expires after
             </FieldLabel>
             <Select
               items={INVITATION_DURATION_OPTIONS}
@@ -123,7 +123,7 @@ export default function BulkImportInputStep({
               }
             >
               <SelectTrigger id="invitation-duration" className="w-full">
-                <SelectValue placeholder="Invitation validity" />
+                <SelectValue placeholder="Link expires after" />
               </SelectTrigger>
               <SelectContent>
                 {INVITATION_DURATION_OPTIONS.map((option) => (
@@ -145,11 +145,11 @@ export default function BulkImportInputStep({
           onValueChange={(value) => onModeChange(value as ImportMode)}
         >
           <TabsList className="w-full">
-            <TabsTrigger value="file" className="w-full">
-              File upload
-            </TabsTrigger>
             <TabsTrigger value="manual" className="w-full">
               Paste emails
+            </TabsTrigger>
+            <TabsTrigger value="file" className="w-full">
+              File upload
             </TabsTrigger>
           </TabsList>
 
@@ -165,16 +165,26 @@ export default function BulkImportInputStep({
                 }
               />
               <FieldDescription>
-                We support CSV, XLSX, and XLS. Use one contact per row.
+                Use an email column and one contact per row.{" "}
+                <a
+                  download="member-import-template.csv"
+                  href="data:text/csv;charset=utf-8,email%2Cname%0A"
+                  className="text-primary underline underline-offset-4"
+                >
+                  Download CSV template
+                </a>
               </FieldDescription>
             </Field>
 
             {selectedFile && (
               <Alert>
                 <FileSpreadsheet />
-                <AlertTitle>{selectedFile.name}</AlertTitle>
+                <AlertTitle className="wrap-anywhere">
+                  {selectedFile.name}
+                </AlertTitle>
                 <AlertDescription>
-                  {formatFileSize(selectedFile.size)} · ready to import.
+                  {formatFileSize(selectedFile.size)} · ready for review. No
+                  emails will be sent until you confirm.
                 </AlertDescription>
               </Alert>
             )}
@@ -185,33 +195,55 @@ export default function BulkImportInputStep({
               <FieldLabel htmlFor="emails">Email addresses</FieldLabel>
               <Textarea
                 id="emails"
-                placeholder="Enter email addresses separated by commas, semicolons, or new lines:
-
-john@example.com
-jane@example.com
-bob@example.com"
+                placeholder={"lea@example.org, sam@example.org"}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-describedby="email-help"
                 value={emailInput}
                 onChange={(e) => onEmailInputChange(e.target.value)}
                 className="min-h-40 font-mono text-sm"
               />
-              <FieldDescription>
-                Supports copied text, CSV-style rows, and Name &lt;email&gt;
-                format.
+              <FieldDescription id="email-help">
+                Separate addresses with commas, semicolons or new lines. You can
+                also paste Name &lt;email&gt;.
               </FieldDescription>
             </Field>
 
             {emailInput.trim() && (
-              <Alert variant={hasValidEmails ? "default" : "destructive"}>
+              <Alert
+                role="status"
+                variant={
+                  hasValidEmails
+                    ? invalid.length
+                      ? "warning"
+                      : "default"
+                    : "destructive"
+                }
+              >
                 <AlertCircle />
                 <AlertTitle>
-                  {hasValidEmails
-                    ? `${validEmailCount} valid email${validEmailCount !== 1 ? "s" : ""} found`
-                    : "No valid emails found"}
+                  {validEmailCount} unique address
+                  {validEmailCount === 1 ? "" : "es"} ready
                 </AlertTitle>
-                <AlertDescription>
-                  {hasValidEmails
-                    ? "Click Preview to review before sending invitations."
-                    : "Please enter valid email addresses."}
+                <AlertDescription className="wrap-anywhere">
+                  {duplicates > 0 && (
+                    <p>
+                      {duplicates} duplicate{duplicates === 1 ? "" : "s"}{" "}
+                      removed.
+                    </p>
+                  )}
+                  {invalid.length > 0 && (
+                    <p>
+                      Check {invalid.length} unrecognized{" "}
+                      {invalid.length === 1 ? "entry" : "entries"}. These will
+                      be skipped. {invalid.slice(0, 3).join(", ")}
+                      {invalid.length > 3 ? "…" : ""}
+                    </p>
+                  )}
+                  {!invalid.length &&
+                    !duplicates &&
+                    "Preview the recipients before sending."}
                 </AlertDescription>
               </Alert>
             )}
@@ -231,25 +263,12 @@ bob@example.com"
         <Button variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        {mode === "manual" ? (
-          <Button onClick={onPreview} disabled={!hasValidEmails}>
-            Preview
-          </Button>
-        ) : (
-          <Button
-            onClick={onStartFileImport}
-            disabled={!selectedFile || isProcessingImport}
-          >
-            {isProcessingImport ? (
-              <>
-                <Loader2 className="animate-spin" />
-                Starting import...
-              </>
-            ) : (
-              "Start import"
-            )}
-          </Button>
-        )}
+        <Button
+          onClick={onPreview}
+          disabled={mode === "manual" ? !hasValidEmails : !selectedFile}
+        >
+          {mode === "manual" ? "Preview" : "Review import"}
+        </Button>
       </DialogFooter>
     </>
   );

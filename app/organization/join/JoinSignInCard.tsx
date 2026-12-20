@@ -1,9 +1,10 @@
+import { organizationJoinPath } from "@/lib/organization/join-code";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { InviteCard, type InviteOrganization } from "./InviteCard";
 
 interface JoinSignInCardProps {
-  organization: InviteOrganization;
+  organization: InviteOrganization & { id: string };
   joinCode: string;
 }
 
@@ -12,22 +13,33 @@ export default function JoinSignInCard({
   organization,
   joinCode,
 }: JoinSignInCardProps) {
+  const query = new URLSearchParams({
+    redirect: organizationJoinPath({
+      code: joinCode,
+      organizationId: organization.id,
+    }),
+  });
   return (
     <InviteCard
       organization={organization}
-      description="You've been invited to join this organization. Sign in or create an account to continue."
+      description="Sign in or create an account, then confirm you want to join. If your school gave you this code, use your school account."
       footer={
         <>
-          <Button asChild>
-            <Link href={`/login?redirect=/organization/join?code=${joinCode}`}>
-              Sign in to join
-            </Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link href={`/signup?redirect=/organization/join?code=${joinCode}`}>
-              Create account
-            </Link>
-          </Button>
+          <Link className={buttonVariants()} href={`/login?${query}`}>
+            Sign in to join
+          </Link>
+          <Link
+            className={buttonVariants({ variant: "outline" })}
+            href={`/signup?${query}`}
+          >
+            Create account
+          </Link>
+          <Link
+            className={buttonVariants({ variant: "ghost" })}
+            href="/organization/join"
+          >
+            Use another code
+          </Link>
         </>
       }
     />

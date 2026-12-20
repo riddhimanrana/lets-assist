@@ -2,6 +2,7 @@
 import { safeConsole } from "@/lib/safe-console";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { removeMember, updateMemberRole } from "./actions";
@@ -17,6 +18,7 @@ export function useMemberActions({
   organizationId: string;
   currentUserId: string | undefined;
 }) {
+  const router = useRouter();
   const [processingMember, setProcessingMember] = useState<string | null>(null);
   const [removingMember, setRemovingMember] = useState<RemovingMember | null>(
     null,
@@ -42,8 +44,7 @@ export function useMemberActions({
         toast.error(result.error);
       } else {
         toast.success(`${userName}'s role updated to ${newRole}`);
-        // The member list is a server prop, so reload to pick up the change.
-        window.location.reload();
+        router.refresh();
       }
     } catch (error) {
       safeConsole.error("Error updating member role:", error);
@@ -65,7 +66,7 @@ export function useMemberActions({
         toast.success(
           `${removingMember.name} has been removed from the organization`,
         );
-        window.location.reload();
+        router.refresh();
       }
     } catch (error) {
       safeConsole.error("Error removing member:", error);

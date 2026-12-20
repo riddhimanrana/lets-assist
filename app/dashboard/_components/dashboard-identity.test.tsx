@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DashboardAvatar } from "./DashboardAvatar";
-import { dashboardOrganizationLogos } from "./dashboard-identity";
+import { dashboardOrganizationIdentity } from "./dashboard-identity";
 
 const certificate = (
   id = "org-1",
@@ -10,27 +10,32 @@ const certificate = (
   logo_url: string | null = "/logos/dvhs.png",
 ) => ({
   organization_name: "Sample School",
-  projects: { organizations: { id, name, logo_url } },
+  projects: { organizations: { id, name, username: "sample", logo_url } },
 });
-test("existing organization logos are attached to the exact certificate identity", () => {
-  expect(dashboardOrganizationLogos([certificate()]).get("Sample School")).toBe(
-    "/logos/dvhs.png",
+test("logos and links require an exact, unambiguous certificate identity", () => {
+  expect(dashboardOrganizationIdentity(certificate())).toEqual(
+    certificate().projects.organizations,
   );
   expect(
-    dashboardOrganizationLogos([certificate("org-1", "Renamed School")]).has(
-      "Sample School",
-    ),
-  ).toBe(false);
-  expect(
-    dashboardOrganizationLogos([certificate(), certificate("org-2")]).get(
-      "Sample School",
-    ),
+    dashboardOrganizationIdentity(certificate("org-1", "Renamed School")),
   ).toBeNull();
   expect(
-    dashboardOrganizationLogos([
-      { organization_name: "Sample School", projects: null },
-    ]).size,
-  ).toBe(0);
+    dashboardOrganizationIdentity({
+      organization_name: "Sample School",
+      projects: {
+        organizations: [
+          certificate().projects.organizations,
+          certificate("org-2").projects.organizations,
+        ],
+      },
+    }),
+  ).toBeNull();
+  expect(
+    dashboardOrganizationIdentity({
+      organization_name: "Sample School",
+      projects: null,
+    }),
+  ).toBeNull();
 });
 test("an existing image is passed unchanged to the actual shared avatar image", () => {
   const tree = DashboardAvatar({

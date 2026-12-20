@@ -163,6 +163,9 @@ test("connected calendar protects credentials and supports local-only disconnect
     );
 
     await loginWithEmail(page, email, "/account/security");
+    // The email appears after hydration. Clicking the server-rendered link
+    // earlier can load HTML without issuing the client navigation request.
+    await expect(page.locator("#current-email")).toHaveText(email);
     await page.getByRole("button", { name: "Calendar", exact: true }).click();
     await expect(page.getByText("Connected", { exact: true })).toBeVisible();
     await expect(page.getByText(calendarEmail, { exact: true })).toBeVisible();

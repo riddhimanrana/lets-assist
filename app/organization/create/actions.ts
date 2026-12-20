@@ -282,7 +282,15 @@ export async function createOrganization(data: OrganizationCreationData) {
   }
 }
 
-export async function regenerateJoinCode(organizationId: string) {
+export async function regenerateJoinCode(
+  organizationId: string,
+  previousCode?: string,
+) {
+  if (
+    previousCode !== undefined &&
+    (typeof previousCode !== "string" || !/^\d{6}$/u.test(previousCode))
+  )
+    return { error: "Reload the current join code before replacing it." };
   if (isOrganizationEnrollmentPaused())
     return { error: ENROLLMENT_PAUSED_MESSAGE };
   const supabase = await createClient();
@@ -323,12 +331,23 @@ export async function regenerateJoinCode(organizationId: string) {
       return { authorized: false as const };
     }
 
-    const result = await admin
+    // Two admins can have the same dialog open. Only replace the code
+    // the admin actually reviewed and never issue it again as its own replacement.
+    const candidate = generateJoinCode();
+    if (candidate === previousCode)
+      return {
+        authorized: true as const,
+        data: null,
+        error: null,
+        repeat: true as const,
+      };
+    let change = admin
       .from("organizations")
-      .update({ join_code: generateJoinCode() })
-      .eq("id", organizationId)
-      .select("join_code")
-      .single();
+      .update({ join_code: candidate })
+      .eq("id", organizationId);
+    if (previousCode !== undefined)
+      change = change.eq("join_code", previousCode);
+    const result = await change.select("join_code").maybeSingle();
     return { authorized: true as const, ...result };
   };
 
@@ -337,7 +356,8 @@ export async function regenerateJoinCode(organizationId: string) {
     let attempt = 1;
     attempt < MAX_JOIN_CODE_ATTEMPTS &&
     rotateResult.authorized &&
-    isJoinCodeCollision(rotateResult.error);
+    (("repeat" in rotateResult && rotateResult.repeat) ||
+      isJoinCodeCollision(rotateResult.error));
     attempt += 1
   ) {
     rotateResult = await rotateJoinCode();
@@ -348,10 +368,17 @@ export async function regenerateJoinCode(organizationId: string) {
   }
   const { data, error } = rotateResult;
 
-  if (error || !data) {
-    safeConsole.error("Error regenerating join code:", error);
-    return { error: "Failed to regenerate join code" };
+  if (error) {
+    safeConsole.error("Error regenerating join code", { code: error.code });
+    return {
+      error:
+        "Could not replace the join code. Reload to check the current code.",
+    };
   }
+  if (!data)
+    return {
+      error: "The code may have changed. Reload to see the latest code.",
+    };
 
   return { success: true, joinCode: data.join_code };
 }

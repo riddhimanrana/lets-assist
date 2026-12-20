@@ -12,7 +12,7 @@ export const INTEGRATION_ROUTE =
   "/organization/local-platform-org/settings?section=integrations";
 export const INTEGRATION_SOURCE_HASHES = Object.freeze({
   "app/organization/[id]/settings/page.tsx":
-    "5866cd00ad686e5920e3b71dacf21b9d54186a2fbe9e2db53fe313291d2cdd45",
+    "57635b57a33ef487d0768fda21c234b9e28077aa3d1755624c3b825f50eb0e7d",
   "app/organization/[id]/settings/OrganizationSettingsShell.tsx":
     "47f3bb55e2acf2a28af43427b7db1b273b1ca977e12b9cc4bf7dd8e41915492d",
   "app/organization/[id]/settings/OrganizationCalendarSettings.tsx":

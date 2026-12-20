@@ -27,9 +27,11 @@ import OrganizationSettingsShell from "./OrganizationSettingsShell";
 import OrganizationVerificationSection from "./OrganizationVerificationSection";
 import MemberExporter from "./MemberExporter";
 import { hasActiveOrganizationAdminMembership } from "@/lib/organization/active-membership";
+import { settingsReturnPath } from "./settings-sections";
 
 type Props = {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ section?: string | string[] }>;
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -63,14 +65,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function OrganizationSettingsPage({ params }: Props) {
+export default async function OrganizationSettingsPage({
+  params,
+  searchParams,
+}: Props) {
   const { id } = await params;
   const supabase = await createClient();
 
   // Check if user is authenticated using getClaims() for better performance
   const { user } = await getAuthUser();
   if (!user) {
-    const returnPath = `/organization/${encodeURIComponent(id)}/settings`;
+    const returnPath = settingsReturnPath(id, (await searchParams)?.section);
     redirect(`/login?redirect=${encodeURIComponent(returnPath)}`);
   }
 
@@ -110,7 +115,9 @@ export default async function OrganizationSettingsPage({ params }: Props) {
 
   const { data: organization } = await admin
     .from("organizations")
-    .select("*")
+    .select(
+      "id, name, username, type, verified, logo_url, description, website, show_members_publicly, auto_join_domain",
+    )
     .eq("id", organizationIdentity.id)
     .single();
 
@@ -200,7 +207,7 @@ export default async function OrganizationSettingsPage({ params }: Props) {
             <>
               <JoinCodeAdminDisplay
                 organizationId={organization.id}
-                joinCode={organization.join_code}
+                organizationName={organization.name}
               />
               <StaffLinkDisplay
                 organizationId={organization.id}

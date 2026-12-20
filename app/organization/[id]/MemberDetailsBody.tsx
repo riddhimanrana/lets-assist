@@ -43,6 +43,8 @@ export function MemberDetailsBody({
   totalHours,
   loading,
   error,
+  onRetry,
+  demo,
   dateRange,
   onDateRangeChange,
   isExporting,
@@ -53,6 +55,8 @@ export function MemberDetailsBody({
   totalHours: number;
   loading: boolean;
   error: string | null;
+  onRetry: () => void;
+  demo: boolean;
   dateRange: MemberHoursPeriod;
   onDateRangeChange: (value: MemberHoursPeriod) => void;
   isExporting: boolean;
@@ -61,20 +65,33 @@ export function MemberDetailsBody({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <span className="text-muted-foreground text-sm">Hours period</span>
+        <span className="text-muted-foreground text-sm">
+          Hours by issue date
+        </span>
         <DateRangePicker
           value={dateRange}
           onChange={onDateRangeChange}
           placeholder={dateRange?.from ? undefined : "Lifetime"}
           showQuickSelect={true}
         />
+        {dateRange?.from && (
+          <Button
+            className="self-start"
+            variant="ghost"
+            onClick={() => onDateRangeChange(undefined)}
+          >
+            Clear dates
+          </Button>
+        )}
       </div>
 
       <StatStrip
         items={[
           {
             label: "Hours",
-            value: loading ? (
+            value: error ? (
+              "N/A"
+            ) : loading ? (
               <Skeleton className="h-7 w-16" />
             ) : (
               formatHours(totalHours)
@@ -82,7 +99,13 @@ export function MemberDetailsBody({
           },
           {
             label: "Events",
-            value: loading ? <Skeleton className="h-7 w-10" /> : events.length,
+            value: error ? (
+              "N/A"
+            ) : loading ? (
+              <Skeleton className="h-7 w-10" />
+            ) : (
+              events.length
+            ),
           },
           {
             label: "Joined",
@@ -95,7 +118,7 @@ export function MemberDetailsBody({
         <SectionHeader
           title="Event participation"
           actions={
-            events.length > 0 ? (
+            !error && !loading && events.length > 0 ? (
               <Button
                 variant="outline"
                 onClick={onExport}
@@ -112,13 +135,16 @@ export function MemberDetailsBody({
           }
         />
 
-        {error && (
+        {error ? (
           <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription>
+              {error}
+              <Button variant="outline" size="sm" onClick={onRetry}>
+                Retry details
+              </Button>
+            </AlertDescription>
           </Alert>
-        )}
-
-        {loading ? (
+        ) : loading ? (
           <div className="flex flex-col gap-2">
             {[0, 1, 2].map((index) => (
               <Skeleton key={index} className="h-16 w-full" />
@@ -147,21 +173,23 @@ export function MemberDetailsBody({
                       Completed
                     </Badge>
                   )}
-                  <Button
-                    variant="ghost"
-                    nativeButton={false}
-                    render={
-                      <a
-                        href={`/certificates/${event.id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`View certificate for ${event.projectTitle}`}
-                      />
-                    }
-                  >
-                    Certificate
-                    <ExternalLink data-icon="inline-end" />
-                  </Button>
+                  {!demo && (
+                    <Button
+                      variant="ghost"
+                      nativeButton={false}
+                      render={
+                        <a
+                          href={`/certificates/${event.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`View certificate for ${event.projectTitle}`}
+                        />
+                      }
+                    >
+                      Certificate
+                      <ExternalLink data-icon="inline-end" />
+                    </Button>
+                  )}
                 </ItemActions>
               </Item>
             ))}

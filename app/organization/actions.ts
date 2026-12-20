@@ -4,6 +4,7 @@ import {
   ENROLLMENT_PAUSED_MESSAGE,
 } from "@/lib/organization/enrollment-admission";
 import { safeConsole } from "@/lib/safe-console";
+import { normalizeJoinCode } from "@/lib/organization/join-code";
 
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
@@ -18,9 +19,14 @@ type MembershipRow = {
 /**
  * Join an organization with a join code
  */
-export async function joinOrganization(joinCode: string) {
+export async function joinOrganization(
+  joinCode: string,
+  reviewed?: { organizationId: string; userId: string },
+) {
   if (isOrganizationEnrollmentPaused())
     return { error: ENROLLMENT_PAUSED_MESSAGE };
+  const code = normalizeJoinCode(joinCode);
+  if (!code) return { error: "Enter a six-digit organization code." };
   const supabase = await createClient();
 
   // Verify the user is authenticated
@@ -31,15 +37,33 @@ export async function joinOrganization(joinCode: string) {
     return { error: "You must be logged in to join an organization" };
   }
 
+  if (reviewed !== undefined && (!reviewed || reviewed.userId !== user.id)) {
+    return {
+      error: "Your account changed. Reload to review who you are joining as.",
+    };
+  }
+  // Verify the school and code inside the membership transaction. A
+  // separate lookup would leave a gap if the old code was reassigned.
   const admin = getAdminClient();
-  const { data: joinRows, error: joinError } = await admin.rpc(
-    "join_organization_with_code",
-    { p_user_id: user.id, p_join_code: joinCode.trim() },
-  );
+  const params = { p_user_id: user.id, p_join_code: code };
+  const { data: joinRows, error: joinError } = reviewed
+    ? await admin.rpc("join_reviewed_organization_with_code", {
+        ...params,
+        p_organization_id: reviewed.organizationId,
+      })
+    : await admin.rpc("join_organization_with_code", params);
   const joinResult = Array.isArray(joinRows) ? joinRows[0] : joinRows;
 
-  if (joinError || !joinResult) {
-    return { error: "Invalid join code. Please check and try again." };
+  if (joinError) {
+    return { error: "We could not confirm your membership. Please try again." };
+  }
+  if (
+    !joinResult ||
+    (reviewed && joinResult.organization_id !== reviewed.organizationId)
+  ) {
+    return {
+      error: "This code has changed. Ask your organizer for the latest code.",
+    };
   }
 
   const { data: membership, error: membershipError } = await admin
@@ -118,16 +142,17 @@ export async function leaveOrganization(organizationId: string) {
       .select("*", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("role", "admin")
+      .eq("status", "active")
       .neq("user_id", user.id);
 
-    if (countError) {
+    if (countError || count == null) {
       return { error: "Failed to verify admin status" };
     }
 
     if (count === 0) {
       return {
         error:
-          "You are the only admin. Please promote another member to admin before leaving.",
+          "You are the only active admin. Promote another active member to admin before leaving.",
       };
     }
   }

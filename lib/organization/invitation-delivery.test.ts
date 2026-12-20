@@ -30,6 +30,7 @@ function harness(
     status: "pending",
     email_delivery_status: options.previous ? "sent" : "pending",
     last_email_attempt_at: options.previous ?? null,
+    last_email_sent_at: options.previous ?? null,
   };
   const writes: Record<string, unknown>[] = [];
   const client = {
@@ -233,5 +234,76 @@ test("acceptance or cancellation racing the send claim prevents any provider req
       ).success,
     ).toBe(false);
     expect(sends).toBe(0);
+  }
+});
+
+const renewal = {
+  invitation_duration: "1_month" as const,
+  expires_at: "2027-05-31T00:00:00.000Z",
+};
+
+for (const outcome of ["accepted", "skipped", "unknown_outcome"] as const) {
+  test(`expired link stays expired until its reminder is accepted (${outcome})`, async () => {
+    const previous = "2026-01-01T00:00:00.000Z";
+    const h = harness({ previous });
+    h.row.status = "expired";
+    h.row.expires_at = previous;
+    const result = await deliverInvitation({
+      supabase: h.client,
+      invitationId: id,
+      email,
+      previousAttempt: previous,
+      previousDelivery: "sent",
+      previousStatus: "expired",
+      renewal,
+      dispatch: async () => {
+        expect(h.row.status).toBe("expired");
+        expect(h.row.expires_at).toBe(previous);
+        if (outcome === "accepted") return accepted;
+        if (outcome === "skipped")
+          return {
+            outcome,
+            success: false,
+            skipped: true,
+            phase: "transport_setup",
+            reason: "fixture",
+            code: "fixture",
+          };
+        return {
+          outcome,
+          success: false,
+          skipped: false,
+          phase: "provider_request",
+          error: "fixture",
+          code: "fixture",
+          status: null,
+        };
+      },
+    });
+    expect(result.success).toBe(outcome === "accepted");
+    expect(h.row.status).toBe(outcome === "accepted" ? "pending" : "expired");
+    expect(h.row.expires_at).toBe(
+      outcome === "accepted" ? renewal.expires_at : previous,
+    );
+    if (outcome !== "accepted") expect(h.row.last_email_sent_at).toBe(previous);
+  });
+}
+
+test("an accepted reminder cannot revive a concurrently cancelled or accepted invitation", async () => {
+  for (const status of ["cancelled", "accepted"]) {
+    const h = harness();
+    const result = await deliverInvitation({
+      supabase: h.client,
+      invitationId: id,
+      email,
+      renewal,
+      dispatch: async () => {
+        h.row.status = status;
+        return accepted;
+      },
+    });
+    expect(result.success).toBe(false);
+    expect(h.row.status).toBe(status);
+    expect(h.row.expires_at).toBeUndefined();
   }
 });

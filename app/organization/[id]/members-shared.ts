@@ -1,6 +1,8 @@
+import { addDays, startOfDay } from "date-fns";
 import type { DateRange } from "@daypicker/react";
 
 export type MemberProfile = {
+  id?: string;
   full_name?: string | null;
   username?: string | null;
   email?: string | null;
@@ -44,6 +46,27 @@ export const MEMBER_ROLE_LABELS: Record<OrganizationMember["role"], string> = {
   member: "Member",
 };
 
+/**
+ * Roles the viewer may assign to this member. Admins can assign any role;
+ * staff can only promote a regular member to staff. Nobody edits themselves.
+ */
+export function assignableMemberRoles({
+  viewerRole,
+  currentUserId,
+  member,
+}: {
+  viewerRole: string | null;
+  currentUserId: string | undefined;
+  member: Pick<OrganizationMember, "user_id" | "role">;
+}): OrganizationMember["role"][] {
+  if (!currentUserId || member.user_id === currentUserId) return [];
+  if (viewerRole === "admin") return ["admin", "staff", "member"];
+  if (viewerRole === "staff" && member.role === "member") {
+    return ["staff", "member"];
+  }
+  return [];
+}
+
 export const getMemberProfile = (
   member: Pick<OrganizationMember, "profiles">,
 ): MemberProfile | null =>
@@ -51,13 +74,56 @@ export const getMemberProfile = (
     ? (member.profiles[0] ?? null)
     : (member.profiles ?? null);
 
-export const getMemberName = (member: Pick<OrganizationMember, "profiles">) =>
-  getMemberProfile(member)?.full_name || "Unknown User";
+export function getMemberName(member: Pick<OrganizationMember, "profiles">) {
+  const profile = getMemberProfile(member);
+  return profile?.full_name || profile?.username || "Private member";
+}
+
+/** Calendar days include both endpoints. The server expects an exclusive upper bound. */
+export function memberHoursWindow(range: MemberHoursPeriod) {
+  if (!range?.from) return undefined;
+  return {
+    from: startOfDay(range.from),
+    to: addDays(startOfDay(range.to ?? range.from), 1),
+  };
+}
+
+const searchable = (value: string) =>
+  value
+    .trim()
+    .replace(/\s+/gu, " ")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "");
+
+export function filterMembers(
+  members: OrganizationMember[],
+  search: string,
+  role: MemberRoleFilter,
+  status: MemberStatusFilter,
+  directory: MemberDirectoryMap,
+) {
+  const query = searchable(search);
+  return members.filter((member) => {
+    if (role !== "all" && role !== member.role) return false;
+    const entry = directory[member.id];
+    if (status !== "all" && status !== entry?.status) return false;
+    if (!query) return true;
+    const profile = getMemberProfile(member);
+    return (
+      (profile?.full_name && searchable(profile.full_name).includes(query)) ||
+      (profile?.username &&
+        searchable(`@${profile.username}`).includes(query)) ||
+      (entry?.email && searchable(entry.email).includes(query))
+    );
+  });
+}
 
 /** Formats decimal hours as "Xh Ym". */
 export function formatHours(hours: number): string {
-  const h = Math.floor(hours);
-  const m = Math.round((hours - h) * 60);
+  const minutes = Math.round(hours * 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
   if (h > 0 && m > 0) return `${h}h ${m}m`;
   if (h > 0) return `${h}h`;
   return `${m}m`;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the committed 740 -> 741 -> 742 -> 748 -> 749 release controllers against
+# Exercise the 740 -> 741 -> 742 -> 748 -> 749 -> 750 release controllers against
 # one newly allocated local database. No existing stack or URL is accepted.
 set -euo pipefail
 umask 077

@@ -49,7 +49,9 @@ export function OutreachHistory({
           <h2>Announcement history</h2>
         </CardTitle>
         <CardDescription>
-          Track reviewed audiences, queued emails, and provider responses.
+          Includes the 30 most recent drafts and announcements. A confirmed
+          announcement is queued for sending. Check Delivered for email
+          receipts.
         </CardDescription>
         <CardAction>
           <Button
@@ -81,7 +83,7 @@ export function OutreachHistory({
                 className="grid gap-2 py-4 first:pt-0 last:pb-0"
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="break-words text-sm font-medium">
+                  <h3 className="text-sm font-medium wrap-anywhere">
                     {c.subject}
                   </h3>
                   <Badge variant={c.status === "draft" ? "neutral" : "info"}>

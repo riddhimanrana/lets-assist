@@ -12,6 +12,7 @@ import {
   savedStaffInviteOrganization,
 } from "@/lib/organization/staff-invite-outcome";
 import { resolvePostAuthRedirectPath } from "@/lib/auth/mfa";
+import { authContinuation } from "@/lib/organization/invitation-preview";
 import { DEV_PREVIEW_SOURCE_COOKIE } from "@/lib/supabase/preview-source";
 
 export const metadata: Metadata = {
@@ -33,20 +34,10 @@ interface LoginPageProps {
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
-  const {
-    redirect: redirectPath,
-    staff_token,
-    org,
-    email,
-    invite_token,
-    member_token,
-    token,
-  } = await searchParams;
-
-  // Resolve invite token: prefer invite_token, fallback to member_token, then token
-  const inviteToken = invite_token || member_token || token;
-
-  const defaultRedirectPath = resolvePostAuthRedirectPath(redirectPath);
+  const params = await searchParams;
+  const { staff_token, org } = params;
+  const { destination, invitation, email } = authContinuation(params);
+  const defaultRedirectPath = resolvePostAuthRedirectPath(destination);
 
   // In development: always reset preview mode to "local" on the login page
   // so the cookie can never get stuck on "remote" while logged out.
@@ -68,11 +59,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   });
 
   // If user is already logged in with an invite token, redirect to the invite acceptance page
-  if (user && inviteToken && !staff_token) {
-    const inviteParams = new URLSearchParams({ token: inviteToken });
-    if (org) inviteParams.set("org", org);
-    redirect(`/organization/join/invite?${inviteParams.toString()}`);
-  }
+  if (user && invitation) redirect(destination);
 
   // Existing staff invite handling
   if (user && !(staff_token && org)) {
@@ -115,13 +102,11 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     }
   }
 
-  const resolvedRedirectPath = redirectPath ?? "";
   return (
     <LoginClient
-      redirectPath={resolvedRedirectPath}
+      redirectPath={destination}
       staffToken={staff_token}
-      orgUsername={org}
-      inviteToken={inviteToken}
+      orgUsername={staff_token ? org : undefined}
       prefilledEmail={email}
       localFixtureMode={process.env.CSF_LOCAL_FIXTURE_MODE === "1"}
     />

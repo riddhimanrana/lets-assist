@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -24,7 +24,7 @@ interface FinalizeProps {
   children?: React.ReactNode;
   setCoverImageAction: (file: File | null) => void;
   setDocumentsAction: (docs: File[]) => void;
-  hasProfanity: boolean;
+  contentError: { message: string } | null;
   coverImageUploadState?:
     "idle" | "uploading" | "processing" | "error" | "done";
   documentUploadStates?: Record<
@@ -39,7 +39,7 @@ export default function Finalize({
   children,
   setCoverImageAction,
   setDocumentsAction,
-  hasProfanity,
+  contentError,
   coverImageUploadState = "idle",
   documentUploadStates = {},
   getUploadKey = (file) => `${file.name}-${file.size}-${file.lastModified}`,
@@ -50,6 +50,11 @@ export default function Finalize({
   const [localDocuments, setLocalDocuments] = useState<File[]>([]);
   const [dragActive, setDragActive] = useState<"cover" | "docs" | null>(null);
   const [totalDocumentsSize, setTotalDocumentsSize] = useState<number>(0);
+  const contentAlert = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (contentError) contentAlert.current?.focus();
+  }, [contentError]);
 
   // Calculate total documents size whenever localDocuments change
   useEffect(() => {
@@ -275,18 +280,17 @@ export default function Finalize({
       {children}
 
       <FormGroup>
-        {/* Show the last submit-time profanity result from parent state */}
-        {hasProfanity ? (
-          <Alert variant="destructive">
+        {contentError ? (
+          <Alert
+            variant="destructive"
+            ref={contentAlert}
+            tabIndex={-1}
+            className="scroll-m-24"
+          >
             <AlertTriangle aria-hidden="true" />
-            <AlertTitle>Content warning</AlertTitle>
-            <AlertDescription>
-              <p>
-                We detected potentially inappropriate content when you clicked
-                create. Please revise your title, location, or description and
-                try again.
-              </p>
-              <p>We only run this check during submission.</p>
+            <AlertTitle>Project could not be published</AlertTitle>
+            <AlertDescription className="wrap-anywhere">
+              {contentError.message}
             </AlertDescription>
           </Alert>
         ) : (

@@ -3,6 +3,8 @@ import {
   release748Receipt,
   release749Head,
   release749Receipt,
+  release750Head,
+  release750Receipt,
 } from "./reviewed-forward-releases.mjs";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
@@ -554,6 +556,7 @@ export async function verifySchema(
   for (const [head, proof, release] of [
     [release748Head, release748Receipt, 748],
     [release749Head, release749Receipt, 749],
+    [release750Head, release750Receipt, 750],
   ]) {
     if (!versions.includes(head)) continue;
     const receipt = await query(`SELECT ${proof} AS valid;`, true);

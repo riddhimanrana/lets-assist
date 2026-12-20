@@ -55,7 +55,7 @@ export function CreateStepContent({
   showLocationPointer,
   onLocationPointerDismiss,
   showWaiverReuploadNotice,
-  hasProfanity,
+  contentError,
 }: {
   form: ReturnType<typeof useEventForm>;
   validation: ReturnType<typeof useStepValidation>;
@@ -69,7 +69,7 @@ export function CreateStepContent({
   showLocationPointer: boolean;
   onLocationPointerDismiss: () => void;
   showWaiverReuploadNotice: boolean;
-  hasProfanity: boolean;
+  contentError: { message: string } | null;
 }) {
   const {
     state,
@@ -283,7 +283,7 @@ export function CreateStepContent({
                 );
               });
             }}
-            hasProfanity={hasProfanity}
+            contentError={contentError}
             coverImageUploadState={coverImageUploadState}
             documentUploadStates={documentUploadStates}
             getUploadKey={getUploadKey}

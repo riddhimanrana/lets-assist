@@ -6,50 +6,27 @@ import { SettingsSection } from "@/components/layout/SettingsSection";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { buildMfaRedirectPath } from "@/lib/auth/mfa";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
-import { billingSandbox } from "@/lib/payments/organization/sandbox";
+import {
+  billingSandbox,
+  billingReceiptSandbox,
+} from "@/lib/payments/organization/sandbox";
 import {
   readBillingEstimate,
-  type BillingEstimate,
+  readTestActivity,
 } from "@/lib/payments/organization/store";
-import { startTestCheckout } from "./actions";
-import { CheckoutButton } from "./CheckoutButton";
+import { BudgetPlanner } from "./BudgetPlanner";
+import { CheckReceipt } from "./CheckoutButton";
+import { amount, monthName } from "./format";
+import { TestCheckout } from "./TestCheckout";
 
 export const metadata: Metadata = { title: "Organization billing" };
-const usd = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
-
-function amount(cents: number) {
-  return usd.format(cents / 100);
-}
-
-function checkoutHint({ quote, checkout }: BillingEstimate, enabled: boolean) {
-  if (checkout?.state === "paid")
-    return (
-      "Stripe confirmed a test payment of " +
-      amount(checkout.subtotalCents) +
-      " for this month."
-    );
-  if (quote.customRequired)
-    return "Request a custom quote for the unpriced plugin before using test checkout.";
-  if (!enabled) return "Test checkout is turned off in this environment.";
-  if (checkout && !checkout.matchesQuote)
-    return "Your estimate changed after checkout opened. A new checkout is available once Stripe confirms the previous session expired.";
-  if (!quote.subtotalCents) return "Your estimated monthly total is zero.";
-  if (quote.subtotalCents < 50)
-    return "This estimate is below the USD $0.50 minimum for a Stripe test payment.";
-  if (quote.subtotalCents > 99999999)
-    return "Contact us for a custom quote for this amount.";
-  return null;
-}
 
 export default async function BillingPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ checkout?: string }>;
+  searchParams: Promise<{ checkout?: string; attempt?: string }>;
 }) {
   const { id } = await params;
   const path = "/organization/" + encodeURIComponent(id);
@@ -63,15 +40,17 @@ export default async function BillingPage({
   const estimate = await readBillingEstimate(user.id, id);
   if (!estimate) notFound();
   const { quote } = estimate;
-  const status = (await searchParams).checkout;
-  const waitingForReceipt =
-    status === "returned" && estimate.checkout?.state === "open";
-  const hint = checkoutHint(estimate, Boolean(billingSandbox()));
-  const month = new Intl.DateTimeFormat("en-US", {
-    year: "numeric",
-    month: "long",
-    timeZone: "UTC",
-  }).format(new Date(quote.period + "T00:00:00Z"));
+  const { checkout: status, attempt } = await searchParams;
+  const sandbox = billingSandbox();
+  const receipts = billingReceiptSandbox();
+  const activity = receipts ? await readTestActivity(user.id, estimate.id) : [];
+  const showTestBilling = Boolean(sandbox || receipts);
+  const month = monthName(quote.period);
+  // Existing Stripe return URLs carry no session identifier. A previous
+  // month's open checkout can still settle after the next estimate opens.
+  const earlierPending = activity?.some(
+    (item) => item.period < quote.period && item.state === "open",
+  );
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6 px-4 py-6 sm:px-6 sm:py-8">
       <PageHeader
@@ -88,7 +67,11 @@ export default async function BillingPage({
       />
       <SettingsSection
         title={month + " estimate"}
-        description="Proposed monthly pricing in USD, based on current active membership and enabled plugins."
+        description={
+          showTestBilling
+            ? "Proposed monthly pricing in USD, based on current active membership and enabled plugins."
+            : "No payment is due. This estimate uses proposed monthly prices in USD for active members and enabled plugins."
+        }
       >
         <dl className="grid gap-4">
           <div className="flex justify-between gap-4">
@@ -125,6 +108,8 @@ export default async function BillingPage({
         </dl>
       </SettingsSection>
       <SettingsSection
+        id="plugin-prices"
+        className="scroll-mt-24"
         title="Plugin prices"
         description="Monthly rates apply to enabled installations. Organization-required plugins are sponsored."
       >
@@ -157,38 +142,66 @@ export default async function BillingPage({
           </p>
         )}
       </SettingsSection>
-      <SettingsSection
-        title="Test checkout"
-        description="Try a one-time payment for this estimate with Stripe test details. No money moves or subscription starts."
-      >
-        {status === "unavailable" && (
-          <p role="alert">
-            Checkout could not open. Review the current estimate and try again.
-            Contact support if this continues.
-          </p>
-        )}
-        {waitingForReceipt && (
-          <p role="status">
-            Waiting for Stripe confirmation.{" "}
-            <Link className="underline" href={path + "/billing"}>
-              Check receipt
-            </Link>
-          </p>
-        )}
-        {waitingForReceipt ? null : hint ? (
-          <p className="text-sm text-muted-foreground">{hint}</p>
-        ) : (
-          <form
-            action={startTestCheckout.bind(
-              null,
-              estimate.id,
-              estimate.revision,
-            )}
+      {showTestBilling && (
+        <TestCheckout
+          estimate={estimate}
+          origin={sandbox?.origin}
+          status={earlierPending && status === "returned" ? undefined : status}
+          attempt={attempt}
+        />
+      )}
+      {activity === null ? (
+        <p role="alert">
+          Test payment history could not load. Refresh to try again.
+        </p>
+      ) : (
+        showTestBilling &&
+        (activity.length > 0 || status === "returned") && (
+          <SettingsSection
+            title="Test payment history"
+            description="Most recent 12 checkout periods in UTC. Amounts reflect the estimate when each checkout opened."
           >
-            <CheckoutButton />
-          </form>
-        )}
-      </SettingsSection>
+            {earlierPending && (
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <p role="status">
+                  Waiting for Stripe confirmation for an earlier month.
+                </p>
+                <CheckReceipt automatic={status === "returned"} />
+              </div>
+            )}
+            {activity.length === 0 ? (
+              <p>No test receipts to show yet.</p>
+            ) : (
+              <ul className="divide-y">
+                {activity.map((item) => (
+                  <li
+                    key={item.period}
+                    className="flex flex-wrap justify-between gap-2 py-2 text-sm"
+                  >
+                    <div>
+                      <p className="font-medium">
+                        {monthName(item.period)} ·{" "}
+                        {item.state === "paid"
+                          ? "Test payment confirmed"
+                          : "Awaiting confirmation"}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {item.activeMembers.toLocaleString("en-US")} active
+                        members · {amount(item.membershipCents)} for members ·{" "}
+                        {amount(item.pluginCents)} for plugins
+                      </p>
+                    </div>
+                    <span className="font-medium tabular-nums">
+                      {amount(item.subtotalCents)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SettingsSection>
+        )
+      )}
+      <BudgetPlanner quote={quote} />
       <SettingsSection
         title="Custom pricing"
         description="Request a written quote for multiple chapters, seasonal membership, a sponsored program, or custom plugin support."
