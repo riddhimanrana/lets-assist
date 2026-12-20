@@ -112,6 +112,29 @@ test("active sessions can be resumed or closed, stale quotes can only close, ela
   }
 });
 
+test("a previous month's pending payment keeps refresh controls and never blocks another month's session", async () => {
+  historyEnabled = true;
+  for (const current of [null, checkout]) {
+    rpc.mockResolvedValueOnce({
+      data: { ...snapshot, checkout: current },
+      error: null,
+    });
+    rpc.mockResolvedValueOnce({
+      data: [{ ...quote, period: "2026-11-01", state: "open" }],
+      error: null,
+    });
+    const html = renderToStaticMarkup(await load(true));
+    expect(html).toContain(
+      "Waiting for Stripe confirmation for an earlier month",
+    );
+    expect(html).toContain("Check receipt");
+    expect(html).toContain(
+      current ? "Resume test checkout" : "Open Stripe test checkout",
+    );
+    if (current) expect(html).toContain("Confirm close");
+  }
+});
+
 test("a return in a new month shows only the old frozen receipt and never pays the new month", async () => {
   historyEnabled = true;
   rpc.mockResolvedValueOnce({

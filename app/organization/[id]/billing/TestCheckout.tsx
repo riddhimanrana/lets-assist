@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { SettingsSection } from "@/components/layout/SettingsSection";
 import { checkoutWindow } from "@/lib/payments/organization/checkout";
 import type { BillingEstimate } from "@/lib/payments/organization/store";
@@ -119,6 +120,14 @@ export function TestCheckout({
       {open && (
         <div className="flex flex-wrap gap-3 items-center">
           <CheckReceipt automatic={waiting} />
+          {waiting && (
+            <Link
+              className="text-sm underline underline-offset-4"
+              href={`/organization/${estimate.id}/billing`}
+            >
+              View current checkout
+            </Link>
+          )}
           {canEnd && (
             <details className="text-sm">
               <summary className="cursor-pointer underline">

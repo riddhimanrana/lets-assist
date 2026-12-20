@@ -15,6 +15,7 @@ import {
   readTestActivity,
 } from "@/lib/payments/organization/store";
 import { BudgetPlanner } from "./BudgetPlanner";
+import { CheckReceipt } from "./CheckoutButton";
 import { amount, monthName } from "./format";
 import { TestCheckout } from "./TestCheckout";
 
@@ -45,6 +46,11 @@ export default async function BillingPage({
     ? await readTestActivity(user.id, estimate.id)
     : [];
   const month = monthName(quote.period);
+  // Existing Stripe return URLs carry no session identifier. A previous
+  // month's open checkout can still settle after the next estimate opens.
+  const earlierPending = activity?.some(
+    (item) => item.period < quote.period && item.state === "open",
+  );
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6 px-4 py-6 sm:px-6 sm:py-8">
       <PageHeader
@@ -135,7 +141,7 @@ export default async function BillingPage({
       <TestCheckout
         estimate={estimate}
         origin={sandbox?.origin}
-        status={status}
+        status={earlierPending && status === "returned" ? undefined : status}
         attempt={attempt}
       />
       {activity === null ? (
@@ -148,6 +154,14 @@ export default async function BillingPage({
             title="Test payment history"
             description="Most recent 12 checkout periods in UTC. Amounts reflect the estimate when each checkout opened."
           >
+            {earlierPending && (
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <p role="status">
+                  Waiting for Stripe confirmation for an earlier month.
+                </p>
+                <CheckReceipt automatic={status === "returned"} />
+              </div>
+            )}
             {activity.length === 0 ? (
               <p>No test receipts to show yet.</p>
             ) : (
