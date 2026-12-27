@@ -59,16 +59,11 @@ function attempt(build: () => string): Outcome {
 describe("storage grammar parity with the private plugin repository", () => {
   const submodulePresent = existsSync(privateModulePath);
 
-  test("the private module is available to compare against", () => {
-    if (!submodulePresent) {
-      console.warn(
-        "[storage-grammar-parity] SKIPPED: lib/plugins/private is not checked out.",
-      );
-    }
-    // Recorded rather than asserted, so a checkout without the submodule does
-    // not fail the suite while still making the gap visible in the output.
-    expect(true).toBe(true);
-  });
+  if (!submodulePresent) {
+    console.warn(
+      "[storage-grammar-parity] SKIPPED: lib/plugins/private is not checked out.",
+    );
+  }
 
   test.skipIf(!submodulePresent)(
     "both implementations agree for canonical keys and tenant suffixes",
