@@ -5,10 +5,18 @@ import {
   partitionDatabaseTests,
 } from "./database-shards.mjs";
 
+const root = resolve(import.meta.dir, "../../supabase/tests");
+const application = resolve(
+  root,
+  "database/csf_automatic_application_scale.test.sql",
+);
+const contact = resolve(
+  root,
+  "database/csf_contact_collision_lookup_scale.test.sql",
+);
+
 test("all actual SQL tests run exactly once across isolated shards", () => {
-  const files = databaseTestFiles(
-    resolve(import.meta.dir, "../../supabase/tests"),
-  );
+  const files = databaseTestFiles(root);
   expect(files.length).toBeGreaterThan(400);
   const groups = partitionDatabaseTests(files, 2);
   expect(groups.flat().sort()).toEqual(files.map((file) => file.path).sort());
@@ -30,18 +38,15 @@ test("invalid shard counts fail closed", () => {
 });
 
 test("the two slow SQL scale tests use separate databases when available", () => {
-  const root = resolve(import.meta.dir, "../../supabase/tests");
   const files = databaseTestFiles(root);
-  const scaleFiles = [
-    "csf_automatic_application_scale.test.sql",
-    "csf_contact_collision_lookup_scale.test.sql",
-  ].map((name) => resolve(root, "database", name));
+  const scaleFiles = [application, contact];
   for (let count = 1; count <= 16; count++) {
     const groups = partitionDatabaseTests(files, count);
     const indices = scaleFiles.map((path) =>
       groups.findIndex((group) => group.includes(path)),
     );
     expect(indices).not.toContain(-1);
+    if (count === 2) expect(indices).toEqual([1, 0]);
     expect(new Set(indices).size).toBe(Math.min(count, scaleFiles.length));
     expect(groups.flat().sort()).toEqual(files.map((file) => file.path).sort());
   }
@@ -53,6 +58,40 @@ test("the two slow SQL scale tests use separate databases when available", () =>
   expect(partitionDatabaseTests(relativeFiles, 2)).toEqual(
     partitionDatabaseTests(files, 2).map((group) => group.map(relativePath)),
   );
+});
+
+test("two shards swap whole groups after breaking size ties", () => {
+  const files = [
+    { path: application, size: 8 },
+    { path: contact, size: 5 },
+    { path: "a.sql", size: 3 },
+    { path: "b.sql", size: 1 },
+  ];
+  expect(partitionDatabaseTests(files, 2)).toEqual([
+    [contact, "a.sql"].sort(),
+    [application, "b.sql"].sort(),
+  ]);
+  expect(partitionDatabaseTests(files, 3)).toEqual([
+    [application],
+    [contact],
+    ["a.sql", "b.sql"],
+  ]);
+});
+
+test("keep greedy placement when the scale tests are reversed, missing or lookalikes", () => {
+  for (const [first, second] of [
+    [contact, application],
+    [application, "other.sql"],
+    [contact, "other.sql"],
+    [application, `/other${contact}`],
+    [`/other${application}`, `/other${contact}`],
+  ]) {
+    const files = [
+      { path: first, size: 8 },
+      { path: second, size: 5 },
+    ];
+    expect(partitionDatabaseTests(files, 2)).toEqual([[first], [second]]);
+  }
 });
 
 test("other files retain deterministic greedy size balancing", () => {
