@@ -1,4 +1,5 @@
 import type { Project, ProjectSchedule } from "@/types";
+import { zonedFormatter } from "../format/zoned-formatter";
 import {
   activeOrganizationRole,
   canManageProjectAccess,
@@ -177,6 +178,14 @@ export type AttendanceExportRecord = {
   certificateId: string | null;
   attendanceRevision: number | null;
 };
+
+const defaultTimezone = "America/Los_Angeles";
+const serviceDateFormatter = zonedFormatter("en-CA", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export function serviceDate(
   project: ExportProject,
   sessionId: string | null,
@@ -199,12 +208,8 @@ export function serviceDate(
   )
     return schedule.sameDayMultiArea.date;
   if (!instant) return null;
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: project.project_timezone || "America/Los_Angeles",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(instant));
+  const zone = project.project_timezone || defaultTimezone;
+  return serviceDateFormatter(zone).format(new Date(instant));
 }
 export function buildAttendanceExportRecords(
   project: ExportProject,
@@ -290,7 +295,7 @@ export function buildAttendanceExportRecords(
       organizationId: project.organization_id,
       sessionId,
       serviceDate: date,
-      timezone: project.project_timezone || "America/Los_Angeles",
+      timezone: project.project_timezone || defaultTimezone,
       sourceType: signup ? "signup" : "certificate",
       sourceId: signup?.id ?? cert!.id,
       signupId: signup?.id ?? cert?.signup_id ?? null,
