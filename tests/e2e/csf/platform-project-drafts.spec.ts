@@ -138,6 +138,7 @@ test("edits made while the first autosave settles are persisted to that draft", 
   await page.goto("/projects/create", { waitUntil: "domcontentloaded" });
   const title = page.getByLabel("Project title", { exact: true });
   await expect(title).toHaveValue("");
+  await waitForCreationSession(page);
   let held = false;
   let release = () => {};
   const released = new Promise<void>((resolve) => {
