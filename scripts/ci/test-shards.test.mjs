@@ -348,6 +348,39 @@ describe("the test orchestrator's shards", () => {
     }
   }, 30_000);
 
+  test("ordinary and isolated tests never run a matching path from another shard", () => {
+    const directory = runnerFixture();
+    const files = [
+      "lib/plugins/isolated.test.ts",
+      "lib/plugins/nested/lib/plugins/isolated.test.ts",
+      "lib/plugins/ordinary.test.ts",
+      "lib/plugins/sub/lib/plugins/ordinary.test.ts",
+    ];
+    for (const file of files) {
+      mkdirSync(dirname(join(directory, file)), { recursive: true });
+      writeFileSync(
+        join(directory, file),
+        [
+          'import { mock, test } from "bun:test";',
+          file === files[0] ? 'mock.module("server-only", () => ({}));' : "",
+          `test("record", () => console.log("ran=${file}"));`,
+        ].join("\n"),
+      );
+    }
+    for (const index of [1, 2]) {
+      const result = spawnSync(
+        "node",
+        ["scripts/run-tests.mjs", "--plugins-only", `--shard=${index}/2`],
+        { cwd: directory, encoding: "utf8" },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      const executed = [...result.stdout.matchAll(/^ran=(.+)$/gmu)];
+      expect(executed.map(([, file]) => file).sort()).toEqual(
+        files.filter((_, position) => position % 2 === index - 1),
+      );
+    }
+  }, 30_000);
+
   test("an empty share passes with a clear line while its sibling runs the file", () => {
     // A tiny repository with one plugin test and two shards: one share is
     // legitimately empty, and the other must still run the only file.

@@ -216,7 +216,11 @@ const unitEnvironment = Object.fromEntries(
 
 function runBunTests(name, args) {
   console.log(`\n[test] ${name}`);
-  const result = spawnSync("bun", ["--no-env-file", ...args], {
+  // Bun treats paths without ./ as substring filters across the repository.
+  const exactArgs = args.map((arg) =>
+    isTestFileArgument(arg) ? `./${arg}` : arg,
+  );
+  const result = spawnSync("bun", ["--no-env-file", ...exactArgs], {
     cwd: process.cwd(),
     env: unitEnvironment,
     stdio: "inherit",
