@@ -256,6 +256,57 @@ describe("layoutAttendanceSheet groups", () => {
     );
   });
 
+  test("keeps exact option values, trims unknowns and preserves ties within each list", () => {
+    const layout = layoutAttendanceSheet(
+      [
+        { name: "Alex Lane", group: " Team " },
+        { name: "Kim Bell", group: "  Team" },
+        { name: "alex Lane", group: " Team " },
+        { name: "Jo Hall", group: "   " },
+        { name: "Alex Lane", group: " Team " },
+        { name: "Sam Lee", group: " Guest " },
+      ],
+      options({ grouped: true, walkInLines: 0 }),
+      [
+        { value: " Team ", label: "Old label" },
+        "Team",
+        { value: " Team ", label: "Hosts" },
+      ],
+    );
+    expect(layout.pages.map((page) => page.blocks[0].title)).toEqual([
+      "Hosts · 3",
+      "Team · 1",
+      "Guest · 1",
+      "Other · 1",
+    ]);
+    expect(allLines(layout).map((line) => line.name)).toEqual([
+      "Lane, Alex",
+      "Lane, alex",
+      "Lane, Alex",
+      "Bell, Kim",
+      "Lee, Sam",
+      "Hall, Jo",
+    ]);
+  });
+
+  test("does not rescan the roster for each printed group", () => {
+    let reads = 0;
+    const roster = people(300).map(({ name }, index) => ({
+      name,
+      get group() {
+        reads += 1;
+        return `Team ${index % 100}`;
+      },
+    }));
+    const layout = layoutAttendanceSheet(
+      roster,
+      options({ grouped: true, walkInLines: 0 }),
+    );
+    expect(layout.nameLines).toBe(roster.length);
+    expect(layout.pages).toHaveLength(100);
+    expect(reads).toBeLessThanOrEqual(2 * roster.length);
+  });
+
   test("each list starts on a new page with a count in its title", () => {
     const layout = layoutAttendanceSheet(
       roster,
