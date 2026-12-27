@@ -13,6 +13,53 @@ import type {
   AttendancePrintRow,
   AttendancePrintSheet,
 } from "@/lib/attendance/print-types";
+import type { getAdminClient } from "@/lib/supabase/admin";
+
+const METADATA_BATCH_SIZE = 40;
+const sheetMetadata = z.object({
+  id: z.string().uuid(),
+  project_id: z.string().uuid(),
+  schedule_id: z.string(),
+  project_title: z.string(),
+  project_timezone: z.string(),
+  starts_at: z.string(),
+  ends_at: z.string(),
+});
+
+async function loadPreparedMetadata(
+  admin: ReturnType<typeof getAdminClient>,
+  projectId: string,
+  receipt: Array<{ sheet_id: string; schedule_id: string }>,
+) {
+  const ordered: z.infer<typeof sheetMetadata>[] = [];
+  for (let i = 0; i < receipt.length; i += METADATA_BATCH_SIZE) {
+    const batch = receipt.slice(i, i + METADATA_BATCH_SIZE);
+    const { data, error } = await admin
+      .from("project_attendance_print_sheets")
+      .select(
+        "id, project_id, schedule_id, project_title, project_timezone, starts_at, ends_at",
+      )
+      .eq("project_id", projectId)
+      .in(
+        "id",
+        batch.map((entry) => entry.sheet_id),
+      );
+    const result = z.array(sheetMetadata).length(batch.length).safeParse(data);
+    if (error || !result.success) return null;
+    const byId = new Map(result.data.map((sheet) => [sheet.id, sheet]));
+    for (const entry of batch) {
+      const sheet = byId.get(entry.sheet_id);
+      if (
+        !sheet ||
+        sheet.project_id !== projectId.toLowerCase() ||
+        sheet.schedule_id !== entry.schedule_id
+      )
+        return null;
+      ordered.push(sheet);
+    }
+  }
+  return ordered;
+}
 
 const optionsSchema = z
   .object({
@@ -67,7 +114,7 @@ export async function createAttendancePrintSheets(
   const receipt = z
     .array(
       z.object({
-        sheet_id: z.string().uuid(),
+        sheet_id: z.string().uuid().toLowerCase(),
         schedule_id: z.string(),
       }),
     )
@@ -82,19 +129,25 @@ export async function createAttendancePrintSheets(
       error:
         "Could not prepare the attendance sheets. Retry to recover this request.",
     };
-  const sheets: AttendancePrintSheet[] = [];
-  for (const [index, session] of selected.entries()) {
-    if (!session || receipt.data[index].schedule_id !== session.id)
+  const seen = new Set<string>();
+  for (const [index, entry] of receipt.data.entries()) {
+    if (entry.schedule_id !== selected[index]?.id || seen.has(entry.sheet_id))
       return {
         error: "Could not verify the prepared sessions. Reload and try again.",
       };
-    const sheetId = receipt.data[index].sheet_id;
-    const { data: sheet, error: sheetError } = await access.admin
-      .from("project_attendance_print_sheets")
-      .select("id, project_title, project_timezone, starts_at, ends_at")
-      .eq("id", sheetId)
-      .eq("project_id", parsed.data.projectId)
-      .single();
+    seen.add(entry.sheet_id);
+  }
+  const metadata = await loadPreparedMetadata(
+    access.admin,
+    parsed.data.projectId,
+    receipt.data,
+  );
+  if (!metadata)
+    return { error: "Could not load the prepared sheet. Please try again." };
+  const sheets: AttendancePrintSheet[] = [];
+  for (const [index, sheet] of metadata.entries()) {
+    const session = selected[index]!;
+    const sheetId = sheet.id;
     const rows: Array<{
       row_reference: string;
       row_number: number;
@@ -117,8 +170,6 @@ export async function createAttendancePrintSheets(
       rows.push(...page);
       if (page.length < 500) break;
     }
-    if (sheetError || !sheet)
-      return { error: "Could not load the prepared sheet. Please try again." };
     let groups = new Map<string, string>();
     if (groupFieldKey) {
       try {

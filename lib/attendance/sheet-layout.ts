@@ -272,14 +272,24 @@ export function layoutAttendanceSheet(
     const values = new Set(labels.keys());
     const groups = options.grouped ? sheetGroups(people, values) : [];
     const useGroups = groups.length > 1;
-    const lists = useGroups
-      ? groups.map((value) => ({
+    const lists: { label: string; people: AttendanceSheetPerson[] }[] = [];
+    if (useGroups) {
+      const buckets = new Map<string, AttendanceSheetPerson[]>();
+      for (const value of groups) {
+        const members: AttendanceSheetPerson[] = [];
+        buckets.set(value, members);
+        lists.push({
           label: printGroupHeading(labels.get(value) ?? value) || "Other",
-          people: people.filter(
-            (person) => groupValue(person.group, values) === value,
-          ),
-        }))
-      : [{ label: "", people }];
+          people: members,
+        });
+      }
+      for (const person of people) {
+        const value = groupValue(person.group, values);
+        buckets.get(value)!.push(person);
+      }
+    } else {
+      lists.push({ label: "", people });
+    }
     for (const list of lists) {
       const sorted = sortPeople(list.people, options.sort);
       if (sorted.length > 0)

@@ -336,6 +336,49 @@ test("date filtering follows service dates and project timezones rather than iss
   assert.equal(serviceDate(multi, "2026-09-19-0"), "2026-09-19");
 });
 
+test("fallback dates follow each project's local midnight across DST changes", () => {
+  for (const [zone, instant, expected] of [
+    [null, "2026-03-08T07:30:00Z", "2026-03-07"],
+    ["Asia/Tokyo", "2026-03-08T07:30:00Z", "2026-03-08"],
+    ["America/Los_Angeles", "2026-03-09T07:30:00Z", "2026-03-09"],
+    ["America/Los_Angeles", "2026-11-01T07:30:00Z", "2026-11-01"],
+    ["", "2026-11-02T07:30:00Z", "2026-11-01"],
+  ] as const) {
+    assert.equal(
+      serviceDate({ ...project, project_timezone: zone }, "old", instant),
+      expected,
+    );
+  }
+});
+
+test("only fallback dates with an instant validate the zone and timestamp", () => {
+  const invalidZone = { ...project, project_timezone: "Invalid/Zone" };
+  assert.equal(serviceDate(invalidZone, "default", "bad date"), "2026-09-19");
+  assert.equal(serviceDate(invalidZone, null), null);
+  assert.equal(serviceDate(invalidZone, "old", null), null);
+  assert.throws(
+    () => serviceDate(invalidZone, "old", signup.check_in_time),
+    RangeError,
+  );
+  assert.throws(() => serviceDate(project, null, "bad date"), RangeError);
+});
+
+test("fallback exports stay identical after cycling through more zones than the cache holds", () => {
+  const exportInZone = (zone: string) =>
+    buildAttendanceExportRecords(
+      { ...project, project_timezone: zone },
+      [],
+      [{ ...certificate, signup_id: null, schedule_id: null }],
+      [],
+      filters,
+    );
+  const original = exportInZone("Asia/Tokyo");
+  assert.equal(original[0].serviceDate, "2026-09-20");
+  for (const zone of Intl.supportedValuesOf("timeZone").slice(0, 40))
+    exportInZone(zone);
+  assert.deepEqual(exportInZone("Asia/Tokyo"), original);
+});
+
 test("historical and orphan certificates keep their original envelope total", () => {
   const [record] = buildAttendanceExportRecords(
     project,
