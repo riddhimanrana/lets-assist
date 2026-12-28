@@ -513,11 +513,12 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       .getByRole("button", { name: "Save review", exact: true })
       .click();
     await expect(review).not.toBeVisible();
-    stage = "S08_SAVE_ROWS";
+    stage = "S08_CONFIRMED_ROW";
     await openDetails();
     // Ticking both confirmations in the editor confirms the line.
     await expect(reviewLine("Walk-in Fixture")).toContainText("Confirmed");
     await expect(reviewLine("Walk-in Fixture")).toContainText("2h");
+    stage = "S08_ADD_ROW";
     await page
       .getByRole("button", { name: "Add missed row or walk-in", exact: true })
       .click();
@@ -525,6 +526,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await expect(
       incompleteReview.getByRole("heading", { name: "Review row 2" }),
     ).toBeVisible();
+    stage = "S08_EDIT_ROW";
     await incompleteReview
       .getByLabel("Name", { exact: true })
       .fill("Unresolved Fixture");
@@ -534,6 +536,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await expect(
       incompleteReview.getByRole("button", { name: /^Use session end \(/ }),
     ).toBeVisible();
+    stage = "S08_REVIEW_ROW";
     await incompleteReview
       .getByRole("button", { name: "Save review", exact: true })
       .click();
@@ -541,7 +544,9 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
     await expect(reviewLine("Unresolved Fixture")).toContainText(
       "Needs a look",
     );
+    stage = "S08_SAVE_CLICK";
     await saveWithReplyLoss(page, savePerson, env.hosted);
+    stage = "S08_SIGNUP_COUNT";
     await expect
       .poll(async () => {
         const result = await admin
@@ -553,10 +558,13 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
         return result.data?.length ?? 0;
       })
       .toBe(1);
+    stage = "S08_SAVED_REVIEW";
     await openDetails();
     await expect(reviewLine("Walk-in Fixture")).toContainText("Saved");
     await expect(activeReview).toContainText("Unresolved Fixture");
+    stage = "S08_RELOAD";
     await page.reload();
+    stage = "S08_RELOADED_REVIEW";
     await expect(activeReview).toContainText("Unresolved Fixture");
     await expect(reviewLine("Walk-in Fixture")).toBeHidden();
     await openDetails();
@@ -1034,8 +1042,9 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
         path: testInfo.outputPath("corrected-hours.png"),
         fullPage: true,
       });
-    stage = "S13_GUEST_CERTIFICATE";
+    stage = "S13_ORGANIZER_NAVIGATION";
     await page.goto(`/certificates/${certificateId}`);
+    stage = "S13_ORGANIZER_DURATION";
     await expect(
       page.getByText("2 hours 30 mins", { exact: true }),
     ).toBeVisible();
@@ -1044,6 +1053,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
         path: testInfo.outputPath("corrected-certificate.png"),
         fullPage: true,
       });
+    stage = "S13_GUEST_LOOKUP";
     const anonymous = await admin
       .from("anonymous_signups")
       .select("id,token")
@@ -1052,6 +1062,7 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       .single();
     checked(anonymous.error);
     if (!anonymous.data?.token) throw new Error("Guest access was not created");
+    stage = "S13_GUEST_CONTEXT";
     const guestContext = await browser.newContext();
     guestContext.setDefaultNavigationTimeout(120_000);
     guestContext.setDefaultTimeout(20_000);
@@ -1060,7 +1071,9 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
       const guestPage = await guestContext.newPage();
       const origin = new URL(page.url()).origin;
       const guestUrl = `${origin}/anonymous/${anonymous.data.id}?token=${encodeURIComponent(anonymous.data.token)}`;
+      stage = "S13_RECEIPT_NAVIGATION";
       await guestPage.goto(guestUrl, { timeout: 120_000 });
+      stage = "S13_CERTIFICATE_LINK";
       const guestCertificate = guestPage.getByRole("link", {
         name: "Certificate",
         exact: true,
@@ -1069,7 +1082,9 @@ test("fictional guest attendance prints, publishes, exports, corrects, and links
         "href",
         `/certificates/${certificateId}`,
       );
+      stage = "S13_CERTIFICATE_NAVIGATION";
       await guestPage.goto(`${origin}/certificates/${certificateId}`);
+      stage = "S13_GUEST_DURATION";
       await expect(
         guestPage.getByText("2 hours 30 mins", { exact: true }),
       ).toBeVisible();
