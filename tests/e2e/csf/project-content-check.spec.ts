@@ -542,7 +542,13 @@ test("content rejection keeps the draft and a valid retry creates one project", 
     expect(deniedInsert.data).toEqual([]);
 
     await page.goto("/projects", { waitUntil: "domcontentloaded" });
-    await page.getByRole("tab", { name: /^Created(?: \d+)?$/ }).click();
+    // The server renders the tabs before the active panel registers its ID.
+    await expect(
+      page.getByRole("tab", { name: /^Volunteering for\b/, selected: true }),
+    ).toHaveAttribute("aria-controls", /\S+/);
+    const createdTab = page.getByRole("tab", { name: /^Created(?: \d+)?$/ });
+    await createdTab.click();
+    await expect(createdTab).toHaveAttribute("aria-selected", "true");
     await expect(
       page.getByRole("heading", { name: title, exact: true }),
     ).toBeVisible();
