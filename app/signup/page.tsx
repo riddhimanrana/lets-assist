@@ -1,3 +1,6 @@
+import { publicMetadata } from "@/lib/i18n/public-metadata";
+import { authCopy } from "@/lib/i18n/auth";
+import { parseLocale } from "@/lib/i18n/locale";
 import { redirect } from "next/navigation";
 import { Metadata } from "next";
 import SignupClient from "./SignupClient";
@@ -6,14 +9,29 @@ import { applyStaffInviteForUser } from "@/lib/organization/staff-invite";
 import { buildStaffInviteRedirectPath } from "@/lib/organization/staff-invite-outcome";
 import { authContinuation } from "@/lib/organization/invitation-preview";
 
-export const metadata: Metadata = {
-  title: "Sign Up",
-  description:
-    "Join Let's Assist and start making a difference by finding volunteering opportunities.",
-};
+export async function generateMetadata({
+  searchParams,
+}: SignupPageProps): Promise<Metadata> {
+  const params = await searchParams;
+  const locale = parseLocale(params.lang);
+  const copy = authCopy[locale];
+  const metadata = publicMetadata(
+    "/signup",
+    copy.createTitle,
+    copy.signupIntro,
+    locale,
+  );
+  return {
+    ...metadata,
+    ...(Object.keys(params).some((key) => key !== "lang")
+      ? { robots: { index: false, follow: false } }
+      : {}),
+  };
+}
 
 interface SignupPageProps {
   searchParams: Promise<{
+    lang?: string | string[];
     redirect?: string;
     staff_token?: string;
     org?: string;
@@ -27,6 +45,7 @@ interface SignupPageProps {
 export default async function SignupPage({ searchParams }: SignupPageProps) {
   const params = await searchParams;
   const { staff_token, org } = params;
+  const locale = parseLocale(params.lang);
   const { destination, invitation, email } = authContinuation(params);
   const { user } = await getAuthUser({ allowMfaPending: true });
 
@@ -48,6 +67,7 @@ export default async function SignupPage({ searchParams }: SignupPageProps) {
   // action can fill missing fields after the email check and successful join.
   return (
     <SignupClient
+      locale={locale}
       redirectPath={destination}
       staffToken={staff_token}
       orgUsername={staff_token ? org : undefined}

@@ -1,3 +1,6 @@
+import { authCopy } from "@/lib/i18n/auth";
+import type { Locale } from "@/lib/i18n/locale";
+
 /**
  * What the signup page promises the person will get back to.
  *
@@ -12,14 +15,16 @@
  */
 export function signupContinuationDescription(
   redirectPath?: string | null,
+  locale: Locale = "en",
 ): string {
+  const copy = authCopy[locale];
   const path = (redirectPath ?? "").trim();
-  if (!path) return "Enter your details below to create your account";
-  if (path.startsWith("/organization/join/invite?"))
-    return "Use the email address that received your invitation. After verification, sign in to accept it.";
-  if (path.startsWith("/organization/join?"))
-    return "After you verify your email, sign in to review your organization and join.";
-  return path.startsWith("/projects/")
-    ? "Sign up to continue with your project signup"
-    : "Sign up to continue where you left off";
+  if (!path) return copy.signupIntro;
+  if (path.startsWith("/organization/join/invite?")) return copy.signupInvite;
+  if (path.startsWith("/organization/join?")) return copy.signupJoin;
+  const pathname = path.split(/[?#]/u, 1)[0];
+  const project = /^\/projects\/([^/]+)\/?$/u.exec(pathname)?.[1];
+  if (project === "create") return copy.signupCreateProject;
+  if (project && project !== "drafts") return copy.signupProject;
+  return copy.signupContinue;
 }

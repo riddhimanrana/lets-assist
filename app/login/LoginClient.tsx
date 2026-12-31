@@ -35,6 +35,9 @@ import {
   readAccountAccessFromMetadata,
 } from "@/lib/auth/account-access";
 import { createClient } from "@/lib/supabase/client";
+import { authCopy } from "@/lib/i18n/auth";
+import { authErrorMessage } from "@/lib/i18n/auth-errors";
+import { localizedHref, type Locale } from "@/lib/i18n/locale";
 import { toast } from "sonner";
 
 const loginSchema = z.object({
@@ -46,6 +49,7 @@ const loginSchema = z.object({
 type LoginValues = z.infer<typeof loginSchema>;
 
 interface LoginClientProps {
+  locale?: Locale;
   redirectPath?: string;
   staffToken?: string;
   orgUsername?: string;
@@ -54,12 +58,14 @@ interface LoginClientProps {
 }
 
 export default function LoginClient({
+  locale = "en",
   redirectPath,
   staffToken,
   orgUsername,
   prefilledEmail,
   localFixtureMode = false,
 }: LoginClientProps) {
+  const copy = authCopy[locale];
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const isHydrated = useHydrated();
@@ -96,33 +102,30 @@ export default function LoginClient({
 
   useEffect(() => {
     if (authError === "network-timeout") {
-      toast.error(
-        "Connection issue while finishing sign-in. Please try again.",
-      );
+      toast.error(copy.connectionIssue);
       return;
     }
 
     if (authError === "auth-flow-expired") {
-      toast.error("That sign-in link no longer works.", {
-        description: "Start sign-in again to continue.",
+      toast.error(copy.expiredLink, {
+        description: copy.restartLogin,
       });
       return;
     }
 
     if (authError === "account-banned") {
-      toast.error("Your account has been banned.", {
-        description:
-          authReason || "If you think this is a mistake, contact support.",
+      toast.error(copy.banned, {
+        description: authReason || copy.bannedHelp,
       });
       return;
     }
 
     if (authError === "account-restricted") {
-      toast.error("Your account is currently restricted.", {
-        description: authReason || "Please contact support for assistance.",
+      toast.error(copy.restricted, {
+        description: authReason || copy.restrictedHelp,
       });
     }
-  }, [authError, authReason]);
+  }, [authError, authReason, copy]);
 
   async function onSubmit(data: LoginValues) {
     const turnstileToken = turnstileRef.current?.getResponse();
@@ -130,8 +133,8 @@ export default function LoginClient({
     if (isSecureCheckBlockingSubmit(secureCheck.phase, turnstileToken)) {
       toast.error(
         secureCheck.phase === "unavailable"
-          ? "Retry the security check before signing in."
-          : "Complete the security check before signing in.",
+          ? copy.retryLoginCheck
+          : copy.completeLoginCheck,
       );
       return;
     }
@@ -153,19 +156,17 @@ export default function LoginClient({
 
       if (error) {
         if (error.message.includes("captcha verification process failed")) {
-          toast.error(
-            "Security verification failed. Please complete the captcha again.",
-          );
+          toast.error(copy.captchaFailed);
           turnstileRef.current?.reset();
           setTurnstileVerified(false);
         } else if (error.message.includes("provider")) {
-          toast.error(
-            "This email is registered with a different provider. Please sign in with that method.",
-          );
+          toast.error(copy.useProvider);
         } else if (error.message.includes("Invalid login credentials")) {
-          toast.error("Incorrect email or password.");
+          toast.error(copy.invalidCredentials);
         } else {
-          toast.error(error.message || "Login failed. Please try again.");
+          toast.error(
+            authErrorMessage(locale, error.message) || copy.loginFailed,
+          );
         }
 
         setIsLoading(false);
@@ -183,15 +184,12 @@ export default function LoginClient({
 
         const errorCode = getAccountAccessErrorCode(accessState.status);
         if (errorCode === "account-banned") {
-          toast.error("Your account has been banned.", {
-            description:
-              accessState.reason ||
-              "If you think this is a mistake, contact support.",
+          toast.error(copy.banned, {
+            description: accessState.reason || copy.bannedHelp,
           });
         } else {
-          toast.error("Your account is currently restricted.", {
-            description:
-              accessState.reason || "Please contact support for assistance.",
+          toast.error(copy.restricted, {
+            description: accessState.reason || copy.restrictedHelp,
           });
         }
 
@@ -235,12 +233,11 @@ export default function LoginClient({
         error instanceof TypeError &&
         error.message.includes("Failed to fetch")
       ) {
-        toast.error("Cannot reach authentication service.", {
-          description:
-            "Supabase appears unreachable from the browser. If you are using local development, start the stack with `bun run supabase` or `bun run supabase:start` and make sure Docker is running.",
+        toast.error(copy.unreachable, {
+          description: copy.unreachableHelp,
         });
       } else {
-        toast.error("An error occurred. Please try again.");
+        toast.error(copy.retry);
       }
 
       setIsLoading(false);
@@ -263,11 +260,9 @@ export default function LoginClient({
 
       if (result.error) {
         if (result.error.server?.[0]?.includes("email-password")) {
-          toast.error(
-            "This email is registered with password. Please sign in with email and password.",
-          );
+          toast.error(copy.usePassword);
         } else {
-          toast.error("Failed to connect with Google. Please try again.");
+          toast.error(copy.googleFailed);
         }
         return;
       }
@@ -276,7 +271,7 @@ export default function LoginClient({
         window.location.href = result.url;
       }
     } catch {
-      toast.error("An error occurred. Please try again.");
+      toast.error(copy.retry);
     } finally {
       setIsGoogleLoading(false);
     }
@@ -288,16 +283,18 @@ export default function LoginClient({
         <CardHeader className="space-y-2 px-6 pt-7 pb-0 sm:px-7">
           {/* CardTitle renders a plain div, so the page had no h1 at all. */}
           <CardTitle>
-            <h1 className="text-2xl font-semibold tracking-tight">Login</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {copy.login}
+            </h1>
           </CardTitle>
           <CardDescription className="text-sm leading-5">
             {redirectPath?.startsWith("/organization/join/invite?")
-              ? "Sign in with the email address that received your invitation."
+              ? copy.loginInvite
               : redirectPath?.startsWith("/organization/join?")
-                ? "Sign in to review your organization and join."
+                ? copy.loginJoin
                 : redirectPath
-                  ? "Login to continue to the requested page"
-                  : "Enter your email below to login to your account"}
+                  ? copy.loginContinue
+                  : copy.loginIntro}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5 p-6 sm:p-7">
@@ -312,17 +309,17 @@ export default function LoginClient({
           >
             {localFixtureMode ? (
               <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
-                <p className="font-semibold">Local CSF test account</p>
+                <p className="font-semibold">{copy.fixtureAccount}</p>
                 <p className="mt-1 text-muted-foreground">
-                  Use{" "}
+                  {copy.fixtureUse}
                   <span className="font-medium text-foreground">
                     csf.officer@local.test
-                  </span>{" "}
-                  and the password printed by{" "}
+                  </span>
+                  {copy.fixturePassword}
                   <span className="font-medium text-foreground">
                     bun run dev
                   </span>
-                  .
+                  {copy.fixtureEnd}
                 </p>
               </div>
             ) : (
@@ -330,12 +327,12 @@ export default function LoginClient({
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-10 w-full rounded-full font-semibold"
+                  className="min-h-10 h-auto w-full whitespace-normal rounded-full font-semibold"
                   onClick={handleGoogleSignIn}
                   disabled={isGoogleLoading || !isHydrated}
                 >
                   {isGoogleLoading ? (
-                    "Connecting..."
+                    copy.connecting
                   ) : (
                     <>
                       <Image
@@ -345,7 +342,7 @@ export default function LoginClient({
                         height={18}
                         className="mr-2 h-4.5 w-4.5 object-contain"
                       />
-                      Login with Google
+                      {copy.googleLogin}
                     </>
                   )}
                 </Button>
@@ -353,7 +350,7 @@ export default function LoginClient({
                 <div className="flex items-center gap-3">
                   <span className="bg-border h-px flex-1" aria-hidden="true" />
                   <span className="text-muted-foreground text-xs font-medium">
-                    Or continue with
+                    {copy.alternative}
                   </span>
                   <span className="bg-border h-px flex-1" aria-hidden="true" />
                 </div>
@@ -370,7 +367,7 @@ export default function LoginClient({
                       htmlFor={field.name}
                       className="text-[13px] font-semibold"
                     >
-                      Email
+                      {copy.email}
                     </FieldLabel>
                     <Input
                       id={field.name}
@@ -379,9 +376,14 @@ export default function LoginClient({
                       placeholder="m@example.com"
                       {...field}
                       aria-invalid={fieldState.invalid}
+                      aria-describedby={
+                        fieldState.invalid ? `${field.name}-error` : undefined
+                      }
                       className="h-11 rounded-xl px-4"
                     />
-                    <FieldError errors={[fieldState.error]} />
+                    <FieldError id={`${field.name}-error`}>
+                      {authErrorMessage(locale, fieldState.error?.message)}
+                    </FieldError>
                   </Field>
                 )}
               />
@@ -391,12 +393,12 @@ export default function LoginClient({
                 name="password"
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                       <FieldLabel
                         htmlFor={field.name}
                         className="text-[13px] font-semibold"
                       >
-                        Password
+                        {copy.password}
                       </FieldLabel>
                       <Link
                         href={passwordRecoveryPath(
@@ -405,7 +407,7 @@ export default function LoginClient({
                         )}
                         className="text-xs font-semibold text-muted-foreground transition-colors hover:text-primary"
                       >
-                        Forgot your password?
+                        {copy.forgotPassword}
                       </Link>
                     </div>
                     <Input
@@ -414,14 +416,20 @@ export default function LoginClient({
                       autoComplete="current-password"
                       {...field}
                       aria-invalid={fieldState.invalid}
+                      aria-describedby={
+                        fieldState.invalid ? `${field.name}-error` : undefined
+                      }
                       className="h-11 rounded-xl px-4"
                     />
-                    <FieldError errors={[fieldState.error]} />
+                    <FieldError id={`${field.name}-error`}>
+                      {authErrorMessage(locale, fieldState.error?.message)}
+                    </FieldError>
                   </Field>
                 )}
               />
 
               <SecureCheckPanel
+                locale={locale}
                 phase={secureCheck.phase}
                 onRetry={secureCheck.retry}
                 className="h-auto min-h-16.25 min-w-0 max-w-none rounded-xl"
@@ -431,6 +439,7 @@ export default function LoginClient({
                 <div className="w-full min-w-0 overflow-x-auto">
                   <div className="mx-auto w-max px-2 py-1">
                     <TurnstileComponent
+                      locale={locale}
                       key={secureCheck.widgetKey}
                       ref={turnstileRef}
                       onLoad={secureCheck.handleLoad}
@@ -444,9 +453,7 @@ export default function LoginClient({
                         setTurnstileVerified(false);
 
                         if (wasReady) {
-                          toast.error(
-                            "Security verification failed. Please try again.",
-                          );
+                          toast.error(copy.checkFailed);
                         }
                       }}
                       onExpire={() => {
@@ -460,15 +467,15 @@ export default function LoginClient({
 
               <Button
                 type="submit"
-                className="h-10 w-full rounded-full font-semibold"
+                className="min-h-10 h-auto w-full whitespace-normal rounded-full font-semibold"
                 disabled={isLoading || !isHydrated}
               >
-                {isLoading ? "Logging in..." : "Login"}
+                {isLoading ? copy.loggingIn : copy.login}
               </Button>
             </div>
 
             <div className="pt-1 text-center text-sm text-muted-foreground">
-              Don&apos;t have an account?{" "}
+              {copy.noAccount}{" "}
               <Link
                 href={(() => {
                   const params = new URLSearchParams();
@@ -490,11 +497,14 @@ export default function LoginClient({
                   }
 
                   const query = params.toString();
-                  return query ? `/signup?${query}` : "/signup";
+                  return localizedHref(
+                    query ? `/signup?${query}` : "/signup",
+                    locale,
+                  );
                 })()}
                 className="font-semibold text-primary underline underline-offset-2 hover:text-primary/80"
               >
-                Sign up
+                {copy.signup}
               </Link>
             </div>
           </form>

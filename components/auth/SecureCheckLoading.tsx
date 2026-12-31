@@ -3,10 +3,12 @@
 import { Loader2, ShieldAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { SECURE_CHECK_UNAVAILABLE_COPY } from "@/lib/auth/secure-check";
+import { authCheckCopy } from "@/lib/i18n/auth-check";
+import type { Locale } from "@/lib/i18n/locale";
 import { cn } from "@/lib/utils";
 
-export function SecureCheckLoading() {
+export function SecureCheckLoading({ locale = "en" }: { locale?: Locale }) {
+  const copy = authCheckCopy[locale];
   return (
     <div className="bg-background absolute inset-0 z-10 flex items-center justify-center gap-3 rounded-lg">
       <Loader2
@@ -14,14 +16,17 @@ export function SecureCheckLoading() {
         className="text-muted-foreground size-4 shrink-0 animate-spin motion-reduce:animate-none"
       />
       <span className="grid gap-0.5">
-        <span className="text-sm font-medium">Preparing secure check</span>
-        <span className="text-muted-foreground text-xs">Almost ready</span>
+        <span className="text-sm font-medium">{copy.preparing}</span>
+        <span className="text-muted-foreground text-xs">
+          {copy.almostReady}
+        </span>
       </span>
     </div>
   );
 }
 
 interface SecureCheckUnavailableProps {
+  locale?: Locale;
   onRetry: () => void;
   className?: string;
 }
@@ -31,16 +36,18 @@ interface SecureCheckUnavailableProps {
  * happened and can start another attempt instead of waiting indefinitely.
  */
 export function SecureCheckUnavailable({
+  locale = "en",
   onRetry,
   className,
 }: SecureCheckUnavailableProps) {
+  const copy = authCheckCopy[locale];
   return (
     <div
       role="status"
       aria-live="polite"
       data-testid="secure-check-unavailable"
       className={cn(
-        "flex w-full items-start gap-3 rounded-lg border p-3 text-left",
+        "flex w-full min-w-0 [overflow-wrap:anywhere] items-start gap-3 rounded-lg border p-3 text-left",
         className,
       )}
     >
@@ -49,11 +56,9 @@ export function SecureCheckUnavailable({
         className="text-muted-foreground mt-0.5 size-4 shrink-0"
       />
       <div className="grid gap-1">
-        <span className="text-sm font-medium">
-          {SECURE_CHECK_UNAVAILABLE_COPY.title}
-        </span>
+        <span className="text-sm font-medium">{copy.title}</span>
         <span className="text-muted-foreground text-sm">
-          {SECURE_CHECK_UNAVAILABLE_COPY.description}
+          {copy.description}
         </span>
         <Button
           type="button"
@@ -62,7 +67,7 @@ export function SecureCheckUnavailable({
           onClick={onRetry}
           className="mt-1 w-fit"
         >
-          {SECURE_CHECK_UNAVAILABLE_COPY.retryLabel}
+          {copy.retryLabel}
         </Button>
       </div>
     </div>

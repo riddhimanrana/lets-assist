@@ -1,84 +1,28 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Calendar, Users, MapPin } from "lucide-react";
 import Link from "next/link";
-import { format } from "date-fns";
-import type { Project } from "@/types";
+import { localizedHref, type Locale } from "@/lib/i18n/locale";
+import { discoveryMap } from "@/lib/i18n/discovery-map";
 import {
-  formatSpotsLeft,
-  getProjectRemainingSpots,
-} from "@/lib/projects/availability";
+  formatDateDisplay,
+  formatSpots,
+  getRemainingSpots,
+} from "../project-view/project-display";
 import type { ProjectWithAvailability } from "./types";
 
 export function ProjectMapInfoWindow({
+  locale = "en",
   project,
   onClose,
 }: {
+  locale?: Locale;
   project: ProjectWithAvailability;
   onClose: () => void;
 }) {
-  // Format date display for projects
-  const formatDateDisplay = (project: Project) => {
-    if (!project.event_type || !project.schedule) return "";
-
-    switch (project.event_type) {
-      case "oneTime": {
-        if (!project.schedule.oneTime?.date) return "";
-        return format(new Date(project.schedule.oneTime.date), "MMM d");
-      }
-      case "multiDay": {
-        if (
-          !project.schedule.multiDay ||
-          project.schedule.multiDay.length === 0
-        ) {
-          return "";
-        }
-        const dates = project.schedule.multiDay
-          .map((day) => new Date(day.date))
-          .sort((a: Date, b: Date) => a.getTime() - b.getTime());
-
-        // If dates are in same month
-        const allSameMonth = dates.every(
-          (date: Date) => date.getMonth() === dates[0].getMonth(),
-        );
-
-        if (dates.length <= 3) {
-          if (allSameMonth) {
-            // Format as "Mar 7, 9, 10"
-            return `${format(dates[0], "MMM")} ${dates
-              .map((date: Date) => format(date, "d"))
-              .join(", ")}`;
-          } else {
-            // Format as "Mar 7, Apr 9, 10"
-            return dates
-              .map((date: Date, i: number) => {
-                const prevDate = i > 0 ? dates[i - 1] : null;
-                if (!prevDate || prevDate.getMonth() !== date.getMonth()) {
-                  return format(date, "MMM d");
-                }
-                return format(date, "d");
-              })
-              .join(", ");
-          }
-        } else {
-          // For more than 3 dates, show range
-          return `${format(dates[0], "MMM d")} - ${format(dates[dates.length - 1], "MMM d")}`;
-        }
-      }
-      case "sameDayMultiArea": {
-        if (!project.schedule.sameDayMultiArea?.date) return "";
-        return format(
-          new Date(project.schedule.sameDayMultiArea.date),
-          "MMM d",
-        );
-      }
-      default:
-        return "";
-    }
-  };
-
+  const copy = discoveryMap[locale];
   return (
     <div className="custom-info-window bg-white dark:bg-black p-3 rounded-lg shadow-lg max-w-75 border">
       <Button
@@ -86,7 +30,7 @@ export function ProjectMapInfoWindow({
         size="icon-xs"
         className="absolute top-1 right-1 rounded-full"
         onClick={onClose}
-        aria-label="Close info window"
+        aria-label={copy.close}
       >
         &times;
       </Button>
@@ -99,17 +43,18 @@ export function ProjectMapInfoWindow({
         <div className="flex flex-wrap gap-1 mb-3">
           <Badge variant="outline">
             <Calendar className="h-3 w-3" />
-            {formatDateDisplay(project)}
+            {formatDateDisplay(project, locale)}
           </Badge>
           <Badge variant="outline">
             <Users className="h-3 w-3" />
-            {formatSpotsLeft(getProjectRemainingSpots(project))}
+            {formatSpots(getRemainingSpots(project), locale)}
           </Badge>
         </div>
-        <Link href={`/projects/${project.id}`}>
-          <Button size="sm" className="w-full">
-            View Details
-          </Button>
+        <Link
+          href={localizedHref(`/projects/${project.id}`, locale)}
+          className={buttonVariants({ size: "sm", className: "w-full" })}
+        >
+          {copy.details}
         </Link>
       </div>
     </div>

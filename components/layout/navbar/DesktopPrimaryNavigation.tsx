@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 
 import {
@@ -9,13 +11,14 @@ import {
   NavigationMenuTrigger,
 } from "@/components/ui/navigation-menu";
 import { buttonVariants } from "@/components/ui/button";
+import { navigation } from "@/lib/i18n/navigation";
+import { useLocale } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/utils";
 
 import {
-  featureLinks,
+  getPublicNavigation,
   isActiveDestination,
   memberLinks,
-  publicLinks,
   type NavDestination,
 } from "./destinations";
 
@@ -27,7 +30,7 @@ type Props = {
 
 const destinationClass = cn(
   buttonVariants({ variant: "ghost", size: "sm" }),
-  "shrink-0 px-3 whitespace-nowrap text-muted-foreground aria-[current=page]:text-foreground aria-[current=page]:hover:bg-transparent",
+  "shrink-0 px-1 xl:px-3 whitespace-nowrap text-muted-foreground aria-[current=page]:text-foreground aria-[current=page]:hover:bg-transparent",
 );
 
 export function DesktopPrimaryNavigation({
@@ -35,12 +38,16 @@ export function DesktopPrimaryNavigation({
   isAuthenticated,
   pathname,
 }: Props) {
+  const locale = useLocale();
   // The empty placeholder keeps the middle grid track while auth resolves, so
   // the account controls never jump into the centre.
   if (isLoading) return <div className="hidden lg:flex" />;
 
+  const copy = navigation[locale];
+  const { home, publicLinks, featureLinks } = getPublicNavigation(locale);
+
   return (
-    <div className="hidden items-center justify-center gap-1 lg:flex">
+    <div className="hidden items-center justify-center gap-0.5 lg:flex xl:gap-1">
       {isAuthenticated ? (
         memberLinks.map((destination) => (
           <DestinationLink
@@ -52,15 +59,18 @@ export function DesktopPrimaryNavigation({
         ))
       ) : (
         <>
-          <DestinationLink destination={["Home", "/"]} pathname={pathname} />
-          <NavigationMenu>
+          <DestinationLink
+            destination={[copy.home, home]}
+            pathname={pathname}
+          />
+          <NavigationMenu aria-label={copy.sections}>
             <NavigationMenuList>
               <NavigationMenuItem>
                 <NavigationMenuTrigger
-                  className={cn(destinationClass, "px-2")}
-                  aria-label="Home sections"
+                  className={cn(destinationClass, "xl:px-2")}
+                  aria-label={copy.sections}
                 >
-                  <span className="sr-only">Home sections</span>
+                  <span className="sr-only">{copy.sections}</span>
                 </NavigationMenuTrigger>
                 <NavigationMenuContent>
                   <ul className="w-130">
@@ -110,7 +120,7 @@ function FeatureItem({
   title,
   description,
   href,
-}: (typeof featureLinks)[number]) {
+}: ReturnType<typeof getPublicNavigation>["featureLinks"][number]) {
   return (
     <li>
       <NavigationMenuLink

@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Mail } from "lucide-react";
 import { siInstagram, siX } from "simple-icons";
 import { useAuth } from "@/hooks/useAuth";
+import { localizedHref } from "@/lib/i18n/locale";
+import { navigation } from "@/lib/i18n/navigation";
+import { useLocale } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/utils";
 import { SimpleIcon } from "@/components/ui/simple-icon";
 import {
@@ -13,6 +16,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+
+import { LocalizedNav } from "./navbar/LocalizedNav";
 
 type FooterSystemStatus = "operational" | "degraded" | "outage" | "unknown";
 
@@ -29,7 +34,7 @@ const FOOTER_ICON_LINK_CLASS =
   "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:border-ring focus-visible:ring-ring/50 inline-flex size-9 items-center justify-center rounded-md border border-transparent transition-colors outline-none focus-visible:ring-[3px]";
 
 const FOOTER_NAV_LINK_CLASS =
-  "text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-9 items-center rounded-sm text-sm transition-colors outline-none focus-visible:ring-[3px]";
+  "text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-9 items-center wrap-anywhere rounded-sm text-sm transition-colors outline-none focus-visible:ring-[3px]";
 
 const FOOTER_SOCIAL_LINKS: Array<{
   href: string;
@@ -54,6 +59,7 @@ const FOOTER_SOCIAL_LINKS: Array<{
 ];
 
 function FooterSocialLinks({ className }: { className?: string }) {
+  const { email } = navigation[useLocale()].footer;
   return (
     <div className={cn("flex items-center gap-1", className)}>
       {FOOTER_SOCIAL_LINKS.map((link) => {
@@ -66,7 +72,7 @@ function FooterSocialLinks({ className }: { className?: string }) {
             target={isExternal ? "_blank" : undefined}
             rel={isExternal ? "noopener noreferrer" : undefined}
             className={FOOTER_ICON_LINK_CLASS}
-            aria-label={link.label}
+            aria-label={link.label === "Email" ? email : link.label}
           >
             {link.icon}
           </Link>
@@ -79,29 +85,24 @@ function FooterSocialLinks({ className }: { className?: string }) {
 const FOOTER_STATUS_META: Record<
   FooterSystemStatus,
   {
-    label: string;
     dotClassName: string;
     badgeClassName: string;
   }
 > = {
   operational: {
-    label: "Operational",
     dotClassName: "bg-success",
     badgeClassName: "border-success/35 bg-success/10 text-success",
   },
   degraded: {
-    label: "Degraded",
     dotClassName: "bg-warning",
     badgeClassName:
       "border-warning/35 bg-warning/10 text-amber-800 dark:text-warning",
   },
   outage: {
-    label: "Outage",
     dotClassName: "bg-destructive",
     badgeClassName: "border-destructive/35 bg-destructive/10 text-destructive",
   },
   unknown: {
-    label: "Checking",
     dotClassName: "bg-warning",
     badgeClassName:
       "border-warning/35 bg-warning/10 text-amber-800 dark:text-warning",
@@ -110,6 +111,8 @@ const FOOTER_STATUS_META: Record<
 
 export function Footer() {
   const { user } = useAuth();
+  const locale = useLocale();
+  const { home, footer } = navigation[locale];
   const [systemStatus, setSystemStatus] =
     useState<FooterSystemStatus>("unknown");
 
@@ -158,22 +161,18 @@ export function Footer() {
   }, []);
 
   const currentYear = new Date().getFullYear();
-  const primaryLink = user
-    ? { href: "/trusted-member", label: "Trusted member" }
-    : { href: "/", label: "Home" };
+  const footerLinks = [
+    user
+      ? { href: "/trusted-member", label: footer.trustedMember }
+      : { href: localizedHref("/", locale), label: home },
+    { href: "/privacy", label: footer.privacy },
+    { href: "/terms", label: footer.terms },
+    { href: "/help", label: footer.help },
+    { href: "/contact", label: footer.contact },
+    { href: "/acknowledgements", label: footer.acknowledgements },
+  ];
 
-  const footerLinks = useMemo(
-    () => [
-      primaryLink,
-      { href: "/privacy", label: "Privacy" },
-      { href: "/terms", label: "Terms" },
-      { href: "/help", label: "Help" },
-      { href: "/contact", label: "Contact" },
-      { href: "/acknowledgements", label: "Acknowledgements" },
-    ],
-    [primaryLink],
-  );
-
+  const statusLabel = footer.status[systemStatus];
   const statusMeta = FOOTER_STATUS_META[systemStatus];
 
   // The trigger RENDERS the link rather than wrapping it. A tooltip trigger is
@@ -189,19 +188,17 @@ export function Footer() {
             target="_blank"
             rel="noopener noreferrer"
             className={cn(FOOTER_STATUS_LINK_CLASS, statusMeta.badgeClassName)}
-            aria-label={`System status: ${statusMeta.label}`}
+            aria-label={footer.systemStatus(statusLabel)}
           >
             <span
               className={cn("size-2 rounded-full", statusMeta.dotClassName)}
               aria-hidden="true"
             />
-            <span className="leading-none">{statusMeta.label}</span>
+            <span className="leading-none">{statusLabel}</span>
           </Link>
         }
       />
-      <TooltipContent side="top">
-        Current system status based on our latest checks.
-      </TooltipContent>
+      <TooltipContent side="top">{footer.statusInfo}</TooltipContent>
     </Tooltip>
   );
 
@@ -212,13 +209,16 @@ export function Footer() {
         <div className="flex flex-col gap-6 md:hidden">
           <Image
             src="/logo.png"
-            alt="letsassist Logo"
+            alt={footer.logo}
             width={40}
             height={40}
             className="h-8 w-auto self-start"
           />
 
-          <nav aria-label="Footer" className="grid grid-cols-2 gap-x-6">
+          <LocalizedNav
+            aria-label="Footer"
+            className="grid grid-cols-2 gap-x-6"
+          >
             {footerLinks.map((link) => (
               <Link
                 key={link.href}
@@ -228,7 +228,7 @@ export function Footer() {
                 {link.label}
               </Link>
             ))}
-          </nav>
+          </LocalizedNav>
 
           {/* Stacked rather than one justify-between row: at 320px the
               copyright, the 24px-tall status badge and three 36px targets do
@@ -250,22 +250,17 @@ export function Footer() {
 
         {/* Desktop layout */}
         <div className="hidden md:flex md:items-center md:justify-between md:gap-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <Image
-              src="/logo.png"
-              alt="letsassist Logo"
-              width={32}
-              height={32}
-            />
+          <div className="flex shrink-0 items-center gap-3">
+            <Image src="/logo.png" alt={footer.logo} width={32} height={32} />
             <p className="text-muted-foreground text-sm whitespace-nowrap">
               © {currentYear} Tulip Coaching LLC
-              <span className="hidden xl:inline">. All rights reserved.</span>
+              <span className="hidden xl:inline">{footer.rights}</span>
             </p>
             {statusBadge}
           </div>
 
-          <div className="flex items-center gap-4">
-            <nav
+          <div className="flex min-w-0 items-center gap-4">
+            <LocalizedNav
               aria-label="Legal and policies"
               className="flex flex-wrap items-center justify-end gap-x-4"
             >
@@ -278,7 +273,7 @@ export function Footer() {
                   {link.label}
                 </Link>
               ))}
-            </nav>
+            </LocalizedNav>
 
             <FooterSocialLinks className="-mr-2.5 shrink-0" />
           </div>

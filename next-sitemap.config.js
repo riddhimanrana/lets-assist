@@ -1,24 +1,31 @@
+import {
+  languageAlternates,
+  publicOrigin,
+  publicTranslations,
+} from "./lib/i18n/public-routes.mjs";
+
 // Only stable, public entry points belong in the search index. Review new
 // public routes here rather than automatically publishing every app page.
 const publicPaths = [
-  "/",
+  ...publicTranslations.flatMap(({ translations }) =>
+    translations.map(({ path }) => path),
+  ),
   "/acknowledgements",
   "/contact",
-  "/faq",
   "/help",
   "/login",
   "/organization",
   "/privacy",
-  "/projects",
   "/signup",
   "/terms",
-];
+].sort();
 
 const publicPathSet = new Set(publicPaths);
 
 /** @type {import('next-sitemap').IConfig} */
 export default {
-  siteUrl: "https://lets-assist.com/",
+  siteUrl: publicOrigin,
+  autoLastmod: false,
   generateIndexSitemap: false,
   generateRobotsTxt: true,
   outDir: "./public",
@@ -32,7 +39,9 @@ export default {
       lastmod: config.autoLastmod ? new Date().toISOString() : undefined,
       changefreq: config.changefreq,
       priority: config.priority,
-      alternateRefs: config.alternateRefs ?? [],
+      alternateRefs: Object.entries(languageAlternates(path) ?? {}).map(
+        ([hreflang, href]) => ({ hreflang, href, hrefIsAbsolute: true }),
+      ),
       trailingSlash: config.trailingSlash,
     };
   },

@@ -6,6 +6,9 @@ const expectedPaths = [
   "/",
   "/acknowledgements",
   "/contact",
+  "/es",
+  "/es/faq",
+  "/es/projects",
   "/faq",
   "/help",
   "/login",
@@ -14,6 +17,9 @@ const expectedPaths = [
   "/projects",
   "/signup",
   "/terms",
+  "/zh",
+  "/zh/faq",
+  "/zh/projects",
 ];
 
 test("sitemap additions contain only reviewed public entry points", async () => {
@@ -66,4 +72,33 @@ test("sitemap fields retain configured metadata", async () => {
   assert.equal(result.priority, 0.7);
   assert.equal(result.changefreq, "daily");
   assert.equal(result.lastmod, undefined);
+});
+
+test("each translation links back to the full set of equivalent pages", async () => {
+  const origin = "https://lets-assist.com";
+  const fields = await config.additionalPaths(config);
+  for (const suffix of ["", "/projects", "/faq"]) {
+    const targets = {
+      en: origin + (suffix || "/"),
+      es: origin + "/es" + suffix,
+      "zh-Hans": origin + "/zh" + suffix,
+      "x-default": origin + (suffix || "/"),
+    };
+    for (const url of Object.values(targets)) {
+      const field = fields.find(({ loc }) => origin + loc === url);
+      assert.deepEqual(
+        field.alternateRefs,
+        Object.entries(targets).map(([hreflang, href]) => ({
+          hreflang,
+          href,
+          hrefIsAbsolute: true,
+        })),
+      );
+    }
+  }
+  assert.equal(
+    fields.filter(({ alternateRefs }) => alternateRefs.length).length,
+    9,
+  );
+  assert.ok(fields.every((field) => !field.lastmod));
 });

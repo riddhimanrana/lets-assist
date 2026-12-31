@@ -89,7 +89,7 @@ for (const { route, title } of [
   { route: "/signup", title: "Create an account" },
   {
     route: "/signup/success?email=platform.member%40local.test",
-    title: "Account Created Successfully!",
+    title: "Check your email",
   },
   { route: "/signup/success", title: "Invalid Access" },
   {

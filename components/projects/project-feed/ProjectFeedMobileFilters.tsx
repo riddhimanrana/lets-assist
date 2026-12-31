@@ -1,7 +1,6 @@
 "use client";
 
-import { DateRangePicker } from "@/components/ui/date-range-picker";
-
+import { ProjectFeedDatePicker } from "./ProjectFeedDatePicker";
 import { ProjectFeedFilterMenu } from "./ProjectFeedFilterMenu";
 import { ProjectFeedSearchField } from "./ProjectFeedSearchField";
 import { ProjectFeedViewSwitch } from "./ProjectFeedViewSwitch";
@@ -13,6 +12,7 @@ import type { ProjectFeedFilterProps } from "./types";
  */
 export function ProjectFeedMobileFilters(props: ProjectFeedFilterProps) {
   const {
+    locale,
     searchTerm,
     setSearchTerm,
     dateFilter,
@@ -25,6 +25,7 @@ export function ProjectFeedMobileFilters(props: ProjectFeedFilterProps) {
     <div className="flex flex-col gap-2 md:hidden">
       <div className="flex items-center gap-2">
         <ProjectFeedSearchField
+          locale={locale}
           searchTerm={searchTerm}
           setSearchTerm={setSearchTerm}
           className="min-w-0 flex-1"
@@ -32,14 +33,13 @@ export function ProjectFeedMobileFilters(props: ProjectFeedFilterProps) {
         <ProjectFeedFilterMenu {...props} idPrefix="feed-mobile" iconOnly />
       </div>
       <div className="flex items-center gap-2">
-        <DateRangePicker
+        <ProjectFeedDatePicker
+          locale={locale}
           value={dateFilter}
           onChange={setDateFilter}
-          align="start"
-          placeholder="Any date"
           className="min-w-0 flex-1 [&_button]:w-full [&_button]:min-w-0 [&_button]:overflow-hidden"
         />
-        <ProjectFeedViewSwitch view={view} setView={setView} />
+        <ProjectFeedViewSwitch locale={locale} view={view} setView={setView} />
       </div>
     </div>
   );

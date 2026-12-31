@@ -2,6 +2,9 @@ import { describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 
+import { authCopy } from "@/lib/i18n/auth";
+import { authErrorMessage } from "@/lib/i18n/auth-errors";
+import type { Locale } from "@/lib/i18n/locale";
 import { isSecureCheckBlockingSubmit } from "../../lib/auth/secure-check";
 
 const source = ts.createSourceFile(
@@ -26,7 +29,7 @@ const submitCode = ts.transpileModule(submitSource, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function setup(phase: string, token?: string) {
+function setup(phase: string, token?: string, locale: Locale = "en") {
   const signIn = mock(async () => ({
     data: null,
     error: { message: "Invalid login credentials" },
@@ -35,6 +38,9 @@ function setup(phase: string, token?: string) {
   const loading = mock(() => {});
   const toastError = mock(() => {});
   const dependencies = {
+    locale,
+    authErrorMessage,
+    copy: authCopy[locale],
     turnstileRef: {
       current: { getResponse: () => token, reset: mock(() => {}) },
     },
@@ -75,6 +81,33 @@ describe("login challenge submission", () => {
       expect(run.toastError).toHaveBeenCalledTimes(1);
     });
   }
+
+  test("uses the selected language for retry and incorrect credentials messages", async () => {
+    const retry = setup("unavailable", undefined, "es");
+    await retry.submit(credentials);
+    expect(retry.toastError).toHaveBeenCalledWith(
+      "Vuelve a intentar la verificación de seguridad antes de iniciar sesión.",
+    );
+    const invalid = setup("ready", "current-token", "zh");
+    await invalid.submit(credentials);
+    expect(invalid.toastError).toHaveBeenCalledWith("邮箱地址或密码错误。");
+  });
+
+  test("translates a known provider message and preserves an unknown one", async () => {
+    const run = setup("ready", "current-token", "zh");
+    run.signIn.mockResolvedValueOnce({
+      data: null,
+      error: { message: "Email not confirmed" },
+    });
+    await run.submit(credentials);
+    expect(run.toastError).toHaveBeenCalledWith("请先验证邮箱再登录。");
+    run.signIn.mockResolvedValueOnce({
+      data: null,
+      error: { message: "Unrecognized message" },
+    });
+    await run.submit(credentials);
+    expect(run.toastError).toHaveBeenLastCalledWith("Unrecognized message");
+  });
 
   test("passes the current challenge token to Auth once", async () => {
     const run = setup("ready", "current-token");

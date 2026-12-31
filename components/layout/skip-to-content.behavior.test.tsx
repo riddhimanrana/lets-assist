@@ -2,6 +2,7 @@ import { beforeEach, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
 let pathname: string | null = "/";
+mock.module("@/lib/i18n/use-locale", () => ({ useLocale: () => "en" }));
 mock.module("next/navigation", () => ({ usePathname: () => pathname }));
 const { SkipToContentLink } = await import("./SkipToContentLink");
 beforeEach(() => {

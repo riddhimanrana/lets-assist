@@ -7,9 +7,11 @@ import {
   SecureCheckUnavailable,
 } from "@/components/auth/SecureCheckLoading";
 import type { SecureCheckPhase } from "@/lib/auth/secure-check";
+import type { Locale } from "@/lib/i18n/locale";
 import { cn } from "@/lib/utils";
 
 interface SecureCheckPanelProps {
+  locale?: Locale;
   phase: SecureCheckPhase;
   onRetry: () => void;
   /** The Turnstile widget. Unmounted while the check is unavailable. */
@@ -26,6 +28,7 @@ interface SecureCheckPanelProps {
  * itself and the loading treatment is untouched.
  */
 export function SecureCheckPanel({
+  locale,
   phase,
   onRetry,
   children,
@@ -34,7 +37,11 @@ export function SecureCheckPanel({
 }: SecureCheckPanelProps) {
   if (phase === "unavailable") {
     return (
-      <SecureCheckUnavailable onRetry={onRetry} className={fallbackClassName} />
+      <SecureCheckUnavailable
+        locale={locale}
+        onRetry={onRetry}
+        className={fallbackClassName}
+      />
     );
   }
 
@@ -45,7 +52,7 @@ export function SecureCheckPanel({
         className,
       )}
     >
-      {phase === "loading" && <SecureCheckLoading />}
+      {phase === "loading" && <SecureCheckLoading locale={locale} />}
       {children}
     </div>
   );
