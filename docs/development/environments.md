@@ -179,11 +179,11 @@ uses the real DVHS organization or real chapter rows.
 
 ## Organization event outreach
 
-An organization admin can review an event announcement before queuing it. Every
-recipient needs affirmative permission for that organization's event emails.
-Members can enroll their verified primary address on the organization profile.
-An admin can attest to permission when importing a contact CSV. Previous
-attendance, membership, or an unconfirmed import alone grants no permission.
+An organization admin selects groups and reviews an event announcement before
+queuing it. Active members and previous attendees with confirmed addresses
+can receive invitations without subscribing. Admins must still confirm
+permission for imported contacts. Recipients can turn off event emails for
+an organization in their preferences or unsubscribe from an invitation.
 
 The reviewed list can shrink at confirmation or dispatch. Each delivery checks
 the current admin, event availability, visibility, domain restrictions,

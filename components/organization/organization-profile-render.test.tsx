@@ -460,6 +460,7 @@ describe("organization projects tab", () => {
   const tab = (props: {
     projects: Project[];
     userRole: string | null;
+    currentUserId?: string;
     showCreateAction?: boolean;
     projectState?: "ready" | "unavailable" | "too_large" | "hidden";
   }) => renderToStaticMarkup(<ProjectsTab organizationId="org-1" {...props} />);
@@ -476,6 +477,7 @@ describe("organization projects tab", () => {
       expect(html).not.toContain("No projects to display");
       expect(html).not.toContain("Weekend food drive");
       expect(html).not.toContain("Export");
+      expect(html).not.toContain("Download hours");
       expect(html).toContain(
         projectState === "unavailable" ? "Retry projects" : "Contact support",
       );
@@ -483,6 +485,29 @@ describe("organization projects tab", () => {
     expect(
       tab({ projects: [project({})], userRole: null, projectState: "hidden" }),
     ).toBe("");
+  });
+
+  test("admins get one hours download and a separate link for each managed project", () => {
+    const projects = [
+      project({ description: "<p>Sort food.</p><p>Pack boxes.</p>" }),
+      project({ id: "project-2" }),
+    ];
+    const html = tab({ projects, userRole: "admin", currentUserId: "admin" });
+    expect(html.match(/Download hours/g)).toHaveLength(1);
+    expect(html).not.toContain("Export CSV");
+    expect(html).not.toContain("Any date");
+    expect(html).toContain("Sort food. Pack boxes.");
+    expect(html).toContain('href="/projects/project-1"');
+    expect(html).toContain('href="/projects/project-1/hours"');
+    expect(html).toContain('href="/projects/project-2/hours"');
+    for (const userRole of ["staff", "member", null]) {
+      const limited = tab({ projects, userRole, currentUserId: "other" });
+      expect(limited).not.toContain("Download hours");
+      expect(limited).not.toContain("/project-1/hours");
+    }
+    expect(tab({ projects: [], userRole: "admin" })).not.toContain(
+      "Download hours",
+    );
   });
 
   test("a large project list counts every project and initially renders one batch", () => {

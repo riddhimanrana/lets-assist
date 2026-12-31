@@ -8,7 +8,7 @@ import {
   waitForStage,
 } from "./app-release-stage.mjs";
 
-const config = stageConfig({
+const environment = {
   RELEASE_SHA: "a".repeat(40),
   ACCEPTED_SHA: "b".repeat(40),
   GITHUB_SHA: "c".repeat(40),
@@ -17,7 +17,30 @@ const config = stageConfig({
   EXPECTED_GITHUB_REPOSITORY_ID: "123",
   VERCEL_TOKEN: "fictional-test-token",
   GITHUB_RUN_ID: "456",
+};
+const config = stageConfig(environment);
+
+test("only an explicit outreach setting overrides the project default", () => {
+  const baseline = stagePayload(config);
+  assert.equal("ORGANIZATION_OUTREACH_WORKER_ENABLED" in baseline.env, false);
+  for (const setting of ["true", "false"]) {
+    const payload = stagePayload(
+      stageConfig({
+        ...environment,
+        RELEASE_ORGANIZATION_OUTREACH: setting,
+      }),
+    );
+    assert.deepEqual(payload.env, {
+      ...baseline.env,
+      ORGANIZATION_OUTREACH_WORKER_ENABLED: setting,
+    });
+    assert.deepEqual(payload.build.env, payload.env);
+  }
+  assert.throws(() =>
+    stageConfig({ ...environment, RELEASE_ORGANIZATION_OUTREACH: "yes" }),
+  );
 });
+
 function fixture(overrides = {}) {
   return {
     id: "dpl_fixture",

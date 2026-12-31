@@ -21,7 +21,7 @@ export async function savePreference(
     ...result.data,
     requestId: crypto.randomUUID(),
     notice: result.data.subscribed
-      ? "You’re subscribed."
-      : "You’re unsubscribed.",
+      ? "Event emails turned on."
+      : "Event emails turned off.",
   };
 }

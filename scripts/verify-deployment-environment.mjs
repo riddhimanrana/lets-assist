@@ -2,9 +2,14 @@
 
 import { fileURLToPath } from "node:url";
 
+import {
+  productionApiHost,
+  productionProjectRef,
+} from "../lib/supabase/production-hosts.mjs";
+
 const PRODUCTION_SUPABASE_HOSTS = new Set([
-  "api.lets-assist.com",
-  "fotdmeakexgrkronxlof.supabase.co",
+  productionApiHost,
+  `${productionProjectRef}.supabase.co`,
 ]);
 
 function normalizeHostname(value) {
@@ -95,6 +100,16 @@ export function assertDeploymentEnvironmentIsolation(env = process.env) {
     if (!PRODUCTION_SUPABASE_HOSTS.has(hostname)) {
       throw new Error(
         `Refusing production deployment configured for unapproved Supabase host ${hostname}.`,
+      );
+    }
+    if (
+      env.ORGANIZATION_OUTREACH_WORKER_ENABLED === "true" &&
+      (!env.CRON_SECRET?.trim() ||
+        !env.RESEND_API_KEY?.trim() ||
+        env.EMAIL_TRANSPORT?.trim().toLowerCase() === "mailpit")
+    ) {
+      throw new Error(
+        "Production outreach requires the scheduler secret and Resend transport.",
       );
     }
     return;

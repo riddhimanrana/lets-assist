@@ -40,6 +40,12 @@ export const organizationJoiningLedger =
 const organizationJoiningManifestSha256 =
   "93b0f5fa76acc90bf3990f0f2a96188ef17818ad97470578e08cdc20e5134d07";
 
+export const eventEmailsLedger =
+  "a26e0bd4a3e847343d0cb53d7af36000d23e263d3703c6fc6ebd967691086cf2";
+
+const eventEmailsManifestSha256 =
+  "dba385cf582a04249af4acfc05cca3f07c8b92c977a08019bcae421c79611f8d";
+
 function manifestHash(manifest) {
   return createHash("sha256")
     .update(JSON.stringify(manifest, null, 2) + "\n")
@@ -53,7 +59,8 @@ function reviewedCatalog(manifest, versions) {
   catalog = publicImageStorageCatalog(catalog, {
     linkedAssets:
       manifest.ledger === linkedAssetsLedger ||
-      manifest.ledger === organizationJoiningLedger,
+      manifest.ledger === organizationJoiningLedger ||
+      manifest.ledger === eventEmailsLedger,
   });
   catalog = pausedSpeechDebateCatalog(catalog);
   catalog = publishedEmbedded732Catalog(catalog);
@@ -64,8 +71,14 @@ function reviewedCatalog(manifest, versions) {
 
 export function organizationAccessCatalog(versions) {
   const ledger = ledgerDigest(versions);
-  const joining = ledger === organizationJoiningLedger;
-  const assetVersions = joining ? versions.slice(0, -1) : versions;
+  const emails = ledger === eventEmailsLedger;
+  const joiningVersions = emails ? versions.slice(0, -1) : versions;
+  const joining = ledgerDigest(joiningVersions) === organizationJoiningLedger;
+  if (emails && !joining)
+    throw new Error("Event emails require the reviewed 750 ledger.");
+  const assetVersions = joining
+    ? joiningVersions.slice(0, -1)
+    : joiningVersions;
   const assets = ledgerDigest(assetVersions) === linkedAssetsLedger;
   if (joining && !assets)
     throw new Error("Organization joining requires the reviewed 749 ledger.");
@@ -170,6 +183,33 @@ export function organizationAccessCatalog(versions) {
       if (manifestHash(manifest) !== organizationJoiningManifestSha256)
         throw new Error(
           "The complete 750 catalog differs from the reviewed manifest.",
+        );
+    }
+    if (emails) {
+      const replacements = [
+        [
+          "function:app_private.outreach_recipients(p_org uuid, p_project uuid, p_audience text[], p_email text)",
+          "4245a6c70efc313d27340f953b7e1091",
+          "db951596e7b0a0431d85b5b093bb6553",
+        ],
+        [
+          "function:public.my_organization_outreach_preference(p_org uuid, p_actor uuid, p_subscribed boolean, p_request uuid)",
+          "c363a044671f001d38f4842064a7607d",
+          "05660fa84d41bb2e6634d712fdb2e0e9",
+        ],
+      ];
+      for (const [identity, before, after] of replacements) {
+        const item = manifest.objects.find(
+          (entry) => entry.identity === identity,
+        );
+        if (item?.digest !== before)
+          throw new Error("The previous event email function is unrecognized.");
+        item.digest = after;
+      }
+      manifest.ledger = eventEmailsLedger;
+      if (manifestHash(manifest) !== eventEmailsManifestSha256)
+        throw new Error(
+          "The complete 751 catalog differs from the reviewed manifest.",
         );
     }
     return reviewedCatalog(manifest, versions);

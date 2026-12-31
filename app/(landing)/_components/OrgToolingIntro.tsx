@@ -12,7 +12,7 @@ const orgFeatures = [
   },
   {
     title: "Reach volunteers",
-    desc: "Prepare an event email for subscribed members, past attendees, or imported contacts. Review the recipients before queuing it.",
+    desc: "Invite members, past attendees or imported contacts. Review who will get the email before you send it.",
   },
   {
     title: "Report on service",

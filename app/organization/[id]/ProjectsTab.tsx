@@ -5,7 +5,7 @@ import { canManageProjectAccess } from "@/lib/projects/management-access";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
-import { Plus, Search } from "lucide-react";
+import { Clock, Plus, Search } from "lucide-react";
 
 import { PlusIcon, useAnimatedIcon } from "@/components/icons/animated";
 import {
@@ -172,32 +172,45 @@ function ProjectList({
   );
 
   const canCreateProjects = userRole === "admin" || userRole === "staff";
+  const showDownload = userRole === "admin" && projects.length > 0;
+  const showCreate = canCreateProjects && showCreateAction;
   const createHref = `/projects/create?org=${organizationId}`;
   const emptyCopy = EMPTY_COPY[statusFilter];
 
   return (
     <div className="grid gap-4">
       <SectionHeader
-        title="Projects"
-        description={`${projects.length.toLocaleString()} ${
+        title={`${projects.length.toLocaleString()} ${
           projects.length === 1 ? "project" : "projects"
         }`}
         actions={
-          canCreateProjects && showCreateAction ? (
-            <Button
-              nativeButton={false}
-              render={<Link href={createHref} />}
-              {...createIcon.triggerProps}
-            >
-              <PlusIcon
-                ref={createIcon.ref}
-                size={16}
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-              New project
-            </Button>
-          ) : undefined
+          (showDownload || showCreate) && (
+            <>
+              {showDownload && (
+                <AttendanceExport
+                  scope="organization"
+                  scopeId={organizationId}
+                  projects={projects}
+                  variant="dialog"
+                />
+              )}
+              {showCreate && (
+                <Button
+                  nativeButton={false}
+                  render={<Link href={createHref} />}
+                  {...createIcon.triggerProps}
+                >
+                  <PlusIcon
+                    ref={createIcon.ref}
+                    size={16}
+                    data-icon="inline-start"
+                    aria-hidden="true"
+                  />
+                  New project
+                </Button>
+              )}
+            </>
+          )
         }
       />
 
@@ -256,14 +269,6 @@ function ProjectList({
         </SegmentedControl>
       </div>
 
-      {userRole === "admin" && (
-        <AttendanceExport
-          scope="organization"
-          scopeId={organizationId}
-          projects={projects}
-        />
-      )}
-
       {(trimmedSearch || statusFilter !== "all") && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span role="status" className="text-muted-foreground text-sm">
@@ -288,26 +293,20 @@ function ProjectList({
             {filteredProjects
               .slice(0, visibleCount)
               .map(({ project, status }) => (
-                <div key={project.id} className="grid content-start gap-2">
-                  <ProjectCard project={project} status={status} />
-                  {currentUserId &&
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  status={status}
+                  canManage={
+                    !!currentUserId &&
                     canManageProjectAccess({
                       creatorId: project.creator_id,
                       userId: currentUserId,
                       organizationRole: userRole,
                       canBeManagedByStaff: project.can_be_managed_by_staff,
-                    }) && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="justify-self-end"
-                        nativeButton={false}
-                        render={<Link href={`/projects/${project.id}/hours`} />}
-                      >
-                        Volunteer hours
-                      </Button>
-                    )}
-                </div>
+                    })
+                  }
+                />
               ))}
           </div>
           {filteredProjects.length > visibleCount && (
@@ -362,41 +361,70 @@ function ProjectList({
 function ProjectCard({
   project,
   status,
+  canManage,
 }: {
   project: Project;
   status: ProjectStatus;
+  canManage: boolean;
 }) {
   const eventDate = formatProjectEventDate(project);
-  const meta = [project.location, eventDate].filter(Boolean).join(" · ");
+  const description = stripHtml(
+    (project.description || "").replace(
+      /<\/?(?:p|div|li|br|h[1-6])\b[^>]*>/gi,
+      " ",
+    ),
+  );
 
   return (
-    <Link
-      href={`/projects/${project.id}`}
-      className="group focus-visible:ring-ring/50 block h-full rounded-xl outline-none focus-visible:ring-[3px]"
-    >
-      <Card className="group-hover:ring-foreground/25 h-full transition-colors">
-        <CardHeader>
-          <CardTitle className="truncate">{project.title}</CardTitle>
+    <Card className="relative min-w-0 gap-3 transition-colors hover:ring-foreground/25 has-[:focus-visible]:ring-ring/50">
+      <Link
+        href={`/projects/${project.id}`}
+        className="grid min-w-0 grid-cols-1 gap-2 outline-none after:absolute after:inset-0 focus-visible:after:ring-ring focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset"
+      >
+        <CardHeader className="gap-2">
+          <CardTitle className="line-clamp-2 [overflow-wrap:anywhere]">
+            {project.title}
+          </CardTitle>
           <CardAction>
             <ProjectStatusBadge status={status} />
           </CardAction>
         </CardHeader>
-        <CardContent className="grid gap-3">
-          <CardDescription className="line-clamp-2">
-            {project.description
-              ? stripHtml(project.description)
-              : "No description provided."}
-          </CardDescription>
-          {meta ? (
-            <p className="text-muted-foreground truncate text-sm">{meta}</p>
-          ) : null}
+        <CardContent className="grid min-w-0 gap-2">
+          {description && (
+            <CardDescription className="line-clamp-2 [overflow-wrap:anywhere]">
+              {description}
+            </CardDescription>
+          )}
+          {project.location && (
+            <p className="text-muted-foreground truncate">{project.location}</p>
+          )}
           {project.organization ? (
-            <p className="text-muted-foreground truncate text-sm">
+            <p className="text-muted-foreground truncate">
               Organized by {project.profiles?.full_name || "Anonymous"}
             </p>
           ) : null}
         </CardContent>
-      </Card>
-    </Link>
+      </Link>
+      {(eventDate || canManage) && (
+        <CardContent className="mt-auto flex items-center justify-between gap-2">
+          {eventDate && (
+            <span className="text-muted-foreground">{eventDate}</span>
+          )}
+          {canManage && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="relative ml-auto"
+              nativeButton={false}
+              aria-label={`Volunteer hours for ${project.title}`}
+              render={<Link href={`/projects/${project.id}/hours`} />}
+            >
+              <Clock data-icon="inline-start" aria-hidden="true" />
+              Hours
+            </Button>
+          )}
+        </CardContent>
+      )}
+    </Card>
   );
 }

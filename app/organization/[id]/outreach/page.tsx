@@ -88,7 +88,7 @@ export default async function OrganizationOutreachPage({
         )}
         organizationId={org.id}
         initialProject={selectedProject}
-        initialAudiences={projectEmailAudiences(query.audience)}
+        initialAudiences={projectEmailAudiences(query.audience ?? "members")}
       />
     </div>
   );
