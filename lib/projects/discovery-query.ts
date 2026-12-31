@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { projectEventTypes, projectSearchLimit } from "./discovery-constraints";
 
 export const projectDiscoveryQuerySchema = z.object({
   limit: z.number().int().min(1).max(100).default(21),
@@ -6,8 +7,8 @@ export const projectDiscoveryQuerySchema = z.object({
   status: z
     .enum(["upcoming", "in-progress", "completed", "cancelled"])
     .optional(),
-  searchTerm: z.string().trim().max(200).optional(),
-  eventType: z.enum(["oneTime", "multiDay", "sameDayMultiArea"]).optional(),
+  searchTerm: z.string().trim().max(projectSearchLimit).optional(),
+  eventType: z.enum(projectEventTypes).optional(),
 });
 
 function integerParameter(value: string | null, fallback: number): number {

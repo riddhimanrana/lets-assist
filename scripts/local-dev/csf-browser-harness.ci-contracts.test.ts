@@ -435,7 +435,7 @@ describe("CI replays the cron smoke in the right order", () => {
 describe("both browser suites start only the isolated app runner", () => {
   const configs = ["playwright.csf.config.ts", "playwright.dv.config.ts"];
 
-  test("Playwright loads the isolated ESM validator without a CommonJS transform", () => {
+  test("Playwright loads the isolated ESM validator without a CommonJS transform", async () => {
     const packageJson = JSON.parse(
       readFileSync(join(repositoryRoot, "package.json"), "utf8"),
     ) as { type?: string };
@@ -443,16 +443,16 @@ describe("both browser suites start only the isolated app runner", () => {
       join(repositoryRoot, "playwright.csf.config.ts"),
       "utf8",
     );
-    const sitemapConfig = readFileSync(
-      join(repositoryRoot, "next-sitemap.config.js"),
-      "utf8",
-    );
+    const { default: sitemapConfig } =
+      await import("../../next-sitemap.config.js");
 
     expect(packageJson.type).toBe("module");
     expect(csfConfig).toContain('from "./scripts/local-dev/dv-local-env.mjs"');
     expect(csfConfig).toContain('import nextEnv from "@next/env"');
-    expect(sitemapConfig).toContain('import fg from "fast-glob"');
-    expect(sitemapConfig).toContain("export default {");
+    expect(sitemapConfig.generateRobotsTxt).toBe(true);
+    if (!sitemapConfig.transform) throw new Error("Missing sitemap transform");
+    expect((await sitemapConfig.transform(sitemapConfig, "/"))?.loc).toBe("/");
+    expect(await sitemapConfig.transform(sitemapConfig, "/admin")).toBeNull();
   });
 
   test("each web server is the runner on the owned fixed port", () => {

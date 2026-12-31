@@ -95,7 +95,7 @@ describe("footer system-status target", () => {
       'cn("size-2 rounded-full", statusMeta.dotClassName)',
     );
     expect(footerSource).toContain(
-      "aria-label={`System status: ${statusMeta.label}`}",
+      "aria-label={footer.systemStatus(statusLabel)}",
     );
   });
 
@@ -156,7 +156,9 @@ describe("footer social and email targets", () => {
 
     expect(socialLinkRenderer).toContain("FOOTER_SOCIAL_LINKS.map");
     expect(socialLinkRenderer).toContain("className={FOOTER_ICON_LINK_CLASS}");
-    expect(socialLinkRenderer).toContain("aria-label={link.label}");
+    expect(socialLinkRenderer).toContain(
+      'aria-label={link.label === "Email" ? email : link.label}',
+    );
     expect(socialLinkRenderer).toContain(
       'rel={isExternal ? "noopener noreferrer" : undefined}',
     );

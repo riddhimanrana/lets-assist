@@ -9,6 +9,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { discovery } from "@/lib/i18n/discovery";
+import type { Locale } from "@/lib/i18n/locale";
 import { cn } from "@/lib/utils";
 
 /**
@@ -16,10 +18,12 @@ import { cn } from "@/lib/utils";
  * reachable by touch and keyboard, and it never follows the surrounding link.
  */
 export function ProjectReportMenu({
+  locale = "en",
   onReport,
   className,
 }: {
   onReport: () => void;
+  locale?: Locale;
   className?: string;
 }) {
   return (
@@ -36,7 +40,7 @@ export function ProjectReportMenu({
             }}
           >
             <MoreVertical aria-hidden="true" />
-            <span className="sr-only">Open menu</span>
+            <span className="sr-only">{discovery[locale].menu}</span>
           </Button>
         }
       />
@@ -49,7 +53,7 @@ export function ProjectReportMenu({
           }}
         >
           <Flag aria-hidden="true" />
-          Report project
+          {discovery[locale].report}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

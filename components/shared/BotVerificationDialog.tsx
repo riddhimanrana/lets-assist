@@ -14,8 +14,11 @@ import { Loader2 } from "lucide-react";
 import { TurnstileComponent } from "@/components/ui/turnstile";
 import { SecureCheckPanel } from "@/components/auth/SecureCheckPanel";
 import { useBotVerification } from "@/hooks/useBotVerification";
+import { authCheckCopy } from "@/lib/i18n/auth-check";
+import type { Locale } from "@/lib/i18n/locale";
 
 interface BotVerificationDialogProps {
+  locale?: Locale;
   isOpen: boolean;
   onClose: () => void;
   onVerified: (token: string) => void;
@@ -27,15 +30,18 @@ interface BotVerificationDialogProps {
 }
 
 export function BotVerificationDialog({
+  locale,
   isOpen,
   onClose,
   onVerified,
-  title = "Verify You're Human",
-  description = "Complete the security challenge to continue.",
-  submitLabel = "Verify",
+  title,
+  description,
+  submitLabel,
   isLoading = false,
   isSingleStep = false,
 }: BotVerificationDialogProps) {
+  const copy = authCheckCopy[locale ?? "en"];
+  const submit = submitLabel ?? copy.verify;
   const verification = useBotVerification({
     onSuccess: (token) => {
       if (isSingleStep) {
@@ -68,20 +74,26 @@ export function BotVerificationDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className="sm:max-w-sm" closeLabel={copy.close}>
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogTitle className="pr-8">
+            {title ?? copy.dialogTitle}
+          </DialogTitle>
+          <DialogDescription>
+            {description ?? copy.dialogDescription}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="flex justify-center">
           <SecureCheckPanel
+            locale={locale}
             phase={verification.phase}
             onRetry={verification.retry}
             className="w-75"
             fallbackClassName="w-75"
           >
             <TurnstileComponent
+              locale={locale}
               key={verification.widgetKey}
               ref={verification.ref}
               onVerify={verification.onVerify}
@@ -94,7 +106,7 @@ export function BotVerificationDialog({
 
         {verification.error && (
           <p role="alert" className="text-destructive text-sm">
-            {verification.error}
+            {copy.failed}
           </p>
         )}
 
@@ -105,7 +117,7 @@ export function BotVerificationDialog({
             onClick={onClose}
             disabled={isLoading}
           >
-            Cancel
+            {copy.cancel}
           </Button>
           <Button
             type="button"
@@ -119,10 +131,10 @@ export function BotVerificationDialog({
                   aria-hidden="true"
                   className="animate-spin"
                 />
-                {submitLabel}...
+                {submit}...
               </>
             ) : (
-              submitLabel
+              submit
             )}
           </Button>
         </DialogFooter>

@@ -12,6 +12,34 @@ describe("signupContinuationDescription", () => {
     expect(signupContinuationDescription("/projects/abc-123")).toBe(
       "Sign up to continue with your project signup",
     );
+    expect(
+      signupContinuationDescription("/projects/abc-123/?slot=2#join", "es"),
+    ).toBe("Crea una cuenta para continuar con tu inscripción en el proyecto.");
+  });
+
+  test.each([
+    ["en", "Sign up to create a project"],
+    ["es", "Regístrate para crear un proyecto."],
+    ["zh", "注册后即可创建项目。"],
+  ] as const)("describes project creation in %s", (locale, expected) => {
+    for (const path of [
+      "/projects/create",
+      "/projects/create/?org=demo#details",
+    ]) {
+      expect(signupContinuationDescription(path, locale)).toBe(expected);
+    }
+  });
+
+  test("the project list, drafts and management pages do not imply a signup", () => {
+    for (const path of [
+      "/projects/",
+      "/projects/drafts?tab=all",
+      "/projects/abc-123/edit",
+    ]) {
+      expect(signupContinuationDescription(path)).toBe(
+        "Sign up to continue where you left off",
+      );
+    }
   });
 
   test("does not claim a project signup for a CSF class invitation", () => {

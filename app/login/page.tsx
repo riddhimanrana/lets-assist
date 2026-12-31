@@ -1,3 +1,6 @@
+import { publicMetadata } from "@/lib/i18n/public-metadata";
+import { authCopy } from "@/lib/i18n/auth";
+import { parseLocale } from "@/lib/i18n/locale";
 import { redirect } from "next/navigation";
 import { Metadata } from "next";
 import { cookies } from "next/headers";
@@ -15,14 +18,32 @@ import { resolvePostAuthRedirectPath } from "@/lib/auth/mfa";
 import { authContinuation } from "@/lib/organization/invitation-preview";
 import { DEV_PREVIEW_SOURCE_COOKIE } from "@/lib/supabase/preview-source";
 
-export const metadata: Metadata = {
-  title: "Login",
-  description:
-    "Log in to your Let's Assist account and start connecting with volunteer opportunities.",
-};
+// The document language depends on this request's query string.
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  searchParams,
+}: LoginPageProps): Promise<Metadata> {
+  const params = await searchParams;
+  const locale = parseLocale(params.lang);
+  const copy = authCopy[locale];
+  const metadata = publicMetadata(
+    "/login",
+    copy.login,
+    copy.loginIntro,
+    locale,
+  );
+  return {
+    ...metadata,
+    ...(Object.keys(params).some((key) => key !== "lang")
+      ? { robots: { index: false, follow: false } }
+      : {}),
+  };
+}
 
 interface LoginPageProps {
   searchParams: Promise<{
+    lang?: string | string[];
     redirect?: string;
     staff_token?: string;
     org?: string;
@@ -36,6 +57,7 @@ interface LoginPageProps {
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const params = await searchParams;
   const { staff_token, org } = params;
+  const locale = parseLocale(params.lang);
   const { destination, invitation, email } = authContinuation(params);
   const defaultRedirectPath = resolvePostAuthRedirectPath(destination);
 
@@ -65,12 +87,13 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   if (user && !(staff_token && org)) {
     const savedOrg = savedStaffInviteOrganization(user.user_metadata);
     if (!requiresMfa && savedOrg) {
+      const copy = authCopy[locale];
       return (
         <section className="mx-auto grid max-w-md gap-5 px-4 py-14">
           {/* Native form submissions need the page origin for Next's action check. */}
           <meta name="referrer" content="same-origin" />
-          <h1 className="text-2xl font-semibold">Saved staff invitation</h1>
-          <p>You have a staff invitation for {savedOrg}.</p>
+          <h1 className="text-2xl font-semibold">{copy.savedInvite}</h1>
+          <p>{copy.savedInviteFor(savedOrg)}</p>
           <form
             action={continueSavedStaffInvitation.bind(
               null,
@@ -79,10 +102,15 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               defaultRedirectPath,
             )}
           >
-            <Button type="submit">Continue with saved staff invitation</Button>
+            <Button
+              type="submit"
+              className="h-auto max-w-full whitespace-normal"
+            >
+              {copy.continueSavedInvite}
+            </Button>
           </form>
           <Link className="underline" href={defaultRedirectPath}>
-            Skip for now
+            {copy.skip}
           </Link>
         </section>
       );
@@ -104,6 +132,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
   return (
     <LoginClient
+      locale={locale}
       redirectPath={destination}
       staffToken={staff_token}
       orgUsername={staff_token ? org : undefined}

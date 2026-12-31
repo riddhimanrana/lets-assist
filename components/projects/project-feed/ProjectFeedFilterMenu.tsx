@@ -20,29 +20,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+import { discovery } from "@/lib/i18n/discovery";
+import type { EventType } from "@/types";
 import type { ProjectFeedFilterProps } from "./types";
-
-export const EVENT_TYPE_LABELS: Record<string, string> = {
-  oneTime: "Single event",
-  multiDay: "Multi-day event",
-  sameDayMultiArea: "Multi-role event",
-};
-
-export const DATE_SORT_LABELS = {
-  desc: "Most recent first",
-  asc: "Future dates first",
-} as const;
-
-export const VOLUNTEER_SORT_LABELS = {
-  desc: "Most needed first",
-  asc: "Least needed first",
-} as const;
 
 /**
  * Event type and the two sort orders, behind one Filters button. `idPrefix`
  * keeps the field ids unique because the phone and desktop toolbars both mount.
  */
 export function ProjectFeedFilterMenu({
+  locale = "en",
   idPrefix,
   iconOnly = false,
   eventTypeFilter,
@@ -54,6 +41,7 @@ export function ProjectFeedFilterMenu({
   activeFilterCount,
   clearAllFilters,
 }: ProjectFeedFilterProps & { idPrefix: string; iconOnly?: boolean }) {
+  const copy = discovery[locale];
   return (
     <Popover>
       <PopoverTrigger
@@ -65,12 +53,12 @@ export function ProjectFeedFilterMenu({
             className="shrink-0"
             aria-label={
               activeFilterCount > 0
-                ? `Filters, ${activeFilterCount} applied`
-                : "Filters"
+                ? copy.applied(activeFilterCount)
+                : copy.filters
             }
           >
             <SlidersHorizontal data-icon="inline-start" aria-hidden="true" />
-            {iconOnly ? null : "Filters"}
+            {iconOnly ? null : copy.filters}
             {activeFilterCount > 0 && !iconOnly ? (
               <Badge variant="secondary" className="tabular-nums">
                 {activeFilterCount}
@@ -79,12 +67,12 @@ export function ProjectFeedFilterMenu({
           </Button>
         }
       />
-      <PopoverContent className="w-80" align="end">
+      <PopoverContent className="w-80 max-w-[calc(100vw-1rem)]" align="end">
         <PopoverHeader className="flex flex-row items-center justify-between">
-          <PopoverTitle>Filters</PopoverTitle>
+          <PopoverTitle>{copy.filters}</PopoverTitle>
           {activeFilterCount > 0 && (
             <Button variant="ghost" size="sm" onClick={clearAllFilters}>
-              Clear all
+              {copy.clear}
             </Button>
           )}
         </PopoverHeader>
@@ -92,9 +80,9 @@ export function ProjectFeedFilterMenu({
         <FieldGroup className="gap-4">
           <Field>
             <FieldLabel htmlFor={`${idPrefix}-event-type`}>
-              Event type
+              {copy.eventType}
             </FieldLabel>
-            <Select
+            <Select<EventType | "all">
               value={eventTypeFilter ?? "all"}
               onValueChange={(value) =>
                 setEventTypeFilter(
@@ -103,17 +91,21 @@ export function ProjectFeedFilterMenu({
               }
             >
               <SelectTrigger id={`${idPrefix}-event-type`} className="w-full">
-                <SelectValue placeholder="All types">
-                  {(eventTypeFilter && EVENT_TYPE_LABELS[eventTypeFilter]) ||
-                    "All types"}
+                <SelectValue placeholder={copy.allTypes}>
+                  {(eventTypeFilter && copy.eventTypes[eventTypeFilter]) ||
+                    copy.allTypes}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
-                <SelectItem value="all">All types</SelectItem>
-                <SelectItem value="oneTime">Single event</SelectItem>
-                <SelectItem value="multiDay">Multi-day event</SelectItem>
+                <SelectItem value="all">{copy.allTypes}</SelectItem>
+                <SelectItem value="oneTime">
+                  {copy.eventTypes.oneTime}
+                </SelectItem>
+                <SelectItem value="multiDay">
+                  {copy.eventTypes.multiDay}
+                </SelectItem>
                 <SelectItem value="sameDayMultiArea">
-                  Multi-role event
+                  {copy.eventTypes.sameDayMultiArea}
                 </SelectItem>
               </SelectContent>
             </Select>
@@ -121,7 +113,7 @@ export function ProjectFeedFilterMenu({
 
           <Field>
             <FieldLabel htmlFor={`${idPrefix}-sort-date`}>
-              Sort by date
+              {copy.sortByDate}
             </FieldLabel>
             <Select
               value={dateSort ?? "no-sort"}
@@ -137,21 +129,21 @@ export function ProjectFeedFilterMenu({
               }}
             >
               <SelectTrigger id={`${idPrefix}-sort-date`} className="w-full">
-                <SelectValue placeholder="No sorting">
-                  {dateSort ? DATE_SORT_LABELS[dateSort] : "No sorting"}
+                <SelectValue placeholder={copy.noSort}>
+                  {dateSort ? copy.dates[dateSort] : copy.noSort}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
-                <SelectItem value="no-sort">No sorting</SelectItem>
-                <SelectItem value="desc">Most recent first</SelectItem>
-                <SelectItem value="asc">Future dates first</SelectItem>
+                <SelectItem value="no-sort">{copy.noSort}</SelectItem>
+                <SelectItem value="desc">{copy.dates.desc}</SelectItem>
+                <SelectItem value="asc">{copy.dates.asc}</SelectItem>
               </SelectContent>
             </Select>
           </Field>
 
           <Field>
             <FieldLabel htmlFor={`${idPrefix}-sort-volunteers`}>
-              Sort by volunteers
+              {copy.sortByVolunteers}
             </FieldLabel>
             <Select
               value={volunteersSort ?? "no-sort"}
@@ -170,16 +162,16 @@ export function ProjectFeedFilterMenu({
                 id={`${idPrefix}-sort-volunteers`}
                 className="w-full"
               >
-                <SelectValue placeholder="No sorting">
+                <SelectValue placeholder={copy.noSort}>
                   {volunteersSort
-                    ? VOLUNTEER_SORT_LABELS[volunteersSort]
-                    : "No sorting"}
+                    ? copy.volunteers[volunteersSort]
+                    : copy.noSort}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
-                <SelectItem value="no-sort">No sorting</SelectItem>
-                <SelectItem value="desc">Most needed first</SelectItem>
-                <SelectItem value="asc">Least needed first</SelectItem>
+                <SelectItem value="no-sort">{copy.noSort}</SelectItem>
+                <SelectItem value="desc">{copy.volunteers.desc}</SelectItem>
+                <SelectItem value="asc">{copy.volunteers.asc}</SelectItem>
               </SelectContent>
             </Select>
           </Field>

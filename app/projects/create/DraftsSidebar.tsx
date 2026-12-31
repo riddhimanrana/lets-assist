@@ -115,6 +115,7 @@ function DraftsTrigger({
 
 interface DraftsSidebarProps {
   initialDrafts: Draft[];
+  activeDraftId?: string;
   /** Saves the project being edited as a new draft. */
   onSaveDraft: () => void;
   isSavingDraft: boolean;
@@ -125,6 +126,7 @@ interface DraftsSidebarProps {
 
 export default function DraftsSidebar({
   initialDrafts,
+  activeDraftId,
   onSaveDraft,
   isSavingDraft,
   saveDraftDisabled,
@@ -191,7 +193,8 @@ export default function DraftsSidebar({
   const handleContinue = (draftId: string) => {
     setIsOpenDesktop(false);
     setIsOpenMobile(false);
-    router.push(`/projects/create?draft=${draftId}`);
+    if (draftId !== activeDraftId)
+      router.push(`/projects/create?draft=${draftId}`);
   };
 
   const formatDraftDate = (value: string) => {
@@ -233,39 +236,43 @@ export default function DraftsSidebar({
           {draft.location ? ` · ${draft.location}` : ""}
         </span>
       </button>
-      <ItemActions>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`Actions for ${draft.title || "Untitled"}`}
+      {draft.id === activeDraftId ? (
+        <Badge variant="secondary">Editing now</Badge>
+      ) : (
+        <ItemActions>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Actions for ${draft.title || "Untitled"}`}
+                >
+                  <MoreVertical aria-hidden="true" />
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem onClick={() => handleContinue(draft.id)}>
+                Continue editing
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => handlePublish(draft.id)}
+                disabled={isPublishing === draft.id}
               >
-                <MoreVertical aria-hidden="true" />
-              </Button>
-            }
-          />
-          <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem onClick={() => handleContinue(draft.id)}>
-              Continue editing
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => handlePublish(draft.id)}
-              disabled={isPublishing === draft.id}
-            >
-              {isPublishing === draft.id ? "Publishing..." : "Publish"}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => setDeleteDialogOpen(draft.id)}
-            >
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </ItemActions>
+                {isPublishing === draft.id ? "Publishing..." : "Publish"}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => setDeleteDialogOpen(draft.id)}
+              >
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </ItemActions>
+      )}
     </Item>
   );
 

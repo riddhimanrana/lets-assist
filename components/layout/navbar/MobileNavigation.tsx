@@ -23,13 +23,15 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { localizedHref, isAuthPage } from "@/lib/i18n/locale";
+import { navigation } from "@/lib/i18n/navigation";
+import { useLocale } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/utils";
 import { AccountAvatar, type NavbarAccount } from "./account";
 import {
-  featureLinks,
+  getPublicNavigation,
   isActiveDestination,
   memberLinks,
-  publicLinks,
 } from "./destinations";
 import { DevPreviewSourceSwitch } from "./DevPreviewSourceSwitch";
 import { NavbarThemeSelector } from "./NavbarThemeSelector";
@@ -45,7 +47,7 @@ type Props = {
 
 const rowClass = cn(
   buttonVariants({ variant: "ghost" }),
-  "min-h-11 w-full justify-start px-4 text-muted-foreground aria-[current=page]:text-foreground aria-[current=page]:hover:bg-transparent",
+  "h-auto min-h-11 w-full justify-start px-4 py-2 text-left whitespace-normal text-muted-foreground aria-[current=page]:text-foreground aria-[current=page]:hover:bg-transparent",
 );
 
 export function MobileNavigation({
@@ -56,6 +58,9 @@ export function MobileNavigation({
   pathname,
   account,
 }: Props) {
+  const locale = useLocale();
+  const copy = navigation[locale];
+  const { home, publicLinks, featureLinks } = getPublicNavigation(locale);
   const close = () => onOpenChange(false);
   const { devPreview } = account;
   return (
@@ -66,7 +71,7 @@ export function MobileNavigation({
             variant="ghost"
             size="icon"
             className="size-11 touch-manipulation lg:hidden"
-            aria-label={open ? "Close menu" : "Open menu"}
+            aria-label={open ? copy.closeMenu : copy.openMenu}
             aria-expanded={open}
           >
             <Menu className="size-5" aria-hidden="true" />
@@ -79,7 +84,7 @@ export function MobileNavigation({
         data-lenis-prevent
         className="gap-0 overflow-y-auto overscroll-contain px-4 pt-0 pb-[max(1rem,env(safe-area-inset-bottom))] data-[side=right]:w-[85%] data-[side=right]:max-w-95 motion-reduce:animate-none motion-reduce:transition-none"
       >
-        <SheetTitle className="sr-only">Menu</SheetTitle>
+        <SheetTitle className="sr-only">{copy.menu}</SheetTitle>
         <div className="sticky top-0 z-10 -mx-4 flex h-12 shrink-0 items-center justify-end bg-background px-2">
           <SheetClose
             render={
@@ -87,7 +92,7 @@ export function MobileNavigation({
                 variant="ghost"
                 size="icon"
                 className="size-11 touch-manipulation"
-                aria-label="Close menu"
+                aria-label={copy.closeMenu}
               />
             }
           >
@@ -96,7 +101,7 @@ export function MobileNavigation({
         </div>
         <div className="flex min-h-0 flex-col">
           {isLoading ? (
-            <div className="mb-6 space-y-3" aria-label="Loading account">
+            <div className="mb-6 space-y-3" aria-label={copy.loadingAccount}>
               <Skeleton className="size-12 rounded-full" />
               <Skeleton className="h-10 w-full" />
             </div>
@@ -136,22 +141,22 @@ export function MobileNavigation({
                 {account.isLoggingOut ? "Logging out..." : "Log out"}
               </Button>
             </>
-          ) : (
+          ) : isAuthPage(pathname) ? null : (
             <div className="mt-3 mb-4 grid gap-2">
               <Button
                 variant="outline"
                 className="min-h-11 w-full"
-                render={<Link href="/login" />}
+                render={<Link href={localizedHref("/login", locale)} />}
                 onClick={close}
               >
-                Login
+                {copy.login}
               </Button>
               <Button
                 className="min-h-11 w-full"
-                render={<Link href="/signup" />}
+                render={<Link href={localizedHref("/signup", locale)} />}
                 onClick={close}
               >
-                Create account
+                {copy.createAccount}
               </Button>
             </div>
           )}
@@ -163,7 +168,7 @@ export function MobileNavigation({
               <Skeleton className="h-11 w-full" />
             </div>
           ) : (
-            <nav aria-label="Menu" className="space-y-1">
+            <nav aria-label={copy.menu} className="space-y-1">
               {(isAuthenticated ? memberLinks : publicLinks).map(
                 ([label, href]) => (
                   <Link
@@ -183,10 +188,10 @@ export function MobileNavigation({
             </nav>
           )}
           {!isLoading && !isAuthenticated && (
-            <nav aria-label="Home sections" className="mt-4 space-y-1">
+            <nav aria-label={copy.sections} className="mt-4 space-y-1">
               <p className="px-4 text-xs font-medium text-muted-foreground">
-                <Link href="/" onClick={() => onOpenChange(false)}>
-                  Home
+                <Link href={home} onClick={close}>
+                  {copy.home}
                 </Link>
               </p>
               {featureLinks.map(({ title, href }) => (
@@ -224,7 +229,9 @@ export function MobileNavigation({
           )}
           <Separator className="my-4" />
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-0.5">
-            <span className="text-sm text-muted-foreground">Appearance</span>
+            <span className="text-sm text-muted-foreground">
+              {copy.appearance}
+            </span>
             <NavbarThemeSelector mobile />
           </div>
           {devPreview.isLocalDevHost && (
@@ -248,7 +255,7 @@ export function MobileNavigation({
                 close();
               }}
             >
-              Send feedback
+              {copy.feedback}
             </MenuRow>
             <MenuRow
               icon={Heart}
@@ -258,7 +265,7 @@ export function MobileNavigation({
                 close();
               }}
             >
-              Donate
+              {copy.donate}
             </MenuRow>
           </div>
         </div>

@@ -8,6 +8,8 @@ import {
   ProfileHoverCard,
 } from "@/components/shared/ProfileHoverCard";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { discovery } from "@/lib/i18n/discovery";
+import { localeTag, type Locale } from "@/lib/i18n/locale";
 import { cn } from "@/lib/utils";
 
 import {
@@ -22,15 +24,27 @@ import type { ProjectWithExtras } from "./types";
  * its hover card, and the verified mark. Shared by every feed view.
  */
 export function ProjectHost({
+  locale = "en",
   project,
   className,
 }: {
   project: ProjectWithExtras;
+  locale?: Locale;
   className?: string;
 }) {
-  const name = getProjectCreator(project);
+  const name = getProjectCreator(project, locale);
   const avatarUrl = getCreatorAvatarUrl(project);
   const verified = isOrganizationVerified(project);
+  const createdAt = project.profiles?.created_at;
+  const joined =
+    locale !== "en" && createdAt
+      ? discovery[locale].joined(
+          new Date(createdAt).toLocaleDateString(localeTag(locale), {
+            month: "long",
+            year: "numeric",
+          }),
+        )
+      : undefined;
 
   const identity = (
     <span className="flex min-w-0 cursor-pointer items-center gap-2">
@@ -61,7 +75,10 @@ export function ProjectHost({
             name,
             logo_url: avatarUrl,
             verified,
-            type: project.organization?.type || project.organizations?.type,
+            type:
+              project.organization?.type ||
+              project.organizations?.type ||
+              discovery[locale].organization,
           }}
         >
           {identity}
@@ -71,7 +88,8 @@ export function ProjectHost({
           username={project.profiles?.username || ""}
           fullName={name}
           avatarUrl={avatarUrl || undefined}
-          createdAt={project.profiles?.created_at || undefined}
+          createdAt={locale === "en" ? createdAt || undefined : undefined}
+          description={joined}
         >
           {identity}
         </ProfileHoverCard>
@@ -79,7 +97,7 @@ export function ProjectHost({
       {project.organization_id && verified ? (
         <BadgeCheck
           className="text-success size-4 shrink-0"
-          aria-label="Verified organization"
+          aria-label={discovery[locale].verified}
         />
       ) : null}
     </div>

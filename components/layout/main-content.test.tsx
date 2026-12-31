@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,7 +14,7 @@ const shell = renderToStaticMarkup(
   <>
     <SkipToContentLink />
     <nav aria-label="Primary">
-      <a href="/home">Home</a>
+      <Link href="/home">Home</Link>
     </nav>
     <MainContent>
       <h1>Fictional page</h1>

@@ -59,6 +59,17 @@ test("admin overview links to the intended queues on small and large screens", a
     ).toBeVisible();
     const olderLink = page.getByRole("link", { name: new RegExp(prior) });
     await expect(olderLink).toBeVisible();
+    // A streamed refresh can retain the previous, hidden queue overview.
+    const timestamp = page
+      .getByRole("status")
+      .locator("time[datetime]")
+      .filter({
+        hasText: /Queues loaded at/u,
+        visible: true,
+      });
+    await expect(timestamp).toHaveCount(1);
+    const beforeRefresh = await timestamp.getAttribute("datetime");
+    expect(beforeRefresh).toBeTruthy();
     const refreshed = await client
       .from("content_reports")
       .update({ reason: fixture })
@@ -75,7 +86,9 @@ test("admin overview links to the intended queues on small and large screens", a
     await page.keyboard.press("Enter");
     await expect(olderLink).toHaveCount(0);
     await expect(refresh).toBeFocused();
-    await expect(page.getByText(/Queues loaded at/u)).toBeVisible();
+    await expect(timestamp).toHaveCount(1);
+    await expect(timestamp).toBeVisible();
+    await expect(timestamp).not.toHaveAttribute("datetime", beforeRefresh!);
     const link = page.getByRole("link", { name: new RegExp(fixture) });
     await expect(link).toBeVisible();
     await expect(page.getByText("Fictional queue description")).toHaveCount(0);

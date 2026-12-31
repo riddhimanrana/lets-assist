@@ -13,6 +13,9 @@ import {
 import { useTheme } from "@/components/theme/theme-provider";
 import { Button } from "@/components/ui/button";
 import { Loader2, AlertCircle, Sliders } from "lucide-react";
+import { discovery } from "@/lib/i18n/discovery";
+import { discoveryMap } from "@/lib/i18n/discovery-map";
+import type { Locale } from "@/lib/i18n/locale";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { Project } from "@/types";
@@ -42,30 +45,36 @@ import { ProjectMapInfoWindow } from "./map/ProjectMapInfoWindow";
 import type { ProjectWithAvailability } from "./map/types";
 
 interface ProjectsMapViewProps {
+  locale?: Locale;
   className?: string;
   initialProjects?: ProjectWithAvailability[];
   projects?: ProjectWithAvailability[];
 }
 
 function MapContent({
+  locale = "en",
   initialProjects,
   projects: externalProjects,
 }: ProjectsMapViewProps) {
+  const copy = discoveryMap[locale];
   const { resolvedTheme } = useTheme();
   const [userLocation, setUserLocation] =
     useState<google.maps.LatLngLiteral | null>(null);
   const [radiusMiles, setRadiusMiles] = useState(DEFAULT_RADIUS_MILES);
   const [showRadiusControl, setShowRadiusControl] = useState(false);
-  const [projects, setProjects] = useState<ProjectWithAvailability[]>(
-    initialProjects ?? externalProjects ?? [],
-  );
+  const [fetchedProjects, setFetchedProjects] = useState<
+    ProjectWithAvailability[]
+  >([]);
+  const projects = externalProjects ?? initialProjects ?? fetchedProjects;
   const [filteredProjects, setFilteredProjects] = useState<
     ProjectWithAvailability[]
   >([]);
   const [selectedProject, setSelectedProject] =
     useState<ProjectWithAvailability | null>(null);
-  const [isLoading, setIsLoading] = useState(!initialProjects);
-  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(
+    !initialProjects && !externalProjects,
+  );
+  const [hasError, setHasError] = useState(false);
   const mapRef = useRef<google.maps.Map | null>(null);
   const circleRef = useRef<google.maps.Circle | null>(null);
   const isLoaded = useApiIsLoaded();
@@ -148,7 +157,7 @@ function MapContent({
   const fetchProjects = useCallback(async () => {
     try {
       setIsLoading(true);
-      setError(null);
+      setHasError(false);
 
       const response = await fetch("/api/projects");
       if (!response.ok) {
@@ -156,10 +165,10 @@ function MapContent({
       }
 
       const data = (await response.json()) as ProjectWithAvailability[];
-      setProjects(data);
+      setFetchedProjects(data);
     } catch (err) {
       safeConsole.error("Error fetching projects:", err);
-      setError(err instanceof Error ? err.message : "Failed to fetch projects");
+      setHasError(true);
     } finally {
       setIsLoading(false);
     }
@@ -188,21 +197,18 @@ function MapContent({
         },
         (error) => {
           safeConsole.error("Error getting location:", error);
-          let errorMessage = "We couldn't determine your location.";
+          let errorMessage = copy.locationError;
 
           // Provide specific error messages
           switch (error.code) {
             case error.PERMISSION_DENIED:
-              errorMessage =
-                "Location access was denied. Please enable location services in your browser settings.";
+              errorMessage = copy.denied;
               break;
             case error.POSITION_UNAVAILABLE:
-              errorMessage =
-                "Location information is unavailable. Please try again later.";
+              errorMessage = copy.unavailable;
               break;
             case error.TIMEOUT:
-              errorMessage =
-                "The request to get your location timed out. Please try again.";
+              errorMessage = copy.timeout;
               break;
           }
 
@@ -212,9 +218,9 @@ function MapContent({
       );
     } else {
       safeConsole.error("Geolocation is not supported by this browser");
-      alert("Your browser doesn't support geolocation features.");
+      alert(copy.unsupported);
     }
-  }, []); // No dependencies needed since we're using state setters
+  }, [copy]);
 
   // Auto-locate user on initial component mount
   useEffect(() => {
@@ -227,10 +233,10 @@ function MapContent({
 
   // Initial data fetch
   useEffect(() => {
-    if (!initialProjects) {
+    if (!initialProjects && !externalProjects) {
       fetchProjects();
     }
-  }, [fetchProjects, initialProjects]);
+  }, [fetchProjects, initialProjects, externalProjects]);
 
   // Apply distance filter when user location or projects change
   useEffect(() => {
@@ -316,7 +322,7 @@ function MapContent({
       <div className="w-full h-full rounded-md flex items-center justify-center bg-muted">
         <div className="flex flex-col items-center justify-center">
           <Loader2 className="h-10 w-10 animate-spin text-muted-foreground mb-2" />
-          <p className="text-muted-foreground">Loading map...</p>
+          <p className="text-muted-foreground">{copy.loading}</p>
         </div>
       </div>
     );
@@ -327,20 +333,20 @@ function MapContent({
       <div className="w-full h-full rounded-md flex items-center justify-center bg-muted">
         <div className="flex flex-col items-center justify-center">
           <Loader2 className="h-10 w-10 animate-spin text-muted-foreground mb-2" />
-          <p className="text-muted-foreground">Loading projects...</p>
+          <p className="text-muted-foreground">{discovery[locale].loading}</p>
         </div>
       </div>
     );
   }
 
-  if (error) {
+  if (hasError) {
     return (
       <div className="w-full h-full rounded-md flex items-center justify-center bg-muted p-4">
         <div className="max-w-md">
           <Alert variant="destructive">
             <AlertCircle className="size-4" />
-            <AlertTitle>Error</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
+            <AlertTitle>{copy.error}</AlertTitle>
+            <AlertDescription>{discovery[locale].loadError}</AlertDescription>
           </Alert>
         </div>
       </div>
@@ -369,7 +375,7 @@ function MapContent({
         {userLocation &&
           typeof userLocation.lat === "number" &&
           typeof userLocation.lng === "number" && (
-            <AdvancedMarker position={userLocation} title="Your location">
+            <AdvancedMarker position={userLocation} title={copy.yourLocation}>
               <div className="relative">
                 <div className="size-4 rounded-full bg-blue-500 border-2 border-white shadow-lg"></div>
                 <div
@@ -393,12 +399,13 @@ function MapContent({
           return (
             <AdvancedMarker
               key={project.id}
+              title={copy.marker(project.title)}
               position={position}
               onClick={() => setSelectedProject(project)}
             >
               <div
                 className="size-5 bg-green-600 rounded-full border-2 border-white flex items-center justify-center text-xs text-white"
-                aria-label={`Project marker for ${project.title}`}
+                aria-label={copy.marker(project.title)}
               ></div>
             </AdvancedMarker>
           );
@@ -406,6 +413,7 @@ function MapContent({
 
         {/* Custom info window for selected project */}
         {selectedProject &&
+          projectsWithCoordinates.includes(selectedProject) &&
           (() => {
             const position = getProjectPosition(selectedProject);
             if (
@@ -418,6 +426,7 @@ function MapContent({
               <AdvancedMarker position={position} clickable={false}>
                 <div className="animate-fadeIn">
                   <ProjectMapInfoWindow
+                    locale={locale}
                     project={selectedProject}
                     onClose={() => setSelectedProject(null)}
                   />
@@ -431,7 +440,7 @@ function MapContent({
       {userLocation && (
         <div className="hidden sm:inline absolute top-2 left-1/2 -translate-x-1/2 bg-background/90 backdrop-blur-xs px-3 py-1.5 rounded-full shadow-xs border">
           <span className="text-xs text-center font-medium">
-            Showing projects within {radiusMiles} miles
+            {copy.distance(radiusMiles)}
           </span>
         </div>
       )}
@@ -440,13 +449,15 @@ function MapContent({
       {userLocation && (
         <>
           <Button
+            aria-label={copy.adjust}
+            aria-expanded={showRadiusControl}
             onClick={() => setShowRadiusControl(!showRadiusControl)}
             size="sm"
             variant="outline"
             className="absolute bottom-16 left-4 gap-2 shadow-md"
           >
             <Sliders className="size-4" />
-            <span className="hidden sm:inline">Adjust Distance</span>
+            <span className="hidden sm:inline">{copy.adjust}</span>
           </Button>
 
           {showRadiusControl && (
@@ -458,10 +469,10 @@ function MapContent({
                       htmlFor="radius-slider"
                       className="text-sm font-medium"
                     >
-                      Search Radius
+                      {copy.radius}
                     </label>
                     <span className="text-sm font-semibold text-blue-600">
-                      {radiusMiles} mi
+                      {copy.miles(radiusMiles)}
                     </span>
                   </div>
                   <input
@@ -470,17 +481,17 @@ function MapContent({
                     min={MIN_RADIUS_MILES}
                     max={MAX_RADIUS_MILES}
                     value={radiusMiles}
+                    aria-valuetext={copy.miles(radiusMiles)}
                     onChange={(e) => setRadiusMiles(Number(e.target.value))}
                     className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-600"
                   />
                   <div className="flex justify-between text-xs text-muted-foreground mt-1">
-                    <span>{MIN_RADIUS_MILES} mi</span>
-                    <span>{MAX_RADIUS_MILES} mi</span>
+                    <span>{copy.miles(MIN_RADIUS_MILES)}</span>
+                    <span>{copy.miles(MAX_RADIUS_MILES)}</span>
                   </div>
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {projectsWithCoordinates.length} project
-                  {projectsWithCoordinates.length !== 1 ? "s" : ""} within range
+                  {copy.inRange(projectsWithCoordinates.length)}
                 </div>
               </div>
             </div>
@@ -492,9 +503,7 @@ function MapContent({
       {projectsWithCoordinates.length > 0 && (
         <div className="absolute top-4 left-4 bg-background/90 backdrop-blur-xs px-3 py-1.5 rounded-full shadow-xs border">
           <span className="text-sm font-medium">
-            {projectsWithCoordinates.length}{" "}
-            {projectsWithCoordinates.length === 1 ? "project" : "projects"}{" "}
-            nearby
+            {copy.nearby(projectsWithCoordinates.length)}
           </span>
         </div>
       )}
@@ -521,6 +530,7 @@ function MapContent({
 }
 
 export function ProjectsMapView({
+  locale = "en",
   initialProjects,
   projects,
   className,
@@ -534,7 +544,7 @@ export function ProjectsMapView({
           className,
         )}
       >
-        Map view is unavailable. Use list view to browse projects.
+        {discoveryMap[locale].noMap}
       </p>
     );
   }
@@ -546,8 +556,12 @@ export function ProjectsMapView({
         className,
       )}
     >
-      <APIProvider apiKey={apiKey}>
+      <APIProvider
+        apiKey={apiKey}
+        language={locale === "zh" ? "zh-CN" : locale}
+      >
         <MapContent
+          locale={locale}
           initialProjects={initialProjects}
           projects={projects}
           className={className}

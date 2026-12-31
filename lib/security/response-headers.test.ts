@@ -36,3 +36,44 @@ test("HTTPS persistence is restricted to hosted environments", async () => {
     expect(response.headers.has("strict-transport-security")).toBe(hosted);
   }
 });
+
+for (const [indexable, paths] of [
+  [
+    false,
+    [
+      "/account",
+      "/admin/projects",
+      "/projects/drafts",
+      "/projects/demo/attendance",
+      "/organization/join/invite",
+      "/auth/mfa",
+      "/guardian-action/fixture",
+      "/organization/demo/admin/members",
+    ],
+  ],
+  [
+    true,
+    [
+      "/",
+      "/projects",
+      "/projects/demo",
+      "/es/projects",
+      "/zh/faq",
+      "/organization/demo",
+      "/signup",
+    ],
+  ],
+] as const) {
+  for (const path of paths) {
+    test(`search indexing policy for ${path}`, async () => {
+      const response = await unstable_getResponseFromNextConfig({
+        url: "https://lets-assist.com" + path,
+        nextConfig,
+      });
+      expect(response.headers.get("x-robots-tag")).toBe(
+        indexable ? null : "noindex, nofollow",
+      );
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    });
+  }
+}
