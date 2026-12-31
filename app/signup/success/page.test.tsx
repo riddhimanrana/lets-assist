@@ -64,8 +64,9 @@ for (const [lang, heading, description, wait, login, invalid, start] of [
     expect(html).not.toContain("Account Created");
     expect(html).not.toContain("ignore-me");
     expect(html).not.toContain(email);
-    expect(html.replace(/<[^>]*>/gu, "")).not.toContain("fictional");
     expect(authLink(html, "/login")).toEqual(continuation);
+    // The login link must be the only place that includes the invitation.
+    expect(html.match(/fictional/gu)).toEqual(["fictional"]);
     const metadata = await generateMetadata({ searchParams });
     expect(metadata.robots).toEqual({ index: false, follow: false });
     expect(metadata.description).toContain(description);
