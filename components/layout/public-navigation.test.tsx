@@ -73,12 +73,16 @@ function renderPage() {
         <ThemeProvider>
           <SkipToContentLink />
           <Navbar />
-          <Footer />
+          <Footer currentYear={2042} />
         </ThemeProvider>
       </body>
     </LocaleDocument>,
   );
 }
+
+test("both footer layouts render the year supplied by the server", () => {
+  expect(renderPage().match(/© 2042 Tulip Coaching LLC/g)).toHaveLength(2);
+});
 
 test.each([
   [
