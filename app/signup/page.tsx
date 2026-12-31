@@ -9,6 +9,9 @@ import { applyStaffInviteForUser } from "@/lib/organization/staff-invite";
 import { buildStaffInviteRedirectPath } from "@/lib/organization/staff-invite-outcome";
 import { authContinuation } from "@/lib/organization/invitation-preview";
 
+// The document language depends on this request's query string.
+export const dynamic = "force-dynamic";
+
 export async function generateMetadata({
   searchParams,
 }: SignupPageProps): Promise<Metadata> {

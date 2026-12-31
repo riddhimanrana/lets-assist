@@ -18,6 +18,9 @@ import { resolvePostAuthRedirectPath } from "@/lib/auth/mfa";
 import { authContinuation } from "@/lib/organization/invitation-preview";
 import { DEV_PREVIEW_SOURCE_COOKIE } from "@/lib/supabase/preview-source";
 
+// The document language depends on this request's query string.
+export const dynamic = "force-dynamic";
+
 export async function generateMetadata({
   searchParams,
 }: LoginPageProps): Promise<Metadata> {

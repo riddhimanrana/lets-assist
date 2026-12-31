@@ -41,6 +41,9 @@ function verificationPage(params: SignupSuccessSearchParams) {
   };
 }
 
+// The document language depends on this request's query string.
+export const dynamic = "force-dynamic";
+
 export async function generateMetadata({
   searchParams,
 }: PageProps): Promise<Metadata> {
