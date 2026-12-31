@@ -10,7 +10,7 @@ import {
 import { localizedHref, localeTag, type Locale } from "@/lib/i18n/locale";
 import { publicMetadata } from "@/lib/i18n/public-metadata";
 import { StructuredData } from "@/lib/i18n/StructuredData";
-import { faqCopy } from "./faq-copy";
+import { faqCopy } from "./questions";
 
 export function faqMetadata(locale: Locale) {
   const { title, description } = faqCopy[locale];
