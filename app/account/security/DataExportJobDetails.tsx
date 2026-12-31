@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { exportJobPresentation, type ExportJob } from "./data-export-state";
@@ -29,9 +30,9 @@ export function DataExportJobDetails({
       {state.delayed && (
         <div className="grid gap-2">
           <p className="break-all font-mono text-xs">Request ID: {job.id}</p>
-          <a className="underline" href="/help">
+          <Link className="underline" href="/help">
             Get export help
-          </a>
+          </Link>
         </div>
       )}
       <p className="text-muted-foreground break-words">

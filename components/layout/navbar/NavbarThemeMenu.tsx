@@ -15,15 +15,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { navigation } from "@/lib/i18n/navigation";
+import { useLocale } from "@/lib/i18n/use-locale";
 
-const themes = [
-  ["light", "Light"],
-  ["dark", "Dark"],
-  ["system", "System"],
-] as const;
+const themes = ["light", "dark", "system"] as const;
 
 /** Header theme toggle for signed-out visitors, who have no account menu. */
 export function NavbarThemeMenu() {
+  const copy = navigation[useLocale()];
   const { theme, setTheme } = useTheme();
   // Only one glyph is visible per theme; CSS picks it so there is no flash
   // before the stored theme hydrates.
@@ -46,7 +45,7 @@ export function NavbarThemeMenu() {
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Toggle theme"
+            aria-label={copy.toggleTheme}
             onMouseEnter={start}
             onMouseLeave={stop}
             onFocus={start}
@@ -68,13 +67,13 @@ export function NavbarThemeMenu() {
         }
       />
       <DropdownMenuContent align="end" className="w-36">
-        {themes.map(([value, label]) => (
+        {themes.map((value) => (
           <DropdownMenuItem
             key={value}
             onClick={() => setTheme(value)}
             className="justify-between"
           >
-            {label}
+            {copy.themes[value].name}
             {theme === value ? <Check aria-hidden="true" /> : null}
           </DropdownMenuItem>
         ))}

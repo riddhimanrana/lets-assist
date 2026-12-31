@@ -1,3 +1,4 @@
+import { publicMetadata } from "@/lib/i18n/public-metadata";
 import { createClient } from "@/lib/supabase/server";
 import { Metadata } from "next";
 import OrganizationsDisplay from "./OrganizationsDisplay";
@@ -46,10 +47,11 @@ async function readDirectoryRows<Row extends { id: string }>(
   }
 }
 
-export const metadata: Metadata = {
-  title: "Organizations",
-  description: "Explore and join organizations",
-};
+export const metadata: Metadata = publicMetadata(
+  "/organization",
+  "Organizations",
+  "Find schools, clubs and nonprofits that organize volunteer projects. Browse their profiles and learn how to join.",
+);
 
 function isLoopbackUrl(value: string | undefined) {
   if (!value) return false;

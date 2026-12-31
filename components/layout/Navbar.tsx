@@ -16,7 +16,12 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/useAuth";
 import { useUserProfile } from "@/hooks/useUserProfile";
+import { localizedHref, isAuthPage } from "@/lib/i18n/locale";
+import { navigation } from "@/lib/i18n/navigation";
+import { useLocale } from "@/lib/i18n/use-locale";
 
+import { LanguageSwitcher } from "./LanguageSwitcher";
+import { LocalizedNav } from "./navbar/LocalizedNav";
 import type { NavbarAccount } from "./navbar/account";
 import { AccountMenu } from "./navbar/AccountMenu";
 import { DesktopPrimaryNavigation } from "./navbar/DesktopPrimaryNavigation";
@@ -100,6 +105,8 @@ export default function Navbar() {
   // Add loading state for logout
   const [isLoggingOut, setIsLoggingOut] = React.useState(false);
   const pathname = usePathname();
+  const locale = useLocale();
+  const copy = navigation[locale];
 
   // Handle logout with loading state
   const handleLogout = async () => {
@@ -152,12 +159,12 @@ export default function Navbar() {
           account controls. Equal outer tracks centre the links when all
           content fits; each track retains its content's minimum width.
         */}
-        <nav
+        <LocalizedNav
           aria-label="Primary"
-          className="flex h-14 w-full items-center gap-6 px-4 sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr]"
+          className="flex h-14 w-full items-center gap-2 px-4 sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr] xl:gap-6"
         >
           <Link
-            href="/"
+            href={localizedHref("/", locale)}
             className="flex min-h-11 shrink-0 touch-manipulation items-center gap-2 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:min-h-0 lg:justify-self-start"
           >
             <Image src="/logo.png" alt="" width={28} height={28} />
@@ -172,40 +179,58 @@ export default function Navbar() {
             pathname={pathname}
           />
 
-          <div className="hidden lg:flex items-center gap-2 ml-auto">
-            {isAuthLoading ? (
-              <Skeleton className="size-9 rounded-full" />
-            ) : user ? (
-              <>
-                <NotificationPopover
-                  key={user.id}
-                  viewerId={user.id}
-                  viewport="desktop"
-                />
-                <AccountMenu account={account} />
-              </>
-            ) : (
-              <>
-                <NavbarThemeMenu />
-                <Button variant="ghost" render={<Link href="/login" />}>
-                  Login
-                </Button>
-                <Button render={<Link href="/signup" />}>Create account</Button>
-              </>
-            )}
-          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1 lg:gap-2">
+            <div className="hidden lg:flex items-center gap-2 ml-auto">
+              {isAuthLoading ? (
+                <Skeleton className="size-9 rounded-full" />
+              ) : user ? (
+                <>
+                  <NotificationPopover
+                    key={user.id}
+                    viewerId={user.id}
+                    viewport="desktop"
+                  />
+                  <AccountMenu account={account} />
+                </>
+              ) : (
+                <>
+                  <NavbarThemeMenu />
+                  {!isAuthPage(pathname) && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        render={<Link href={localizedHref("/login", locale)} />}
+                      >
+                        {copy.login}
+                      </Button>
+                      <Button
+                        render={
+                          <Link href={localizedHref("/signup", locale)} />
+                        }
+                      >
+                        {copy.createAccount}
+                      </Button>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
 
-          <div className="lg:hidden flex items-center gap-1 ml-auto [&>button]:size-11 [&>button]:touch-manipulation">
-            {isAuthLoading ? (
-              <Skeleton className="size-9 rounded-full" />
-            ) : (
-              user && (
-                <NotificationPopover
-                  key={user.id}
-                  viewerId={user.id}
-                  viewport="mobile"
-                />
-              )
+            <div className="lg:hidden flex items-center gap-1 ml-auto [&>button]:size-11 [&>button]:touch-manipulation">
+              {isAuthLoading ? (
+                <Skeleton className="size-9 rounded-full" />
+              ) : (
+                user && (
+                  <NotificationPopover
+                    key={user.id}
+                    viewerId={user.id}
+                    viewport="mobile"
+                  />
+                )
+              )}
+            </div>
+            {!(pathname === "/projects" && (isAuthLoading || user)) && (
+              <LanguageSwitcher pathname={pathname} />
             )}
             <MobileNavigation
               open={isSheetOpen}
@@ -216,7 +241,7 @@ export default function Navbar() {
               account={account}
             />
           </div>
-        </nav>
+        </LocalizedNav>
       </header>
       {showDonateDialog !== null && (
         <DonateDialog

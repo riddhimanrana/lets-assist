@@ -23,6 +23,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { discovery } from "@/lib/i18n/discovery";
+import { localizedHref, type Locale } from "@/lib/i18n/locale";
 import { cn } from "@/lib/utils";
 
 import { ProjectsMapView } from "./ProjectsMapView";
@@ -40,11 +42,17 @@ import {
   VALID_PROJECT_VIEWS,
   type ProjectViewToggleProps,
   type ProjectWithExtras,
-  type ValidProjectView,
 } from "./project-view/types";
 
 /** Date, place, spots left: always these three, always in this order. */
-function ProjectFacts({ project }: { project: ProjectWithExtras }) {
+function ProjectFacts({
+  project,
+  locale,
+}: {
+  project: ProjectWithExtras;
+  locale: Locale;
+}) {
+  const copy = discovery[locale];
   return (
     <dl className="grid gap-1.5 text-sm">
       <div className="flex items-center gap-2">
@@ -53,24 +61,24 @@ function ProjectFacts({ project }: { project: ProjectWithExtras }) {
             className="text-muted-foreground size-4"
             aria-hidden="true"
           />
-          <span className="sr-only">Date</span>
+          <span className="sr-only">{copy.date}</span>
         </dt>
-        <dd className="truncate">{formatDateDisplay(project)}</dd>
+        <dd className="truncate">{formatDateDisplay(project, locale)}</dd>
       </div>
       <div className="flex items-center gap-2">
         <dt className="shrink-0">
           <MapPin className="text-muted-foreground size-4" aria-hidden="true" />
-          <span className="sr-only">Location</span>
+          <span className="sr-only">{copy.location}</span>
         </dt>
         <dd className="truncate">{project.location}</dd>
       </div>
       <div className="flex items-center gap-2">
         <dt className="shrink-0">
           <Users className="text-muted-foreground size-4" aria-hidden="true" />
-          <span className="sr-only">Availability</span>
+          <span className="sr-only">{copy.availability}</span>
         </dt>
         <dd className="truncate tabular-nums">
-          {formatSpots(getRemainingSpots(project))}
+          {formatSpots(getRemainingSpots(project), locale)}
         </dd>
       </div>
     </dl>
@@ -78,29 +86,37 @@ function ProjectFacts({ project }: { project: ProjectWithExtras }) {
 }
 
 export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
+  locale = "en",
   projects,
   onVolunteerSortChange,
   volunteerSort,
   view,
   onViewChangeAction,
 }) => {
+  const copy = discovery[locale];
   const [initialViewLoaded, setInitialViewLoaded] = useState(false);
   const [reportingProject, setReportingProject] =
     useState<ProjectWithExtras | null>(null);
 
-  // Update the effect to properly handle view persistence
   useEffect(() => {
     if (!initialViewLoaded) {
-      const savedView = localStorage.getItem(PROJECT_VIEW_STORAGE_KEY);
-      if (
-        savedView &&
-        VALID_PROJECT_VIEWS.includes(savedView as ValidProjectView)
-      ) {
-        onViewChangeAction(savedView as ValidProjectView);
+      let savedView: string | null = null;
+      try {
+        savedView = localStorage.getItem(PROJECT_VIEW_STORAGE_KEY);
+      } catch {
+        // Keep the current view when the browser blocks storage.
       }
+      const preferred = VALID_PROJECT_VIEWS.find(
+        (option) => option === savedView,
+      );
+      if (preferred) onViewChangeAction(preferred);
       setInitialViewLoaded(true);
-    } else {
+      return;
+    }
+    try {
       localStorage.setItem(PROJECT_VIEW_STORAGE_KEY, view);
+    } catch {
+      // Switching views still works for this visit.
     }
   }, [view, onViewChangeAction, initialViewLoaded]);
 
@@ -134,7 +150,7 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
       {filteredProjects.length === 0 && view !== "map" && (
         <Empty className="border">
           <EmptyHeader>
-            <EmptyTitle>No projects found</EmptyTitle>
+            <EmptyTitle>{copy.empty}</EmptyTitle>
           </EmptyHeader>
         </Empty>
       )}
@@ -144,7 +160,7 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
           {filteredProjects.map((project) => (
             <div key={project.id} className="relative">
               <Link
-                href={`/projects/${project.id}`}
+                href={localizedHref(`/projects/${project.id}`, locale)}
                 className="group/project-card focus-visible:ring-ring/50 block h-full rounded-xl outline-none focus-visible:ring-[3px]"
               >
                 <Card className="group-hover/project-card:ring-foreground/25 h-full gap-3 transition-shadow">
@@ -152,14 +168,15 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
                     <h3 className="line-clamp-2 min-h-11 text-base leading-snug font-semibold">
                       {project.title}
                     </h3>
-                    <ProjectHost project={project} />
+                    <ProjectHost locale={locale} project={project} />
                   </div>
                   <div className="mt-auto border-t px-4 pt-3">
-                    <ProjectFacts project={project} />
+                    <ProjectFacts locale={locale} project={project} />
                   </div>
                 </Card>
               </Link>
               <ProjectReportMenu
+                locale={locale}
                 className="absolute top-2 right-2"
                 onReport={() => setReportingProject(project)}
               />
@@ -173,28 +190,30 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
           {filteredProjects.map((project) => (
             <li key={project.id} className="relative flex items-center gap-2">
               <Link
-                href={`/projects/${project.id}`}
+                href={localizedHref(`/projects/${project.id}`, locale)}
                 className="group/project-row hover:bg-muted focus-visible:ring-ring/50 -mx-2 flex min-w-0 flex-1 items-center gap-4 rounded-md px-2 py-3 outline-none focus-visible:ring-[3px]"
               >
                 <div className="grid min-w-0 flex-1 gap-1">
                   <h3 className="truncate text-base font-medium">
                     {project.title}
                   </h3>
-                  <ProjectHost project={project} />
+                  <ProjectHost locale={locale} project={project} />
                   <p className="text-muted-foreground truncate text-sm sm:hidden">
-                    {formatDateDisplay(project)} · {project.location}
+                    {formatDateDisplay(project, locale)} · {project.location}
                   </p>
                   <p className="text-sm tabular-nums sm:hidden">
-                    {formatSpots(getRemainingSpots(project))}
+                    {formatSpots(getRemainingSpots(project), locale)}
                   </p>
                 </div>
                 <p className="text-muted-foreground hidden w-48 shrink-0 truncate text-sm lg:block">
                   {project.location}
                 </p>
                 <div className="hidden w-32 shrink-0 text-right text-sm sm:block">
-                  <p className="font-medium">{formatDateDisplay(project)}</p>
+                  <p className="font-medium">
+                    {formatDateDisplay(project, locale)}
+                  </p>
                   <p className="text-muted-foreground tabular-nums">
-                    {formatSpots(getRemainingSpots(project))}
+                    {formatSpots(getRemainingSpots(project), locale)}
                   </p>
                 </div>
                 <ChevronRight
@@ -203,6 +222,7 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
                 />
               </Link>
               <ProjectReportMenu
+                locale={locale}
                 className="shrink-0"
                 onReport={() => setReportingProject(project)}
               />
@@ -216,10 +236,16 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Project</TableHead>
-                <TableHead className="hidden sm:table-cell">Schedule</TableHead>
-                <TableHead className="hidden sm:table-cell">Location</TableHead>
-                <TableHead className="hidden sm:table-cell">Creator</TableHead>
+                <TableHead>{copy.project}</TableHead>
+                <TableHead className="hidden sm:table-cell">
+                  {copy.schedule}
+                </TableHead>
+                <TableHead className="hidden sm:table-cell">
+                  {copy.location}
+                </TableHead>
+                <TableHead className="hidden sm:table-cell">
+                  {copy.creator}
+                </TableHead>
                 <TableHead
                   className="text-right"
                   aria-sort={
@@ -238,13 +264,13 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
                       volunteerSort && "text-foreground",
                     )}
                   >
-                    <span className="hidden sm:inline">Spots left</span>
-                    <span className="sm:hidden">Spots</span>
+                    <span className="hidden sm:inline">{copy.spotsLeft}</span>
+                    <span className="sm:hidden">{copy.spots}</span>
                     <SortIcon className="size-3.5" aria-hidden="true" />
                   </button>
                 </TableHead>
                 <TableHead className="w-20">
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{copy.actions}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -257,7 +283,7 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
                         {project.title}
                       </div>
                       <div className="text-muted-foreground mt-0.5 truncate text-xs sm:hidden">
-                        {getEventScheduleSummary(project)}
+                        {getEventScheduleSummary(project, locale)}
                       </div>
                       <div className="text-muted-foreground truncate text-xs sm:hidden">
                         {project.location}
@@ -265,7 +291,7 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
                     </div>
                   </TableCell>
                   <TableCell className="hidden sm:table-cell">
-                    {getEventScheduleSummary(project)}
+                    {getEventScheduleSummary(project, locale)}
                   </TableCell>
                   <TableCell className="hidden sm:table-cell">
                     <span className="block max-w-44 truncate">
@@ -274,6 +300,7 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
                   </TableCell>
                   <TableCell className="hidden sm:table-cell">
                     <ProjectHost
+                      locale={locale}
                       project={project}
                       className="text-foreground max-w-48"
                     />
@@ -283,13 +310,13 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
                   </TableCell>
                   <TableCell className="text-right">
                     <Link
-                      href={`/projects/${project.id}`}
+                      href={localizedHref(`/projects/${project.id}`, locale)}
                       className={cn(
                         buttonVariants({ variant: "outline", size: "sm" }),
                       )}
                     >
-                      View
-                      <span className="sr-only">: {project.title}</span>
+                      {copy.view}
+                      <span className="sr-only"> {project.title}</span>
                     </Link>
                   </TableCell>
                 </TableRow>
@@ -301,7 +328,7 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
 
       {view === "map" && (
         <div className="h-125 w-full">
-          <ProjectsMapView initialProjects={filteredProjects} />
+          <ProjectsMapView locale={locale} initialProjects={filteredProjects} />
         </div>
       )}
 

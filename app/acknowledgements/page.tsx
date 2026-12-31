@@ -1,3 +1,4 @@
+import { publicMetadata } from "@/lib/i18n/public-metadata";
 import { PageHeader } from "@/components/layout/PageHeader";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -8,10 +9,11 @@ import { SimpleIcon } from "@/components/ui/simple-icon";
 import { TEXT_LINK_CLASS } from "@/lib/text-link";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = {
-  title: "Acknowledgements",
-  description: "Acknowledgements for Let's Assist - creator and source code.",
-};
+export const metadata: Metadata = publicMetadata(
+  "/acknowledgements",
+  "Acknowledgements",
+  "Acknowledgements for Let's Assist - creator and source code.",
+);
 
 /** Reading rhythm for the two short sections below the page header. */
 const PROSE_CLASS =

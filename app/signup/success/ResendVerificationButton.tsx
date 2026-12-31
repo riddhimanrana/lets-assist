@@ -6,36 +6,45 @@ import { Loader2, Mail } from "lucide-react";
 import { resendVerificationEmail } from "../actions";
 import { toast } from "sonner";
 import { BotVerificationDialog } from "@/components/shared/BotVerificationDialog";
+import { authCopy } from "@/lib/i18n/auth";
+import { verificationCopy } from "@/lib/i18n/auth-verification";
+import type { Locale } from "@/lib/i18n/locale";
 
 interface ResendVerificationButtonProps {
+  locale?: Locale;
   email: string;
   redirectPath?: string | null;
 }
 
+const RESEND_DELAY_SECONDS = 60;
+
 export function ResendVerificationButton({
+  locale = "en",
   email,
   redirectPath,
 }: ResendVerificationButtonProps) {
+  const copy = verificationCopy[locale];
   const [isLoading, setIsLoading] = useState(false);
-  const [countdown, setCountdown] = useState(60);
-  const [canResend, setCanResend] = useState(false);
-  const [isCaptchaOpen, setIsCaptchaOpen] = useState(false);
-  // Prevents double-fire: with bypass mode the Turnstile onVerify fires immediately
-  // on mount. We only want it to do something after the user intentionally clicks Resend.
-  const hasFiredRef = useRef(false);
+  const [countdown, setCountdown] = useState(RESEND_DELAY_SECONDS);
+  const [challenge, setChallenge] = useState<symbol | null>(null);
+  const activeChallenge = useRef<symbol | null>(null);
 
   useEffect(() => {
-    if (countdown > 0) {
-      const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
-      return () => clearTimeout(timer);
-    }
-    setCanResend(true);
+    if (countdown === 0) return;
+    const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
+    return () => clearTimeout(timer);
   }, [countdown]);
 
+  // A canceled widget can still call back after the next dialog opens.
+  const closeChallenge = () => {
+    if (!challenge || activeChallenge.current !== challenge) return false;
+    activeChallenge.current = null;
+    setChallenge(null);
+    return true;
+  };
+
   const handleVerified = async (token: string) => {
-    // Guard: only allow one call per dialog open cycle
-    if (hasFiredRef.current || isLoading) return;
-    hasFiredRef.current = true;
+    if (isLoading || !closeChallenge()) return;
     setIsLoading(true);
 
     try {
@@ -46,63 +55,60 @@ export function ResendVerificationButton({
       );
 
       if (result.success) {
-        toast.success(result.message || "Verification email sent!");
-        setCountdown(60);
-        setCanResend(false);
-        setIsCaptchaOpen(false);
+        toast.success(copy.requested);
+        setCountdown(RESEND_DELAY_SECONDS);
       } else {
-        toast.error(result.error || "Failed to resend email");
-        hasFiredRef.current = false;
+        toast.error(authCopy[locale].retry);
       }
     } catch {
-      toast.error("An error occurred. Please try again.");
-      hasFiredRef.current = false;
+      toast.error(authCopy[locale].retry);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleOpen = () => {
-    hasFiredRef.current = false; // Reset guard each time dialog opens
-    setIsCaptchaOpen(true);
-  };
-
   return (
     <>
       <Button
-        onClick={handleOpen}
-        disabled={!canResend || isLoading}
+        type="button"
+        onClick={() => {
+          const attempt = Symbol();
+          activeChallenge.current = attempt;
+          setChallenge(attempt);
+        }}
+        disabled={countdown > 0 || isLoading}
         variant="outline"
-        className="w-full"
+        className="h-auto min-h-10 w-full whitespace-normal py-2"
       >
         {isLoading ? (
           <>
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            Sending...
-          </>
-        ) : canResend ? (
-          <>
-            <Mail className="mr-2 h-4 w-4" />
-            Resend Verification Email
+            <Loader2
+              className="size-4 motion-safe:animate-spin"
+              aria-hidden="true"
+            />
+            {copy.sending}
           </>
         ) : (
           <>
-            <Mail className="mr-2 h-4 w-4" />
-            Resend in {countdown}s
+            <Mail className="size-4" aria-hidden="true" />
+            {countdown > 0 ? copy.countdown(countdown) : copy.resend}
           </>
         )}
       </Button>
 
-      <BotVerificationDialog
-        isOpen={isCaptchaOpen}
-        onClose={() => setIsCaptchaOpen(false)}
-        onVerified={handleVerified}
-        title="Verify before resending"
-        description="Complete this security challenge to resend your verification email."
-        submitLabel="Resend Email"
-        isLoading={isLoading}
-        isSingleStep={true}
-      />
+      {challenge && (
+        <BotVerificationDialog
+          locale={locale}
+          isOpen
+          onClose={closeChallenge}
+          onVerified={handleVerified}
+          title={copy.verifyTitle}
+          description={copy.verifyDescription}
+          submitLabel={copy.submit}
+          isLoading={isLoading}
+          isSingleStep
+        />
+      )}
     </>
   );
 }

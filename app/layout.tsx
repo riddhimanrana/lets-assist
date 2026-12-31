@@ -1,4 +1,5 @@
 // app/layout.tsx
+import { LocaleDocument } from "@/lib/i18n/use-locale";
 import type { Metadata } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import { GeistMono } from "geist/font/mono";
@@ -111,10 +112,8 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
+    <LocaleDocument
       className={`scroll-pt-14 lg:scroll-pt-0 ${GeistSans.className} ${GeistSans.variable} ${GeistMono.variable} ${overusedgrotesk.variable} ${nohemi.variable} ${cheeseMilky.variable}`}
-      suppressHydrationWarning
     >
       <head>
         <script
@@ -142,6 +141,6 @@ export default async function RootLayout({
           </div>
         </AppProviders>
       </body>
-    </html>
+    </LocaleDocument>
   );
 }

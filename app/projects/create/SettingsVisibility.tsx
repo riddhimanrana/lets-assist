@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -119,7 +120,7 @@ export function VisibilitySettings({
             still create this project as a{" "}
             <span className="font-medium">Regular Member</span>
             {isOrganization ? " inside your organization" : ""}.{" "}
-            <a href="/trusted-member">Apply here</a> to enable Public feed
+            <Link href="/trusted-member">Apply here</Link> to enable Public feed
             posting.
           </AlertDescription>
         </Alert>

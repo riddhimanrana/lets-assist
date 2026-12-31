@@ -12,27 +12,18 @@ import { useInView } from "react-intersection-observer";
 import { ProjectViewToggle } from "./ProjectViewToggle";
 import { ProjectCardSkeleton } from "./ProjectCardSkeleton";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { ArrowUp, CircleAlert } from "lucide-react";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
+import { Button } from "@/components/ui/button";
+import { ArrowUp } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  CalendarDaysIcon,
-  PlusIcon,
-  SearchIcon,
-  useAnimatedIcon,
-} from "@/components/icons/animated";
-import { EmptyStateIcon } from "./EmptyStateIcon";
+import { ProjectFeedMessage } from "./project-feed/ProjectFeedMessage";
 import { DateRange } from "@daypicker/react";
-import { formatDateRangeLabel } from "@/components/ui/date-range-picker";
-import Link from "next/link";
+import { discovery } from "@/lib/i18n/discovery";
+import {
+  registerDiscoveryFilters,
+  takeDiscoveryFilters,
+} from "@/lib/i18n/discovery-switch";
+import { localizedHref, type Locale } from "@/lib/i18n/locale";
+import { formatFeedDateRange } from "./project-feed/ProjectFeedDatePicker";
 import { ProjectsMapView } from "./ProjectsMapView";
 import {
   observeProjectFeedPageLifecycle,
@@ -49,14 +40,16 @@ class ProjectFeedHttpError extends Error {
   }
 }
 
-export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
-  demoEnabled = false,
-}) => {
+export const ProjectsInfiniteScroll: React.FC<{
+  demoEnabled?: boolean;
+  locale?: Locale;
+}> = ({ locale = "en", demoEnabled = false }) => {
+  const copy = discovery[locale];
   const limit = 20;
   const [searchTerm, setSearchTerm] = useState("");
-  const [eventTypeFilter, setEventTypeFilter] = useState<string | undefined>(
-    undefined,
-  );
+  const [eventTypeFilter, setEventTypeFilter] = useState<
+    ProjectWithSignups["event_type"] | undefined
+  >(undefined);
   const [dateFilter, setDateFilter] = useState<DateRange | undefined>(
     undefined,
   );
@@ -74,17 +67,44 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [isValidating, setIsValidating] = useState(false);
   const [hasMore, setHasMore] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [hasError, setHasError] = useState(false);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const latestRequestIdRef = useRef(0);
   const activeRequestAbortRef = useRef<AbortController | null>(null);
   const pageTeardownRef = useRef(false);
-  const createIcon = useAnimatedIcon();
 
-  // Debug local storage issue with hydration
   useEffect(() => {
+    if (window.location.pathname === localizedHref("/projects", locale)) {
+      const filters = takeDiscoveryFilters(locale);
+      if (filters) {
+        setSearchTerm(filters.searchTerm);
+        setDebouncedSearchTerm(filters.searchTerm);
+        setEventTypeFilter(filters.eventTypeFilter);
+        setDateFilter(filters.dateFilter);
+        setDateSort(filters.dateSort);
+        setVolunteersSort(filters.volunteersSort);
+      }
+    }
     setIsClientReady(true);
-  }, []);
+  }, [locale]);
+
+  useEffect(() => {
+    if (window.location.pathname !== localizedHref("/projects", locale)) return;
+    return registerDiscoveryFilters({
+      searchTerm,
+      eventTypeFilter,
+      dateFilter,
+      dateSort,
+      volunteersSort,
+    });
+  }, [
+    locale,
+    searchTerm,
+    eventTypeFilter,
+    dateFilter,
+    dateSort,
+    volunteersSort,
+  ]);
 
   // Debounce search term to reduce API calls
   useEffect(() => {
@@ -110,7 +130,7 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
       }
 
       setIsValidating(true);
-      setError(null);
+      setHasError(false);
       setErrorStatus(null);
 
       const params = new URLSearchParams({
@@ -123,7 +143,7 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
         params.set("search", debouncedSearchTerm);
       }
 
-      if (eventTypeFilter && eventTypeFilter !== "all") {
+      if (eventTypeFilter) {
         params.set("eventType", eventTypeFilter);
       }
 
@@ -166,11 +186,7 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
         setErrorStatus(
           fetchError instanceof ProjectFeedHttpError ? fetchError.status : null,
         );
-        setError(
-          fetchError instanceof Error
-            ? fetchError.message
-            : "Failed to load projects",
-        );
+        setHasError(true);
 
         if (mode === "replace") {
           setProjectsData([]);
@@ -190,6 +206,7 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
   );
 
   useEffect(() => {
+    if (!isClientReady) return;
     setProjectsData([]);
     void fetchProjectsPage(0, "replace");
 
@@ -198,7 +215,7 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
       activeRequestAbortRef.current?.abort();
       activeRequestAbortRef.current = null;
     };
-  }, [fetchProjectsPage]);
+  }, [fetchProjectsPage, isClientReady]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -223,20 +240,6 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
     rootMargin: "100px",
   });
 
-  // Load more trigger
-  useEffect(() => {
-    if (inView && hasMore && !isValidating && !isLoading) {
-      void fetchProjectsPage(projectsData.length);
-    }
-  }, [
-    inView,
-    hasMore,
-    isValidating,
-    isLoading,
-    fetchProjectsPage,
-    projectsData.length,
-  ]);
-
   const allProjects = projectsData;
   const sortedProjects = useMemo(
     () =>
@@ -248,6 +251,34 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
       }),
     [allProjects, dateFilter, volunteersSort, dateSort],
   );
+
+  // A sparse date filter can leave the bottom of the list in view even
+  // after a match. Pause after two more pages add no visible results.
+  const pausePaging = useMemo(() => {
+    if (allProjects.length < 3 * limit) return false;
+    const visible = new Set(sortedProjects);
+    return !allProjects
+      .slice(-2 * limit)
+      .some((project) => visible.has(project));
+  }, [allProjects, sortedProjects, limit]);
+  const needsDateMatches =
+    Boolean(dateFilter?.from) && sortedProjects.length === 0 && isSuccess;
+  const manualPaging = pausePaging || needsDateMatches || view === "map";
+  const autoLoad =
+    !pausePaging && (needsDateMatches || (inView && view !== "map"));
+  useEffect(() => {
+    if (autoLoad && hasMore && !hasError && !isValidating && !isLoading) {
+      void fetchProjectsPage(projectsData.length);
+    }
+  }, [
+    autoLoad,
+    hasMore,
+    hasError,
+    isValidating,
+    isLoading,
+    fetchProjectsPage,
+    projectsData.length,
+  ]);
 
   const showInitialSkeleton = isLoading && sortedProjects.length === 0;
 
@@ -270,11 +301,8 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
     ],
   );
 
-  const dateFilterLabel = formatDateRangeLabel(dateFilter, {
-    singleDatePrefix: "From",
-  });
+  const dateFilterLabel = formatFeedDateRange(dateFilter, locale, true);
 
-  // Clear all filters function
   const clearAllFilters = () => {
     setSearchTerm("");
     setEventTypeFilter(undefined);
@@ -286,7 +314,7 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
   // Loading skeletons
   if (showInitialSkeleton) {
     return (
-      <div aria-busy="true">
+      <div aria-busy="true" role="status" aria-label={copy.loading}>
         <div className="mb-6 flex flex-col gap-2 md:flex-row md:items-center">
           <Skeleton className="h-9 w-full md:w-72 lg:w-80" />
           <Skeleton className="h-9 w-full md:w-36" />
@@ -302,7 +330,7 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
     );
   }
 
-  if (error && !isLoading && allProjects.length === 0) {
+  if (hasError && !isLoading && allProjects.length === 0) {
     if (demoEnabled) {
       return (
         <ProjectFeedEmpty
@@ -317,28 +345,20 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
       );
     }
     return (
-      <Empty className="border">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <CircleAlert aria-hidden="true" />
-          </EmptyMedia>
-          <EmptyTitle>Couldn&apos;t load projects</EmptyTitle>
-          <EmptyDescription>{error}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button onClick={() => void fetchProjectsPage(0, "replace")}>
-            Try again
-          </Button>
-        </EmptyContent>
-      </Empty>
+      <ProjectFeedMessage
+        locale={locale}
+        state="error"
+        onRetry={() => void fetchProjectsPage(0, "replace")}
+      />
     );
   }
 
   // Empty state when no projects match filters
-  if (isSuccess && sortedProjects.length === 0) {
+  if (isSuccess && !hasMore && sortedProjects.length === 0) {
     return (
       <>
         <ProjectFeedFilters
+          locale={locale}
           searchTerm={searchTerm}
           setSearchTerm={setSearchTerm}
           debouncedSearchTerm={debouncedSearchTerm}
@@ -364,51 +384,11 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
             onClear={clearAllFilters}
           />
         ) : (
-          <Empty
-            className="border p-6 sm:p-12"
-            data-tour-id="home-project-list"
-          >
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <EmptyStateIcon
-                  icon={activeFilterCount > 0 ? SearchIcon : CalendarDaysIcon}
-                />
-              </EmptyMedia>
-              <EmptyTitle>No projects found</EmptyTitle>
-              <EmptyDescription>
-                {activeFilterCount > 0
-                  ? "Try changing or clearing your filters."
-                  : "No public projects are scheduled right now. Some groups share sign-up links directly, so check with your club or school too."}
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              {activeFilterCount > 0 ? (
-                <Button onClick={clearAllFilters}>Clear all filters</Button>
-              ) : (
-                <div className="flex flex-wrap justify-center gap-3">
-                  <Link
-                    href="/organization"
-                    className={buttonVariants({ variant: "outline" })}
-                  >
-                    Explore organizations
-                  </Link>
-                  <Link
-                    href="/projects/create"
-                    className={buttonVariants()}
-                    {...createIcon.triggerProps}
-                  >
-                    <PlusIcon
-                      ref={createIcon.ref}
-                      size={16}
-                      data-icon="inline-start"
-                      aria-hidden="true"
-                    />
-                    Create a project
-                  </Link>
-                </div>
-              )}
-            </EmptyContent>
-          </Empty>
+          <ProjectFeedMessage
+            locale={locale}
+            state={activeFilterCount > 0 ? "filtered" : "empty"}
+            onClear={clearAllFilters}
+          />
         )}
       </>
     );
@@ -418,6 +398,7 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
   return (
     <div>
       <ProjectFeedFilters
+        locale={locale}
         searchTerm={searchTerm}
         setSearchTerm={setSearchTerm}
         debouncedSearchTerm={debouncedSearchTerm}
@@ -437,36 +418,55 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
       />
 
       {/* Only render when client is ready to avoid hydration mismatch */}
-      {isClientReady && view !== "map" && (
+      {isClientReady && sortedProjects.length > 0 && view !== "map" && (
         <div data-tour-id="home-project-list">
           <ProjectViewToggle
+            locale={locale}
             projects={sortedProjects}
             onVolunteerSortChange={setVolunteersSort}
             volunteerSort={volunteersSort}
             view={view}
-            onViewChangeAction={(newView) =>
-              setView(newView as "card" | "list" | "table")
-            }
+            onViewChangeAction={setView}
           />
         </div>
       )}
 
       {/* Map View */}
-      {isClientReady && view === "map" && (
-        <ProjectsMapView projects={sortedProjects} />
+      {isClientReady && sortedProjects.length > 0 && view === "map" && (
+        <ProjectsMapView locale={locale} projects={sortedProjects} />
       )}
 
       {/* Loading indicator at the bottom */}
-      {hasMore && view !== "map" && (
-        <div className="flex h-16 items-center justify-center" ref={ref}>
+      {hasMore && (
+        <div
+          className="flex min-h-16 flex-wrap items-center justify-center gap-2"
+          ref={manualPaging ? undefined : ref}
+        >
           {isValidating ? (
             <p
               className="text-muted-foreground flex items-center gap-2 text-sm"
               role="status"
             >
-              <Spinner />
-              Loading more projects...
+              <Spinner aria-hidden="true" aria-label={undefined} />
+              {copy.loadingMore}
             </p>
+          ) : hasError ? (
+            <>
+              <span role="alert">{copy.loadError}</span>
+              <Button
+                variant="outline"
+                onClick={() => void fetchProjectsPage(projectsData.length)}
+              >
+                {copy.retry}
+              </Button>
+            </>
+          ) : manualPaging && !autoLoad ? (
+            <Button
+              variant="outline"
+              onClick={() => void fetchProjectsPage(projectsData.length)}
+            >
+              {copy.loadMore}
+            </Button>
           ) : null}
         </div>
       )}
@@ -475,7 +475,7 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
       {/* Only after a full page of results: a short list never scrolled. */}
       {!hasMore && sortedProjects.length >= limit && view !== "map" && (
         <div className="text-muted-foreground flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-8 text-sm">
-          <p>You&apos;ve seen all available projects</p>
+          <p>{copy.allSeen}</p>
           <Button
             variant="ghost"
             size="sm"
@@ -489,7 +489,7 @@ export const ProjectsInfiniteScroll: React.FC<{ demoEnabled?: boolean }> = ({
             }}
           >
             <ArrowUp data-icon="inline-start" aria-hidden="true" />
-            Back to top
+            {copy.backToTop}
           </Button>
         </div>
       )}

@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { beforeEach, expect, mock, test } from "bun:test";
 import {
   Children,
   cloneElement,
@@ -6,7 +6,14 @@ import {
   type ReactNode,
 } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { Locale } from "@/lib/i18n/locale";
 import type { NavbarAccount } from "./account";
+
+let locale: Locale;
+beforeEach(() => {
+  locale = "en";
+});
+mock.module("@/lib/i18n/use-locale", () => ({ useLocale: () => locale }));
 
 // The sheet primitive owns portal/focus behavior. Render its contents here to
 // check the real menu's states, destinations and handlers without opening UI.
@@ -176,3 +183,52 @@ test("drawer scrolling keeps Close pinned and both menu controls have 44px touch
     expect(button).toContain("touch-manipulation");
   }
 });
+
+test.each([
+  [
+    "es",
+    "Cerrar menú",
+    "Iniciar sesión",
+    "Crear cuenta",
+    "Secciones de inicio",
+    "Registro con código QR",
+    "Enviar comentarios",
+  ],
+  ["zh", "关闭菜单", "登录", "创建账号", "首页栏目", "扫码签到", "提交反馈"],
+] as const)(
+  "the %s drawer links to the same language and keeps the organization route",
+  (language, close, login, create, sections, checkIn, feedback) => {
+    locale = language;
+    const html = renderToStaticMarkup(
+      <MobileNavigation {...props} pathname={`/${locale}/projects`} />,
+    );
+    expect(html).toContain(`aria-label="${close}"`);
+    expect(html).toContain(`aria-label="${sections}"`);
+    for (const label of [login, create, checkIn, feedback])
+      expect(html).toContain(label);
+    for (const href of [
+      `/login?lang=${locale}`,
+      `/signup?lang=${locale}`,
+      `/${locale}`,
+      `/${locale}/faq`,
+      `/${locale}#check-in`,
+      "/organization",
+    ]) {
+      expect(html).toContain(`href="${href}"`);
+    }
+    const current = html.match(/<a[^>]*aria-current="page"[^>]*>/gu) ?? [];
+    expect(current).toHaveLength(1);
+    expect(current[0]).toContain(`href="/${locale}/projects"`);
+  },
+);
+
+test.each(["/login", "/signup", "/signup/success"])(
+  "the %s drawer leaves authentication links to the form that knows the destination",
+  (pathname) => {
+    const html = renderToStaticMarkup(
+      <MobileNavigation {...props} pathname={pathname} />,
+    );
+    expect(html).not.toContain('href="/login');
+    expect(html).not.toContain('href="/signup');
+  },
+);

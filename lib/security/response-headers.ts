@@ -19,5 +19,31 @@ export function securityResponseHeaders(hosted: boolean) {
       key: "Strict-Transport-Security",
       value: "max-age=31536000",
     });
-  return [{ source: "/:path*", headers }];
+  return [
+    { source: "/:path*", headers },
+    ...[
+      "/account/:path*",
+      "/admin/:path*",
+      "/auth/:path*",
+      "/dashboard/:path*",
+      "/home",
+      "/logout",
+      "/preview/:path*",
+      "/reset-password/:path*",
+      "/organization/join/:path*",
+      "/organization/create",
+      "/organization/:id/settings/:path*",
+      "/organization/:id/admin/:path*",
+      "/projects/create",
+      "/projects/drafts/:path*",
+      "/projects/:id/attendance/:path*",
+      "/projects/:id/hours/:path*",
+      "/guardian-action/:path*",
+      "/signup/success",
+      "/unsubscribe/:path*",
+    ].map((source) => ({
+      source,
+      headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+    })),
+  ];
 }

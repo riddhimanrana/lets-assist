@@ -23,6 +23,9 @@ import {
   FieldError as FormMessage,
 } from "@/components/ui/field";
 import { Controller } from "react-hook-form";
+import { authCopy } from "@/lib/i18n/auth";
+import { authErrorMessage } from "@/lib/i18n/auth-errors";
+import { localizedHref, type Locale } from "@/lib/i18n/locale";
 import { toast } from "sonner";
 import { TurnstileComponent } from "@/components/ui/turnstile";
 import { useBotVerification } from "@/hooks/useBotVerification";
@@ -33,6 +36,7 @@ import { passwordSchema } from "@/lib/auth/password-policy";
 import { PasswordRules } from "./PasswordRules";
 
 interface SignupClientProps {
+  locale?: Locale;
   redirectPath?: string;
   staffToken?: string;
   orgUsername?: string;
@@ -49,17 +53,19 @@ const signupSchema = z.object({
 type SignupValues = z.infer<typeof signupSchema>;
 
 export default function SignupClient({
+  locale = "en",
   redirectPath,
   staffToken,
   orgUsername,
   prefilledEmail,
 }: SignupClientProps) {
+  const copy = authCopy[locale];
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
   const verification = useBotVerification({
     onError: () => {
-      toast.error("Security verification failed. Please try again.");
+      toast.error(copy.checkFailed);
     },
   });
 
@@ -81,7 +87,7 @@ export default function SignupClient({
     const turnstileToken = verification.token;
 
     if (!turnstileToken?.trim()) {
-      toast.error("Complete the security check before creating your account.");
+      toast.error(copy.completeSignupCheck);
       return;
     }
 
@@ -113,20 +119,19 @@ export default function SignupClient({
             message: errors[key as keyof typeof errors]?.[0],
           });
         } else if (key !== "server") {
-          toast.error(`Error: ${errors[key as keyof typeof errors]?.[0]}`);
+          toast.error(
+            `${copy.error}${authErrorMessage(locale, errors[key as keyof typeof errors]?.[0]) ?? copy.retry}`,
+          );
         }
       });
 
       if ("server" in errors && errors.server) {
-        toast.error(errors.server[0]);
+        toast.error(authErrorMessage(locale, errors.server[0]) ?? copy.retry);
       }
     } else if (result.success && result.email) {
-      const successUrl = new URL("/signup/success", window.location.origin);
-      successUrl.searchParams.set("email", result.email);
-      if (redirectPath) {
-        successUrl.searchParams.set("redirect", redirectPath);
-      }
-      router.push(`${successUrl.pathname}${successUrl.search}`);
+      const params = new URLSearchParams({ email: result.email });
+      if (redirectPath) params.set("redirect", redirectPath);
+      router.push(localizedHref(`/signup/success?${params}`, locale));
       return;
     }
 
@@ -147,11 +152,9 @@ export default function SignupClient({
 
       if (result.error) {
         if (result.error.server?.[0]?.includes("email-password")) {
-          toast.error(
-            "This email is registered with password. Please sign in with email and password.",
-          );
+          toast.error(copy.usePassword);
         } else {
-          toast.error("Failed to connect with Google. Please try again.");
+          toast.error(copy.googleFailed);
         }
         return;
       }
@@ -160,7 +163,7 @@ export default function SignupClient({
         window.location.href = result.url;
       }
     } catch {
-      toast.error("An error occurred. Please try again.");
+      toast.error(copy.retry);
     } finally {
       setIsGoogleLoading(false);
     }
@@ -171,12 +174,12 @@ export default function SignupClient({
       <Card className="relative mx-auto w-full max-w-[430px] gap-0 overflow-hidden rounded-2xl py-0">
         <CardHeader className="space-y-2 px-6 pt-6 pb-0 sm:px-7">
           <CardTitle className="text-left text-2xl font-semibold tracking-tight">
-            <h1>{isStaffInvite ? "Staff invite" : "Create an account"}</h1>
+            <h1>{isStaffInvite ? copy.staffInvite : copy.createTitle}</h1>
           </CardTitle>
           <CardDescription className="text-left text-sm leading-5">
             {isStaffInvite
-              ? `You've been invited to join as staff. Create your account to continue.`
-              : signupContinuationDescription(redirectPath)}
+              ? copy.signupStaff
+              : signupContinuationDescription(redirectPath, locale)}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 p-6 sm:p-7 sm:pt-6">
@@ -190,12 +193,12 @@ export default function SignupClient({
             <Button
               type="button"
               variant="outline"
-              className="h-10 w-full rounded-full font-semibold"
+              className="min-h-10 h-auto w-full whitespace-normal rounded-full font-semibold"
               onClick={handleGoogleSignIn}
               disabled={isGoogleLoading}
             >
               {isGoogleLoading ? (
-                "Connecting..."
+                copy.connecting
               ) : (
                 <>
                   <Image
@@ -205,14 +208,14 @@ export default function SignupClient({
                     height={18}
                     className="mr-2 h-4.5 w-4.5 object-contain"
                   />
-                  Continue with Google
+                  {copy.googleSignup}
                 </>
               )}
             </Button>
             <div className="flex items-center gap-3">
               <span className="bg-border h-px flex-1" aria-hidden="true" />
               <span className="text-muted-foreground text-xs font-medium">
-                Or continue with
+                {copy.alternative}
               </span>
               <span className="bg-border h-px flex-1" aria-hidden="true" />
             </div>
@@ -225,18 +228,23 @@ export default function SignupClient({
                     htmlFor={field.name}
                     className="text-[13px] font-semibold"
                   >
-                    Full name
+                    {copy.fullName}
                   </FieldLabel>
                   <Input
                     id={field.name}
                     autoComplete="name"
-                    placeholder="John Doe"
+                    placeholder={copy.nameExample}
                     {...field}
                     aria-invalid={fieldState.invalid}
+                    aria-describedby={
+                      fieldState.invalid ? `${field.name}-error` : undefined
+                    }
                     className="h-10 rounded-xl px-4"
                   />
                   {fieldState.invalid && (
-                    <FormMessage errors={[fieldState.error]} />
+                    <FormMessage id={`${field.name}-error`}>
+                      {authErrorMessage(locale, fieldState.error?.message)}
+                    </FormMessage>
                   )}
                 </Field>
               )}
@@ -250,7 +258,7 @@ export default function SignupClient({
                     htmlFor={field.name}
                     className="text-[13px] font-semibold"
                   >
-                    Email
+                    {copy.email}
                   </FieldLabel>
                   <Input
                     id={field.name}
@@ -259,10 +267,15 @@ export default function SignupClient({
                     placeholder="m@example.com"
                     {...field}
                     aria-invalid={fieldState.invalid}
+                    aria-describedby={
+                      fieldState.invalid ? `${field.name}-error` : undefined
+                    }
                     className="h-10 rounded-xl px-4"
                   />
                   {fieldState.invalid && (
-                    <FormMessage errors={[fieldState.error]} />
+                    <FormMessage id={`${field.name}-error`}>
+                      {authErrorMessage(locale, fieldState.error?.message)}
+                    </FormMessage>
                   )}
                 </Field>
               )}
@@ -276,7 +289,7 @@ export default function SignupClient({
                     htmlFor={field.name}
                     className="text-[13px] font-semibold"
                   >
-                    Phone number (optional)
+                    {copy.phone}
                   </FieldLabel>
                   <Input
                     id={field.name}
@@ -285,10 +298,15 @@ export default function SignupClient({
                     placeholder="+1 555-1234"
                     {...field}
                     aria-invalid={fieldState.invalid}
+                    aria-describedby={
+                      fieldState.invalid ? `${field.name}-error` : undefined
+                    }
                     className="h-10 rounded-xl px-4"
                   />
                   {fieldState.invalid && (
-                    <FormMessage errors={[fieldState.error]} />
+                    <FormMessage id={`${field.name}-error`}>
+                      {authErrorMessage(locale, fieldState.error?.message)}
+                    </FormMessage>
                   )}
                 </Field>
               )}
@@ -302,7 +320,7 @@ export default function SignupClient({
                     htmlFor={field.name}
                     className="text-[13px] font-semibold"
                   >
-                    Password
+                    {copy.password}
                   </FieldLabel>
                   <Input
                     id={field.name}
@@ -310,13 +328,20 @@ export default function SignupClient({
                     autoComplete="new-password"
                     {...field}
                     aria-invalid={fieldState.invalid}
-                    aria-describedby="signup-password-rules"
+                    aria-describedby={
+                      fieldState.invalid
+                        ? "signup-password-rules password-error"
+                        : "signup-password-rules"
+                    }
                     className="h-10 rounded-xl px-4"
                   />
                   {fieldState.invalid && (
-                    <FormMessage errors={[fieldState.error]} />
+                    <FormMessage id={`${field.name}-error`}>
+                      {authErrorMessage(locale, fieldState.error?.message)}
+                    </FormMessage>
                   )}
                   <PasswordRules
+                    locale={locale}
                     id="signup-password-rules"
                     value={field.value}
                     showUnmet={fieldState.isTouched || fieldState.invalid}
@@ -326,11 +351,13 @@ export default function SignupClient({
             />
             <div className="flex justify-center">
               <SecureCheckPanel
+                locale={locale}
                 phase={verification.phase}
                 onRetry={verification.retry}
                 fallbackClassName="max-w-75"
               >
                 <TurnstileComponent
+                  locale={locale}
                   key={verification.widgetKey}
                   ref={verification.ref}
                   onLoad={verification.onLoad}
@@ -347,16 +374,16 @@ export default function SignupClient({
               aria-live="polite"
             >
               {isLoading
-                ? "Creating your account…"
+                ? copy.creatingStatus
                 : verification.phase === "loading"
-                  ? "Finishing the security check before this form can be submitted…"
+                  ? copy.checking
                   : verification.phase === "ready" && !verification.token
-                    ? "Complete the security check to create your account."
+                    ? copy.checkRequired
                     : ""}
             </p>
             <Button
               type="submit"
-              className="h-10 w-full rounded-full font-semibold"
+              className="min-h-10 h-auto w-full whitespace-normal rounded-full font-semibold"
               disabled={
                 isLoading ||
                 isSecureCheckBlockingSubmit(
@@ -365,10 +392,10 @@ export default function SignupClient({
                 )
               }
             >
-              {isLoading ? "Creating account..." : "Create account"}
+              {isLoading ? copy.creating : copy.create}
             </Button>
             <div className="pt-1 text-center text-sm text-muted-foreground">
-              Already have an account?{" "}
+              {copy.haveAccount}{" "}
               <Link
                 href={(() => {
                   const params = new URLSearchParams();
@@ -385,11 +412,14 @@ export default function SignupClient({
                     params.set("email", normalizedPrefilledEmail);
                   }
                   const query = params.toString();
-                  return query ? `/login?${query}` : "/login";
+                  return localizedHref(
+                    query ? `/login?${query}` : "/login",
+                    locale,
+                  );
                 })()}
                 className="font-semibold text-primary underline underline-offset-2 hover:text-primary/80"
               >
-                Login
+                {copy.login}
               </Link>
             </div>
           </form>

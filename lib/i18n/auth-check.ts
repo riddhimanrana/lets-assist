@@ -1,0 +1,56 @@
+import { SECURE_CHECK_UNAVAILABLE_COPY } from "@/lib/auth/secure-check";
+import type { Locale } from "./locale";
+
+export const authCheckCopy = {
+  en: {
+    preparing: "Preparing secure check",
+    almostReady: "Almost ready",
+    ...SECURE_CHECK_UNAVAILABLE_COPY,
+    ready: "Secure check ready",
+    local: "Local development bypass is active",
+    unavailable: "Secure check unavailable",
+    unconfigured: "Turnstile is not configured",
+    dialogTitle: "Verify You're Human",
+    dialogDescription: "Complete the security challenge to continue.",
+    verify: "Verify",
+    cancel: "Cancel",
+    close: "Close",
+    failed: "Verification failed. Please try again.",
+  },
+  es: {
+    preparing: "Preparando la verificación",
+    almostReady: "Ya casi está lista",
+    title: "No se cargó la verificación de seguridad",
+    description:
+      "Es posible que tu navegador o tu red bloqueen challenges.cloudflare.com. Permite el acceso a ese dominio o cambia de red y vuelve a intentarlo.",
+    retryLabel: "Reintentar",
+    ready: "Verificación lista",
+    local: "Verificación omitida en el entorno local",
+    unavailable: "Verificación no disponible",
+    unconfigured: "Turnstile no está configurado",
+    dialogTitle: "Confirma que eres una persona",
+    dialogDescription: "Completa la verificación de seguridad para continuar.",
+    verify: "Verificar",
+    cancel: "Cancelar",
+    close: "Cerrar",
+    failed: "Falló la verificación. Inténtalo de nuevo.",
+  },
+  zh: {
+    preparing: "正在准备安全验证",
+    almostReady: "即将就绪",
+    title: "无法加载安全验证",
+    description:
+      "浏览器扩展程序或网络设置可能拦截了 challenges.cloudflare.com。请允许访问该域名或切换网络，然后重试。",
+    retryLabel: "重试",
+    ready: "安全验证已就绪",
+    local: "本地开发环境已跳过验证",
+    unavailable: "安全验证不可用",
+    unconfigured: "尚未配置 Turnstile",
+    dialogTitle: "请完成人机验证",
+    dialogDescription: "请完成安全验证后继续。",
+    verify: "验证",
+    cancel: "取消",
+    close: "关闭",
+    failed: "验证失败，请重试。",
+  },
+} satisfies Record<Locale, Record<string, string>>;

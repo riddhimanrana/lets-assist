@@ -1,13 +1,14 @@
+import { publicMetadata } from "@/lib/i18n/public-metadata";
 import React from "react";
 import Link from "next/link";
 import { LongFormPage } from "@/components/projects/LongFormPage";
 import { Metadata } from "next";
 
-export const metadata: Metadata = {
-  title: "Privacy Policy",
-  description:
-    "Read the privacy policy for Let's Assist to understand how we handle your data and protect your privacy.",
-};
+export const metadata: Metadata = publicMetadata(
+  "/privacy",
+  "Privacy Policy",
+  "Read the privacy policy for Let's Assist to understand how we handle your data and protect your privacy.",
+);
 
 const PrivacyPage = () => {
   return (

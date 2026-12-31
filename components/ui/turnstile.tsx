@@ -1,4 +1,6 @@
 "use client";
+import { authCheckCopy } from "@/lib/i18n/auth-check";
+import type { Locale } from "@/lib/i18n/locale";
 import { safeConsole } from "@/lib/safe-console";
 
 import {
@@ -49,6 +51,7 @@ export function clearStaleTurnstileScript(): boolean {
 }
 
 interface TurnstileComponentProps {
+  locale?: Locale;
   onVerify?: (token: string) => void;
   onError?: (errorCode?: string) => void;
   onExpire?: () => void;
@@ -68,9 +71,19 @@ export const TurnstileComponent = forwardRef<
   TurnstileComponentProps
 >(
   (
-    { onVerify, onError, onExpire, onLoad, className, theme = "auto", action },
+    {
+      locale,
+      onVerify,
+      onError,
+      onExpire,
+      onLoad,
+      className,
+      theme = "auto",
+      action,
+    },
     ref,
   ) => {
+    const copy = authCheckCopy[locale ?? "en"];
     const turnstileRef = useRef<TurnstileInstance>(null);
     const bypassEnabled = isSecureCheckBypassed({
       nodeEnv: process.env.NODE_ENV,
@@ -135,11 +148,9 @@ export const TurnstileComponent = forwardRef<
           </span>
           <span className="flex flex-col">
             <span className="text-xs font-semibold text-foreground">
-              Secure check ready
+              {copy.ready}
             </span>
-            <span className="text-[0.7rem]">
-              Local development bypass is active
-            </span>
+            <span className="text-[0.7rem]">{copy.local}</span>
           </span>
         </div>
       );
@@ -160,9 +171,9 @@ export const TurnstileComponent = forwardRef<
           </span>
           <span className="flex flex-col">
             <span className="text-xs font-semibold text-foreground">
-              Secure check unavailable
+              {copy.unavailable}
             </span>
-            <span className="text-[0.7rem]">Turnstile is not configured</span>
+            <span className="text-[0.7rem]">{copy.unconfigured}</span>
           </span>
         </div>
       );
@@ -184,6 +195,7 @@ export const TurnstileComponent = forwardRef<
         onExpire={onExpire}
         options={{
           theme,
+          language: locale === "zh" ? "zh-CN" : locale,
           size: "normal",
           execution: "render",
           action,

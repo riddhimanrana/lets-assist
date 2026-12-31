@@ -4,18 +4,17 @@ import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
-import {
-  DATE_SORT_LABELS,
-  EVENT_TYPE_LABELS,
-  VOLUNTEER_SORT_LABELS,
-} from "./ProjectFeedFilterMenu";
+import { discovery } from "@/lib/i18n/discovery";
+import type { Locale } from "@/lib/i18n/locale";
 import type { ProjectFeedFilterProps } from "./types";
 
 /** A removable chip: the whole chip is the 36px press target. */
 function FilterChip({
+  locale,
   label,
   onRemove,
 }: {
+  locale: Locale;
   label: string;
   onRemove: () => void;
 }) {
@@ -24,7 +23,7 @@ function FilterChip({
       variant="outline"
       size="sm"
       className="h-9 max-w-full sm:h-8"
-      aria-label={`Remove filter: ${label}`}
+      aria-label={discovery[locale].remove(label)}
       onClick={onRemove}
     >
       <span className="truncate">{label}</span>
@@ -35,6 +34,7 @@ function FilterChip({
 
 export function ProjectFeedActiveFilters(props: ProjectFeedFilterProps) {
   const {
+    locale = "en",
     debouncedSearchTerm,
     setSearchTerm,
     eventTypeFilter,
@@ -51,11 +51,13 @@ export function ProjectFeedActiveFilters(props: ProjectFeedFilterProps) {
   } = props;
 
   if (activeFilterCount === 0) return null;
+  const copy = discovery[locale];
 
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {debouncedSearchTerm && (
         <FilterChip
+          locale={locale}
           label={`“${debouncedSearchTerm}”`}
           onRemove={() => setSearchTerm("")}
         />
@@ -63,28 +65,32 @@ export function ProjectFeedActiveFilters(props: ProjectFeedFilterProps) {
 
       {eventTypeFilter && (
         <FilterChip
-          label={EVENT_TYPE_LABELS[eventTypeFilter] ?? eventTypeFilter}
+          locale={locale}
+          label={copy.eventTypes[eventTypeFilter]}
           onRemove={() => setEventTypeFilter(undefined)}
         />
       )}
 
       {dateFilter?.from && (
         <FilterChip
-          label={dateFilterLabel ?? "Date range"}
+          locale={locale}
+          label={dateFilterLabel ?? copy.dateRange}
           onRemove={() => setDateFilter(undefined)}
         />
       )}
 
       {dateSort && (
         <FilterChip
-          label={DATE_SORT_LABELS[dateSort]}
+          locale={locale}
+          label={copy.dates[dateSort]}
           onRemove={() => setDateSort(undefined)}
         />
       )}
 
       {volunteersSort && (
         <FilterChip
-          label={VOLUNTEER_SORT_LABELS[volunteersSort]}
+          locale={locale}
+          label={copy.volunteers[volunteersSort]}
           onRemove={() => setVolunteersSort(undefined)}
         />
       )}
@@ -96,7 +102,7 @@ export function ProjectFeedActiveFilters(props: ProjectFeedFilterProps) {
           className="h-9 sm:h-8"
           onClick={clearAllFilters}
         >
-          Clear all
+          {copy.clear}
         </Button>
       )}
     </div>

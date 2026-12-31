@@ -1,13 +1,14 @@
+import { publicMetadata } from "@/lib/i18n/public-metadata";
 import React from "react";
 import Link from "next/link";
 import { LongFormPage } from "@/components/projects/LongFormPage";
 import { Metadata } from "next";
 
-export const metadata: Metadata = {
-  title: "Terms of Service",
-  description:
-    "Read the terms of service for Let's Assist to understand your rights and obligations.",
-};
+export const metadata: Metadata = publicMetadata(
+  "/terms",
+  "Terms of Service",
+  "Read the terms of service for Let's Assist to understand your rights and obligations.",
+);
 
 const TermsPage = () => {
   return (

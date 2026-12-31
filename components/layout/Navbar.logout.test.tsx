@@ -18,6 +18,7 @@ const useState = (initial: unknown) => {
   ];
 };
 mock.module("react", () => ({ ...React, useState }));
+mock.module("@/lib/i18n/use-locale", () => ({ useLocale: () => "en" }));
 mock.module("next/navigation", () => ({ usePathname: () => "/home" }));
 mock.module("@/app/logout/actions", () => ({
   logout: async () => {

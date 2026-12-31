@@ -3,19 +3,19 @@
 import { LayoutGrid, List, Map, Table2 } from "lucide-react";
 
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { discovery } from "@/lib/i18n/discovery";
 import { cn } from "@/lib/utils";
 
 import type { ProjectFeedFilterProps, ProjectFeedView } from "./types";
 
 const VIEWS: Array<{
   value: ProjectFeedView;
-  label: string;
   icon: typeof LayoutGrid;
 }> = [
-  { value: "card", label: "Card view", icon: LayoutGrid },
-  { value: "list", label: "List view", icon: List },
-  { value: "table", label: "Table view", icon: Table2 },
-  { value: "map", label: "Map view", icon: Map },
+  { value: "card", icon: LayoutGrid },
+  { value: "list", icon: List },
+  { value: "table", icon: Table2 },
+  { value: "map", icon: Map },
 ];
 
 const isView = (value: unknown): value is ProjectFeedView =>
@@ -23,13 +23,17 @@ const isView = (value: unknown): value is ProjectFeedView =>
 
 /** One segmented control for the four ways to look at the feed. */
 export function ProjectFeedViewSwitch({
+  locale = "en",
   view,
   setView,
   className,
-}: Pick<ProjectFeedFilterProps, "view" | "setView"> & { className?: string }) {
+}: Pick<ProjectFeedFilterProps, "locale" | "view" | "setView"> & {
+  className?: string;
+}) {
+  const copy = discovery[locale];
   return (
     <ToggleGroup
-      aria-label="Project view"
+      aria-label={copy.projectView}
       variant="outline"
       className={cn("shrink-0", className)}
       value={[view]}
@@ -38,12 +42,12 @@ export function ProjectFeedViewSwitch({
         if (isView(nextView)) setView(nextView);
       }}
     >
-      {VIEWS.map(({ value, label, icon: Icon }) => (
+      {VIEWS.map(({ value, icon: Icon }) => (
         <ToggleGroupItem
           key={value}
           value={value}
-          aria-label={label}
-          title={label}
+          aria-label={copy.views[value]}
+          title={copy.views[value]}
           className="px-2.5"
         >
           <Icon aria-hidden="true" />
