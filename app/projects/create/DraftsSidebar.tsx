@@ -2,7 +2,6 @@
 import { safeConsole } from "@/lib/safe-console";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { format, isValid, parseISO } from "date-fns";
 import { FileText, Loader2, MoreVertical, Save } from "lucide-react";
@@ -238,15 +237,7 @@ export default function DraftsSidebar({
         </span>
       </button>
       {draft.id === activeDraftId ? (
-        <ItemActions className="flex-col items-end gap-1">
-          <Badge variant="secondary">Editing now</Badge>
-          <Link
-            href="/projects/drafts"
-            className="text-sm underline underline-offset-4"
-          >
-            Manage drafts
-          </Link>
-        </ItemActions>
+        <Badge variant="secondary">Editing now</Badge>
       ) : (
         <ItemActions>
           <DropdownMenu>
