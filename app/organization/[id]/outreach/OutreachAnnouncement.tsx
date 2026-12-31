@@ -165,9 +165,8 @@ export function OutreachAnnouncement({
               </p>
               {draft.recipientCount === 0 && (
                 <p className="text-muted-foreground text-sm">
-                  No new recipients qualify. Check the selected groups, their
-                  consent, and whether they already received an invitation to
-                  this event.
+                  No new recipients qualify. Check the selected groups, email
+                  preferences and previous invitations.
                 </p>
               )}
               {centsPerThousand !== null && (
@@ -293,8 +292,8 @@ export function OutreachAnnouncement({
               disabled={busy}
               description={
                 project?.visibility === "organization_only"
-                  ? "Only active members who opted in can receive this organization-only event. Each address counts once."
-                  : "Only people who agreed to receive this organization’s event emails are included. Each address counts once."
+                  ? "Only active members can receive this invitation. We skip opt-outs and duplicate addresses."
+                  : "Everyone eligible in the selected groups is included. We skip opt-outs and duplicate addresses."
               }
               onChange={(values) => {
                 invalidate();

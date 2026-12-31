@@ -1,14 +1,18 @@
 "use client";
 
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
 /** Render whole device pixels with a four-module white border, including on dark pages. */
-function paintQr(canvas: HTMLCanvasElement, url: string) {
-  const qr = qrcode(0, "M");
+export function paintQr(
+  canvas: HTMLCanvasElement,
+  url: string,
+  logo?: HTMLImageElement,
+) {
+  const qr = qrcode(0, "H");
   qr.addData(url);
   qr.make();
   const count = qr.getModuleCount();
@@ -25,6 +29,15 @@ function paintQr(canvas: HTMLCanvasElement, url: string) {
         ctx.fillRect((col + 4) * unit, (row + 4) * unit, unit, unit);
     }
   }
+
+  if (!logo) return;
+  const center = canvas.width / 2;
+  const side = Math.round(count * 0.2) * unit;
+  ctx.fillStyle = "white";
+  ctx.beginPath();
+  ctx.arc(center, center, side / 2 + unit, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.drawImage(logo, center - side / 2, center - side / 2, side, side);
 }
 
 export default function JoinQr({
@@ -37,16 +50,28 @@ export default function JoinQr({
   name: string;
 }) {
   const qr = useRef<HTMLCanvasElement | null>(null);
+  const [readyUrl, setReadyUrl] = useState("");
   const draw = useCallback(
     (element: HTMLCanvasElement | null) => {
       qr.current = null;
       if (!element) return;
-      try {
-        paintQr(element, url);
-        qr.current = element;
-      } catch {
-        toast.error("QR code unavailable. Share the link instead.");
-      }
+      const logo = new Image();
+      const finish = (image?: HTMLImageElement) => {
+        try {
+          paintQr(element, url, image);
+          qr.current = element;
+          setReadyUrl(url);
+        } catch {
+          toast.error("QR code unavailable. Share the link instead.");
+        }
+      };
+      logo.onload = () => finish(logo);
+      logo.onerror = () => finish();
+      logo.src = "/logo.png";
+      return () => {
+        logo.onload = logo.onerror = null;
+        qr.current = null;
+      };
     },
     [url],
   );
@@ -92,7 +117,9 @@ export default function JoinQr({
   return (
     <figure className="mx-auto grid w-fit justify-items-center gap-2">
       <canvas
+        key={url}
         ref={draw}
+        aria-busy={readyUrl !== url}
         className="size-44 max-w-full rounded-lg border"
         role="img"
         aria-label={`Scan to join ${name}`}
@@ -101,6 +128,7 @@ export default function JoinQr({
         type="button"
         variant="outline"
         size="sm"
+        disabled={readyUrl !== url}
         onClick={() => download(true)}
       >
         <Download data-icon="inline-start" aria-hidden="true" />
@@ -110,6 +138,7 @@ export default function JoinQr({
         type="button"
         variant="ghost"
         size="sm"
+        disabled={readyUrl !== url}
         onClick={() => download(false)}
       >
         Download QR code

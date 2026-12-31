@@ -44,7 +44,7 @@ const examples = {
     rows: [
       ["Project", "City Park Tree Planting"],
       ["Selected groups", "Current members and past attendees"],
-      ["Eligible after consent and deduplication", "24 recipients"],
+      ["Eligible recipients", "24 recipients"],
       ["Delivery status", "Draft"],
     ],
   },

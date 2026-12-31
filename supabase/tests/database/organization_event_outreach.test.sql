@@ -54,12 +54,15 @@ SELECT throws_ok($$SELECT pg_temp.campaign('history','{}',2)$$,'42501','outreach
 SELECT throws_ok($$SELECT pg_temp.campaign('history','{}',4)$$,'42501','outreach_admin_required','another organization admin has no access');
 SELECT throws_ok($$SELECT pg_temp.campaign('preview',pg_temp.audience(ARRAY['members'],25))$$,'22023','project_unavailable','draft event cannot be announced');
 SELECT throws_ok($$SELECT pg_temp.campaign('preview',pg_temp.audience(ARRAY['members'],24))$$,'22023','project_unavailable','foreign event cannot be announced');
-SELECT is(pg_temp.campaign('preview',pg_temp.audience(ARRAY['members','attendees']))->>'recipientCount','0','attendance and membership confer no marketing consent');
-SELECT is(pg_temp.my_opt(true,90,2)->>'subscribed','true','a member enrolls their own verified address');
-SELECT is(pg_temp.my_opt(true,91,3)->>'subscribed','true','an inactive member can make a personal choice');
-SELECT is(pg_temp.campaign('preview',pg_temp.audience(ARRAY['members']))->>'recipientCount','1','only active consenting members');
-SELECT is(pg_temp.campaign('preview',pg_temp.audience(ARRAY['attendees']))->>'recipientCount','1','only attended signups with permission');
-SELECT is(pg_temp.my_opt(false,92,2)->>'subscribed','false','member withdraws consent');
+SELECT is(pg_temp.my_opt(NULL,NULL,2)->>'subscribed','true','event emails default on without a preference row');
+SELECT is(pg_temp.campaign('preview',pg_temp.audience(ARRAY['members']))->>'recipientCount','2','all active members qualify without subscribing');
+SELECT is(pg_temp.campaign('preview',pg_temp.audience(ARRAY['attendees']))->>'recipientCount','2','confirmed attendees qualify without subscribing or being imported');
+SELECT is(pg_temp.campaign('preview',pg_temp.audience(ARRAY['members','attendees']))->>'recipientCount','3','overlap counts once and excludes unconfirmed or unrelated guests');
+SELECT is(pg_temp.my_opt(true,90,2)->>'subscribed','true','turning on a default-on preference is safe');
+SELECT is(pg_temp.my_opt(false,91,1)->>'subscribed','false','a member can opt out without first subscribing');
+SELECT is(pg_temp.campaign('preview',pg_temp.audience(ARRAY['members']))->>'recipientCount','1','an opt-out removes an active member');
+SELECT is(pg_temp.my_opt(false,92,2)->>'subscribed','false','member turns off announcements');
+SELECT is(pg_temp.campaign('preview',pg_temp.audience(ARRAY['members','attendees']))->>'recipientCount','1','opt-out applies across selected groups');
 SELECT is(pg_temp.my_opt(true,90,2)->>'subscribed','false','stale opt-in replay cannot reverse withdrawal');
 SELECT is(pg_temp.my_opt(true,93,2)->>'subscribed','true','deliberate self re-enrollment reverses voluntary unsubscribe');
 CREATE TEMP TABLE work(k text PRIMARY KEY,payload jsonb);
@@ -86,7 +89,7 @@ SELECT throws_ok($$SELECT pg_temp.campaign('draft',pg_temp.audience(ARRAY['membe
  '22023','draft_request_changed','changed request cannot reuse a draft id');
 SELECT is(pg_temp.campaign('draft',pg_temp.audience(ARRAY['members','attendees'])),(SELECT payload FROM work WHERE k='draft'),
  'an unkeyed retry also reuses its recent identical draft');
-SELECT is(pg_temp.my_opt(true,95,1)->>'subscribed','true','new member consent after draft');
+SELECT is(pg_temp.my_opt(true,95,1)->>'subscribed','true','a member turns emails back on after review');
 SELECT is(pg_temp.campaign('confirm',(SELECT payload FROM work WHERE k='draft'))->>'queuedCount','2','confirmation cannot expand the reviewed audience');
 SELECT is(pg_temp.campaign('confirm',(SELECT payload FROM work WHERE k='draft'))->>'queuedCount','2','repeated confirmation replays queue receipt');
 SELECT is(pg_temp.campaign('preview',pg_temp.audience(ARRAY['members','attendees']))->>'recipientCount','1','another audience for the same event excludes queued addresses');
@@ -96,7 +99,7 @@ SELECT is(pg_temp.campaign('preview',pg_temp.audience(ARRAY['contacts'],22))->>'
 UPDATE app_private.outreach_deliveries SET next_at=now()-interval '1 minute' WHERE email='outreach-2@example.org';
 SELECT is(public.claim_organization_outreach_email()->>'state','suppressed','worker rechecks preferences after confirmation');
 INSERT INTO work VALUES('claim',public.claim_organization_outreach_email());
-SELECT is((SELECT payload->>'email' FROM work WHERE k='claim'),'guest@example.org','confirmed opted-in guest claim');
+SELECT is((SELECT payload->>'email' FROM work WHERE k='claim'),'guest@example.org','confirmed guest claim');
 SELECT is(public.claim_organization_outreach_email(),NULL,'a live lease cannot be taken twice');
 SELECT public.record_organization_outreach_event((payload->>'organizationId')::uuid,(payload->>'campaignId')::uuid,(payload->>'deliveryId')::uuid,
  'evt-delivered','provider-fixture','email.delivered') FROM work WHERE k='claim';

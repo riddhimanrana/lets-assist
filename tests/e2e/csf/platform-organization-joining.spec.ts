@@ -374,6 +374,23 @@ test("an organizer shares a scannable card and replaces it without enrolling a s
       name: "Scan to join " + school.name,
     });
     await expect(image).toBeVisible();
+    await expect(image).toHaveAttribute("aria-busy", "false");
+    expect(
+      await image.evaluate((canvas: HTMLCanvasElement) => {
+        const width = canvas.width;
+        const side = Math.floor(width / 6);
+        const start = Math.floor((width - side) / 2);
+        const pixels = canvas
+          .getContext("2d")!
+          .getImageData(start, start, side, side).data;
+        return pixels.some(
+          (red, i) =>
+            i % 4 === 0 &&
+            pixels[i + 1] > red + 30 &&
+            pixels[i + 1] > pixels[i + 2] + 30,
+        );
+      }),
+    ).toBe(true);
     prepareZXingModule({
       overrides: {
         wasmBinary: readFileSync(
@@ -385,6 +402,15 @@ test("an organizer shares a scannable card and replaces it without enrolling a s
       formats: ["QRCode"],
     });
     expect(codes.map((c) => c.text)).toEqual([url]);
+    const [qrDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      dialog.getByRole("button", { name: "Download QR code" }).click(),
+    ]);
+    const qrCodes = await readBarcodes(readFileSync(await qrDownload.path()), {
+      formats: ["QRCode"],
+    });
+    expect(qrCodes.map((c) => c.text)).toEqual([url]);
+    await qrDownload.delete();
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       dialog.getByRole("button", { name: "Download join card" }).click(),

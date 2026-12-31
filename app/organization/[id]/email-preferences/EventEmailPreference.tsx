@@ -18,7 +18,7 @@ export function EventEmailPreference({
   return (
     <SettingsSection
       title="Event announcements"
-      description={`Receive invitations to volunteer at ${organizationName} events at your account email address.`}
+      description={`Invitations from ${organizationName} are on by default. Your account email settings still apply.`}
       footer={
         <form action={submit}>
           <input type="hidden" name="organizationId" value={organizationId} />
@@ -38,8 +38,8 @@ export function EventEmailPreference({
             {busy
               ? "Saving…"
               : preference.subscribed
-                ? "Unsubscribe"
-                : "Subscribe to event emails"}
+                ? "Turn off event emails"
+                : "Turn on event emails"}
           </Button>
         </form>
       }
