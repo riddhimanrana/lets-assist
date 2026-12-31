@@ -9,7 +9,7 @@ mock.module("./CreateHeader", () => ({ CreateHeader: () => null }));
 mock.module("next/navigation", () => ({ useRouter: () => ({}) }));
 mock.module("./actions", () => ({
   autoSaveDraft: () => {},
-  deleteDraft: () => {},
+  consumePublishedDraft: () => {},
   saveProjectAsNewDraft: () => {},
   createProject: () => {},
   publishWaiverStagedProject: () => {},

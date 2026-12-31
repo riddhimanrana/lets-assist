@@ -190,6 +190,39 @@ test("edits made while the first autosave settles are persisted to that draft", 
   }
 });
 
+test("selecting the active draft keeps pending edits in the same session", async ({
+  page,
+}) => {
+  const failures = watchBrowserFailures(page);
+  await loginAs(page, "admin");
+  await page.goto(`/projects/create?draft=${originalId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const title = page.getByLabel("Project title", { exact: true });
+  await expect(title).toHaveValue(`${prefix} original`);
+  const creationId = await waitForCreationSession(page);
+  const editedTitle = `${prefix} pending edit`;
+  await title.fill(editedTitle);
+  await page
+    .getByRole("button", { name: /^Drafts(?: \d+)?$/ })
+    .filter({ visible: true })
+    .click();
+  const drafts = page.getByRole("dialog", { name: "My drafts", exact: true });
+  await expect(drafts.getByText("Editing now", { exact: true })).toBeVisible();
+  await expect(
+    drafts.getByRole("link", { name: "Manage drafts", exact: true }),
+  ).toHaveCount(0);
+  await drafts.getByRole("button", { name: new RegExp(`^${prefix}`) }).click();
+  await expect(drafts).toBeHidden();
+  await expect(title).toHaveValue(editedTitle);
+  await expect
+    .poll(async () => (await readDraft(originalId)).title, { timeout: 15_000 })
+    .toBe(editedTitle);
+  expect(draftId(page)).toBe(originalId);
+  expect(new URL(page.url()).searchParams.get("creation")).toBe(creationId);
+  expectNoBrowserFailures(failures);
+});
+
 test("save as new draft moves subsequent autosave to the copy and preserves explicit resume", async ({
   page,
 }) => {
@@ -223,6 +256,12 @@ test("save as new draft moves subsequent autosave to the copy and preserves expl
     .filter({ visible: true })
     .click();
   const drafts = page.getByRole("dialog", { name: "My drafts", exact: true });
+  const originalActions = drafts.getByRole("button", {
+    name: `Actions for ${prefix} original`,
+    exact: true,
+  });
+  await expect(drafts.getByText("Editing now", { exact: true })).toBeVisible();
+  await expect(originalActions).toHaveCount(0);
   await drafts
     .getByRole("button", { name: "Save as new draft", exact: true })
     .click();
@@ -231,6 +270,7 @@ test("save as new draft moves subsequent autosave to the copy and preserves expl
     .not.toBe(originalId);
   const copyId = draftId(page);
   expect(copyId).toMatch(uuid);
+  await expect(originalActions).toBeVisible();
   expect(new URL(page.url()).searchParams.get("creation")).toBe(creationId);
   await drafts.getByRole("button", { name: "Close", exact: true }).click();
   const editedTitle = `${prefix} copied and edited`;

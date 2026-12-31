@@ -426,8 +426,8 @@ export default function ProjectCreator({
 
       clearStagedWaiverAttempt(storage);
 
-      // Step 5: Finalize project (non-blocking)
-      finalizeProject(projectId).catch((error) => {
+      // Finish refreshing the project list while the editor still has its draft.
+      await finalizeProject(projectId).catch((error) => {
         safeConsole.error("Error finalizing project:", error);
       });
 
@@ -519,6 +519,7 @@ export default function ProjectCreator({
     <div className="grid gap-6 [&_button]:scroll-my-28 [&_input]:scroll-my-28 [&_textarea]:scroll-my-28 [&_[contenteditable=true]]:scroll-my-28">
       <CreateHeader
         drafts={drafts}
+        activeDraftId={autosaveDraftId}
         showAIButton={state.step === 1}
         isAIAssistantOpen={showAIAssistant}
         onToggleAIAssistant={() => setShowAIAssistant(!showAIAssistant)}

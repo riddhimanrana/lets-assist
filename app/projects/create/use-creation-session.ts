@@ -6,7 +6,11 @@ import {
   projectAttemptStorage,
   projectCreationUrl,
 } from "@/lib/projects/creation-session";
-import { autoSaveDraft, deleteDraft, saveProjectAsNewDraft } from "./actions";
+import {
+  autoSaveDraft,
+  consumePublishedDraft,
+  saveProjectAsNewDraft,
+} from "./actions";
 
 export function useCreationSession(
   creationSessionId: string,
@@ -21,7 +25,7 @@ export function useCreationSession(
         formData.append("projectData", JSON.stringify(data));
         return saveProjectAsNewDraft(formData);
       },
-      remove: deleteDraft,
+      remove: consumePublishedDraft,
     }),
   );
   const updateDraftUrl = useCallback(

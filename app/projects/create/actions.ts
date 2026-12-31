@@ -10,6 +10,7 @@ export {
 } from "./server/assets";
 export {
   autoSaveDraft,
+  consumePublishedDraft,
   createProject,
   deleteDraft,
   finalizeProject,

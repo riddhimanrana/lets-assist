@@ -456,9 +456,7 @@ export async function updateDraft(
   return { success: true, id: projectId };
 }
 
-// Delete a draft project
-export async function deleteDraft(draftId: string) {
-  "use server";
+async function removeOwnedDraft(draftId: string) {
   const supabase = await createClient();
 
   const {
@@ -497,8 +495,19 @@ export async function deleteDraft(draftId: string) {
     return { error: "Failed to delete draft" };
   }
 
+  return { success: true };
+}
+
+export async function deleteDraft(draftId: string) {
+  const result = await removeOwnedDraft(draftId);
+  if (!result.success) return result;
   revalidatePath("/projects/drafts");
   revalidatePath("/projects/create");
+  return result;
+}
 
-  return { success: true };
+// Publication navigates to a new document. Revalidating here would render
+// the editor again with a draft ID that no longer exists.
+export async function consumePublishedDraft(draftId: string) {
+  return removeOwnedDraft(draftId);
 }
