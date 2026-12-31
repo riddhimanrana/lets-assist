@@ -2,7 +2,7 @@
 import { PROJECT_CLIENT_SELECT } from "@/lib/projects/client-projection";
 import { safeConsole } from "@/lib/safe-console";
 
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import {
   AlertCircle,
   CalendarClock,
@@ -75,6 +75,14 @@ export function AttendanceClient({
   const [attendance, setAttendance] = useState<Attendance[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const latestRead = useRef(0);
+  // The ref catches repeat clicks before React renders. Rows stay pending
+  // until the roster read after the write succeeds.
+  const savingSignups = useRef(new Set<string>());
+  const [pendingSignups, setPendingSignups] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [searchTerm, setSearchTerm] = useState("");
   const [project, setProject] = useState<Project | null>(
     initialAvailability.project || null,
@@ -236,14 +244,15 @@ export function AttendanceClient({
     setProject(project as Project);
   };
 
-  const loadAttendance = async () => {
+  const loadAttendance = async (notify = false) => {
+    const read = ++latestRead.current;
     setRefreshing(true);
-    const supabase = createClient();
-
-    const { data, error } = await supabase
-      .from("project_signups")
-      .select(
-        `
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("project_signups")
+        .select(
+          `
       id,
       check_in_time,
   check_out_time,
@@ -263,50 +272,72 @@ export function AttendanceClient({
         phone_number
       )
       `,
-      )
-      .eq("project_id", projectId)
-      .order("check_in_time", { ascending: false });
+        )
+        .eq("project_id", projectId)
+        .order("check_in_time", { ascending: false });
 
-    if (error) {
-      safeConsole.error("Error loading attendance:", error);
-      toast.error("Failed to load attendance records");
-    } else {
+      if (error) throw error;
+      if (read !== latestRead.current) return;
       setAttendance(data as unknown as Attendance[]);
-      if (refreshing) {
-        toast.success("Attendance records refreshed successfully");
+      setRefreshFailed(false);
+      setPendingSignups(new Set(savingSignups.current));
+      if (notify) toast.success("Attendance records refreshed successfully");
+    } catch (error) {
+      safeConsole.error("Error loading attendance:", error);
+      if (read !== latestRead.current) return;
+      setRefreshFailed(true);
+      toast.error("Failed to load attendance records");
+    } finally {
+      if (read === latestRead.current) {
+        setLoading(false);
+        setRefreshing(false);
       }
-    }
-
-    setLoading(false);
-    setRefreshing(false);
-  };
-
-  const handleManualCheckIn = async (signupId: string) => {
-    try {
-      const result = await checkInParticipant(signupId);
-      if (result.success) {
-        toast.success("User checked in successfully");
-        loadAttendance(); // Refresh the list
-      } else {
-        toast.error(result.error || "Failed to check in user");
-      }
-    } catch {
-      toast.error("Failed to check in user");
     }
   };
 
-  const handleManualCheckOut = async (signupId: string) => {
-    try {
-      const result = await checkOutParticipant(signupId);
-      if (result.success) {
-        toast.success("User checked out successfully");
-        loadAttendance();
-      } else {
-        toast.error(result.error || "Failed to check out user");
-      }
-    } catch {
-      toast.error("Failed to check out user");
+  const handleManualAttendance = async (
+    signupId: string,
+    direction: "in" | "out",
+  ) => {
+    if (savingSignups.current.has(signupId) || pendingSignups.has(signupId)) {
+      return;
     }
+    savingSignups.current.add(signupId);
+    setPendingSignups((ids) => new Set(ids).add(signupId));
+    try {
+      const result =
+        direction === "in"
+          ? await checkInParticipant(signupId)
+          : await checkOutParticipant(signupId);
+      if (!result.success) {
+        toast.error(result.error || `Failed to check ${direction} user`);
+        setPendingSignups((ids) => {
+          const remaining = new Set(ids);
+          remaining.delete(signupId);
+          return remaining;
+        });
+        return;
+      }
+      if ("checkOutTime" in result && typeof result.checkOutTime === "string") {
+        const { checkOutTime } = result;
+        setAttendance((rows) =>
+          rows.map((row) =>
+            row.id === signupId
+              ? { ...row, check_out_time: checkOutTime }
+              : row,
+          ),
+        );
+      }
+      toast.success(`User checked ${direction} successfully`);
+    } catch {
+      toast.error(
+        `Could not confirm check-${direction}. Check the updated attendance records before trying again.`,
+      );
+    } finally {
+      savingSignups.current.delete(signupId);
+    }
+    // A lost response can still mean the server saved the change.
+    await loadAttendance();
   };
 
   const printAttendance = () =>
@@ -315,6 +346,7 @@ export function AttendanceClient({
   const method = project?.verification_method;
   const manualDisabled = method === "auto" || method === "signup-only";
   const sessionEntries = Object.entries(filteredAttendanceBySession);
+  const showEmpty = sessionEntries.length === 0 && !refreshFailed;
   const checkedIn = attendance.filter((record) => record.check_in_time).length;
   const checkedOut = attendance.filter(
     (record) => record.check_out_time,
@@ -387,7 +419,7 @@ export function AttendanceClient({
           <>
             <Button
               variant="outline"
-              onClick={loadAttendance}
+              onClick={() => loadAttendance(true)}
               disabled={refreshing}
               aria-label="Refresh"
             >
@@ -421,6 +453,15 @@ export function AttendanceClient({
           },
         ]}
       />
+
+      {refreshFailed && (
+        <Alert variant="destructive">
+          <AlertTitle>Could not load the latest attendance records</AlertTitle>
+          <AlertDescription>
+            Select Refresh to check the saved times before trying again.
+          </AlertDescription>
+        </Alert>
+      )}
 
       {(method === "auto" || method === "signup-only") && (
         <Alert>
@@ -484,7 +525,7 @@ export function AttendanceClient({
             <Skeleton className="h-5 w-64" />
             <Skeleton className="h-40 w-full" />
           </div>
-        ) : sessionEntries.length === 0 ? (
+        ) : showEmpty ? (
           <Empty className="border">
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -510,8 +551,9 @@ export function AttendanceClient({
                 sort={sort}
                 onSort={toggleSort}
                 manualDisabled={manualDisabled}
-                onCheckIn={handleManualCheckIn}
-                onCheckOut={handleManualCheckOut}
+                pendingSignups={pendingSignups}
+                onCheckIn={(id) => handleManualAttendance(id, "in")}
+                onCheckOut={(id) => handleManualAttendance(id, "out")}
               />
             </div>
           ))

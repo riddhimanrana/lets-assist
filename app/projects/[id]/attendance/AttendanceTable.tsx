@@ -74,6 +74,7 @@ export function AttendanceTable({
   sort,
   onSort,
   manualDisabled,
+  pendingSignups,
   onCheckIn,
   onCheckOut,
 }: {
@@ -82,6 +83,7 @@ export function AttendanceTable({
   onSort: (field: AttendanceSortField) => void;
   /** Automatic and sign-up only projects never check in by hand. */
   manualDisabled: boolean;
+  pendingSignups: ReadonlySet<string>;
   onCheckIn: (signupId: string) => void;
   onCheckOut: (signupId: string) => void;
 }) {
@@ -109,6 +111,7 @@ export function AttendanceTable({
         </TableHeader>
         <TableBody>
           {records.map((record) => {
+            const disabled = manualDisabled || pendingSignups.has(record.id);
             const isRegistered = !!record.user_id;
             const name = isRegistered
               ? record.profile?.full_name
@@ -148,14 +151,18 @@ export function AttendanceTable({
                     <Button
                       variant="outline"
                       onClick={() => onCheckIn(record.id)}
-                      disabled={!!record.check_in_time || manualDisabled}
+                      disabled={disabled || !!record.check_in_time}
                     >
                       Check in
                     </Button>
                     <Button
                       variant="outline"
                       onClick={() => onCheckOut(record.id)}
-                      disabled={!record.check_in_time || manualDisabled}
+                      disabled={
+                        disabled ||
+                        !record.check_in_time ||
+                        !!record.check_out_time
+                      }
                     >
                       Check out
                     </Button>
