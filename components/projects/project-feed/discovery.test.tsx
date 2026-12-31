@@ -3,6 +3,7 @@ import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { ProjectMapInfoWindow } from "../map/ProjectMapInfoWindow";
+import { projectSearchLimit } from "@/lib/projects/discovery-constraints";
 import { ProjectViewToggle } from "../ProjectViewToggle";
 import {
   formatDateDisplay,
@@ -82,6 +83,7 @@ test("both filter toolbars and removable filters use the selected language", () 
     <ProjectFeedFilters {...filters} locale="zh" />,
   );
   expect(zh.match(/aria-label="搜索项目"/g)).toHaveLength(2);
+  expect(zh.split('maxLength="' + projectSearchLimit + '"')).toHaveLength(3);
   expect(zh.match(/aria-label="选择日期范围"/g)).toHaveLength(2);
   expect(zh.match(/aria-label="表格视图"/g)).toHaveLength(2);
   expect(zh).toContain('aria-label="移除筛选条件：多日活动"');

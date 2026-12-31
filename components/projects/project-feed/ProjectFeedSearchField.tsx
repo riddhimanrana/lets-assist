@@ -1,6 +1,7 @@
 "use client";
 
 import { discovery } from "@/lib/i18n/discovery";
+import { projectSearchLimit } from "@/lib/projects/discovery-constraints";
 import { Search, X } from "lucide-react";
 
 import {
@@ -28,6 +29,7 @@ export function ProjectFeedSearchField({
       </InputGroupAddon>
       <InputGroupInput
         type="search"
+        maxLength={projectSearchLimit}
         aria-label={copy.search}
         placeholder={copy.search}
         value={searchTerm}

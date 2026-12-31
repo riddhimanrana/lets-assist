@@ -252,13 +252,20 @@ export const ProjectsInfiniteScroll: React.FC<{
     [allProjects, dateFilter, volunteersSort, dateSort],
   );
 
-  // Dates filter the loaded projects locally. A full page can have no
-  // matches, so check two more pages before asking the visitor to continue.
+  // A sparse date filter can leave the bottom of the list in view even
+  // after a match. Pause after two more pages add no visible results.
+  const pausePaging = useMemo(() => {
+    if (allProjects.length < 3 * limit) return false;
+    const visible = new Set(sortedProjects);
+    return !allProjects
+      .slice(-2 * limit)
+      .some((project) => visible.has(project));
+  }, [allProjects, sortedProjects, limit]);
   const needsDateMatches =
     Boolean(dateFilter?.from) && sortedProjects.length === 0 && isSuccess;
-  const autoLoad = needsDateMatches
-    ? projectsData.length < 3 * limit
-    : inView && view !== "map";
+  const manualPaging = pausePaging || needsDateMatches || view === "map";
+  const autoLoad =
+    !pausePaging && (needsDateMatches || (inView && view !== "map"));
   useEffect(() => {
     if (autoLoad && hasMore && !hasError && !isValidating && !isLoading) {
       void fetchProjectsPage(projectsData.length);
@@ -419,9 +426,7 @@ export const ProjectsInfiniteScroll: React.FC<{
             onVolunteerSortChange={setVolunteersSort}
             volunteerSort={volunteersSort}
             view={view}
-            onViewChangeAction={(newView) =>
-              setView(newView as "card" | "list" | "table")
-            }
+            onViewChangeAction={setView}
           />
         </div>
       )}
@@ -435,7 +440,7 @@ export const ProjectsInfiniteScroll: React.FC<{
       {hasMore && (
         <div
           className="flex min-h-16 flex-wrap items-center justify-center gap-2"
-          ref={needsDateMatches || view === "map" ? undefined : ref}
+          ref={manualPaging ? undefined : ref}
         >
           {isValidating ? (
             <p
@@ -455,7 +460,7 @@ export const ProjectsInfiniteScroll: React.FC<{
                 {copy.retry}
               </Button>
             </>
-          ) : (needsDateMatches || view === "map") && !autoLoad ? (
+          ) : manualPaging && !autoLoad ? (
             <Button
               variant="outline"
               onClick={() => void fetchProjectsPage(projectsData.length)}

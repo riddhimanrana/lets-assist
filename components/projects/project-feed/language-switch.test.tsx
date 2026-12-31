@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { ReactNode } from "react";
-import { installMinimalDom } from "@/tests/support/minimal-dom";
+import { fireEvent, installMinimalDom } from "@/tests/support/minimal-dom";
 import type { Locale } from "@/lib/i18n/locale";
 import type { ProjectFeedFilterProps, ProjectWithSignups } from "./types";
 
@@ -22,6 +22,7 @@ Object.assign(window, {
   },
 });
 
+let inView = false;
 let locale: Locale;
 let changeLanguage: (target: Locale) => void;
 let filters: ProjectFeedFilterProps;
@@ -44,7 +45,7 @@ mock.module("@/components/ui/dropdown-menu", () => ({
   DropdownMenuRadioItem: () => null,
 }));
 mock.module("react-intersection-observer", () => ({
-  useInView: () => ({ inView: false }),
+  useInView: () => ({ inView }),
 }));
 mock.module("./ProjectFeedFilters", () => ({
   ProjectFeedFilters: (props: ProjectFeedFilterProps) => {
@@ -82,6 +83,7 @@ const projects = ["2099-03-09", "2099-03-08", "2099-03-07"].map(
   }),
 );
 const requests: URLSearchParams[] = [];
+let container: ReturnType<typeof document.createElement>;
 let root: ReturnType<typeof createRoot> | undefined;
 async function mount(
   next: Locale,
@@ -103,7 +105,8 @@ async function mount(
       { preconnect: () => {} },
     ),
   );
-  root = createRoot(document.createElement("div") as unknown as Element);
+  container = document.createElement("div");
+  root = createRoot(container as unknown as Element);
   await act(async () =>
     root?.render(
       <StrictMode>
@@ -116,6 +119,7 @@ async function mount(
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
+  inView = false;
   mock.restore();
   storage.clear();
   assign.mockClear();
@@ -261,5 +265,43 @@ test("a date with no matches cannot cause unbounded automatic requests", async (
     "0",
     "20",
     "40",
+  ]);
+});
+
+test("a visible sentinel stops after two empty pages following a date match", async () => {
+  await mount("en");
+  await act(async () => filters.setDateFilter({ from: new Date(2099, 2, 7) }));
+  changeLanguage("es");
+  inView = true;
+  await mount("es", "/es/projects", (offset) =>
+    offset >= 100
+      ? []
+      : Array.from({ length: 20 }, (_, index) =>
+          offset + index === 20
+            ? projects[2]
+            : { ...projects[0], id: "other-" + (offset + index) },
+        ),
+  );
+  expect(results).toEqual(["2099-03-07"]);
+  expect(requests.map((params) => params.get("offset"))).toEqual([
+    "0",
+    "20",
+    "40",
+    "60",
+  ]);
+  const more = container.find(
+    (el) =>
+      el.tagName === "BUTTON" && el.textContent === "Cargar más proyectos",
+  );
+  expect(more).toBeTruthy();
+  await act(async () => {
+    fireEvent(more!, "click");
+  });
+  expect(requests.map((params) => params.get("offset"))).toEqual([
+    "0",
+    "20",
+    "40",
+    "60",
+    "80",
   ]);
 });

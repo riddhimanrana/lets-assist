@@ -42,7 +42,6 @@ import {
   VALID_PROJECT_VIEWS,
   type ProjectViewToggleProps,
   type ProjectWithExtras,
-  type ValidProjectView,
 } from "./project-view/types";
 
 /** Date, place, spots left: always these three, always in this order. */
@@ -99,19 +98,25 @@ export const ProjectViewToggle: React.FC<ProjectViewToggleProps> = ({
   const [reportingProject, setReportingProject] =
     useState<ProjectWithExtras | null>(null);
 
-  // Update the effect to properly handle view persistence
   useEffect(() => {
     if (!initialViewLoaded) {
-      const savedView = localStorage.getItem(PROJECT_VIEW_STORAGE_KEY);
-      if (
-        savedView &&
-        VALID_PROJECT_VIEWS.includes(savedView as ValidProjectView)
-      ) {
-        onViewChangeAction(savedView as ValidProjectView);
+      let savedView: string | null = null;
+      try {
+        savedView = localStorage.getItem(PROJECT_VIEW_STORAGE_KEY);
+      } catch {
+        // Keep the current view when the browser blocks storage.
       }
+      const preferred = VALID_PROJECT_VIEWS.find(
+        (option) => option === savedView,
+      );
+      if (preferred) onViewChangeAction(preferred);
       setInitialViewLoaded(true);
-    } else {
+      return;
+    }
+    try {
       localStorage.setItem(PROJECT_VIEW_STORAGE_KEY, view);
+    } catch {
+      // Switching views still works for this visit.
     }
   }, [view, onViewChangeAction, initialViewLoaded]);
 
