@@ -426,8 +426,8 @@ export default function ProjectCreator({
 
       clearStagedWaiverAttempt(storage);
 
-      // Step 5: Finalize project (non-blocking)
-      finalizeProject(projectId).catch((error) => {
+      // Finish refreshing the project list while the editor still has its draft.
+      await finalizeProject(projectId).catch((error) => {
         safeConsole.error("Error finalizing project:", error);
       });
 
