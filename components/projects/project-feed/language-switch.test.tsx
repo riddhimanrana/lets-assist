@@ -86,6 +86,7 @@ let root: ReturnType<typeof createRoot> | undefined;
 async function mount(
   next: Locale,
   pathname = (next === "en" ? "" : "/" + next) + "/projects",
+  pages: (offset: number) => typeof projects = () => projects,
 ) {
   if (root) await act(async () => root?.unmount());
   locale = next;
@@ -97,7 +98,7 @@ async function mount(
         requests.push(
           new URL(String(input), "https://example.test").searchParams,
         );
-        return Response.json(projects);
+        return Response.json(pages(Number(requests.at(-1)?.get("offset"))));
       },
       { preconnect: () => {} },
     ),
@@ -218,4 +219,47 @@ test("blocked session storage still allows switching and loading projects", asyn
   await mount("es");
   expect(filters.activeFilterCount).toBe(0);
   expect(results).toHaveLength(3);
+});
+
+test("a restored date can match a project on the next page", async () => {
+  await mount("en");
+  await act(async () =>
+    filters.setDateFilter({
+      from: new Date(2099, 2, 7),
+      to: new Date(2099, 2, 7),
+    }),
+  );
+  changeLanguage("es");
+  await mount("es", "/es/projects", (offset) =>
+    offset === 0
+      ? Array.from({ length: 20 }, (_, index) => ({
+          ...projects[0],
+          id: "other-" + index,
+        }))
+      : [projects[2]],
+  );
+  expect(requests.map((params) => params.get("offset"))).toEqual(["0", "20"]);
+  expect(results).toEqual(["2099-03-07"]);
+});
+
+test("a date with no matches cannot cause unbounded automatic requests", async () => {
+  await mount("en");
+  await act(async () =>
+    filters.setDateFilter({
+      from: new Date(2099, 2, 7),
+      to: new Date(2099, 2, 7),
+    }),
+  );
+  changeLanguage("zh");
+  await mount("zh", "/zh/projects", (offset) =>
+    Array.from({ length: 20 }, (_, index) => ({
+      ...projects[0],
+      id: "other-" + (offset + index),
+    })),
+  );
+  expect(requests.map((params) => params.get("offset"))).toEqual([
+    "0",
+    "20",
+    "40",
+  ]);
 });

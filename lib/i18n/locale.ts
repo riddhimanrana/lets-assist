@@ -48,5 +48,11 @@ export function localizedHref(href: string, locale: Locale): string {
   }
   const base = stripLocale(path);
   if (!localizedPages.some((page) => page === base)) return href;
-  return translatedPath(base, locale) + href.slice(path.length);
+  const suffix = href.slice(path.length);
+  const omitTestimonials =
+    base === "/" && locale !== "en" && suffix.endsWith("#testimonials");
+  return (
+    translatedPath(base, locale) +
+    (omitTestimonials ? suffix.slice(0, -"#testimonials".length) : suffix)
+  );
 }

@@ -7,6 +7,7 @@ export function createProjectSignupHref(locale: Locale) {
 const en = {
   loading: "Loading projects...",
   loadingMore: "Loading more projects...",
+  loadMore: "Load more projects",
   allSeen: "You've seen all available projects",
   backToTop: "Back to top",
   loadError: "Couldn't load projects",
@@ -76,6 +77,7 @@ export const discovery: Record<Locale, typeof en> = {
   es: {
     loading: "Cargando proyectos...",
     loadingMore: "Cargando más proyectos...",
+    loadMore: "Cargar más proyectos",
     allSeen: "Ya has visto todos los proyectos disponibles",
     backToTop: "Volver arriba",
     loadError: "No se pudieron cargar los proyectos",
@@ -149,6 +151,7 @@ export const discovery: Record<Locale, typeof en> = {
   zh: {
     loading: "正在加载项目...",
     loadingMore: "正在加载更多项目...",
+    loadMore: "加载更多项目",
     allSeen: "已显示所有可报名的项目",
     backToTop: "返回顶部",
     loadError: "无法加载项目",

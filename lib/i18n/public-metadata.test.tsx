@@ -72,3 +72,12 @@ test("structured data preserves text without ending the script", () => {
     JSON.parse(html.slice(html.indexOf(">") + 1, html.lastIndexOf("<"))).name,
   ).toBe(name);
 });
+
+test("testimonial links do not point at a missing section on translated pages", () => {
+  expect(localizedHref("/#testimonials", "es")).toBe("/es");
+  expect(localizedHref("/?source=org#testimonials", "zh")).toBe(
+    "/zh?source=org",
+  );
+  expect(localizedHref("/#testimonials", "en")).toBe("/#testimonials");
+  expect(localizedHref("/#check-in", "es")).toBe("/es#check-in");
+});

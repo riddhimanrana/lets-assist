@@ -240,20 +240,6 @@ export const ProjectsInfiniteScroll: React.FC<{
     rootMargin: "100px",
   });
 
-  // Load more trigger
-  useEffect(() => {
-    if (inView && hasMore && !isValidating && !isLoading) {
-      void fetchProjectsPage(projectsData.length);
-    }
-  }, [
-    inView,
-    hasMore,
-    isValidating,
-    isLoading,
-    fetchProjectsPage,
-    projectsData.length,
-  ]);
-
   const allProjects = projectsData;
   const sortedProjects = useMemo(
     () =>
@@ -265,6 +251,27 @@ export const ProjectsInfiniteScroll: React.FC<{
       }),
     [allProjects, dateFilter, volunteersSort, dateSort],
   );
+
+  // Dates filter the loaded projects locally. A full page can have no
+  // matches, so check two more pages before asking the visitor to continue.
+  const needsDateMatches =
+    Boolean(dateFilter?.from) && sortedProjects.length === 0 && isSuccess;
+  const autoLoad = needsDateMatches
+    ? projectsData.length < 3 * limit
+    : inView && view !== "map";
+  useEffect(() => {
+    if (autoLoad && hasMore && !hasError && !isValidating && !isLoading) {
+      void fetchProjectsPage(projectsData.length);
+    }
+  }, [
+    autoLoad,
+    hasMore,
+    hasError,
+    isValidating,
+    isLoading,
+    fetchProjectsPage,
+    projectsData.length,
+  ]);
 
   const showInitialSkeleton = isLoading && sortedProjects.length === 0;
 
@@ -340,7 +347,7 @@ export const ProjectsInfiniteScroll: React.FC<{
   }
 
   // Empty state when no projects match filters
-  if (isSuccess && sortedProjects.length === 0) {
+  if (isSuccess && !hasMore && sortedProjects.length === 0) {
     return (
       <>
         <ProjectFeedFilters
@@ -404,7 +411,7 @@ export const ProjectsInfiniteScroll: React.FC<{
       />
 
       {/* Only render when client is ready to avoid hydration mismatch */}
-      {isClientReady && view !== "map" && (
+      {isClientReady && sortedProjects.length > 0 && view !== "map" && (
         <div data-tour-id="home-project-list">
           <ProjectViewToggle
             locale={locale}
@@ -420,13 +427,16 @@ export const ProjectsInfiniteScroll: React.FC<{
       )}
 
       {/* Map View */}
-      {isClientReady && view === "map" && (
+      {isClientReady && sortedProjects.length > 0 && view === "map" && (
         <ProjectsMapView locale={locale} projects={sortedProjects} />
       )}
 
       {/* Loading indicator at the bottom */}
-      {hasMore && view !== "map" && (
-        <div className="flex h-16 items-center justify-center" ref={ref}>
+      {hasMore && (
+        <div
+          className="flex min-h-16 flex-wrap items-center justify-center gap-2"
+          ref={needsDateMatches || view === "map" ? undefined : ref}
+        >
           {isValidating ? (
             <p
               className="text-muted-foreground flex items-center gap-2 text-sm"
@@ -435,6 +445,23 @@ export const ProjectsInfiniteScroll: React.FC<{
               <Spinner aria-hidden="true" aria-label={undefined} />
               {copy.loadingMore}
             </p>
+          ) : hasError ? (
+            <>
+              <span role="alert">{copy.loadError}</span>
+              <Button
+                variant="outline"
+                onClick={() => void fetchProjectsPage(projectsData.length)}
+              >
+                {copy.retry}
+              </Button>
+            </>
+          ) : (needsDateMatches || view === "map") && !autoLoad ? (
+            <Button
+              variant="outline"
+              onClick={() => void fetchProjectsPage(projectsData.length)}
+            >
+              {copy.loadMore}
+            </Button>
           ) : null}
         </div>
       )}
