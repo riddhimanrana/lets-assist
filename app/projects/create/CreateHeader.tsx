@@ -9,6 +9,7 @@ import DraftsSidebar, { type Draft } from "./DraftsSidebar";
 /** The page title with the flow's two secondary actions: AI auto-fill and drafts. */
 export function CreateHeader({
   drafts,
+  activeDraftId,
   showAIButton,
   isAIAssistantOpen,
   onToggleAIAssistant,
@@ -18,6 +19,7 @@ export function CreateHeader({
   saveDraftBlockedReason,
 }: {
   drafts: Draft[];
+  activeDraftId?: string;
   showAIButton: boolean;
   isAIAssistantOpen: boolean;
   onToggleAIAssistant: () => void;
@@ -57,6 +59,7 @@ export function CreateHeader({
           )}
           <DraftsSidebar
             initialDrafts={drafts}
+            activeDraftId={activeDraftId}
             onSaveDraft={onSaveDraft}
             isSavingDraft={isSavingDraft}
             saveDraftDisabled={saveDraftDisabled}

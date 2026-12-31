@@ -223,6 +223,15 @@ test("save as new draft moves subsequent autosave to the copy and preserves expl
     .filter({ visible: true })
     .click();
   const drafts = page.getByRole("dialog", { name: "My drafts", exact: true });
+  const originalActions = drafts.getByRole("button", {
+    name: `Actions for ${prefix} original`,
+    exact: true,
+  });
+  await expect(drafts.getByText("Editing now", { exact: true })).toBeVisible();
+  await expect(originalActions).toHaveCount(0);
+  await expect(
+    drafts.getByRole("link", { name: "Manage drafts", exact: true }),
+  ).toHaveAttribute("href", "/projects/drafts");
   await drafts
     .getByRole("button", { name: "Save as new draft", exact: true })
     .click();
@@ -231,6 +240,7 @@ test("save as new draft moves subsequent autosave to the copy and preserves expl
     .not.toBe(originalId);
   const copyId = draftId(page);
   expect(copyId).toMatch(uuid);
+  await expect(originalActions).toBeVisible();
   expect(new URL(page.url()).searchParams.get("creation")).toBe(creationId);
   await drafts.getByRole("button", { name: "Close", exact: true }).click();
   const editedTitle = `${prefix} copied and edited`;
