@@ -51,7 +51,7 @@ export async function runIsolated(files, { args, env, workers, scope }) {
       // together. A buffer overflow is reported as a test failure.
       execFile(
         "bun",
-        ["--no-env-file", ...args, file],
+        ["--no-env-file", ...args, `./${file}`],
         {
           env,
           signal,

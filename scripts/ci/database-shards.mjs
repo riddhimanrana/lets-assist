@@ -5,16 +5,18 @@ import { fileURLToPath } from "node:url";
 
 // In CI run 47609269021 these took 128s and 180s on the same runner.
 // Place them first so each gets a separate database, then balance by file size.
-const scaleTests = new Set(
-  [
-    "csf_automatic_application_scale.test.sql",
-    "csf_contact_collision_lookup_scale.test.sql",
-  ].map((name) =>
-    fileURLToPath(
-      new URL(`../../supabase/tests/database/${name}`, import.meta.url),
-    ),
-  ),
+const databaseDir = fileURLToPath(
+  new URL("../../supabase/tests/database/", import.meta.url),
 );
+const applicationScale = join(
+  databaseDir,
+  "csf_automatic_application_scale.test.sql",
+);
+const contactScale = join(
+  databaseDir,
+  "csf_contact_collision_lookup_scale.test.sql",
+);
+const scaleTests = new Set([applicationScale, contactScale]);
 
 export function partitionDatabaseTests(files, count) {
   if (!Number.isInteger(count) || count < 1 || count > 16)
@@ -32,6 +34,15 @@ export function partitionDatabaseTests(files, count) {
     );
     group.files.push(file.path);
     group.size += file.size;
+  }
+  // Shard 1 also runs the lock, seed and cron checks. Move the slower
+  // application group as a unit so size ties still break the same way.
+  if (
+    count === 2 &&
+    groups[0].files.some((path) => resolve(path) === applicationScale) &&
+    groups[1].files.some((path) => resolve(path) === contactScale)
+  ) {
+    groups.reverse();
   }
   return groups.map((group) => group.files.sort());
 }

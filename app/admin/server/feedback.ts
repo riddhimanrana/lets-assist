@@ -66,10 +66,12 @@ export async function getAllFeedback() {
     { data: profiles, error: profileError },
     { data: moderationRows, error: moderationError },
   ] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("id, full_name, username, avatar_url")
-      .in("id", userIds),
+    userIds.length > 0
+      ? supabase
+          .from("profiles")
+          .select("id, full_name, username, avatar_url")
+          .in("id", userIds)
+      : { data: [], error: null },
     supabase
       .from("feedback_moderation")
       .select(
