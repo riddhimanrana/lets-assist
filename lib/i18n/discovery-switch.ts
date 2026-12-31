@@ -1,25 +1,11 @@
-import { z } from "zod";
-
 import type { ProjectFeedFilterProps } from "@/components/projects/project-feed/types";
-import { projectDiscoveryQuerySchema } from "@/lib/projects/discovery-query";
+import {
+  projectEventTypes,
+  projectSearchLimit,
+} from "@/lib/projects/discovery-constraints";
 import type { Locale } from "./locale";
 
 const key = "lets-assist:discovery-language-switch";
-const sort = z.enum(["asc", "desc"]).optional();
-const date = z.iso.datetime().pipe(z.coerce.date());
-const snapshot = z.object({
-  target: z.string(),
-  savedAt: z.number(),
-  searchTerm: z.string().max(200),
-  eventTypeFilter: projectDiscoveryQuerySchema.shape.eventType,
-  dateFilter: z
-    .object({ from: date, to: date.optional() })
-    .refine(({ from, to }) => !to || from <= to)
-    .optional(),
-  dateSort: sort,
-  volunteersSort: sort,
-});
-
 type Filters = Pick<
   ProjectFeedFilterProps,
   | "searchTerm"
@@ -50,15 +36,75 @@ export function saveDiscoveryFilters(target: Locale) {
   }
 }
 
-export function takeDiscoveryFilters(locale: Locale) {
+function validSort(value: unknown): value is Filters["dateSort"] {
+  return value === undefined || value === "asc" || value === "desc";
+}
+
+function storedDate(value: unknown) {
+  if (typeof value !== "string") return;
+  const date = new Date(value);
+  if (Number.isFinite(date.getTime()) && date.toISOString() === value)
+    return date;
+}
+
+// The language picker loads on every route. Keep the API validator out of
+// its bundle and read only the fields written by saveDiscoveryFilters.
+export function takeDiscoveryFilters(locale: Locale): Filters | undefined {
   try {
     const raw = window.sessionStorage.getItem(key);
     if (!raw) return;
     window.sessionStorage.removeItem(key);
-    const result = snapshot.safeParse(JSON.parse(raw));
-    if (!result.success || result.data.target !== locale) return;
-    const age = Date.now() - result.data.savedAt;
-    if (age >= 0 && age < 60_000) return result.data;
+    const data: unknown = JSON.parse(raw);
+    if (!data || typeof data !== "object") return;
+    const {
+      target,
+      savedAt,
+      searchTerm,
+      eventTypeFilter,
+      dateFilter,
+      dateSort,
+      volunteersSort,
+    } = data as Record<string, unknown>;
+    if (
+      target !== locale ||
+      typeof savedAt !== "number" ||
+      !Number.isFinite(savedAt)
+    )
+      return;
+    const age = Date.now() - savedAt;
+    if (age < 0 || age >= 60_000) return;
+    if (
+      typeof searchTerm !== "string" ||
+      searchTerm.length > projectSearchLimit
+    )
+      return;
+    if (!validSort(dateSort) || !validSort(volunteersSort)) return;
+    const eventType = projectEventTypes.find(
+      (type) => type === eventTypeFilter,
+    );
+    if (eventTypeFilter !== eventType) return;
+
+    let range: Filters["dateFilter"];
+    if (dateFilter !== undefined) {
+      if (
+        !dateFilter ||
+        typeof dateFilter !== "object" ||
+        !("from" in dateFilter)
+      )
+        return;
+      const from = storedDate(dateFilter.from);
+      if (!from) return;
+      const to = "to" in dateFilter ? storedDate(dateFilter.to) : undefined;
+      if ("to" in dateFilter && (!to || to < from)) return;
+      range = { from, to };
+    }
+    return {
+      searchTerm,
+      dateFilter: range,
+      eventTypeFilter: eventType,
+      dateSort,
+      volunteersSort,
+    };
   } catch {
     // Start with the usual defaults if the handoff is unavailable or invalid.
   }
