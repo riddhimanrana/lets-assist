@@ -22,11 +22,13 @@ import {
   release749Receipt,
   release750Head,
   release750Receipt,
+  release751Head,
+  release751Receipt,
 } from "./reviewed-forward-releases.mjs";
 
 const workDir = process.env.REVIEWED_FORWARD_TEST_WORKDIR;
 test(
-  "742 → 748 → 749 → 750 rolls back catalog drift, reconciles a lost commit and verifies the saved SQL on PostgreSQL",
+  "742 → 748 → 749 → 750 → 751 rolls back catalog drift, reconciles a lost commit and verifies the saved SQL on PostgreSQL",
   { skip: !workDir && "requires the owned 742 test stack", timeout: 90000 },
   async (t) => {
     const { dbUrl } = getCsfIsolatedSupabaseEnv({
@@ -63,6 +65,7 @@ test(
       { head: release748Head, proof: release748Receipt, from: 742, to: 748 },
       { head: release749Head, proof: release749Receipt, from: 748, to: 749 },
       { head: release750Head, proof: release750Receipt, from: 749, to: 750 },
+      { head: release751Head, proof: release751Receipt, from: 750, to: 751 },
     ]) {
       const fixture = historicalReleaseTestFixture(head);
       t.after(fixture.dispose);
@@ -78,9 +81,11 @@ test(
       const fence = sql.lastIndexOf(guard);
       assert.ok(fence > 0);
       const restrictedFunction =
-        to === 750
-          ? "public.organization_test_checkout_history(uuid,uuid)"
-          : "public.get_admin_queue_snapshot(uuid)";
+        to === 751
+          ? "public.my_organization_outreach_preference(uuid,uuid,boolean,uuid)"
+          : to === 750
+            ? "public.organization_test_checkout_history(uuid,uuid)"
+            : "public.get_admin_queue_snapshot(uuid)";
       const broken =
         sql.slice(0, fence) +
         `GRANT EXECUTE ON FUNCTION ${restrictedFunction} TO authenticated;\n` +
@@ -97,6 +102,13 @@ test(
         assert.equal(
           query(
             "SELECT to_regclass('private.organization_test_checkouts') IS NULL",
+          ),
+          "t",
+        );
+      } else if (from === 750) {
+        assert.equal(
+          query(
+            `SELECT pg_get_functiondef('app_private.outreach_recipients(uuid,uuid,text[],text)'::regprocedure) LIKE '%pref.subscribed%'`,
           ),
           "t",
         );
@@ -187,7 +199,16 @@ test(
         query("SELECT count(*) FROM supabase_migrations.schema_migrations"),
         String(to),
       );
-      if (to === 749 || to === 750) verifyProjectStorageAccess(query, to);
+      if (to >= 749) verifyProjectStorageAccess(query, to);
+      if (to === 751) {
+        assert.equal(query(`SELECT ${release750Receipt}`), "t");
+        assert.equal(
+          query(`SELECT pg_get_functiondef('app_private.outreach_recipients(uuid,uuid,text[],text)'::regprocedure) NOT LIKE '%pref.subscribed%'
+          AND has_function_privilege('service_role', 'public.my_organization_outreach_preference(uuid,uuid,boolean,uuid)', 'execute')
+          AND NOT has_function_privilege('authenticated', 'public.my_organization_outreach_preference(uuid,uuid,boolean,uuid)', 'execute')`),
+          "t",
+        );
+      }
       if (to === 750) {
         assert.equal(query(`SELECT ${release749Receipt}`), "t");
         assert.equal(
@@ -198,6 +219,6 @@ test(
         );
       }
     }
-    await verifyReleaseRaces(env, query, release750Head);
+    await verifyReleaseRaces(env, query, release751Head);
   },
 );

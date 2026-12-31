@@ -13,6 +13,7 @@ import {
   adminQueuesLedger,
   linkedAssetsLedger,
   organizationJoiningLedger,
+  eventEmailsLedger,
 } from "./organization-access-catalog.mjs";
 import { postCutoverDigests } from "./post-cutover-digests.mjs";
 import { applicationRequestWritesOpenQuery } from "./request-write-fence.mjs";
@@ -30,6 +31,7 @@ const files748 = [
 const storagePolicyChange = "20261215100108_protect_linked_project_assets.sql";
 const files749 = [storagePolicyChange];
 const files750 = ["20261219233720_protect_organization_join_and_removal.sql"];
+const files751 = ["20261231231540_default_organization_event_emails.sql"];
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const receiptFor = (files) =>
   files
@@ -42,6 +44,8 @@ export const release749Head = files749.at(-1).slice(0, 14);
 export const release749Receipt = receiptFor(files749);
 export const release750Head = files750.at(-1).slice(0, 14);
 export const release750Receipt = receiptFor(files750);
+export const release751Head = files751.at(-1).slice(0, 14);
+export const release751Receipt = receiptFor(files751);
 
 const releases = [
   {
@@ -67,6 +71,14 @@ const releases = [
     predecessor: linkedAssetsLedger,
     sourceSha256:
       "190d1d8afb166ff746fb754b02dd37a588a04070835a81781e39639c1b85f95d",
+  },
+  {
+    number: 751,
+    files: files751,
+    target: eventEmailsLedger,
+    predecessor: organizationJoiningLedger,
+    sourceSha256:
+      "a58d0ad5342b4bd9d5946700bfd14b00b33df5d2dac20ad59ae736b2e0fa97b1",
   },
 ];
 
@@ -122,6 +134,7 @@ function releaseGuard({ target, predecessor, number }, versions) {
       ${versions.includes(release748Head) ? `AND ${release748Receipt}` : ""}
       ${versions.includes(release749Head) ? `AND ${release749Receipt}` : ""}
       ${versions.includes(release750Head) ? `AND ${release750Receipt}` : ""}
+      ${versions.includes(release751Head) ? `AND ${release751Receipt}` : ""}
     ) IS DISTINCT FROM TRUE THEN
       RAISE EXCEPTION 'Release ledger, catalog or migration receipt differs';
     END IF;

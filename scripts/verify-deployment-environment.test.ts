@@ -77,6 +77,26 @@ describe("deployment environment isolation", () => {
     ).not.toThrow();
   });
 
+  test("enabled Production outreach needs a scheduler and live mail transport", () => {
+    const env = {
+      VERCEL_ENV: "production",
+      NEXT_PUBLIC_SUPABASE_URL: "https://api.lets-assist.com",
+      ORGANIZATION_OUTREACH_WORKER_ENABLED: "true",
+      CRON_SECRET: "fixture",
+      RESEND_API_KEY: "fixture",
+    };
+    expect(() => assertDeploymentEnvironmentIsolation(env)).not.toThrow();
+    for (const override of [
+      { CRON_SECRET: "" },
+      { RESEND_API_KEY: " " },
+      { EMAIL_TRANSPORT: " Mailpit " },
+    ]) {
+      expect(() =>
+        assertDeploymentEnvironmentIsolation({ ...env, ...override }),
+      ).toThrow("Production outreach");
+    }
+  });
+
   test("rejects a missing, insecure, or non-production host in Production", () => {
     expect(() =>
       assertDeploymentEnvironmentIsolation({

@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { requireSha } from "./app-release-checks.mjs";
 
-export function validateStatus(payload, expectedSha) {
+export function validateStatus(payload, expectedSha, outreach) {
   requireSha(expectedSha);
   const checks = payload?.checks ?? [];
   const workers = checks.filter((check) => check.name === "workers");
@@ -23,6 +23,7 @@ export function validateStatus(payload, expectedSha) {
       (check) => check.name === "tables-deep" && check.state === "pass",
     ) ||
     workers.length !== 1 ||
+    (outreach && details?.organizationOutreach !== (outreach === "true")) ||
     [
       "csfWorkbookRefresh",
       "csfImportCommit",
@@ -35,7 +36,10 @@ export function validateStatus(payload, expectedSha) {
   }
 }
 
-export async function smoke({ origin, expectedSha, bypass }, fetcher = fetch) {
+export async function smoke(
+  { origin, expectedSha, bypass, outreach },
+  fetcher = fetch,
+) {
   const base = new URL(origin);
   if (
     base.protocol !== "https:" ||
@@ -69,7 +73,7 @@ export async function smoke({ origin, expectedSha, bypass }, fetcher = fetch) {
   const status = await request("/api/status?deep=1");
   if (status.status !== 200)
     throw new Error("Application status endpoint failed.");
-  validateStatus(await status.json(), expectedSha);
+  validateStatus(await status.json(), expectedSha, outreach);
   const login = await request("/login");
   if (login.status !== 200) throw new Error("Application login route failed.");
   await login.body?.cancel();
@@ -103,6 +107,7 @@ if (
         await smoke({
           origin: process.env.DEPLOYMENT_ORIGIN,
           expectedSha: process.env.RELEASE_SHA,
+          outreach: process.env.RELEASE_ORGANIZATION_OUTREACH,
           bypass: process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
         }),
       ),

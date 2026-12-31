@@ -1,4 +1,8 @@
 import "server-only";
+import {
+  productionApiHost,
+  productionProjectRef,
+} from "../lib/supabase/production-hosts.mjs";
 
 const SUPABASE_PROJECT_HOST_PATTERN = /^([a-z0-9]{20})\.supabase\.co$/;
 
@@ -44,7 +48,14 @@ export function resolveCsfCommunicationsEnvironment(
     );
   }
 
-  const hostname = url.hostname.toLowerCase();
+  const hostname = url.hostname.toLowerCase().replace(/\.+$/u, "");
+  if (
+    hostname === productionApiHost &&
+    url.protocol === "https:" &&
+    process.env.VERCEL_ENV === "production"
+  ) {
+    return productionProjectRef;
+  }
   if (isLoopbackHost(hostname)) return "local";
 
   const projectRef = hostname.match(SUPABASE_PROJECT_HOST_PATTERN)?.[1];
