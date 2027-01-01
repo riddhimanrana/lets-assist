@@ -109,7 +109,7 @@ const FOOTER_STATUS_META: Record<
   },
 };
 
-export function Footer() {
+export function Footer({ currentYear }: { currentYear: number }) {
   const { user } = useAuth();
   const locale = useLocale();
   const { home, footer } = navigation[locale];
@@ -160,7 +160,6 @@ export function Footer() {
     };
   }, []);
 
-  const currentYear = new Date().getFullYear();
   const footerLinks = [
     user
       ? { href: "/trusted-member", label: footer.trustedMember }

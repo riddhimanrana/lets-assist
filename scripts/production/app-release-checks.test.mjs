@@ -888,6 +888,19 @@ test("smoke requires exact source, healthy deep checks, and disabled workers", (
   assert.throws(() => validateStatus(status, sha));
 });
 
+test("production smoke verifies the requested outreach setting", () => {
+  for (const setting of ["true", "false"]) {
+    const status = statusBody();
+    const flags = status.checks.at(-1).details;
+    assert.throws(() => validateStatus(status, sha, setting));
+    flags.organizationOutreach = setting === "true";
+    validateStatus(status, sha, setting);
+    flags.organizationOutreach = !flags.organizationOutreach;
+    assert.throws(() => validateStatus(status, sha, setting));
+    validateStatus(status, sha, "");
+  }
+});
+
 test("smoke checks login and refuses public protected-route content", async () => {
   const config = {
     origin: "https://fixture.vercel.app",

@@ -25,12 +25,14 @@ export function stageConfig(env) {
     repository: env.EXPECTED_GITHUB_REPOSITORY_ID,
     token: env.VERCEL_TOKEN,
     run: env.GITHUB_RUN_ID,
+    outreach: env.RELEASE_ORGANIZATION_OUTREACH || undefined,
   };
   if (
     !/^prj_[A-Za-z0-9]+$/u.test(config.project ?? "") ||
     !/^team_[A-Za-z0-9]+$/u.test(config.team ?? "") ||
     !/^[1-9][0-9]*$/u.test(config.repository ?? "") ||
     !/^[1-9][0-9]*$/u.test(config.run ?? "") ||
+    ![undefined, "true", "false"].includes(config.outreach) ||
     !config.token
   ) {
     throw new ReleaseCheckError(
@@ -45,6 +47,8 @@ export function stagePayload(config) {
   env.LETS_ASSIST_BUILD_SHA = config.release;
   env.LETS_ASSIST_EXPLICIT_RELEASE_SHA = config.release;
   env.CSF_WORKER_CONTROL_MODE = "database";
+  if (config.outreach !== undefined)
+    env.ORGANIZATION_OUTREACH_WORKER_ENABLED = config.outreach;
   return {
     name: "lets-assist",
     project: config.project,

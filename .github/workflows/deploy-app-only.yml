@@ -68,6 +68,7 @@ jobs:
         shell: bash
     env:
       RELEASE_SHA: ${{ inputs.release_sha }}
+      RELEASE_ORGANIZATION_OUTREACH: ${{ inputs.production_app_sha == '' && vars.ORGANIZATION_OUTREACH_WORKER_ENABLED || '' }}
       ACCEPTED_SHA: ${{ inputs.hosted_development_sha || inputs.production_app_sha }}
       HOSTED_DEVELOPMENT_SHA: ${{ inputs.hosted_development_sha }}
       PRODUCTION_APP_SHA: ${{ inputs.production_app_sha }}

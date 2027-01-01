@@ -64,6 +64,9 @@ export function AttendanceExport({
   const [includeUnpublished, setIncludeUnpublished] = useState(false);
   const [busy, setBusy] = useState(false);
   const [projectId, setProjectId] = useState("");
+  const [report, setReport] = useState<AttendanceExportFormat>("summary");
+  const organizationDialog = scope === "organization" && variant === "dialog";
+
   async function download(format: AttendanceExportFormat) {
     setBusy(true);
     try {
@@ -99,17 +102,15 @@ export function AttendanceExport({
 
   const projectField =
     scope === "organization" && projects ? (
-      <Field className="w-auto max-w-full gap-2">
+      <Field className="min-w-0 gap-2">
         <FieldLabel htmlFor={`${id}-project`}>Project</FieldLabel>
         <NativeSelect
           id={`${id}-project`}
-          className="max-w-full [&_select]:h-9"
+          className="w-full min-w-0 [&_select]:h-9 [&_select]:truncate"
           value={projectId}
           onChange={(event) => setProjectId(event.target.value)}
         >
-          <NativeSelectOption value="">
-            All organization projects
-          </NativeSelectOption>
+          <NativeSelectOption value="">All projects</NativeSelectOption>
           {projects.map((project) => (
             <NativeSelectOption key={project.id} value={project.id}>
               {project.title}
@@ -118,8 +119,7 @@ export function AttendanceExport({
         </NativeSelect>
       </Field>
     ) : null;
-  // The card keeps its fixed widths; the dialog lets the two dates share a phone row.
-  const dateWidth = variant === "card" ? "w-40 gap-2" : "gap-2 sm:w-40";
+  const dateWidth = variant === "card" ? "w-40 gap-2" : "min-w-0 gap-2";
   const dateFields = (
     <>
       <Field className={dateWidth}>
@@ -164,8 +164,8 @@ export function AttendanceExport({
         checked={includeUnpublished}
         onCheckedChange={(value) => setIncludeUnpublished(value === true)}
       />
-      <Label htmlFor={`${id}-unpublished`}>
-        Include pending and unresolved attendance without credited hours
+      <Label className="leading-snug" htmlFor={`${id}-unpublished`}>
+        Include uncredited attendance (pending or unresolved)
       </Label>
     </div>
   );
@@ -188,28 +188,72 @@ export function AttendanceExport({
           render={
             <Button variant="outline" size="sm">
               <Download data-icon="inline-start" />
-              Export
+              {organizationDialog ? "Download hours" : "Export"}
             </Button>
           }
         />
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="grid-cols-1 sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Export volunteer hours</DialogTitle>
+            <DialogTitle>
+              {organizationDialog ? "Download hours" : "Export volunteer hours"}
+            </DialogTitle>
             <DialogDescription>
               {sessionLabel ? `${sessionLabel}. ` : ""}
-              {SCOPE_NOTE}
+              {organizationDialog
+                ? "Includes guests and nonmembers. Dates follow each project's time zone."
+                : SCOPE_NOTE}
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4">
+          <div className="grid grid-cols-1 gap-4">
             {projectField}
-            <div className="grid grid-cols-2 items-end gap-3 sm:flex">
-              {dateFields}
+            <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
+                {dateFields}
+              </div>
               {clearDates}
             </div>
+            {organizationDialog && (
+              <Field className="min-w-0 gap-2">
+                <FieldLabel htmlFor={`${id}-report`}>Report</FieldLabel>
+                <NativeSelect
+                  id={`${id}-report`}
+                  className="w-full [&_select]:h-9"
+                  value={report}
+                  onChange={(event) =>
+                    setReport(event.target.value as AttendanceExportFormat)
+                  }
+                >
+                  <NativeSelectOption value="summary">
+                    Hours summary (CSV)
+                  </NativeSelectOption>
+                  <NativeSelectOption value="csv">
+                    Attendance details (CSV)
+                  </NativeSelectOption>
+                  <NativeSelectOption value="json">
+                    Attendance details (JSON)
+                  </NativeSelectOption>
+                </NativeSelect>
+              </Field>
+            )}
             {pendingToggle}
-            <p className="text-muted-foreground text-sm">{SUMMARY_NOTE}</p>
+            {!organizationDialog && (
+              <p className="text-muted-foreground text-sm">{SUMMARY_NOTE}</p>
+            )}
           </div>
-          <DialogFooter>{downloads}</DialogFooter>
+          <DialogFooter>
+            {organizationDialog ? (
+              <Button disabled={busy} onClick={() => download(report)}>
+                <Download data-icon="inline-start" aria-hidden="true" />
+                {busy
+                  ? "Preparing file…"
+                  : report === "json"
+                    ? "Download JSON"
+                    : "Download CSV"}
+              </Button>
+            ) : (
+              downloads
+            )}
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     );

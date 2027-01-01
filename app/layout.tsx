@@ -132,7 +132,7 @@ export default async function RootLayout({
             <Suspense fallback={null}>
               <QueryMessageToast />
             </Suspense>
-            <Footer />
+            <Footer currentYear={new Date().getUTCFullYear()} />
             {enableSpeedInsights ? <Analytics /> : null}
             {enableSpeedInsights ? <SpeedInsights /> : null}
             <Suspense fallback={null}>

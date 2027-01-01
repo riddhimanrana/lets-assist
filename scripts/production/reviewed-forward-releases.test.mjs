@@ -18,6 +18,8 @@ import {
   release749Receipt,
   release750Head,
   release750Receipt,
+  release751Head,
+  release751Receipt,
 } from "./reviewed-forward-releases.mjs";
 
 const fixture = historicalReleaseTestFixture(release748Head);
@@ -143,6 +145,7 @@ function provider({
             valid:
               bad !== "742" &&
               !(bad === "749" && sql.includes(release749Receipt)) &&
+              !(bad === "751" && sql.includes(release751Receipt)) &&
               !(bad === "750" && sql.includes(release750Receipt)) &&
               !(bad === "748" && sql.includes(release748Receipt)),
           },
@@ -154,6 +157,7 @@ function provider({
           {
             valid:
               !(worker && sql.includes("csf_release_worker_controls")) &&
+              !(bad === "751" && sql.includes(release751Receipt)) &&
               !(bad === "750" && sql.includes(release750Receipt)) &&
               !(bad === "749" && sql.includes(release749Receipt)) &&
               !(bad === "748" && sql.includes(release748Receipt)) &&
@@ -408,4 +412,78 @@ test("app promotion requires the exact 750 catalog and every release receipt", a
     await assert.rejects(verifySchema(rollout, db.fetcher), /receipt|catalog/u);
     assert.equal(db.writes(), 0);
   }
+});
+
+const eventEmails = historicalReleaseTestFixture(release751Head);
+after(eventEmails.dispose);
+const emailConfig = { ...config, cwd: eventEmails.cwd };
+const emailTarget = prepareMigration(emailConfig.cwd);
+
+test("751 changes only the two outreach functions after the reviewed 750 release", () => {
+  assert.deepEqual(emailTarget.prefix, school.versions);
+  assert.deepEqual(emailTarget.versions, [
+    ...school.versions,
+    "20261231231540",
+  ]);
+  assert.ok(emailTarget.preflight.includes(release750Receipt));
+  assert.ok(!emailTarget.preflight.includes(release751Receipt));
+  const post = emailTarget.query.slice(
+    emailTarget.query.lastIndexOf("DO $release_751_check$"),
+  );
+  assert.ok(post.includes(release751Receipt));
+  const catalog = (sql) =>
+    new Map(
+      [...sql.matchAll(/\('([^']+)','([a-f0-9]{32})'\)/gu)].map(
+        ([, name, hash]) => [name, hash],
+      ),
+    );
+  const before = catalog(emailTarget.preflight);
+  const after = catalog(post);
+  assert.deepEqual([...after.keys()], [...before.keys()]);
+  assert.deepEqual(
+    [...after.keys()].filter((name) => before.get(name) !== after.get(name)),
+    [
+      "function:app_private.outreach_recipients(p_org uuid, p_project uuid, p_audience text[], p_email text)",
+      "function:public.my_organization_outreach_preference(p_org uuid, p_actor uuid, p_subscribed boolean, p_request uuid)",
+    ],
+  );
+  assert.throws(() =>
+    prepareMigration(emailConfig.cwd, readFileSync, target.versions),
+  );
+  assert.throws(
+    () =>
+      prepareMigration(emailConfig.cwd, (name, ...args) =>
+        name.includes(release751Head)
+          ? "SELECT 1;"
+          : readFileSync(name, ...args),
+      ),
+    /reviewed bytes/u,
+  );
+});
+
+test("751 refuses invalid receipts and reconciles an interrupted acknowledgement without writing again", async () => {
+  for (const bad of ["742", "748", "749", "750", "751", "catalog"]) {
+    const db = provider({
+      target: emailTarget,
+      initial: emailTarget.versions,
+      bad,
+    });
+    await assert.rejects(
+      verifySchema(emailConfig, db.fetcher),
+      /receipt|catalog/u,
+    );
+    assert.equal(db.writes(), 0);
+  }
+  const denied = provider({ target: emailTarget, bad: "750" });
+  await assert.rejects(applyForwardMigrations(emailConfig, denied.fetcher));
+  assert.equal(denied.writes(), 0);
+  const db = provider({ target: emailTarget, lost: true });
+  const result = await applyForwardMigrations(emailConfig, db.fetcher);
+  assert.deepEqual(result.applied, [release751Head]);
+  assert.equal(result.responseLost, true);
+  assert.deepEqual(
+    (await applyForwardMigrations(emailConfig, db.fetcher)).applied,
+    [],
+  );
+  assert.equal(db.writes(), 1);
 });

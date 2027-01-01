@@ -264,6 +264,32 @@ for other schema changes. After its catalog checks pass, use the app-only
 workflow with the already accepted application SHA. Controller-only changes
 do not require another Development application deployment.
 
+#### Organization event emails (750 → 751)
+
+Migration 751 changes two functions. It removes the extra subscription step for
+eligible members and past attendees in groups an admin selects. It preserves
+opt-outs, account settings, delivery blocks and the reviewed recipient list.
+The migration queues no email. Existing drafts cannot gain new recipients.
+
+Verify the accepted Development tree and 751 catalog, Production's 750
+receipts, open request writes, disabled CSF workers and idle publication leases.
+Save the serving deployment and worker settings. Run **Apply accepted forward
+migrations** with the release and accepted Development SHAs. Verify the 751
+receipt and catalog before running **Deploy accepted Production app** with
+those same SHAs. Set the GitHub Production environment variable
+`ORGANIZATION_OUTREACH_WORKER_ENABLED` to `true` before staging the app.
+The app workflow checks the setting on the staged build and public alias.
+Keep the other worker settings unchanged. The next scheduled run can process
+previously queued announcements after checking each recipient again.
+
+For later app releases, set the variable to `false` to pause delivery or remove
+it to inherit the Vercel project setting. Changes take effect on promotion.
+Check delivery receipts separately from the worker setting.
+
+If promotion fails, restore the previous deployment. The previous app can call
+both functions, but the new delivery default takes effect at database commit.
+Reversing that default requires a forward migration.
+
 #### Organization joining and billing history (749 → 750)
 
 The 749 app can keep serving requests during this upgrade. Migration 750
@@ -431,9 +457,9 @@ Paper signup notifications run at minutes 3, 13, 23, 33, 43 and 53, and AI
 moderation runs daily at 04:05.
 
 A scheduled invocation still needs authorization and the relevant worker
-settings in [environments](environments.md). In particular, keep
-`ORGANIZATION_OUTREACH_WORKER_ENABLED`, `PAPER_SIGNUP_NOTIFICATION_WORKER_ENABLED`
-and `AI_MODERATION_WORKER_ENABLED` disabled until their separate rollout.
+settings in [environments](environments.md). Keep
+`PAPER_SIGNUP_NOTIFICATION_WORKER_ENABLED` and `AI_MODERATION_WORKER_ENABLED`
+disabled until their separate rollout.
 Read `organizationOutreach`, `paperSignupNotifications` and `aiModeration`
 in the `workers` details of `/api/status?deep=0` without invoking a cron route.
 These booleans describe configuration only. Check run receipts independently.
