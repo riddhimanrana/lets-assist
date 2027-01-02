@@ -8,6 +8,7 @@
 | FEEDBACK (P2)   | Feedback could include a full URL and referrer. Keep only an approved public route and confirm the saved row on retry after a lost response.                                                                                                                                  |
 | ORG-LOOKUP (P2) | A failed lookup could show a missing organization, a Join prompt or a redirect. Offer a retry when the service is unavailable. Block outreach until the admin check succeeds.                                                                                                 |
 | SIGNUP (P2)     | The guest flow could lose partial results, submit from a demo or offer a dead cancellation button. Report saved slots separately, keep demo signups local and direct guests to their private link. A roster refresh failure no longer reverses a successful signup in the UI. |
+| GUEST-DATA (P2) | Guest forms saved contact details before submission and kept a separate waiver email history. Saving now requires an explicit choice. The form clears old waiver hints, reports failed removals and keeps working when the browser blocks storage.                            |
 
 ## December 19 organization journeys
 

@@ -5,6 +5,13 @@ import {
   type MinimalFormElement,
 } from "@/tests/support/minimal-dom";
 import type { AnonymousSignupData } from "@/types";
+import {
+  ANON_PROFILE_STORAGE_KEY,
+  ANON_PROFILE_AUTO_APPLY_KEY,
+  clearSavedAnonymousProfile,
+  saveAnonymousProfile,
+  removeLegacyWaiverCache,
+} from "./signup-form-profile";
 
 const { document } = installMinimalDom();
 const { act } = await import("react");
@@ -25,11 +32,50 @@ mock.module("@/components/waiver/WaiverSigningDialog", () => ({
 mock.module("@/lib/anonymous-signup-security", () => ({
   shouldRenderTurnstileWidget: () => true,
 }));
+mock.module("@/components/ui/checkbox", () => ({
+  Checkbox: ({
+    id,
+    checked,
+    onCheckedChange,
+  }: {
+    id: string;
+    checked: boolean;
+    onCheckedChange: (value: boolean) => void;
+  }) => (
+    <button
+      type="button"
+      id={id}
+      aria-pressed={checked}
+      onClick={() => onCheckedChange(!checked)}
+    >
+      Remember
+    </button>
+  ),
+}));
+
+const waiverKey = "letsassist.anonymous-signup-waiver-cache.v1";
+const store = new Map<string, string>();
+const storage = {
+  getItem: (key: string) => store.get(key) ?? null,
+  setItem: (key: string, value: string) => {
+    store.set(key, value);
+  },
+  removeItem: (key: string) => {
+    store.delete(key);
+  },
+};
+Object.defineProperty(window, "localStorage", {
+  configurable: true,
+  value: storage,
+});
 const { ProjectSignupForm } = await import("./ProjectForm");
 
 for (const custom of [true, false]) {
   test(`a failed ${custom ? "custom" : "quick"} signup keeps answers and requires fresh verification`, async () => {
     retry.mockClear();
+    store.clear();
+    store.set(waiverKey, "stale");
+    let failed = true;
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container as unknown as Element);
@@ -38,7 +84,7 @@ for (const custom of [true, false]) {
         _guest: AnonymousSignupData,
         _waiver: unknown,
         _answers?: Record<string, unknown>,
-      ) => "Slot is full.",
+      ) => (failed ? "Slot is full." : undefined),
     );
     const input = (id: string) =>
       container.find(
@@ -67,6 +113,7 @@ for (const custom of [true, false]) {
       await act(async () => {
         root.render(
           <ProjectSignupForm
+            enableSavedInfoReuse
             onSubmit={onSubmit}
             onCancel={() => {}}
             signupFormSchema={
@@ -91,7 +138,15 @@ for (const custom of [true, false]) {
           />,
         );
       });
+      expect(store.has(waiverKey)).toBe(false);
       type("name", "Guest volunteer");
+      expect(input("remember-guest").getAttribute("aria-pressed")).toBe(
+        "false",
+      );
+      if (custom)
+        act(() => {
+          fireEvent(input("remember-guest"), "click");
+        });
       type("email", "guest@example.test");
       if (custom) {
         expect(container.textContent).not.toContain("Verification widget");
@@ -99,6 +154,7 @@ for (const custom of [true, false]) {
         type("question-task", "Setup");
       }
       expect(container.textContent).toContain("Verification widget");
+      expect(store.size).toBe(0);
       act(() => verify("first"));
       await submit();
       expect(container.textContent).toContain("Slot is full.");
@@ -108,16 +164,65 @@ for (const custom of [true, false]) {
       expect(retry).toHaveBeenCalled();
       await submit();
       expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(store.size).toBe(0);
+      failed = false;
       act(() => verify("second"));
       await submit();
       expect(onSubmit.mock.calls.map(([data]) => data.captchaToken)).toEqual([
         "first",
         "second",
       ]);
-      if (custom) expect(onSubmit.mock.calls[1][2]).toEqual({ task: "Setup" });
+      if (custom) {
+        expect(onSubmit.mock.calls[1][2]).toEqual({ task: "Setup" });
+        const saved = JSON.parse(store.get(ANON_PROFILE_STORAGE_KEY)!);
+        expect(saved).toEqual({
+          name: "Guest volunteer",
+          email: "guest@example.test",
+          updatedAt: expect.any(String),
+        });
+      } else {
+        expect(store.size).toBe(0);
+      }
     } finally {
       act(() => root.unmount());
       document.body.removeChild(container);
     }
   });
 }
+
+test("forget removes old details, waiver hints and auto-apply without transferring preferences to a new guest", () => {
+  store.clear();
+  saveAnonymousProfile({ name: "First Guest", email: "guest1@example.test" });
+  store.set(ANON_PROFILE_AUTO_APPLY_KEY, "true");
+  saveAnonymousProfile({ name: "Another Guest", email: "guest2@example.test" });
+  expect(store.has(ANON_PROFILE_AUTO_APPLY_KEY)).toBe(false);
+  store.set(ANON_PROFILE_AUTO_APPLY_KEY, "true");
+  store.set(waiverKey, "stale");
+  store.set("letsassist.anonymous-signup-profile.v1", "legacy");
+  expect(clearSavedAnonymousProfile()).toBe(true);
+  expect(store.size).toBe(0);
+});
+
+test("blocked storage never invalidates a signup or claims to have cleared saved info", () => {
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    get() {
+      throw new Error("Storage unavailable");
+    },
+  });
+  try {
+    expect(() =>
+      saveAnonymousProfile({
+        name: "Guest volunteer",
+        email: "guest@example.test",
+      }),
+    ).not.toThrow();
+    expect(removeLegacyWaiverCache).not.toThrow();
+    expect(clearSavedAnonymousProfile()).toBe(false);
+  } finally {
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      value: storage,
+    });
+  }
+});
