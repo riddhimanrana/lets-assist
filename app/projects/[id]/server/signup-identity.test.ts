@@ -28,6 +28,7 @@ let sessionUser: {
 } | null = null;
 let projectRecord: Record<string, unknown> = {};
 let emailOutcome = "accepted";
+let rejectChallenge = false;
 const sentEmails: Record<string, unknown>[] = [];
 let waiverDefinitionRecord: Record<string, unknown> | null = null;
 
@@ -140,8 +141,8 @@ mock.module("@/lib/plugins/resolve-org-plugins", () => ({
   resolveOrganizationPlugins: async () => [{ key: "fixture" }],
 }));
 mock.module("@/lib/turnstile", () => ({
-  isTurnstileTokenRequired: () => false,
-  verifyTurnstileToken: async () => true,
+  isTurnstileTokenRequired: () => rejectChallenge,
+  verifyTurnstileToken: async () => !rejectChallenge,
 }));
 mock.module("@/app/projects/[id]/server/access", () => ({
   getProject: async () => ({ project: projectRecord, error: null }),
@@ -237,6 +238,7 @@ const deleteCalls = () =>
   );
 
 beforeEach(() => {
+  rejectChallenge = false;
   registeredHook = false;
   eventLog.length = 0;
   tableCalls.length = 0;
@@ -737,6 +739,19 @@ describe("signUpForProject guest flow", () => {
     expect(waiver.signer_email).toBe(GUEST_PAYLOAD.email);
   });
 
+  test("failed guest verification leaves the slot open for retry without writing", async () => {
+    rejectChallenge = true;
+    const result = await signUpForProject(
+      projectRecord.id as string,
+      "oneTime",
+      { ...GUEST_PAYLOAD, captchaToken: "expired" },
+    );
+    expect(result.error).toContain("Security verification failed");
+    expect(result.slotUnavailable).not.toBe(true);
+    expect(signupInserts()).toEqual([]);
+    expect(sentEmails).toEqual([]);
+  });
+
   test("a guest capacity refusal writes nothing at all", async () => {
     sessionUser = null;
     rpcHandlers.insert_project_signup_with_waiver = () => ({
@@ -762,6 +777,7 @@ describe("signUpForProject guest flow", () => {
     expect(result.error).toBe(
       "This slot just filled up. Please choose another time.",
     );
+    expect(result.slotUnavailable).toBe(true);
     expect(
       tableCalls.filter(
         (call) =>

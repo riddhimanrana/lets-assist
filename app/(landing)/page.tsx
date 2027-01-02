@@ -12,7 +12,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button-variants";
-import { cn } from "@/lib/utils";
 
 import { Hero } from "./_components/Hero";
 import { homepageMetadata } from "./homepage-metadata";
@@ -45,52 +44,42 @@ export default async function HomePage(props: {
   const errorCode = getParam(searchParams, "error_code");
   const errorDescription = getParam(searchParams, "error_description");
   const noRedirect = getParam(searchParams, "noRedirect") === "1";
-  const hasError = Boolean(error && errorDescription);
-
-  const { user } = await getAuthUser();
-
-  if (user && !noRedirect && !hasError) {
-    redirect("/home");
-  }
 
   if (error && errorDescription) {
-    let decodedDescription = errorDescription;
-    try {
-      decodedDescription = decodeURIComponent(errorDescription);
-    } catch {
-      // If decoding fails (malformed percent-encoding), fall back to raw string
-    }
-    let message = decodedDescription;
-
-    if (errorCode === "otp_expired") {
-      message =
-        "Email link is invalid or has expired. Please request a new confirmation email.";
-    } else if (errorCode === "invalid_grant") {
-      message =
-        "This link is no longer valid. Please request a new confirmation email.";
-    }
+    const message =
+      errorCode === "otp_expired" || errorCode === "invalid_grant"
+        ? "This link is invalid or has expired. Request a new confirmation email."
+        : "We couldn't verify your email. Try the link in your latest confirmation email.";
 
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Card className="w-95 shadow-lg">
+      <div className="flex min-h-screen items-center justify-center p-4">
+        <Card className="w-full max-w-95">
           <CardHeader className="text-center">
             <CardTitle className="flex items-center justify-center gap-2 text-destructive">
-              <AlertCircle className="h-6 w-6" />
-              Email verification error
+              <AlertCircle className="size-6 shrink-0" aria-hidden="true" />
+              <h1>Email verification error</h1>
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-center text-muted-foreground">
-            <p className="text-sm font-mono text-destructive mb-2">{message}</p>
-            <p>Please try again or contact support if the issue persists.</p>
+          <CardContent className="space-y-2 text-center text-muted-foreground">
+            <p>{message}</p>
+            <p>
+              Still having trouble?{" "}
+              <Link
+                href="/contact"
+                className="text-primary underline underline-offset-2"
+              >
+                Contact support
+              </Link>
+            </p>
           </CardContent>
-          <CardFooter className="flex justify-center gap-2">
+          <CardFooter className="flex-wrap justify-center gap-2">
             <Link
               href="/login"
-              className={cn(buttonVariants({ variant: "outline" }))}
+              className={buttonVariants({ variant: "outline" })}
             >
               Back to login
             </Link>
-            <Link href="/" className={cn(buttonVariants())}>
+            <Link href="/" className={buttonVariants()}>
               Go to home
             </Link>
           </CardFooter>
@@ -98,6 +87,9 @@ export default async function HomePage(props: {
       </div>
     );
   }
+
+  const { user } = await getAuthUser();
+  if (user && !noRedirect) redirect("/home");
 
   const { enabled: demoEnabled } = await readPublicLandingDemoMode();
 

@@ -1,4 +1,5 @@
 "use server";
+import type { SendEmailResult } from "@/services/email";
 import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
@@ -33,15 +34,11 @@ import { registerAnonymousSignup } from "./signup-anonymous";
 import { registerAuthenticatedSignup } from "./signup-registered";
 
 export type SignupActionResult = {
-  confirmationDelivery?:
-    | "accepted"
-    | "definitive_failure"
-    | "retryable_pre_send"
-    | "unknown_outcome"
-    | "skipped";
+  confirmationDelivery?: SendEmailResult["outcome"];
   success?: boolean;
   error?: string;
   canResend?: boolean;
+  slotUnavailable?: boolean;
   needsConfirmation?: boolean;
   signupId?: string;
   projectId?: string;
@@ -59,14 +56,12 @@ export async function togglePauseSignups(
   const supabase = await createClient();
 
   try {
-    // Check if user has permission
     const isAllowed = await canCurrentUserManageProject(projectId);
 
     if (!isAllowed) {
       return { error: "You don't have permission to modify this project" };
     }
 
-    // Update the pause state
     const { error } = await supabase
       .from("projects")
       .update({ pause_signups: pauseState })
@@ -77,7 +72,6 @@ export async function togglePauseSignups(
       return { error: "Failed to update signup status" };
     }
 
-    // Revalidate paths to refresh data
     revalidatePath(`/projects/${projectId}`);
     revalidatePath(`/projects/${projectId}/signups`);
 
@@ -381,18 +375,20 @@ export async function signUpForProject(
     if (project.event_type === "multiDay" && project.schedule.multiDay) {
       if (isMultiDaySlotPastByScheduleId(project, scheduleId)) {
         logSignupDebug(traceId, "blocked_slot_past");
-        return { error: "This time slot has already passed" };
+        return {
+          error: "This time slot has already passed",
+          slotUnavailable: true,
+        };
       }
     }
 
-    // Fix: Don't await getSlotDetails since it's no longer async
     const slotDetails = getSlotDetails(project, scheduleId);
     if (!slotDetails) {
       logSignupDebug(traceId, "invalid_schedule_slot", {
         scheduleId,
         projectId,
       });
-      return { error: "Invalid schedule slot" };
+      return { error: "Invalid schedule slot", slotUnavailable: true };
     }
 
     logSignupDebug(traceId, "slot_loaded", {
@@ -414,7 +410,7 @@ export async function signUpForProject(
         currentSignups,
         maxVolunteers: slotDetails.volunteers,
       });
-      return { error: "This slot is full" };
+      return { error: "This slot is full", slotUnavailable: true };
     }
 
     // If project requires login but user isn't logged in

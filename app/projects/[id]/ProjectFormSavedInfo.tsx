@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Check, PenTool } from "lucide-react";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
@@ -18,6 +17,7 @@ export function ProjectFormSavedInfo({
   autoApplyEnabled,
   usedSavedProfile,
   waiverRequired,
+  disabled,
   onApply,
   onForget,
   onAutoApplyChange,
@@ -27,6 +27,7 @@ export function ProjectFormSavedInfo({
   autoApplyEnabled: boolean;
   usedSavedProfile: boolean;
   waiverRequired: boolean;
+  disabled?: boolean;
   onApply: () => void;
   onForget: () => void;
   onAutoApplyChange: (enabled: boolean) => void;
@@ -43,10 +44,20 @@ export function ProjectFormSavedInfo({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button type="button" variant="outline" onClick={onApply}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={disabled}
+            onClick={onApply}
+          >
             Use saved info
           </Button>
-          <Button type="button" variant="ghost" onClick={onForget}>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={disabled}
+            onClick={onForget}
+          >
             Forget
           </Button>
         </div>
@@ -58,6 +69,7 @@ export function ProjectFormSavedInfo({
         </Label>
         <Switch
           id="auto-apply"
+          disabled={disabled}
           checked={autoApplyEnabled}
           onCheckedChange={onAutoApplyChange}
         />
@@ -71,8 +83,8 @@ export function ProjectFormSavedInfo({
 
       {waiverRequired && !usedSavedProfile && (
         <p className="text-muted-foreground text-sm">
-          If this email already has a waiver for this project, we&apos;ll reuse
-          it automatically.
+          Saved info fills in your name and email. You still need to sign the
+          waiver for this signup.
         </p>
       )}
     </div>
@@ -82,12 +94,10 @@ export function ProjectFormSavedInfo({
 /** The waiver step of the quick sign-up form: sign, or review a signature. */
 export function ProjectFormWaiverField({
   hasSignature,
-  hasLocallyCachedWaiver,
   onOpen,
   children,
 }: {
   hasSignature: boolean;
-  hasLocallyCachedWaiver: boolean;
   onOpen: () => void;
   children: ReactNode;
 }) {
@@ -101,15 +111,6 @@ export function ProjectFormWaiverField({
       <FieldDescription>
         A signature is required to participate in this event.
       </FieldDescription>
-
-      {!hasSignature && hasLocallyCachedWaiver && (
-        <Alert variant="info">
-          <AlertDescription>
-            We found a recent waiver on this device, but it isn&apos;t confirmed
-            on the server for this profile yet. Please sign again to continue.
-          </AlertDescription>
-        </Alert>
-      )}
 
       {!hasSignature ? (
         <Button

@@ -142,6 +142,21 @@ test("destination clicks close the controlled drawer", () => {
   (link!.props.onClick as () => void)();
   expect(changes).toEqual([false]);
 });
+test.each(["en", "es", "zh"] as const)(
+  "the %s home link has a full touch target and marks the active page",
+  (language) => {
+    locale = language;
+    const home = locale === "en" ? "/" : `/${locale}`;
+    const html = renderToStaticMarkup(
+      <MobileNavigation {...props} pathname={home} />,
+    );
+    const current = html.match(/<a[^>]*aria-current="page"[^>]*>/gu) ?? [];
+    expect(current).toHaveLength(1);
+    expect(current[0]).toContain(`href="${home}"`);
+    expect(current[0]).toContain("min-h-11");
+    expect(current[0]).toContain("focus-visible:");
+  },
+);
 test("feedback retains its action and closes the menu", () => {
   let feedback = 0;
   const changes: boolean[] = [];

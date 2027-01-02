@@ -9,6 +9,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -32,9 +33,9 @@ import {
 } from "./ProjectFormSavedInfo";
 import {
   ANON_PROFILE_AUTO_APPLY_KEY,
-  ANON_PROFILE_STORAGE_KEY,
-  ANON_WAIVER_CACHE_KEY,
-  LEGACY_ANON_PROFILE_STORAGE_KEYS,
+  clearSavedAnonymousProfile,
+  clearLegacySignupData,
+  saveAnonymousProfile,
   PHONE_LENGTH,
   formSchema,
   formatPhoneNumber,
@@ -49,12 +50,12 @@ interface ProjectFormProps {
     data: AnonymousSignupData,
     waiverSignature?: WaiverSignatureInput | null,
     formData?: Record<string, unknown>,
-  ) => void;
+  ) => Promise<string | undefined>;
   onCancel: () => void;
   isSubmitting?: boolean;
   showCommentField?: boolean;
   enableSavedInfoReuse?: boolean;
-  projectId?: string;
+  demoMode?: boolean;
   waiverRequired?: boolean;
   waiverAllowUpload?: boolean;
   waiverDisableEsignature?: boolean;
@@ -69,7 +70,7 @@ export function ProjectSignupForm({
   isSubmitting,
   showCommentField = false,
   enableSavedInfoReuse = false,
-  projectId,
+  demoMode = false,
   waiverRequired = false,
   waiverAllowUpload = true,
   waiverDisableEsignature = false,
@@ -82,11 +83,8 @@ export function ProjectSignupForm({
   );
   const [pendingAnonData, setPendingAnonData] =
     useState<AnonymousSignupData | null>(null);
-  const [pendingWaiverSignature, setPendingWaiverSignature] =
-    useState<WaiverSignatureInput | null>(null);
-  // Mobile check for responsive layout if needed
-  // Using simple responsive classes instead of hook
-  const [phoneNumberLength, setPhoneNumberLength] = useState(0); // State for phone number length
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [phoneNumberLength, setPhoneNumberLength] = useState(0);
   const [waiverSignature, setWaiverSignature] =
     useState<WaiverSignatureInput | null>(null);
   const [isWaiverDialogOpen, setIsWaiverDialogOpen] = useState(false);
@@ -120,42 +118,14 @@ export function ProjectSignupForm({
   const [usedSavedProfile, setUsedSavedProfile] = useState(false);
   const [autoApplyEnabled, setAutoApplyEnabled] = useState(false);
   const [lastUpdatedDisplay, setLastUpdatedDisplay] = useState<string>("");
-  const [hasLocallyCachedWaiver, setHasLocallyCachedWaiver] = useState(false);
+  const [remember, setRemember] = useState(false);
+  const [storageError, setStorageError] = useState("");
+  const submitting = useRef(false);
+  const rememberConsent = useRef(false);
 
-  const watchedEmail = form.watch("email");
-  const normalizedWatchedEmail = watchedEmail?.trim().toLowerCase() || "";
-  const waiverCacheEntryKey =
-    projectId && normalizedWatchedEmail
-      ? `${projectId}:${normalizedWatchedEmail}`
-      : "";
-
-  const markWaiverCachedLocally = useCallback(
-    (email: string) => {
-      if (typeof window === "undefined" || !projectId) return;
-
-      const normalizedEmail = email.trim().toLowerCase();
-      if (!normalizedEmail || !normalizedEmail.includes("@")) return;
-
-      const key = `${projectId}:${normalizedEmail}`;
-
-      try {
-        const raw = window.localStorage.getItem(ANON_WAIVER_CACHE_KEY);
-        const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
-        parsed[key] = new Date().toISOString();
-        window.localStorage.setItem(
-          ANON_WAIVER_CACHE_KEY,
-          JSON.stringify(parsed),
-        );
-
-        if (key === waiverCacheEntryKey) {
-          setHasLocallyCachedWaiver(true);
-        }
-      } catch {
-        // Ignore storage errors silently.
-      }
-    },
-    [projectId, waiverCacheEntryKey],
-  );
+  useEffect(() => {
+    if (!demoMode) clearLegacySignupData();
+  }, [demoMode]);
 
   const applySavedProfile = useCallback(
     (profile: SavedAnonymousProfile) => {
@@ -173,7 +143,8 @@ export function ProjectSignupForm({
   );
 
   useEffect(() => {
-    if (!enableSavedInfoReuse || typeof window === "undefined") return;
+    if (!enableSavedInfoReuse || demoMode || typeof window === "undefined")
+      return;
 
     try {
       // Load auto-apply preference
@@ -196,7 +167,7 @@ export function ProjectSignupForm({
     } catch {
       // Ignore parse/storage errors silently.
     }
-  }, [enableSavedInfoReuse, applySavedProfile]);
+  }, [enableSavedInfoReuse, demoMode, applySavedProfile]);
 
   // Update relative time periodically
   useEffect(() => {
@@ -209,25 +180,6 @@ export function ProjectSignupForm({
     return () => clearInterval(interval);
   }, [savedProfile]);
 
-  useEffect(() => {
-    if (
-      !waiverRequired ||
-      !waiverCacheEntryKey ||
-      typeof window === "undefined"
-    ) {
-      setHasLocallyCachedWaiver(false);
-      return;
-    }
-
-    try {
-      const raw = window.localStorage.getItem(ANON_WAIVER_CACHE_KEY);
-      const cache = raw ? (JSON.parse(raw) as Record<string, string>) : {};
-      setHasLocallyCachedWaiver(Boolean(cache[waiverCacheEntryKey]));
-    } catch {
-      setHasLocallyCachedWaiver(false);
-    }
-  }, [waiverRequired, waiverCacheEntryKey]);
-
   const handleApplyClick = () => {
     if (savedProfile) {
       applySavedProfile(savedProfile);
@@ -235,72 +187,73 @@ export function ProjectSignupForm({
   };
 
   const handleAutoApplyToggle = (enabled: boolean) => {
-    setAutoApplyEnabled(enabled);
-    if (typeof window !== "undefined") {
+    try {
       window.localStorage.setItem(ANON_PROFILE_AUTO_APPLY_KEY, String(enabled));
+      setAutoApplyEnabled(enabled);
+      setStorageError("");
+    } catch {
+      setStorageError("Your browser couldn't change the auto-apply setting.");
     }
   };
 
   const forgetSavedProfile = () => {
-    setSavedProfile(null);
-    setUsedSavedProfile(false);
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(ANON_PROFILE_STORAGE_KEY);
-      LEGACY_ANON_PROFILE_STORAGE_KEYS.forEach((storageKey) => {
-        window.localStorage.removeItem(storageKey);
-      });
-    }
-  };
-
-  const persistProfileLocally = (data: FormValues) => {
-    if (!enableSavedInfoReuse || typeof window === "undefined") return;
-
-    const profile: SavedAnonymousProfile = {
-      name: data.name.trim(),
-      email: data.email.trim().toLowerCase(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    try {
-      window.localStorage.setItem(
-        ANON_PROFILE_STORAGE_KEY,
-        JSON.stringify(profile),
+    rememberConsent.current = false;
+    setRemember(false);
+    if (!clearSavedAnonymousProfile()) {
+      setStorageError(
+        "Your browser couldn't remove all saved details. Clear site data in your browser settings.",
       );
-      setSavedProfile(profile);
-    } catch {
-      // Ignore storage quota/private mode issues silently.
-    }
-  };
-
-  // Function to handle form submission, ensuring phone is transformed correctly
-  const handleFormSubmit = (data: FormValues) => {
-    // The data passed to onSubmit will already have the phone number transformed (digits only or undefined)
-    // due to the zod schema's transform function.
-    persistProfileLocally(data);
-
-    const payload: AnonymousSignupData = {
-      ...data,
-      captchaToken: turnstileToken ?? undefined,
-    };
-
-    if (waiverRequired && waiverSignature) {
-      markWaiverCachedLocally(data.email);
-    }
-
-    if (signupFormSchema) {
-      setPendingAnonData(payload);
-      setPendingWaiverSignature(waiverSignature);
-      setStep("custom-form");
       return;
     }
-
-    onSubmit(payload, waiverSignature);
+    setSavedProfile(null);
+    setUsedSavedProfile(false);
+    setAutoApplyEnabled(false);
+    setStorageError("");
   };
 
-  const handleCustomFormSubmit = (data: Record<string, unknown>) => {
-    if (pendingAnonData) {
-      onSubmit(pendingAnonData, pendingWaiverSignature, data);
+  const submit = async (
+    data: AnonymousSignupData,
+    answers?: Record<string, unknown>,
+  ) => {
+    if (
+      submitting.current ||
+      isSubmitting ||
+      (showTurnstileWidget && !turnstileToken)
+    )
+      return;
+    submitting.current = true;
+    setSubmitError(null);
+    try {
+      const error = await onSubmit(
+        { ...data, captchaToken: turnstileToken ?? undefined },
+        waiverSignature,
+        answers,
+      );
+      if (error) {
+        setSubmitError(error);
+        if (showTurnstileWidget) secureCheck.retry();
+      } else if (
+        rememberConsent.current &&
+        remember &&
+        enableSavedInfoReuse &&
+        !demoMode
+      ) {
+        saveAnonymousProfile(data);
+      }
+    } finally {
+      submitting.current = false;
     }
+  };
+
+  const handleFormSubmit = (data: FormValues) => {
+    if (isSubmitting) return;
+    if (signupFormSchema) {
+      setPendingAnonData(data);
+      setStep("custom-form");
+      if (showTurnstileWidget) secureCheck.retry();
+      return;
+    }
+    return submit(data);
   };
 
   const signerName = form.watch("name");
@@ -309,33 +262,89 @@ export function ProjectSignupForm({
 
   const handleWaiverComplete = async (input: WaiverSignatureInput) => {
     setWaiverSignature(input);
-    const signerEmail = (input.signerEmail || normalizedWatchedEmail || "")
-      .trim()
-      .toLowerCase();
-    if (signerEmail) {
-      markWaiverCachedLocally(signerEmail);
-    }
     setIsWaiverDialogOpen(false);
   };
 
-  if (step === "custom-form" && signupFormSchema) {
+  const errorNotice = submitError && (
+    <p role="alert" className="text-destructive text-sm">
+      {submitError}
+    </p>
+  );
+  const verification = showTurnstileWidget && (
+    <Field>
+      <FieldLabel>Security check</FieldLabel>
+      <FieldDescription>
+        Complete bot verification before submitting your anonymous signup.
+      </FieldDescription>
+      <SecureCheckPanel
+        phase={secureCheck.phase}
+        onRetry={secureCheck.retry}
+        className="w-75 rounded-lg"
+        fallbackClassName="w-75 rounded-lg"
+      >
+        <TurnstileComponent
+          action="anonymous-signup"
+          key={secureCheck.widgetKey}
+          ref={turnstileRef}
+          onLoad={secureCheck.handleLoad}
+          onVerify={(token) => {
+            setTurnstileError(null);
+            setTurnstileToken(token);
+          }}
+          onError={() => {
+            const wasReady = secureCheck.isReady;
+            secureCheck.handleError();
+            setTurnstileToken(null);
+
+            if (wasReady) {
+              turnstileRef.current?.reset();
+              setTurnstileError(
+                "Security verification failed. Please try again.",
+              );
+            }
+          }}
+          onExpire={() => {
+            setTurnstileError(
+              "Security verification expired. Please complete it again.",
+            );
+            setTurnstileToken(null);
+          }}
+        />
+      </SecureCheckPanel>
+      {turnstileError && (
+        <p className="text-destructive text-sm" role="alert">
+          {turnstileError}
+        </p>
+      )}
+    </Field>
+  );
+
+  if (step === "custom-form" && signupFormSchema && pendingAnonData) {
     return (
       <div className="grid gap-4">
         <Button
           variant="ghost"
-          onClick={() => setStep("anonymous-info")}
+          disabled={isSubmitting}
+          onClick={() => {
+            setSubmitError(null);
+            setStep("anonymous-info");
+          }}
           className="-ml-2 justify-self-start"
         >
           <ArrowLeft data-icon="inline-start" aria-hidden="true" />
           Back
         </Button>
+        {errorNotice}
+        {verification}
         <ModernFormRenderer
           schema={signupFormSchema}
           title="Additional information"
-          description="Please complete the following information required for this tournament."
-          onSubmit={handleCustomFormSubmit}
-          isSubmitting={isSubmitting}
-          userEmail={pendingAnonData?.email}
+          description="Complete the required questions for this project."
+          onSubmit={(answers) => submit(pendingAnonData, answers)}
+          isSubmitting={
+            isSubmitting || (showTurnstileWidget && !turnstileToken)
+          }
+          userEmail={pendingAnonData.email}
         />
       </div>
     );
@@ -344,19 +353,25 @@ export function ProjectSignupForm({
   return (
     <form onSubmit={form.handleSubmit(handleFormSubmit)} className="grid gap-6">
       <FieldGroup>
-        {enableSavedInfoReuse && savedProfile && (
+        {enableSavedInfoReuse && !demoMode && savedProfile && (
           <ProjectFormSavedInfo
             email={savedProfile.email}
             lastUpdatedDisplay={lastUpdatedDisplay}
             autoApplyEnabled={autoApplyEnabled}
             usedSavedProfile={usedSavedProfile}
             waiverRequired={waiverRequired}
+            disabled={isSubmitting}
             onApply={handleApplyClick}
             onForget={forgetSavedProfile}
             onAutoApplyChange={handleAutoApplyToggle}
           />
         )}
 
+        {storageError && (
+          <p role="alert" className="text-destructive text-sm">
+            {storageError}
+          </p>
+        )}
         <Controller
           control={form.control}
           name="name"
@@ -480,7 +495,6 @@ export function ProjectSignupForm({
         {waiverRequired && (
           <ProjectFormWaiverField
             hasSignature={Boolean(waiverSignature)}
-            hasLocallyCachedWaiver={hasLocallyCachedWaiver}
             onOpen={() => setIsWaiverDialogOpen(true)}
           >
             <WaiverSigningDialog
@@ -497,54 +511,24 @@ export function ProjectSignupForm({
           </ProjectFormWaiverField>
         )}
 
-        {showTurnstileWidget && (
-          <Field>
-            <FieldLabel>Security check</FieldLabel>
-            <FieldDescription>
-              Complete bot verification before submitting your anonymous signup.
-            </FieldDescription>
-            <SecureCheckPanel
-              phase={secureCheck.phase}
-              onRetry={secureCheck.retry}
-              className="w-75 rounded-lg"
-              fallbackClassName="w-75 rounded-lg"
-            >
-              <TurnstileComponent
-                action="anonymous-signup"
-                key={secureCheck.widgetKey}
-                ref={turnstileRef}
-                onLoad={secureCheck.handleLoad}
-                onVerify={(token) => {
-                  setTurnstileError(null);
-                  setTurnstileToken(token);
-                }}
-                onError={() => {
-                  const wasReady = secureCheck.isReady;
-                  secureCheck.handleError();
-                  setTurnstileToken(null);
-
-                  if (wasReady) {
-                    turnstileRef.current?.reset();
-                    setTurnstileError(
-                      "Security verification failed. Please try again.",
-                    );
-                  }
-                }}
-                onExpire={() => {
-                  setTurnstileError(
-                    "Security verification expired. Please complete it again.",
-                  );
-                  setTurnstileToken(null);
-                }}
-              />
-            </SecureCheckPanel>
-            {turnstileError && (
-              <p className="text-destructive text-sm" role="alert">
-                {turnstileError}
-              </p>
-            )}
-          </Field>
+        {enableSavedInfoReuse && !demoMode && (
+          <div className="flex items-start gap-2">
+            <Checkbox
+              id="remember-guest"
+              checked={remember}
+              onCheckedChange={(checked) => {
+                rememberConsent.current = checked;
+                setRemember(checked);
+              }}
+              disabled={isSubmitting}
+            />
+            <FieldLabel htmlFor="remember-guest" className="leading-5">
+              Save my name and email on this device for future signups
+            </FieldLabel>
+          </div>
         )}
+        {!signupFormSchema && verification}
+        {errorNotice}
       </FieldGroup>
 
       <DialogFooter>
@@ -561,11 +545,11 @@ export function ProjectSignupForm({
           disabled={
             isSubmitting ||
             !waiverSatisfied ||
-            (showTurnstileWidget && !turnstileToken)
+            (!signupFormSchema && showTurnstileWidget && !turnstileToken)
           }
         >
           {isSubmitting && <Spinner data-icon="inline-start" />}
-          Sign up
+          {signupFormSchema ? "Continue" : "Sign up"}
         </Button>
       </DialogFooter>
     </form>

@@ -17,24 +17,12 @@ interface ArrowLeftIconProps extends HTMLAttributes<HTMLDivElement> {
   size?: number;
 }
 
-const PATH_VARIANTS: Variants = {
-  normal: { d: "m12 19-7-7 7-7", translateX: 0 },
+// Keep both SVG paths intact when focus interrupts a hover animation.
+const ARROW_VARIANTS: Variants = {
+  normal: { x: 0 },
   animate: {
-    d: "m12 19-7-7 7-7",
-    translateX: [0, 3, 0],
-    transition: {
-      duration: 0.4,
-    },
-  },
-};
-
-const SECOND_PATH_VARIANTS: Variants = {
-  normal: { d: "M19 12H5" },
-  animate: {
-    d: ["M19 12H5", "M19 12H10", "M19 12H5"],
-    transition: {
-      duration: 0.4,
-    },
+    x: [0, -2, 0],
+    transition: { duration: 0.4 },
   },
 };
 
@@ -92,16 +80,10 @@ const ArrowLeftIcon = forwardRef<ArrowLeftIconHandle, ArrowLeftIconProps>(
           width={size}
           xmlns="http://www.w3.org/2000/svg"
         >
-          <motion.path
-            animate={controls}
-            d="m12 19-7-7 7-7"
-            variants={PATH_VARIANTS}
-          />
-          <motion.path
-            animate={controls}
-            d="M19 12H5"
-            variants={SECOND_PATH_VARIANTS}
-          />
+          <motion.g animate={controls} variants={ARROW_VARIANTS}>
+            <path d="m12 19-7-7 7-7" />
+            <path d="M19 12H5" />
+          </motion.g>
         </svg>
       </div>
     );

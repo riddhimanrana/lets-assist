@@ -5,6 +5,9 @@ import { loadVisibleOrganizationReport } from "./server/overview-report-read";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { isRetryableSupabaseAuthError } from "@/lib/supabase/auth-errors";
+import { readActiveOrganizationMembership } from "@/lib/organization/read-active-membership";
+import { OrganizationLoadError } from "./OrganizationLoadError";
 import { format } from "date-fns";
 import { resolveReportWindow } from "@/lib/organization/report/window";
 import { OrganizationDataNotice } from "@/components/organization/OrganizationOverviewTab";
@@ -48,18 +51,16 @@ type Props = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
-type OrganizationMemberRecord = {
-  user_id: string;
-  role: string;
-  status: string | null;
-};
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const previewSource = await getServerPreviewSource();
-  const org = await getPublicOrganizationForRender(id, previewSource);
+  const { data: org, error } = await getPublicOrganizationForRender(
+    id,
+    previewSource,
+  );
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://lets-assist.com";
 
+  if (error) return { title: "Organization unavailable" };
   if (!org) {
     return {
       title: "Organization Not Found",
@@ -116,13 +117,19 @@ export default async function OrganizationPage({
     previewSource === "remote"
       ? (createRemoteReadonlyClient() ?? supabase)
       : supabase;
-  const [{ user }, organization] = await Promise.all([
+  const [
+    { user, error: authError },
+    { data: organization, error: lookupError },
+  ] = await Promise.all([
     getAuthUser(),
     getPublicOrganizationForRender(id, previewSource),
   ]);
   const isUUID =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
+  if (lookupError || isRetryableSupabaseAuthError(authError)) {
+    return <OrganizationLoadError />;
+  }
   if (!organization) {
     notFound();
   }
@@ -144,18 +151,16 @@ export default async function OrganizationPage({
 
   const [membershipResult, [pluginExperience]] = await Promise.all([
     user && effectiveUserId
-      ? readClient
-          .from("organization_members")
-          .select("user_id, role, status")
-          .eq("organization_id", organization.id)
-          .eq("user_id", effectiveUserId)
-          .eq("status", "active")
-          .maybeSingle()
-      : Promise.resolve({ data: null }),
+      ? readActiveOrganizationMembership(
+          readClient,
+          organization.id,
+          effectiveUserId,
+        )
+      : { role: null, error: false },
     resolveOrganizationPluginExperiences([organization.id]),
   ]);
-  const memberRecord = membershipResult.data as OrganizationMemberRecord | null;
-  const userRole = memberRecord?.role || null;
+  if (membershipResult.error) return <OrganizationLoadError />;
+  const userRole = membershipResult.role;
 
   const organizationExperience = pluginExperience?.experience ?? null;
   const pluginRole = toOrganizationPluginAccessRole(userRole);

@@ -15,6 +15,8 @@ export interface ProjectSlotActionProps {
   projectTitle: string;
   creatorEmail?: string | null;
   isCreator: boolean;
+  isGuest?: boolean;
+  isPaused?: boolean;
   isPast: boolean;
   isCancelled: boolean;
   isLoading: boolean;
@@ -28,6 +30,7 @@ export interface ProjectSlotActionProps {
 
 function SlotStateLabel({
   isCancelled,
+  isPaused,
   isLoading,
   isSignedUp,
   isRejected,
@@ -95,6 +98,8 @@ function SlotStateLabel({
     );
   }
 
+  if (isPaused && !isCancelled) return "Signups paused";
+
   if (isFull) {
     return "Full";
   }
@@ -138,6 +143,24 @@ export function ProjectSlotAction({
       </span>
     );
   }
+  if (
+    state.isGuest &&
+    state.isSignedUp &&
+    !state.isRejected &&
+    !state.isAttended &&
+    !state.isCancelled &&
+    !isPast
+  ) {
+    return (
+      <div role="status" className="grid max-w-48 gap-1 text-sm sm:text-right">
+        <span className="font-medium">Signed up</span>
+        <span className="text-muted-foreground text-xs">
+          To cancel, use your emailed guest profile link or contact the
+          organizer.
+        </span>
+      </div>
+    );
+  }
   const signup = (
     <Button
       variant={
@@ -156,7 +179,7 @@ export function ProjectSlotAction({
         isPast ||
         state.isRejected ||
         state.isAttended ||
-        (!state.isSignedUp && state.isFull)
+        (!state.isSignedUp && (state.isFull || state.isPaused === true))
       }
     >
       {isPast ? "Time passed" : <SlotStateLabel {...state} />}

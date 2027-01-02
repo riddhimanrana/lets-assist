@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { isRetryableSupabaseAuthError } from "@/lib/supabase/auth-errors";
+import { OrganizationLoadError } from "../OrganizationLoadError";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { getPublicOrganizationForRender } from "../server/public-organization-read";
 import { getMyOutreachPreference } from "../outreach/actions";
@@ -21,12 +23,17 @@ export default async function EventEmailPreferencesPage({
 }) {
   const { id } = await params;
   const path = `/organization/${encodeURIComponent(id)}`;
-  const { user } = await getAuthUser({ sensitive: true });
+  const { user, error: authError } = await getAuthUser({ sensitive: true });
+  if (isRetryableSupabaseAuthError(authError)) return <OrganizationLoadError />;
   if (!user)
     redirect(
       `/login?redirect=${encodeURIComponent(path + "/email-preferences")}`,
     );
-  const org = await getPublicOrganizationForRender(id, "local");
+  const { data: org, error } = await getPublicOrganizationForRender(
+    id,
+    "local",
+  );
+  if (error) return <OrganizationLoadError />;
   if (!org) notFound();
   const result = await getMyOutreachPreference(outreachData(org.id));
   return (

@@ -14,7 +14,8 @@ const internals =
 const previousDispatcher = internals.A;
 mock.module("react", () => ({ cache: serverReact.cache }));
 let name = "Fictional chapter",
-  missing = false;
+  missing = false,
+  unavailable = false;
 const reads: Array<{
   source: string;
   table: string;
@@ -27,8 +28,10 @@ function client(source: string) {
     from: (table: string) => ({
       select: (fields: string) => ({
         eq: (key: string, value: string) => ({
-          single: async () => {
+          maybeSingle: async () => {
             reads.push({ source, table, fields, key, value });
+            if (unavailable)
+              return { data: null, error: { message: "Private details" } };
             return {
               data: missing
                 ? null
@@ -67,6 +70,7 @@ beforeEach(() => {
   reads.length = 0;
   name = "Fictional chapter";
   missing = false;
+  unavailable = false;
   startRender();
 });
 afterEach(() => {
@@ -97,14 +101,14 @@ test("metadata and page share one public lookup within the render", async () => 
 });
 test("a later request gets fresh data and preview sources never share results", async () => {
   expect(
-    (await getPublicOrganizationForRender("fictional", "local"))?.name,
+    (await getPublicOrganizationForRender("fictional", "local")).data?.name,
   ).toBe(name);
   await getPublicOrganizationForRender("fictional", "remote");
   expect(reads.map((row) => row.source)).toEqual(["local", "remote"]);
   name = "Updated chapter";
   startRender();
   expect(
-    (await getPublicOrganizationForRender("fictional", "local"))?.name,
+    (await getPublicOrganizationForRender("fictional", "local")).data?.name,
   ).toBe("Updated chapter");
   expect(reads).toHaveLength(3);
 });
@@ -114,12 +118,27 @@ test("UUID lookups use id directly and missing records are shared only within a 
   expect(reads[0].key).toBe("id");
   expect(reads).toHaveLength(1);
   missing = true;
-  expect(await getPublicOrganizationForRender("missing", "local")).toBeNull();
-  expect(await getPublicOrganizationForRender("missing", "local")).toBeNull();
+  const absent = await getPublicOrganizationForRender("missing", "local");
+  expect(absent).toEqual({ data: null, error: false });
+  expect(await getPublicOrganizationForRender("missing", "local")).toBe(absent);
   expect(reads).toHaveLength(2);
   startRender();
   missing = false;
   expect(
-    await getPublicOrganizationForRender("missing", "local"),
+    (await getPublicOrganizationForRender("missing", "local")).data,
   ).not.toBeNull();
+});
+test("a failed lookup shares no error details and the next render retries", async () => {
+  unavailable = true;
+  const failed = await getPublicOrganizationForRender("fictional", "local");
+  expect(failed).toEqual({ data: null, error: true });
+  expect(await getPublicOrganizationForRender("fictional", "local")).toBe(
+    failed,
+  );
+  startRender();
+  unavailable = false;
+  expect(
+    (await getPublicOrganizationForRender("fictional", "local")).data?.name,
+  ).toBe(name);
+  expect(reads).toHaveLength(2);
 });

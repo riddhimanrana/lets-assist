@@ -3,7 +3,8 @@
 import { z } from "zod";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { hasActiveOrganizationAdminMembership } from "@/lib/organization/active-membership";
+import { isRetryableSupabaseAuthError } from "@/lib/supabase/auth-errors";
+import { readActiveOrganizationMembership } from "@/lib/organization/read-active-membership";
 import { readOutreachCsv } from "@/lib/organization/outreach/import";
 import {
   outreachAudiences,
@@ -16,6 +17,7 @@ import {
 
 class InputError extends Error {}
 const messages: Record<string, string> = {
+  access_unavailable: "We couldn't verify your access. Try again.",
   outreach_admin_required:
     "Only active organization admins can manage outreach.",
   draft_not_found: "Choose one of your drafts for this organization.",
@@ -52,6 +54,16 @@ function projectAudience(form: FormData) {
   };
 }
 
+async function getOutreachUser() {
+  const { user, requiresMfa, error } = await getAuthUser({
+    sensitive: true,
+    checkMfa: true,
+  });
+  if (isRetryableSupabaseAuthError(error))
+    throw new InputError(messages.access_unavailable);
+  return requiresMfa ? null : user;
+}
+
 type AdminScope = { p_org: string; p_actor: string };
 async function withAdmin<T>(
   form: FormData,
@@ -62,20 +74,16 @@ async function withAdmin<T>(
 ): Promise<OutreachResult<T>> {
   try {
     const organizationId = id(form, "organizationId");
-    const { user, requiresMfa } = await getAuthUser({
-      sensitive: true,
-      checkMfa: true,
-    });
-    if (!user || requiresMfa)
-      throw new InputError("Sign in to manage organization outreach.");
+    const user = await getOutreachUser();
+    if (!user) throw new InputError("Sign in to manage organization outreach.");
     const client = getAdminClient();
-    if (
-      !(await hasActiveOrganizationAdminMembership(
-        client,
-        organizationId,
-        user.id,
-      ))
-    ) {
+    const membership = await readActiveOrganizationMembership(
+      client,
+      organizationId,
+      user.id,
+    );
+    if (membership.error) throw new InputError(messages.access_unavailable);
+    if (membership.role !== "admin") {
       throw new InputError(messages.outreach_admin_required);
     }
     return {
@@ -249,7 +257,7 @@ async function myPreference(
 ): Promise<OutreachResult<{ subscribed: boolean; canSubscribe: boolean }>> {
   try {
     const organizationId = id(form, "organizationId");
-    const { user } = await getAuthUser({ sensitive: true, checkMfa: true });
+    const user = await getOutreachUser();
     if (!user)
       throw new InputError(
         "Sign in with a verified email address to manage event emails.",
