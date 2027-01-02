@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import {
   getActiveOrganizationMembershipRole,
   hasActiveOrganizationAdminMembership,
-  readActiveOrganizationMembership,
   type OrganizationMembershipQueryClient,
 } from "./active-membership";
+import { readActiveOrganizationMembership } from "./read-active-membership";
 
 function client(role: string | null, failed = false) {
   return {

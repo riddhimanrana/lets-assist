@@ -6,7 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { isRetryableSupabaseAuthError } from "@/lib/supabase/auth-errors";
-import { readActiveOrganizationMembership } from "@/lib/organization/active-membership";
+import { readActiveOrganizationMembership } from "@/lib/organization/read-active-membership";
 import { OrganizationLoadError } from "./OrganizationLoadError";
 import { format } from "date-fns";
 import { resolveReportWindow } from "@/lib/organization/report/window";

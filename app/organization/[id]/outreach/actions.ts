@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { isRetryableSupabaseAuthError } from "@/lib/supabase/auth-errors";
-import { readActiveOrganizationMembership } from "@/lib/organization/active-membership";
+import { readActiveOrganizationMembership } from "@/lib/organization/read-active-membership";
 import { readOutreachCsv } from "@/lib/organization/outreach/import";
 import {
   outreachAudiences,

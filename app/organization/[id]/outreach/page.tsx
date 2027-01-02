@@ -6,7 +6,7 @@ import { getAuthUser } from "@/lib/supabase/auth-helpers";
 import { isRetryableSupabaseAuthError } from "@/lib/supabase/auth-errors";
 import { OrganizationLoadError } from "../OrganizationLoadError";
 import { createClient } from "@/lib/supabase/server";
-import { readActiveOrganizationMembership } from "@/lib/organization/active-membership";
+import { readActiveOrganizationMembership } from "@/lib/organization/read-active-membership";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { getPublicOrganizationForRender } from "../server/public-organization-read";
 import { listOutreachProjects } from "./actions";

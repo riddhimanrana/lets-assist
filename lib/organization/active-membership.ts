@@ -5,11 +5,11 @@ import type { OrganizationPluginAccessRole } from "@/types";
 
 export type OrganizationMembershipQueryClient = Pick<SupabaseClient, "from">;
 
-export async function readActiveOrganizationMembership(
+export async function getActiveOrganizationMembershipRole(
   client: OrganizationMembershipQueryClient,
   organizationId: string,
   userId: string,
-): Promise<{ role: OrganizationPluginAccessRole | null; error: boolean }> {
+): Promise<OrganizationPluginAccessRole | null> {
   const { data, error } = await client
     .from("organization_members")
     .select("role,status")
@@ -18,28 +18,15 @@ export async function readActiveOrganizationMembership(
     .eq("status", "active")
     .maybeSingle();
 
-  if (error) return { role: null, error: true };
+  if (error) return null;
   if (
     data?.role === "admin" ||
     data?.role === "staff" ||
     data?.role === "member"
   ) {
-    return { role: data.role, error: false };
+    return data.role;
   }
-  return { role: null, error: false };
-}
-
-export async function getActiveOrganizationMembershipRole(
-  client: OrganizationMembershipQueryClient,
-  organizationId: string,
-  userId: string,
-): Promise<OrganizationPluginAccessRole | null> {
-  const { role } = await readActiveOrganizationMembership(
-    client,
-    organizationId,
-    userId,
-  );
-  return role;
+  return null;
 }
 
 export async function hasActiveOrganizationAdminMembership(

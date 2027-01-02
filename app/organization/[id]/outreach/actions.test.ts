@@ -14,7 +14,7 @@ mock.module("@/lib/supabase/auth-helpers", () => ({
     error: failure === "auth" ? { status: 503 } : null,
   }),
 }));
-mock.module("@/lib/organization/active-membership", () => ({
+mock.module("@/lib/organization/read-active-membership", () => ({
   readActiveOrganizationMembership: async () => ({
     role: admin && !failure ? "admin" : null,
     error: failure === "membership",
