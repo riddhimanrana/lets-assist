@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 let enabled: boolean | null = false;
 let user: { id: string } | null = null;
+const getAuthUser = mock(async () => ({ user }));
 mock.module("server-only", () => ({}));
 mock.module("next/navigation", () => ({
   redirect: (path: string) => {
@@ -10,7 +11,7 @@ mock.module("next/navigation", () => ({
   },
 }));
 mock.module("@/lib/supabase/auth-helpers", () => ({
-  getAuthUser: async () => ({ user }),
+  getAuthUser,
 }));
 mock.module("@/lib/home/landing-demo-mode", () => ({
   readPublicLandingDemoMode: async () => ({ enabled }),
@@ -32,6 +33,7 @@ const render = async (params = {}) =>
 beforeEach(() => {
   enabled = false;
   user = null;
+  getAuthUser.mockClear();
 });
 
 test("the public landing page defaults to existing real content", async () => {
@@ -89,6 +91,26 @@ test("email error screens do not acquire demo content", async () => {
     error: "invalid",
     error_description: "fictional test error",
   });
-  expect(html).toContain("Email verification error");
+  expect(html).toContain("<h1>Email verification error</h1>");
+  expect(html).not.toContain("fictional test error");
+  expect(html).toContain('href="/login"');
+  expect(html).toContain('href="/contact"');
+  expect(html).toContain('href="/"');
+  expect(getAuthUser).not.toHaveBeenCalled();
   expect(html).not.toContain("data-demo-notice");
 });
+
+test.each(["otp_expired", "invalid_grant"])(
+  "an unusable link (%s) shows recovery instructions even for a signed-in visitor",
+  async (error_code) => {
+    user = { id: "fictional-user" };
+    const html = await render({
+      error: "access_denied",
+      error_code,
+      error_description: "fictional%20provider%20details",
+    });
+    expect(html).toContain("new confirmation email");
+    expect(html).not.toContain("fictional");
+    expect(getAuthUser).not.toHaveBeenCalled();
+  },
+);

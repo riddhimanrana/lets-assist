@@ -2,22 +2,14 @@
 
 import { useEffect } from "react";
 import Lenis from "lenis";
+import { useLandingForegroundMotion } from "./landing-foreground-motion";
 
 const easing = (t: number) => 1 - Math.pow(1 - t, 3);
 
 export default function SmoothScroll() {
+  const { running } = useLandingForegroundMotion();
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
-    const prefersReducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-
-    if (prefersReducedMotion) {
-      return;
-    }
+    if (!running) return;
 
     const lenis = new Lenis({
       duration: 0.22,
@@ -46,7 +38,7 @@ export default function SmoothScroll() {
       window.cancelAnimationFrame(rafId);
       lenis.destroy();
     };
-  }, []);
+  }, [running]);
 
   return null;
 }

@@ -189,11 +189,16 @@ export function MobileNavigation({
           )}
           {!isLoading && !isAuthenticated && (
             <nav aria-label={copy.sections} className="mt-4 space-y-1">
-              <p className="px-4 text-xs font-medium text-muted-foreground">
-                <Link href={home} onClick={close}>
-                  {copy.home}
-                </Link>
-              </p>
+              <Link
+                href={home}
+                onClick={close}
+                aria-current={
+                  isActiveDestination(pathname, home) ? "page" : undefined
+                }
+                className={rowClass}
+              >
+                {copy.home}
+              </Link>
               {featureLinks.map(({ title, href }) => (
                 <Link
                   key={href}

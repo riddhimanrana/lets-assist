@@ -205,6 +205,7 @@ export default function ProjectDetails({
     demoMode,
     currentScheduleId,
     selectedAnonymousScheduleIds,
+    anonymousSlotOptions,
     setLoadingStates,
     setHasSignedUp,
     setRemainingSlots,
@@ -259,7 +260,7 @@ export default function ProjectDetails({
     });
     await signupConfirmation.submit(
       handleSignUp,
-      [pendingScheduleId, undefined, comment, waiverSignature, formData],
+      [pendingScheduleId, comment, waiverSignature, formData],
       () => {
         setShowSignupConfirmation(false);
         setPendingScheduleId("");
@@ -276,7 +277,6 @@ export default function ProjectDetails({
 
   // Redirect to auth pages
   const redirectToAuth = (path: "login" | "signup") => {
-    sessionStorage.setItem("redirect_after_auth", window.location.href);
     router.push(
       `/${path}?redirect=${encodeURIComponent(window.location.pathname)}`,
     );
@@ -299,6 +299,8 @@ export default function ProjectDetails({
       projectTitle={project.title}
       creatorEmail={creator?.email}
       isCreator={isCreator}
+      isGuest={!user}
+      isPaused={project.pause_signups}
       isPast={isPast}
       isCancelled={calculatedStatus === "cancelled"}
       isLoading={Boolean(loadingStates[scheduleId])}
@@ -333,9 +335,12 @@ export default function ProjectDetails({
           open={showConfirmationAlert}
           confirmationEmailAccepted={confirmationEmailAccepted}
           onOpenChange={setShowConfirmationAlert}
-          onCopyLink={() => {
-            copyToClipboard(window.location.href);
-            toast.success("Project link copied to clipboard!");
+          onCopyLink={async () => {
+            if (await copyToClipboard(window.location.href)) {
+              toast.success("Project link copied to clipboard!");
+            } else {
+              toast.error("Could not copy link to clipboard");
+            }
           }}
         />
 
@@ -488,13 +493,14 @@ export default function ProjectDetails({
           }
         }}
         selectedSlotCount={selectedAnonymousScheduleIds.length}
+        isSubmitting={Boolean(loadingStates[currentScheduleId])}
       >
         <ProjectSignupForm
           onSubmit={handleAnonymousSubmit}
           onCancel={closeAnonymousFlows}
           isSubmitting={loadingStates[currentScheduleId]}
           showCommentField={!!project.enable_volunteer_comments}
-          enableSavedInfoReuse={enableSavedAnonymousInfoReuse}
+          enableSavedInfoReuse={enableSavedAnonymousInfoReuse && !demoMode}
           projectId={project.id}
           {...waiverProps}
         />

@@ -71,8 +71,8 @@ export function ProjectFormSavedInfo({
 
       {waiverRequired && !usedSavedProfile && (
         <p className="text-muted-foreground text-sm">
-          If this email already has a waiver for this project, we&apos;ll reuse
-          it automatically.
+          Saved info fills in your name and email. You still need to sign the
+          waiver for this signup.
         </p>
       )}
     </div>

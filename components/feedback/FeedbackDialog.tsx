@@ -1,5 +1,4 @@
 "use client";
-import { safeConsole } from "@/lib/safe-console";
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
@@ -26,7 +25,7 @@ import {
   MoreHorizontal,
   Loader2,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { createFeedbackWriter } from "./general-feedback";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -41,16 +40,14 @@ export function FeedbackDialog({
   onOpenChangeAction,
   initialType = "issue",
 }: FeedbackDialogProps) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const [selectedType, setSelectedType] =
     React.useState<FeedbackType>(initialType);
-  const [email, setEmail] = React.useState("");
+  const [save] = React.useState(createFeedbackWriter);
+  const email = user?.email ?? "";
   const [title, setTitle] = React.useState("");
   const [feedback, setFeedback] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
-  const [profile, setProfile] = React.useState<{ full_name: string } | null>(
-    null,
-  );
 
   const feedbackTypes: Array<{
     id: FeedbackType;
@@ -62,40 +59,16 @@ export function FeedbackDialog({
     { id: "other", label: "Other", icon: MoreHorizontal },
   ];
 
-  React.useEffect(() => {
-    if (!user?.id) {
-      setProfile(null);
-      setEmail("");
-      return;
-    }
-
-    const getProfile = async () => {
-      const supabase = createClient();
-      const { data: profileData } = (await supabase
-        .from("profiles")
-        .select("full_name")
-        .eq("id", user.id)
-        .single()) as {
-        data: { full_name: string } | null;
-        error: { message: string } | null;
-      };
-
-      setProfile(profileData);
-      setEmail(user.email || "");
-    };
-
-    getProfile();
-  }, [user?.id]);
-
   const handleSubmit = async () => {
-    if (!user) {
+    if (loading || isSubmitting) return;
+    if (!user || !email) {
       toast.error("Authentication required", {
         description: "Please log in to send feedback.",
       });
       return;
     }
 
-    if (!email.trim() || !title.trim() || !feedback.trim()) {
+    if (!title.trim() || !feedback.trim()) {
       toast.error("Missing information", {
         description: "Please fill in all required fields.",
       });
@@ -119,49 +92,23 @@ export function FeedbackDialog({
     setIsSubmitting(true);
 
     try {
-      const supabase = createClient();
-
-      const pagePath =
-        typeof window !== "undefined"
-          ? `${window.location.pathname}${window.location.search}${window.location.hash}`
-          : "";
-
-      const metadata =
-        typeof window !== "undefined"
-          ? {
-              url: window.location.href,
-              userAgent: navigator.userAgent,
-              screenSize: `${window.screen.width}x${window.screen.height}`,
-              viewport: `${window.innerWidth}x${window.innerHeight}`,
-              language: navigator.language,
-              referrer: document.referrer,
-              timestamp: new Date().toISOString(),
-            }
-          : {};
-
-      const { error } = await supabase.from("feedback").insert({
-        user_id: user.id,
+      await save({
+        userId: user.id,
         section: selectedType,
-        email: email.trim(),
-        title: title.trim(),
-        feedback: feedback.trim(),
-        page_path: pagePath || null,
-        metadata,
+        email,
+        title,
+        message: feedback,
       });
-
-      if (error) {
-        throw error;
-      }
 
       toast.success("Feedback sent!", {
         description: "Thank you for your feedback. We'll review it soon.",
       });
 
       onOpenChangeAction(false);
-    } catch (error) {
-      safeConsole.error("Error submitting feedback:", error);
-      toast.error("Error sending feedback", {
-        description: "Please try again later.",
+    } catch {
+      toast.error("We couldn't confirm your feedback", {
+        description:
+          "Try again with the same details. Your message is still here.",
       });
     } finally {
       setIsSubmitting(false);
@@ -169,8 +116,13 @@ export function FeedbackDialog({
   };
 
   return (
-    <Dialog open={true} onOpenChange={onOpenChangeAction}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!isSubmitting) onOpenChangeAction(open);
+      }}
+    >
+      <DialogContent className="sm:max-w-lg" showCloseButton={!isSubmitting}>
         <DialogHeader>
           <DialogTitle>Send feedback</DialogTitle>
           <DialogDescription>
@@ -184,6 +136,7 @@ export function FeedbackDialog({
             <FieldTitle id="feedback-type-label">Feedback type</FieldTitle>
             <ToggleGroup
               aria-labelledby="feedback-type-label"
+              disabled={isSubmitting}
               variant="outline"
               className="w-full"
               value={[selectedType]}
@@ -213,6 +166,7 @@ export function FeedbackDialog({
             <FieldLabel htmlFor="title">Subject</FieldLabel>
             <Input
               id="title"
+              disabled={isSubmitting}
               placeholder="What's on your mind?"
               value={title}
               onChange={(e) => setTitle(e.target.value.slice(0, 100))}
@@ -228,6 +182,7 @@ export function FeedbackDialog({
             </div>
             <Textarea
               id="feedback"
+              disabled={isSubmitting}
               placeholder="Please include as much detail as possible..."
               value={feedback}
               onChange={(e) => setFeedback(e.target.value.slice(0, 2000))}
@@ -248,6 +203,8 @@ export function FeedbackDialog({
             <Button
               onClick={handleSubmit}
               disabled={
+                loading ||
+                !email ||
                 !title.trim() ||
                 !feedback.trim() ||
                 isSubmitting ||
@@ -259,19 +216,17 @@ export function FeedbackDialog({
                 <Loader2
                   data-icon="inline-start"
                   aria-hidden="true"
-                  className="animate-spin"
+                  className="motion-safe:animate-spin"
                 />
               )}
               Submit feedback
             </Button>
           </div>
           <p className="text-muted-foreground min-w-0 truncate text-sm">
-            {user && profile ? (
+            {email ? (
               <>
                 Sending as{" "}
-                <span className="text-foreground font-medium">
-                  {profile.full_name}
-                </span>
+                <span className="text-foreground font-medium">{email}</span>
               </>
             ) : null}
           </p>

@@ -49,7 +49,7 @@ interface ProjectFormProps {
     data: AnonymousSignupData,
     waiverSignature?: WaiverSignatureInput | null,
     formData?: Record<string, unknown>,
-  ) => void;
+  ) => Promise<string | undefined>;
   onCancel: () => void;
   isSubmitting?: boolean;
   showCommentField?: boolean;
@@ -82,11 +82,8 @@ export function ProjectSignupForm({
   );
   const [pendingAnonData, setPendingAnonData] =
     useState<AnonymousSignupData | null>(null);
-  const [pendingWaiverSignature, setPendingWaiverSignature] =
-    useState<WaiverSignatureInput | null>(null);
-  // Mobile check for responsive layout if needed
-  // Using simple responsive classes instead of hook
-  const [phoneNumberLength, setPhoneNumberLength] = useState(0); // State for phone number length
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [phoneNumberLength, setPhoneNumberLength] = useState(0);
   const [waiverSignature, setWaiverSignature] =
     useState<WaiverSignatureInput | null>(null);
   const [isWaiverDialogOpen, setIsWaiverDialogOpen] = useState(false);
@@ -272,35 +269,33 @@ export function ProjectSignupForm({
     }
   };
 
-  // Function to handle form submission, ensuring phone is transformed correctly
-  const handleFormSubmit = (data: FormValues) => {
-    // The data passed to onSubmit will already have the phone number transformed (digits only or undefined)
-    // due to the zod schema's transform function.
-    persistProfileLocally(data);
-
-    const payload: AnonymousSignupData = {
-      ...data,
-      captchaToken: turnstileToken ?? undefined,
-    };
-
-    if (waiverRequired && waiverSignature) {
-      markWaiverCachedLocally(data.email);
+  const submit = async (
+    data: AnonymousSignupData,
+    answers?: Record<string, unknown>,
+  ) => {
+    if (isSubmitting || (showTurnstileWidget && !turnstileToken)) return;
+    setSubmitError(null);
+    const error = await onSubmit(
+      { ...data, captchaToken: turnstileToken ?? undefined },
+      waiverSignature,
+      answers,
+    );
+    if (error) {
+      setSubmitError(error);
+      if (showTurnstileWidget) secureCheck.retry();
     }
-
-    if (signupFormSchema) {
-      setPendingAnonData(payload);
-      setPendingWaiverSignature(waiverSignature);
-      setStep("custom-form");
-      return;
-    }
-
-    onSubmit(payload, waiverSignature);
   };
 
-  const handleCustomFormSubmit = (data: Record<string, unknown>) => {
-    if (pendingAnonData) {
-      onSubmit(pendingAnonData, pendingWaiverSignature, data);
+  const handleFormSubmit = (data: FormValues) => {
+    if (isSubmitting) return;
+    persistProfileLocally(data);
+    if (signupFormSchema) {
+      setPendingAnonData(data);
+      setStep("custom-form");
+      if (showTurnstileWidget) secureCheck.retry();
+      return;
     }
+    return submit(data);
   };
 
   const signerName = form.watch("name");
@@ -318,24 +313,86 @@ export function ProjectSignupForm({
     setIsWaiverDialogOpen(false);
   };
 
-  if (step === "custom-form" && signupFormSchema) {
+  const errorNotice = submitError && (
+    <p role="alert" className="text-destructive text-sm">
+      {submitError}
+    </p>
+  );
+  const verification = showTurnstileWidget && (
+    <Field>
+      <FieldLabel>Security check</FieldLabel>
+      <FieldDescription>
+        Complete bot verification before submitting your anonymous signup.
+      </FieldDescription>
+      <SecureCheckPanel
+        phase={secureCheck.phase}
+        onRetry={secureCheck.retry}
+        className="w-75 rounded-lg"
+        fallbackClassName="w-75 rounded-lg"
+      >
+        <TurnstileComponent
+          action="anonymous-signup"
+          key={secureCheck.widgetKey}
+          ref={turnstileRef}
+          onLoad={secureCheck.handleLoad}
+          onVerify={(token) => {
+            setTurnstileError(null);
+            setTurnstileToken(token);
+          }}
+          onError={() => {
+            const wasReady = secureCheck.isReady;
+            secureCheck.handleError();
+            setTurnstileToken(null);
+
+            if (wasReady) {
+              turnstileRef.current?.reset();
+              setTurnstileError(
+                "Security verification failed. Please try again.",
+              );
+            }
+          }}
+          onExpire={() => {
+            setTurnstileError(
+              "Security verification expired. Please complete it again.",
+            );
+            setTurnstileToken(null);
+          }}
+        />
+      </SecureCheckPanel>
+      {turnstileError && (
+        <p className="text-destructive text-sm" role="alert">
+          {turnstileError}
+        </p>
+      )}
+    </Field>
+  );
+
+  if (step === "custom-form" && signupFormSchema && pendingAnonData) {
     return (
       <div className="grid gap-4">
         <Button
           variant="ghost"
-          onClick={() => setStep("anonymous-info")}
+          disabled={isSubmitting}
+          onClick={() => {
+            setSubmitError(null);
+            setStep("anonymous-info");
+          }}
           className="-ml-2 justify-self-start"
         >
           <ArrowLeft data-icon="inline-start" aria-hidden="true" />
           Back
         </Button>
+        {errorNotice}
+        {verification}
         <ModernFormRenderer
           schema={signupFormSchema}
           title="Additional information"
-          description="Please complete the following information required for this tournament."
-          onSubmit={handleCustomFormSubmit}
-          isSubmitting={isSubmitting}
-          userEmail={pendingAnonData?.email}
+          description="Complete the required questions for this project."
+          onSubmit={(answers) => submit(pendingAnonData, answers)}
+          isSubmitting={
+            isSubmitting || (showTurnstileWidget && !turnstileToken)
+          }
+          userEmail={pendingAnonData.email}
         />
       </div>
     );
@@ -497,54 +554,8 @@ export function ProjectSignupForm({
           </ProjectFormWaiverField>
         )}
 
-        {showTurnstileWidget && (
-          <Field>
-            <FieldLabel>Security check</FieldLabel>
-            <FieldDescription>
-              Complete bot verification before submitting your anonymous signup.
-            </FieldDescription>
-            <SecureCheckPanel
-              phase={secureCheck.phase}
-              onRetry={secureCheck.retry}
-              className="w-75 rounded-lg"
-              fallbackClassName="w-75 rounded-lg"
-            >
-              <TurnstileComponent
-                action="anonymous-signup"
-                key={secureCheck.widgetKey}
-                ref={turnstileRef}
-                onLoad={secureCheck.handleLoad}
-                onVerify={(token) => {
-                  setTurnstileError(null);
-                  setTurnstileToken(token);
-                }}
-                onError={() => {
-                  const wasReady = secureCheck.isReady;
-                  secureCheck.handleError();
-                  setTurnstileToken(null);
-
-                  if (wasReady) {
-                    turnstileRef.current?.reset();
-                    setTurnstileError(
-                      "Security verification failed. Please try again.",
-                    );
-                  }
-                }}
-                onExpire={() => {
-                  setTurnstileError(
-                    "Security verification expired. Please complete it again.",
-                  );
-                  setTurnstileToken(null);
-                }}
-              />
-            </SecureCheckPanel>
-            {turnstileError && (
-              <p className="text-destructive text-sm" role="alert">
-                {turnstileError}
-              </p>
-            )}
-          </Field>
-        )}
+        {!signupFormSchema && verification}
+        {errorNotice}
       </FieldGroup>
 
       <DialogFooter>
@@ -561,11 +572,11 @@ export function ProjectSignupForm({
           disabled={
             isSubmitting ||
             !waiverSatisfied ||
-            (showTurnstileWidget && !turnstileToken)
+            (!signupFormSchema && showTurnstileWidget && !turnstileToken)
           }
         >
           {isSubmitting && <Spinner data-icon="inline-start" />}
-          Sign up
+          {signupFormSchema ? "Continue" : "Sign up"}
         </Button>
       </DialogFooter>
     </form>

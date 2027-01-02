@@ -29,6 +29,12 @@ export async function runMotionScenario() {
   const { AnimatePresence } = await import("motion/react");
   const { ComparisonTextFlip } = await import("./ComparisonTextFlip");
   const { QRScannerPreview } = await import("./journey/QRScannerPreview");
+  const journey =
+    scenario === "journey-motion"
+      ? await import("./VolunteerJourneySection")
+      : null;
+  const scroll =
+    scenario === "smooth-scroll" ? await import("./SmoothScroll") : null;
 
   installBrowserStandIns();
 
@@ -38,6 +44,71 @@ export async function runMotionScenario() {
   function assertNothingLeftBehind() {
     assert.equal(timers.size, 0);
     assert.equal(listenerCount(), 0);
+  }
+
+  if (journey) {
+    const view = mount(journey.default, {});
+    const current = () =>
+      elementsIn(view.output).find(
+        (node) => node.props["aria-pressed"] && node.props["aria-label"],
+      )?.props["aria-label"];
+    assert.equal(current(), "Show step 5 of 5: Get a certificate");
+    advance(3000);
+    assert.equal(current(), "Show step 1 of 5: Browse feed");
+    showDocument(false);
+    assert.equal(timers.size, 0);
+    advance(3000);
+    assert.equal(current(), "Show step 1 of 5: Browse feed");
+    showDocument(true);
+    advance(3000);
+    assert.equal(current(), "Show step 2 of 5: Sign up & confirm");
+    preferReducedMotion(true);
+    assert.equal(timers.size, 0);
+    advance(3000);
+    assert.equal(current(), "Show step 2 of 5: Sign up & confirm");
+    preferReducedMotion(false);
+    assert.equal(intervals().length, 1);
+    const section = elementsIn(view.output).find(
+      (node) => node.props.id === "journey",
+    );
+    (section?.props.onFocus as () => void)();
+    view.update({});
+    assert.equal(timers.size, 0);
+    advance(6000);
+    assert.equal(current(), "Show step 2 of 5: Sign up & confirm");
+    view.unmount();
+    assertNothingLeftBehind();
+    return;
+  }
+
+  if (scroll) {
+    let frames = 0;
+    const resizes = new Set<EventListener>();
+    Object.assign(window, {
+      requestAnimationFrame: () => ++frames,
+      cancelAnimationFrame: () => frames--,
+      addEventListener: (_name: string, handler: EventListener) =>
+        resizes.add(handler),
+      removeEventListener: (_name: string, handler: EventListener) =>
+        resizes.delete(handler),
+    });
+    showDocument(false, false);
+    const view = mount(scroll.default, {});
+    const active = () => [frames, resizes.size];
+    assert.deepEqual(active(), [0, 0]);
+    showDocument(true);
+    assert.deepEqual(active(), [1, 1]);
+    preferReducedMotion(true);
+    assert.deepEqual(active(), [0, 0]);
+    preferReducedMotion(false);
+    assert.deepEqual(active(), [1, 1]);
+    showDocument(false);
+    assert.deepEqual(active(), [0, 0]);
+    showDocument(true);
+    view.unmount();
+    assert.deepEqual(active(), [0, 0]);
+    assertNothingLeftBehind();
+    return;
   }
 
   // The comparison headline's flipping word, with fictional words.

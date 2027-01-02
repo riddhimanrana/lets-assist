@@ -1,5 +1,14 @@
 # Repository cleanup register
 
+## January 2 platform fixes
+
+| Finding         | Change                                                                                                                                                                                                                                                                        |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CONTACT (P2)    | The setup form discarded every answer. Signed-in organizers can review and submit a request to the admin feedback inbox. Guests can review, edit and copy an email draft. They send it in their email app.                                                                    |
+| FEEDBACK (P2)   | Feedback could include a full URL and referrer. Keep only an approved public route and confirm the saved row on retry after a lost response.                                                                                                                                  |
+| ORG-LOOKUP (P2) | A failed lookup could show a missing organization, a Join prompt or a redirect. Offer a retry when the service is unavailable. Block outreach until the admin check succeeds.                                                                                                 |
+| SIGNUP (P2)     | The guest flow could lose partial results, submit from a demo or offer a dead cancellation button. Report saved slots separately, keep demo signups local and direct guests to their private link. A roster refresh failure no longer reverses a successful signup in the UI. |
+
 ## December 19 organization journeys
 
 The [walkthrough and product priorities](organization-experience.md) describe

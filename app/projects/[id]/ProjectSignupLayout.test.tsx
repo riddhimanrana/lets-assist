@@ -120,6 +120,25 @@ describe("previous slot signup layout with current state guards", () => {
     button.props.onClick();
     expect(invoked).toBe(1);
   });
+  test("a guest signup explains how to cancel instead of offering an inactive button", () => {
+    const html = renderToStaticMarkup(
+      action({ isGuest: true, isSignedUp: true, isFull: true }),
+    );
+    expect(html).toContain("Signed up");
+    expect(html).toContain("guest profile");
+    expect(html).not.toContain("<button");
+    expect(renderToStaticMarkup(action({ isSignedUp: true }))).toContain(
+      "Cancel signup",
+    );
+  });
+  test("a pause blocks new signups but keeps cancellation available", () => {
+    const paused = action({ isPaused: true });
+    expect(paused.props.disabled).toBe(true);
+    expect(renderToStaticMarkup(paused)).toContain("Signups paused");
+    expect(action({ isPaused: true, isSignedUp: true }).props.disabled).toBe(
+      false,
+    );
+  });
   test("pending and existing signups retain distinct action styles", () => {
     expect(action({ isPending: true }).props.variant).toBe("outline");
     expect(action({ isSignedUp: true }).props.variant).toBe("secondary");

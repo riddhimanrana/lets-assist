@@ -25,10 +25,7 @@ const PUBLIC_ORGANIZATION_FIELDS =
 
 // Share public metadata within this render only. Authorization uses fresh readers.
 export const getPublicOrganizationForRender = cache(
-  async (
-    id: string,
-    previewSource: DevPreviewSource,
-  ): Promise<OrganizationReadModelRow | null> => {
+  async (id: string, previewSource: DevPreviewSource) => {
     const client = await createClient();
     const readClient =
       previewSource === "remote"
@@ -38,11 +35,11 @@ export const getPublicOrganizationForRender = cache(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         id,
       );
-    const { data } = await readClient
+    const { data, error } = await readClient
       .from("organization_public_read_model")
       .select(PUBLIC_ORGANIZATION_FIELDS)
       .eq(isUUID ? "id" : "username", id)
-      .single();
-    return data as OrganizationReadModelRow | null;
+      .maybeSingle<OrganizationReadModelRow>();
+    return { data: error ? null : data, error: Boolean(error) };
   },
 );

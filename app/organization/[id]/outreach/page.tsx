@@ -3,8 +3,10 @@ import Link from "next/link";
 import { parseSendingRate } from "./sending-estimate";
 import { ArrowLeft } from "lucide-react";
 import { getAuthUser } from "@/lib/supabase/auth-helpers";
+import { isRetryableSupabaseAuthError } from "@/lib/supabase/auth-errors";
+import { OrganizationLoadError } from "../OrganizationLoadError";
 import { createClient } from "@/lib/supabase/server";
-import { hasActiveOrganizationAdminMembership } from "@/lib/organization/active-membership";
+import { readActiveOrganizationMembership } from "@/lib/organization/active-membership";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { getPublicOrganizationForRender } from "../server/public-organization-read";
 import { listOutreachProjects } from "./actions";
@@ -25,7 +27,8 @@ export default async function OrganizationOutreachPage({
 }) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const path = `/organization/${encodeURIComponent(id)}`;
-  const { user } = await getAuthUser({ sensitive: true });
+  const { user, error: authError } = await getAuthUser({ sensitive: true });
+  if (isRetryableSupabaseAuthError(authError)) return <OrganizationLoadError />;
   if (!user) {
     const requested = new URLSearchParams();
     if (typeof query.project === "string")
@@ -36,16 +39,19 @@ export default async function OrganizationOutreachPage({
       `/login?redirect=${encodeURIComponent(path + "/outreach?" + requested)}`,
     );
   }
-  const org = await getPublicOrganizationForRender(id, "local");
+  const { data: org, error } = await getPublicOrganizationForRender(
+    id,
+    "local",
+  );
+  if (error) return <OrganizationLoadError />;
   if (!org) notFound();
-  if (
-    !(await hasActiveOrganizationAdminMembership(
-      await createClient(),
-      org.id,
-      user.id,
-    ))
-  )
-    redirect(path);
+  const membership = await readActiveOrganizationMembership(
+    await createClient(),
+    org.id,
+    user.id,
+  );
+  if (membership.error) return <OrganizationLoadError />;
+  if (membership.role !== "admin") redirect(path);
   const selected =
     typeof query.project === "string"
       ? await listOutreachProjects(

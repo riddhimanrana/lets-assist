@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion, useInView, useReducedMotion } from "motion/react";
+import { motion, useInView } from "motion/react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Search, Mail, QrCode, BarChart3, Award } from "lucide-react";
 import { MiniProjectCard } from "./journey/MiniProjectCard";
@@ -9,6 +9,7 @@ import { EmailNotification } from "./journey/EmailNotification";
 import { QRScannerPreview } from "./journey/QRScannerPreview";
 import { MiniDashboard } from "./journey/MiniDashboard";
 import { MiniCertificate } from "./journey/MiniCertificate";
+import { useLandingForegroundMotion } from "./landing-foreground-motion";
 
 const steps = [
   {
@@ -75,27 +76,24 @@ export default function VolunteerJourneySection() {
   // Lead with the result volunteers care about; the steps remain in journey
   // order and can be selected individually.
   const [active, setActive] = useState(4);
-  const [userSelected, setUserSelected] = useState(false);
+  const [paused, setPaused] = useState(false);
   const sectionRef = useRef<HTMLDivElement>(null);
   const sectionInView = useInView(sectionRef, { amount: 0.3 });
-  const shouldReduceMotion = useReducedMotion();
+  const { running } = useLandingForegroundMotion(sectionInView);
 
-  // The steps cycle only until someone picks one. After that the choice
-  // stays put, so it is not replaced while they are reading or tabbing.
+  // Keep the current step in place as soon as someone tabs into the section.
   useEffect(() => {
-    if (!sectionInView || shouldReduceMotion || userSelected) {
-      return;
-    }
+    if (!running || paused) return;
 
     const id = setInterval(
       () => setActive((s) => (s + 1) % steps.length),
       3000,
     );
     return () => clearInterval(id);
-  }, [sectionInView, shouldReduceMotion, userSelected]);
+  }, [running, paused]);
 
   const selectStep = (index: number) => {
-    setUserSelected(true);
+    setPaused(true);
     setActive(index);
   };
 
@@ -107,20 +105,22 @@ export default function VolunteerJourneySection() {
         </div>
       ),
       signup: <EmailNotification />,
-      qr: <QRScannerPreview shouldAnimate={sectionInView} />,
+      qr: <QRScannerPreview shouldAnimate={running} />,
       dashboard: <MiniDashboard {...mockDashboardData} />,
       certificate: (
-        <MiniCertificate
-          {...mockCertificateData}
-          shouldAnimate={sectionInView}
-        />
+        <MiniCertificate {...mockCertificateData} shouldAnimate={running} />
       ),
     }),
-    [sectionInView],
+    [running],
   );
 
   return (
-    <section id="journey" ref={sectionRef} className="py-16 sm:py-20">
+    <section
+      id="journey"
+      ref={sectionRef}
+      onFocus={() => setPaused(true)}
+      className="py-16 sm:py-20"
+    >
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
         <motion.div
           initial={false}

@@ -6,12 +6,19 @@ const projectId = "0af00000-0000-4000-8000-000000000002";
 const actorId = "0af00000-0000-4000-8000-000000000003";
 let signedIn = true;
 let admin = true;
+let failure: "auth" | "membership" | null;
 const calls: { name: string; args: Record<string, unknown> }[] = [];
 mock.module("@/lib/supabase/auth-helpers", () => ({
-  getAuthUser: async () => ({ user: signedIn ? { id: actorId } : null }),
+  getAuthUser: async () => ({
+    user: signedIn && failure !== "auth" ? { id: actorId } : null,
+    error: failure === "auth" ? { status: 503 } : null,
+  }),
 }));
 mock.module("@/lib/organization/active-membership", () => ({
-  hasActiveOrganizationAdminMembership: async () => admin,
+  readActiveOrganizationMembership: async () => ({
+    role: admin && !failure ? "admin" : null,
+    error: failure === "membership",
+  }),
 }));
 mock.module("@/lib/supabase/admin", () => ({
   getAdminClient: () => ({
@@ -37,7 +44,31 @@ function form(fields: Record<string, string> = {}) {
 beforeEach(() => {
   signedIn = true;
   admin = true;
+  failure = null;
   calls.length = 0;
+});
+test("failed access checks stop announcements without reporting a denial", async () => {
+  for (const step of ["auth", "membership"] as const) {
+    failure = step;
+    expect(
+      await actions.confirmOutreachAnnouncement(
+        form({ campaignId: projectId }),
+      ),
+    ).toEqual({
+      ok: false,
+      error: "We couldn't verify your access. Try again.",
+    });
+  }
+  expect(calls).toHaveLength(0);
+});
+test("a temporary auth failure stops preference changes without asking the member to sign in", async () => {
+  failure = "auth";
+  const data = form({ subscribed: "true", requestId: projectId });
+  expect(await actions.setMyOutreachPreference(data)).toEqual({
+    ok: false,
+    error: "We couldn't verify your access. Try again.",
+  });
+  expect(calls).toHaveLength(0);
 });
 test("denied manager cannot preview addresses or queue mail", async () => {
   const data = form({
@@ -48,7 +79,10 @@ test("denied manager cannot preview addresses or queue mail", async () => {
   expect((await actions.previewOutreachImport(data)).ok).toBe(false);
   signedIn = true;
   admin = false;
-  expect((await actions.confirmOutreachAnnouncement(data)).ok).toBe(false);
+  expect(await actions.confirmOutreachAnnouncement(data)).toEqual({
+    ok: false,
+    error: "Only active organization admins can manage outreach.",
+  });
   expect(calls).toHaveLength(0);
 });
 test("audience uses verified actor, scoped project and enumerated groups", async () => {

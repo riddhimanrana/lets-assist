@@ -132,23 +132,39 @@ export function ProjectAnonymousSignupDialog({
   open,
   onOpenChange,
   selectedSlotCount,
+  isSubmitting,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selectedSlotCount: number;
+  isSubmitting: boolean;
   children: ReactNode;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!isSubmitting) onOpenChange(next);
+      }}
+    >
+      <DialogContent
+        className="sm:max-w-lg"
+        aria-busy={isSubmitting}
+        showCloseButton={!isSubmitting}
+      >
         <DialogHeader>
           <DialogTitle>Quick sign up</DialogTitle>
           <DialogDescription>
             {selectedSlotCount > 1
               ? `You selected ${selectedSlotCount} slots. Fill this once and we'll apply it to all selected slots.`
-              : "Please provide your information to sign up. You'll receive an email to confirm your spot."}
+              : "Enter your details to sign up. If you need to confirm your email, we'll show you the next step."}
           </DialogDescription>
+          {isSubmitting && (
+            <p role="status" className="text-muted-foreground text-sm">
+              Saving your signup…
+            </p>
+          )}
         </DialogHeader>
         {children}
       </DialogContent>
