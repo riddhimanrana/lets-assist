@@ -81,6 +81,14 @@ test("a guest can review, edit and copy the organization email on a phone", asyn
   ).toBeLessThanOrEqual(1);
   await page.keyboard.press("Escape");
   await expect(review).toBeHidden();
+  const trigger = page.getByRole("button", { name: "Contact us", exact: true });
+  await trigger.hover();
+  await trigger.focus();
+  await page.keyboard.press("Tab");
+  const paths = trigger.locator("svg path");
+  await expect(paths).toHaveCount(2);
+  for (const path of await paths.all())
+    await expect(path).toHaveAttribute("d", /^[Mm]/);
   expectNoBrowserFailures(failures);
 });
 
