@@ -10,8 +10,7 @@ export const LEGACY_ANON_PROFILE_STORAGE_KEYS = [
 ] as const;
 export const ANON_PROFILE_AUTO_APPLY_KEY =
   "letsassist.anonymous-signup-auto-apply.v1";
-export const ANON_WAIVER_CACHE_KEY =
-  "letsassist.anonymous-signup-waiver-cache.v1";
+const LEGACY_WAIVER_CACHE_KEY = "letsassist.anonymous-signup-waiver-cache.v1";
 
 // Helper function to format phone number input
 export const formatPhoneNumber = (value: string): string => {
@@ -59,7 +58,8 @@ const sanitizeSavedAnonymousProfile = (
       ? candidate.email.trim().toLowerCase()
       : "";
   const updatedAt =
-    typeof candidate.updatedAt === "string" && candidate.updatedAt.length > 0
+    typeof candidate.updatedAt === "string" &&
+    Number.isFinite(Date.parse(candidate.updatedAt))
       ? candidate.updatedAt
       : new Date().toISOString();
 
@@ -117,9 +117,56 @@ export const loadSavedAnonymousProfile = (): SavedAnonymousProfile | null => {
   return null;
 };
 
+export function removeLegacyWaiverCache() {
+  try {
+    window.localStorage.removeItem(LEGACY_WAIVER_CACHE_KEY);
+  } catch {
+    // Storage may be unavailable. Signing never depends on browser storage.
+  }
+}
+
+export function clearSavedAnonymousProfile() {
+  let cleared = true;
+  for (const key of [
+    ANON_PROFILE_AUTO_APPLY_KEY,
+    ANON_PROFILE_STORAGE_KEY,
+    ...LEGACY_ANON_PROFILE_STORAGE_KEYS,
+    LEGACY_WAIVER_CACHE_KEY,
+  ]) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      cleared = false;
+    }
+  }
+  return cleared;
+}
+
+export function saveAnonymousProfile(input: { name: string; email: string }) {
+  const profile = sanitizeSavedAnonymousProfile({
+    name: input.name,
+    email: input.email,
+  });
+  if (!profile) return;
+  try {
+    const current = loadSavedAnonymousProfile();
+    if (current?.email !== profile.email || current.name !== profile.name) {
+      window.localStorage.removeItem(ANON_PROFILE_AUTO_APPLY_KEY);
+    }
+    window.localStorage.setItem(
+      ANON_PROFILE_STORAGE_KEY,
+      JSON.stringify(profile),
+    );
+    for (const key of LEGACY_ANON_PROFILE_STORAGE_KEYS)
+      window.localStorage.removeItem(key);
+  } catch {
+    // A blocked storage write must not undo a completed signup.
+  }
+}
+
 export const formSchema = z.object({
-  name: z.string().min(2, { message: "Name is required" }),
-  email: z.string().email({ message: "Invalid email address" }),
+  name: z.string().trim().min(2, { message: "Name is required" }),
+  email: z.string().trim().email({ message: "Invalid email address" }),
   phone: z
     .string()
     .refine(

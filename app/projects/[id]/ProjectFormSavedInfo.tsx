@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Check, PenTool } from "lucide-react";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
@@ -82,12 +81,10 @@ export function ProjectFormSavedInfo({
 /** The waiver step of the quick sign-up form: sign, or review a signature. */
 export function ProjectFormWaiverField({
   hasSignature,
-  hasLocallyCachedWaiver,
   onOpen,
   children,
 }: {
   hasSignature: boolean;
-  hasLocallyCachedWaiver: boolean;
   onOpen: () => void;
   children: ReactNode;
 }) {
@@ -101,15 +98,6 @@ export function ProjectFormWaiverField({
       <FieldDescription>
         A signature is required to participate in this event.
       </FieldDescription>
-
-      {!hasSignature && hasLocallyCachedWaiver && (
-        <Alert variant="info">
-          <AlertDescription>
-            We found a recent waiver on this device, but it isn&apos;t confirmed
-            on the server for this profile yet. Please sign again to continue.
-          </AlertDescription>
-        </Alert>
-      )}
 
       {!hasSignature ? (
         <Button

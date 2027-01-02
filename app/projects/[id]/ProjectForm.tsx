@@ -9,6 +9,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -32,9 +33,9 @@ import {
 } from "./ProjectFormSavedInfo";
 import {
   ANON_PROFILE_AUTO_APPLY_KEY,
-  ANON_PROFILE_STORAGE_KEY,
-  ANON_WAIVER_CACHE_KEY,
-  LEGACY_ANON_PROFILE_STORAGE_KEYS,
+  clearSavedAnonymousProfile,
+  removeLegacyWaiverCache,
+  saveAnonymousProfile,
   PHONE_LENGTH,
   formSchema,
   formatPhoneNumber,
@@ -54,7 +55,7 @@ interface ProjectFormProps {
   isSubmitting?: boolean;
   showCommentField?: boolean;
   enableSavedInfoReuse?: boolean;
-  projectId?: string;
+  demoMode?: boolean;
   waiverRequired?: boolean;
   waiverAllowUpload?: boolean;
   waiverDisableEsignature?: boolean;
@@ -69,7 +70,7 @@ export function ProjectSignupForm({
   isSubmitting,
   showCommentField = false,
   enableSavedInfoReuse = false,
-  projectId,
+  demoMode = false,
   waiverRequired = false,
   waiverAllowUpload = true,
   waiverDisableEsignature = false,
@@ -117,42 +118,13 @@ export function ProjectSignupForm({
   const [usedSavedProfile, setUsedSavedProfile] = useState(false);
   const [autoApplyEnabled, setAutoApplyEnabled] = useState(false);
   const [lastUpdatedDisplay, setLastUpdatedDisplay] = useState<string>("");
-  const [hasLocallyCachedWaiver, setHasLocallyCachedWaiver] = useState(false);
+  const [remember, setRemember] = useState(false);
+  const [storageError, setStorageError] = useState("");
+  const submitting = useRef(false);
 
-  const watchedEmail = form.watch("email");
-  const normalizedWatchedEmail = watchedEmail?.trim().toLowerCase() || "";
-  const waiverCacheEntryKey =
-    projectId && normalizedWatchedEmail
-      ? `${projectId}:${normalizedWatchedEmail}`
-      : "";
-
-  const markWaiverCachedLocally = useCallback(
-    (email: string) => {
-      if (typeof window === "undefined" || !projectId) return;
-
-      const normalizedEmail = email.trim().toLowerCase();
-      if (!normalizedEmail || !normalizedEmail.includes("@")) return;
-
-      const key = `${projectId}:${normalizedEmail}`;
-
-      try {
-        const raw = window.localStorage.getItem(ANON_WAIVER_CACHE_KEY);
-        const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
-        parsed[key] = new Date().toISOString();
-        window.localStorage.setItem(
-          ANON_WAIVER_CACHE_KEY,
-          JSON.stringify(parsed),
-        );
-
-        if (key === waiverCacheEntryKey) {
-          setHasLocallyCachedWaiver(true);
-        }
-      } catch {
-        // Ignore storage errors silently.
-      }
-    },
-    [projectId, waiverCacheEntryKey],
-  );
+  useEffect(() => {
+    if (!demoMode) removeLegacyWaiverCache();
+  }, [demoMode]);
 
   const applySavedProfile = useCallback(
     (profile: SavedAnonymousProfile) => {
@@ -170,7 +142,8 @@ export function ProjectSignupForm({
   );
 
   useEffect(() => {
-    if (!enableSavedInfoReuse || typeof window === "undefined") return;
+    if (!enableSavedInfoReuse || demoMode || typeof window === "undefined")
+      return;
 
     try {
       // Load auto-apply preference
@@ -193,7 +166,7 @@ export function ProjectSignupForm({
     } catch {
       // Ignore parse/storage errors silently.
     }
-  }, [enableSavedInfoReuse, applySavedProfile]);
+  }, [enableSavedInfoReuse, demoMode, applySavedProfile]);
 
   // Update relative time periodically
   useEffect(() => {
@@ -206,25 +179,6 @@ export function ProjectSignupForm({
     return () => clearInterval(interval);
   }, [savedProfile]);
 
-  useEffect(() => {
-    if (
-      !waiverRequired ||
-      !waiverCacheEntryKey ||
-      typeof window === "undefined"
-    ) {
-      setHasLocallyCachedWaiver(false);
-      return;
-    }
-
-    try {
-      const raw = window.localStorage.getItem(ANON_WAIVER_CACHE_KEY);
-      const cache = raw ? (JSON.parse(raw) as Record<string, string>) : {};
-      setHasLocallyCachedWaiver(Boolean(cache[waiverCacheEntryKey]));
-    } catch {
-      setHasLocallyCachedWaiver(false);
-    }
-  }, [waiverRequired, waiverCacheEntryKey]);
-
   const handleApplyClick = () => {
     if (savedProfile) {
       applySavedProfile(savedProfile);
@@ -232,63 +186,60 @@ export function ProjectSignupForm({
   };
 
   const handleAutoApplyToggle = (enabled: boolean) => {
-    setAutoApplyEnabled(enabled);
-    if (typeof window !== "undefined") {
+    try {
       window.localStorage.setItem(ANON_PROFILE_AUTO_APPLY_KEY, String(enabled));
+      setAutoApplyEnabled(enabled);
+      setStorageError("");
+    } catch {
+      setStorageError("Your browser couldn't change the auto-apply setting.");
     }
   };
 
   const forgetSavedProfile = () => {
+    setRemember(false);
+    if (!clearSavedAnonymousProfile()) {
+      setStorageError(
+        "Your browser couldn't remove all saved details. Clear site data in your browser settings.",
+      );
+      return;
+    }
     setSavedProfile(null);
     setUsedSavedProfile(false);
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(ANON_PROFILE_STORAGE_KEY);
-      LEGACY_ANON_PROFILE_STORAGE_KEYS.forEach((storageKey) => {
-        window.localStorage.removeItem(storageKey);
-      });
-    }
-  };
-
-  const persistProfileLocally = (data: FormValues) => {
-    if (!enableSavedInfoReuse || typeof window === "undefined") return;
-
-    const profile: SavedAnonymousProfile = {
-      name: data.name.trim(),
-      email: data.email.trim().toLowerCase(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    try {
-      window.localStorage.setItem(
-        ANON_PROFILE_STORAGE_KEY,
-        JSON.stringify(profile),
-      );
-      setSavedProfile(profile);
-    } catch {
-      // Ignore storage quota/private mode issues silently.
-    }
+    setAutoApplyEnabled(false);
+    setStorageError("");
   };
 
   const submit = async (
     data: AnonymousSignupData,
     answers?: Record<string, unknown>,
   ) => {
-    if (isSubmitting || (showTurnstileWidget && !turnstileToken)) return;
+    if (
+      submitting.current ||
+      isSubmitting ||
+      (showTurnstileWidget && !turnstileToken)
+    )
+      return;
+    submitting.current = true;
     setSubmitError(null);
-    const error = await onSubmit(
-      { ...data, captchaToken: turnstileToken ?? undefined },
-      waiverSignature,
-      answers,
-    );
-    if (error) {
-      setSubmitError(error);
-      if (showTurnstileWidget) secureCheck.retry();
+    try {
+      const error = await onSubmit(
+        { ...data, captchaToken: turnstileToken ?? undefined },
+        waiverSignature,
+        answers,
+      );
+      if (error) {
+        setSubmitError(error);
+        if (showTurnstileWidget) secureCheck.retry();
+      } else if (remember && enableSavedInfoReuse && !demoMode) {
+        saveAnonymousProfile(data);
+      }
+    } finally {
+      submitting.current = false;
     }
   };
 
   const handleFormSubmit = (data: FormValues) => {
     if (isSubmitting) return;
-    persistProfileLocally(data);
     if (signupFormSchema) {
       setPendingAnonData(data);
       setStep("custom-form");
@@ -304,12 +255,6 @@ export function ProjectSignupForm({
 
   const handleWaiverComplete = async (input: WaiverSignatureInput) => {
     setWaiverSignature(input);
-    const signerEmail = (input.signerEmail || normalizedWatchedEmail || "")
-      .trim()
-      .toLowerCase();
-    if (signerEmail) {
-      markWaiverCachedLocally(signerEmail);
-    }
     setIsWaiverDialogOpen(false);
   };
 
@@ -401,7 +346,7 @@ export function ProjectSignupForm({
   return (
     <form onSubmit={form.handleSubmit(handleFormSubmit)} className="grid gap-6">
       <FieldGroup>
-        {enableSavedInfoReuse && savedProfile && (
+        {enableSavedInfoReuse && !demoMode && savedProfile && (
           <ProjectFormSavedInfo
             email={savedProfile.email}
             lastUpdatedDisplay={lastUpdatedDisplay}
@@ -414,6 +359,11 @@ export function ProjectSignupForm({
           />
         )}
 
+        {storageError && (
+          <p role="alert" className="text-destructive text-sm">
+            {storageError}
+          </p>
+        )}
         <Controller
           control={form.control}
           name="name"
@@ -537,7 +487,6 @@ export function ProjectSignupForm({
         {waiverRequired && (
           <ProjectFormWaiverField
             hasSignature={Boolean(waiverSignature)}
-            hasLocallyCachedWaiver={hasLocallyCachedWaiver}
             onOpen={() => setIsWaiverDialogOpen(true)}
           >
             <WaiverSigningDialog
@@ -554,6 +503,19 @@ export function ProjectSignupForm({
           </ProjectFormWaiverField>
         )}
 
+        {enableSavedInfoReuse && !demoMode && (
+          <div className="flex items-start gap-2">
+            <Checkbox
+              id="remember-guest"
+              checked={remember}
+              onCheckedChange={setRemember}
+              disabled={isSubmitting}
+            />
+            <FieldLabel htmlFor="remember-guest" className="leading-5">
+              Save my name and email on this device for future signups
+            </FieldLabel>
+          </div>
+        )}
         {!signupFormSchema && verification}
         {errorNotice}
       </FieldGroup>

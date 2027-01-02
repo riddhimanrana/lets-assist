@@ -500,8 +500,8 @@ export default function ProjectDetails({
           onCancel={closeAnonymousFlows}
           isSubmitting={loadingStates[currentScheduleId]}
           showCommentField={!!project.enable_volunteer_comments}
-          enableSavedInfoReuse={enableSavedAnonymousInfoReuse && !demoMode}
-          projectId={project.id}
+          enableSavedInfoReuse={enableSavedAnonymousInfoReuse}
+          demoMode={demoMode}
           {...waiverProps}
         />
       </ProjectAnonymousSignupDialog>
