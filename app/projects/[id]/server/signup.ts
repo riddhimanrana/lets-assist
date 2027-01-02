@@ -1,4 +1,5 @@
 "use server";
+import type { SendEmailResult } from "@/services/email";
 import { safeConsole } from "@/lib/safe-console";
 
 import "server-only";
@@ -33,12 +34,7 @@ import { registerAnonymousSignup } from "./signup-anonymous";
 import { registerAuthenticatedSignup } from "./signup-registered";
 
 export type SignupActionResult = {
-  confirmationDelivery?:
-    | "accepted"
-    | "definitive_failure"
-    | "retryable_pre_send"
-    | "unknown_outcome"
-    | "skipped";
+  confirmationDelivery?: SendEmailResult["outcome"];
   success?: boolean;
   error?: string;
   canResend?: boolean;
@@ -60,14 +56,12 @@ export async function togglePauseSignups(
   const supabase = await createClient();
 
   try {
-    // Check if user has permission
     const isAllowed = await canCurrentUserManageProject(projectId);
 
     if (!isAllowed) {
       return { error: "You don't have permission to modify this project" };
     }
 
-    // Update the pause state
     const { error } = await supabase
       .from("projects")
       .update({ pause_signups: pauseState })
@@ -78,7 +72,6 @@ export async function togglePauseSignups(
       return { error: "Failed to update signup status" };
     }
 
-    // Revalidate paths to refresh data
     revalidatePath(`/projects/${projectId}`);
     revalidatePath(`/projects/${projectId}/signups`);
 
@@ -389,7 +382,6 @@ export async function signUpForProject(
       }
     }
 
-    // Fix: Don't await getSlotDetails since it's no longer async
     const slotDetails = getSlotDetails(project, scheduleId);
     if (!slotDetails) {
       logSignupDebug(traceId, "invalid_schedule_slot", {
