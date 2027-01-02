@@ -14,7 +14,10 @@ import dynamic from "next/dynamic";
 import { ProjectDetailsAside } from "./ProjectDetailsAside";
 import { ProjectDetailsHeader } from "./ProjectDetailsHeader";
 import { ProjectDocumentsCard } from "./ProjectDocumentsCard";
-import { ProjectEmailConfirmationDialog } from "./ProjectEmailConfirmationDialog";
+import {
+  ProjectEmailConfirmationDialog,
+  GuestSignupResults,
+} from "./ProjectEmailConfirmationDialog";
 import ProjectInstructionsModal from "./ProjectInstructionsModalWrapper";
 import { SlotAttendeesDropdown } from "@/components/projects/SlotAttendeesDropdown";
 import { ReportContentButton } from "@/components/feedback/ReportContentButton";
@@ -36,7 +39,10 @@ import { logSignupClientDebug } from "./signup-client-debug";
 import { useAnonymousSlotOptions } from "./useAnonymousSlotOptions";
 import { WaiverDefinitionLoadProvider } from "@/components/waiver/waiver-signing/WaiverDefinitionLoadContext";
 import { useProjectSignupState } from "./useProjectSignupState";
-import { useProjectSignupSubmit } from "./useProjectSignupSubmit";
+import {
+  useProjectSignupSubmit,
+  type GuestSlotResult,
+} from "./useProjectSignupSubmit";
 import {
   useProjectShare,
   useProjectSlotClick,
@@ -100,6 +106,7 @@ export default function ProjectDetails({
   const canManageProject = initialCanManageProject;
   const user = initialUser;
   const [authDialogOpen, setAuthDialogOpen] = useState(false);
+  const [guestOutcomes, setGuestOutcomes] = useState<GuestSlotResult[]>([]);
   const [anonymousDialogOpen, setAnonymousDialogOpen] = useState(false);
   const [anonymousSlotSelectionOpen, setAnonymousSlotSelectionOpen] =
     useState(false);
@@ -201,6 +208,7 @@ export default function ProjectDetails({
   };
 
   const { handleSignUp, handleAnonymousSubmit } = useProjectSignupSubmit({
+    setGuestOutcomes,
     project,
     demoMode,
     currentScheduleId,
@@ -332,6 +340,7 @@ export default function ProjectDetails({
     <WaiverDefinitionLoadProvider value={waiverDefinitionLoad}>
       <div className="container mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <ProjectEmailConfirmationDialog
+          outcomes={guestOutcomes}
           open={showConfirmationAlert}
           confirmationEmailAccepted={confirmationEmailAccepted}
           onOpenChange={setShowConfirmationAlert}
@@ -405,6 +414,12 @@ export default function ProjectDetails({
               </CardContent>
             </Card>
 
+            {!user && guestOutcomes.length > 0 && !showConfirmationAlert && (
+              <section role="status" className="rounded-lg border p-4">
+                <h2 className="font-medium">Your last signup results</h2>
+                <GuestSignupResults outcomes={guestOutcomes} />
+              </section>
+            )}
             <ProjectSlotsCard
               project={project}
               calculatedStatus={calculatedStatus}

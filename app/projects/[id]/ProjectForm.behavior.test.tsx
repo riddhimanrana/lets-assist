@@ -6,11 +6,12 @@ import {
 } from "@/tests/support/minimal-dom";
 import type { AnonymousSignupData } from "@/types";
 import {
+  loadSavedAnonymousProfile,
   ANON_PROFILE_STORAGE_KEY,
   ANON_PROFILE_AUTO_APPLY_KEY,
   clearSavedAnonymousProfile,
   saveAnonymousProfile,
-  removeLegacyWaiverCache,
+  clearLegacySignupData,
 } from "./signup-form-profile";
 
 const { document } = installMinimalDom();
@@ -217,12 +218,58 @@ test("blocked storage never invalidates a signup or claims to have cleared saved
         email: "guest@example.test",
       }),
     ).not.toThrow();
-    expect(removeLegacyWaiverCache).not.toThrow();
+    expect(clearLegacySignupData).not.toThrow();
     expect(clearSavedAnonymousProfile()).toBe(false);
   } finally {
     Object.defineProperty(window, "localStorage", {
       configurable: true,
       value: storage,
     });
+  }
+});
+
+test("previously collected guest details never appear or auto-fill without consent", () => {
+  store.clear();
+  store.set(
+    "letsassist.anonymous-signup-profile.v2",
+    JSON.stringify({ name: "Old Guest", email: "old@example.test" }),
+  );
+  store.set("letsassist.anonymous-signup-auto-apply.v1", "true");
+  expect(loadSavedAnonymousProfile()).toBeNull();
+  expect(clearLegacySignupData()).toBe(true);
+  expect(store.size).toBe(0);
+});
+
+test("saved details cannot be applied or forgotten in the middle of a submission", async () => {
+  store.clear();
+  saveAnonymousProfile({
+    name: "Guest volunteer",
+    email: "guest@example.test",
+  });
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  try {
+    await act(async () => {
+      root.render(
+        <ProjectSignupForm
+          enableSavedInfoReuse
+          isSubmitting
+          onSubmit={async () => undefined}
+          onCancel={() => {}}
+        />,
+      );
+    });
+    for (const label of ["Forget", "Use saved info"]) {
+      const button = container.find(
+        (node) => node.tagName === "BUTTON" && node.textContent === label,
+      );
+      expect(button).toBeTruthy();
+      expect(button?.hasAttribute("disabled")).toBe(true);
+    }
+  } finally {
+    act(() => root.unmount());
+    document.body.removeChild(container);
+    store.clear();
   }
 });

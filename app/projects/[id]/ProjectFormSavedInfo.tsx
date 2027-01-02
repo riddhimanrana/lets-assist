@@ -17,6 +17,7 @@ export function ProjectFormSavedInfo({
   autoApplyEnabled,
   usedSavedProfile,
   waiverRequired,
+  disabled,
   onApply,
   onForget,
   onAutoApplyChange,
@@ -26,6 +27,7 @@ export function ProjectFormSavedInfo({
   autoApplyEnabled: boolean;
   usedSavedProfile: boolean;
   waiverRequired: boolean;
+  disabled?: boolean;
   onApply: () => void;
   onForget: () => void;
   onAutoApplyChange: (enabled: boolean) => void;
@@ -42,10 +44,20 @@ export function ProjectFormSavedInfo({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button type="button" variant="outline" onClick={onApply}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={disabled}
+            onClick={onApply}
+          >
             Use saved info
           </Button>
-          <Button type="button" variant="ghost" onClick={onForget}>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={disabled}
+            onClick={onForget}
+          >
             Forget
           </Button>
         </div>
@@ -57,6 +69,7 @@ export function ProjectFormSavedInfo({
         </Label>
         <Switch
           id="auto-apply"
+          disabled={disabled}
           checked={autoApplyEnabled}
           onCheckedChange={onAutoApplyChange}
         />

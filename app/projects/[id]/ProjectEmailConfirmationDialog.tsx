@@ -1,5 +1,6 @@
 "use client";
 
+import type { GuestSlotResult } from "./useProjectSignupSubmit";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,14 +11,33 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
+export function GuestSignupResults({
+  outcomes,
+}: {
+  outcomes: GuestSlotResult[];
+}) {
+  return (
+    <ul className="mt-2 grid gap-2 text-sm wrap-anywhere">
+      {outcomes.map(({ scheduleId, title, detail }) => (
+        <li key={scheduleId}>
+          <span className="block font-medium">{title}</span>
+          <span className="text-muted-foreground">{detail}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Shown after a signup that still needs its emailed confirmation link. */
 export function ProjectEmailConfirmationDialog({
   open,
+  outcomes = [],
   confirmationEmailAccepted,
   onOpenChange,
   onCopyLink,
 }: {
   open: boolean;
+  outcomes?: GuestSlotResult[];
   confirmationEmailAccepted: boolean;
   onOpenChange: (open: boolean) => void;
   onCopyLink: () => void;
@@ -37,6 +57,7 @@ export function ProjectEmailConfirmationDialog({
               : "Your signup is saved, but email delivery could not be confirmed. Check your inbox or request a new confirmation link from this project."}
           </DialogDescription>
         </DialogHeader>
+        {outcomes.length > 0 && <GuestSignupResults outcomes={outcomes} />}
         <div className="grid gap-2 text-sm">
           <p className="font-medium">Don&apos;t see the email?</p>
           <ul className="text-muted-foreground list-disc space-y-1 pl-5">

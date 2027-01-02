@@ -44,6 +44,16 @@ test("a guest can review, edit and copy the organization email on a phone", asyn
   await page.setViewportSize({ width: 320, height: 690 });
   await page.goto("/contact");
   await expectNoHorizontalOverflow(page);
+  await expect(page.getByRole("link", { name: "Report bug" })).toHaveAttribute(
+    "href",
+    "mailto:support@lets-assist.com?subject=Bug%20report",
+  );
+  await expect(
+    page.getByRole("link", { name: "Suggest feature" }),
+  ).toHaveAttribute(
+    "href",
+    "mailto:support@lets-assist.com?subject=Feature%20idea",
+  );
   const review = await reviewRequest(page, "guest@example.test");
   await expect(review.getByText(/Nothing has been sent/)).toBeVisible();
   const link = await review
@@ -120,4 +130,29 @@ test("a signed-in organization request survives a lost response exactly once", a
   } finally {
     await admin.from("feedback").delete().eq("email", email);
   }
+});
+
+test("an expired link gives safe recovery options on a narrow screen", async ({
+  page,
+}) => {
+  const failures = watchBrowserFailures(page);
+  await page.setViewportSize({ width: 320, height: 690 });
+  await page.goto(
+    "/?error=access_denied&error_code=otp_expired&error_description=internal-fixture-message",
+  );
+  const main = page.getByRole("main");
+  await expect(
+    main.getByRole("heading", { level: 1, name: "Email verification error" }),
+  ).toBeVisible();
+  await expect(main).not.toContainText("internal-fixture-message");
+  await expect(
+    main.getByRole("link", { name: "Back to login" }),
+  ).toHaveAttribute("href", "/login");
+  await expectNoHorizontalOverflow(page);
+  await main.getByRole("link", { name: "Contact support" }).click();
+  await expect(page).toHaveURL(/\/contact$/);
+  await expect(
+    page.getByRole("button", { name: "Contact us", exact: true }),
+  ).toBeEnabled();
+  expectNoBrowserFailures(failures);
 });

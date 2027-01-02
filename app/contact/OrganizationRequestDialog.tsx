@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DialogContent,
   DialogDescription,
@@ -290,9 +290,9 @@ export function OrganizationRequestDialog({
               )}
               <div className="flex flex-col gap-2 sm:flex-row">
                 {draft.href && (
-                  <Button asChild>
-                    <a href={draft.href}>Open email app</a>
-                  </Button>
+                  <a className={buttonVariants()} href={draft.href}>
+                    Open email app
+                  </a>
                 )}
                 <Button
                   variant={draft.href ? "outline" : "default"}

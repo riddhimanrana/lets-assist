@@ -36,11 +36,32 @@ interface FeedbackDialogProps {
 
 type FeedbackType = "issue" | "idea" | "other";
 
-export function FeedbackDialog({
+export function FeedbackDialog(props: FeedbackDialogProps) {
+  const { user, loading } = useAuth();
+  return (
+    <FeedbackForm
+      key={user?.id ?? "guest"}
+      {...props}
+      user={user}
+      loading={loading}
+    />
+  );
+}
+
+function FeedbackForm({
+  user,
+  loading,
   onOpenChangeAction,
   initialType = "issue",
-}: FeedbackDialogProps) {
-  const { user, loading } = useAuth();
+}: FeedbackDialogProps & Pick<ReturnType<typeof useAuth>, "user" | "loading">) {
+  const active = React.useRef(false);
+  React.useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+
   const [selectedType, setSelectedType] =
     React.useState<FeedbackType>(initialType);
   const [save] = React.useState(createFeedbackWriter);
@@ -100,12 +121,14 @@ export function FeedbackDialog({
         message: feedback,
       });
 
+      if (!active.current) return;
       toast.success("Feedback sent!", {
         description: "Thank you for your feedback. We'll review it soon.",
       });
 
       onOpenChangeAction(false);
     } catch {
+      if (!active.current) return;
       toast.error("We couldn't confirm your feedback", {
         description:
           "Try again with the same details. Your message is still here.",

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 
 import { ArrowRightIcon, useAnimatedIcon } from "@/components/icons/animated";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { OrganizationRequestDialog } from "./OrganizationRequestDialog";
 import { useAuth } from "@/hooks/useAuth";
@@ -164,11 +164,12 @@ export default function ContactClient() {
                     </Button>
                   }
                 />
-                <Button asChild variant="outline">
-                  <Link href="/organization/create">
-                    Create an organization
-                  </Link>
-                </Button>
+                <Link
+                  className={buttonVariants({ variant: "outline" })}
+                  href="/organization/create"
+                >
+                  Create an organization
+                </Link>
               </div>
 
               <div className="grid gap-4 border-t pt-6">
@@ -234,9 +235,12 @@ export default function ContactClient() {
                     }
                   />
                 ) : action.href ? (
-                  <Button asChild variant="outline">
-                    <a href={action.href}>{action.buttonLabel}</a>
-                  </Button>
+                  <a
+                    className={buttonVariants({ variant: "outline" })}
+                    href={action.href}
+                  >
+                    {action.buttonLabel}
+                  </a>
                 ) : (
                   <Button variant="outline" onClick={action.onClick}>
                     {action.buttonLabel}

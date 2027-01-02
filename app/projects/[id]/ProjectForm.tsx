@@ -34,7 +34,7 @@ import {
 import {
   ANON_PROFILE_AUTO_APPLY_KEY,
   clearSavedAnonymousProfile,
-  removeLegacyWaiverCache,
+  clearLegacySignupData,
   saveAnonymousProfile,
   PHONE_LENGTH,
   formSchema,
@@ -121,9 +121,10 @@ export function ProjectSignupForm({
   const [remember, setRemember] = useState(false);
   const [storageError, setStorageError] = useState("");
   const submitting = useRef(false);
+  const rememberConsent = useRef(false);
 
   useEffect(() => {
-    if (!demoMode) removeLegacyWaiverCache();
+    if (!demoMode) clearLegacySignupData();
   }, [demoMode]);
 
   const applySavedProfile = useCallback(
@@ -196,6 +197,7 @@ export function ProjectSignupForm({
   };
 
   const forgetSavedProfile = () => {
+    rememberConsent.current = false;
     setRemember(false);
     if (!clearSavedAnonymousProfile()) {
       setStorageError(
@@ -230,7 +232,12 @@ export function ProjectSignupForm({
       if (error) {
         setSubmitError(error);
         if (showTurnstileWidget) secureCheck.retry();
-      } else if (remember && enableSavedInfoReuse && !demoMode) {
+      } else if (
+        rememberConsent.current &&
+        remember &&
+        enableSavedInfoReuse &&
+        !demoMode
+      ) {
         saveAnonymousProfile(data);
       }
     } finally {
@@ -353,6 +360,7 @@ export function ProjectSignupForm({
             autoApplyEnabled={autoApplyEnabled}
             usedSavedProfile={usedSavedProfile}
             waiverRequired={waiverRequired}
+            disabled={isSubmitting}
             onApply={handleApplyClick}
             onForget={forgetSavedProfile}
             onAutoApplyChange={handleAutoApplyToggle}
@@ -508,7 +516,10 @@ export function ProjectSignupForm({
             <Checkbox
               id="remember-guest"
               checked={remember}
-              onCheckedChange={setRemember}
+              onCheckedChange={(checked) => {
+                rememberConsent.current = checked;
+                setRemember(checked);
+              }}
               disabled={isSubmitting}
             />
             <FieldLabel htmlFor="remember-guest" className="leading-5">

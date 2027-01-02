@@ -4,13 +4,17 @@ import { z } from "zod";
 export const PHONE_LENGTH = 10; // For raw digits
 const PHONE_REGEX = /^\d{3}-\d{3}-\d{4}$/; // Format XXX-XXX-XXXX
 export const ANON_PROFILE_STORAGE_KEY =
-  "letsassist.anonymous-signup-profile.v2";
-export const LEGACY_ANON_PROFILE_STORAGE_KEYS = [
-  "letsassist.anonymous-signup-profile.v1",
-] as const;
+  "letsassist.anonymous-signup-profile.v3";
 export const ANON_PROFILE_AUTO_APPLY_KEY =
-  "letsassist.anonymous-signup-auto-apply.v1";
-const LEGACY_WAIVER_CACHE_KEY = "letsassist.anonymous-signup-waiver-cache.v1";
+  "letsassist.anonymous-signup-auto-apply.v2";
+
+// Earlier versions saved contact details without asking. Never import them.
+const LEGACY_KEYS = [
+  "letsassist.anonymous-signup-profile.v1",
+  "letsassist.anonymous-signup-profile.v2",
+  "letsassist.anonymous-signup-auto-apply.v1",
+  "letsassist.anonymous-signup-waiver-cache.v1",
+];
 
 // Helper function to format phone number input
 export const formatPhoneNumber = (value: string): string => {
@@ -42,16 +46,12 @@ export interface SavedAnonymousProfile {
   updatedAt: string;
 }
 
-type LegacySavedAnonymousProfile = SavedAnonymousProfile & {
-  phone?: string;
-};
-
 const sanitizeSavedAnonymousProfile = (
   value: unknown,
 ): SavedAnonymousProfile | null => {
   if (!value || typeof value !== "object") return null;
 
-  const candidate = value as Partial<LegacySavedAnonymousProfile>;
+  const candidate = value as Partial<SavedAnonymousProfile>;
   const name = typeof candidate.name === "string" ? candidate.name.trim() : "";
   const email =
     typeof candidate.email === "string"
@@ -74,65 +74,18 @@ const sanitizeSavedAnonymousProfile = (
   };
 };
 
-export const loadSavedAnonymousProfile = (): SavedAnonymousProfile | null => {
-  if (typeof window === "undefined") return null;
-
-  const storageKeys = [
-    ANON_PROFILE_STORAGE_KEY,
-    ...LEGACY_ANON_PROFILE_STORAGE_KEYS,
-  ];
-
-  for (const storageKey of storageKeys) {
-    const raw = window.localStorage.getItem(storageKey);
-    if (!raw) continue;
-
-    try {
-      const sanitizedProfile = sanitizeSavedAnonymousProfile(JSON.parse(raw));
-      if (!sanitizedProfile) {
-        window.localStorage.removeItem(storageKey);
-        continue;
-      }
-
-      const serializedProfile = JSON.stringify(sanitizedProfile);
-      if (
-        storageKey !== ANON_PROFILE_STORAGE_KEY ||
-        raw !== serializedProfile
-      ) {
-        window.localStorage.setItem(
-          ANON_PROFILE_STORAGE_KEY,
-          serializedProfile,
-        );
-      }
-
-      if (storageKey !== ANON_PROFILE_STORAGE_KEY) {
-        window.localStorage.removeItem(storageKey);
-      }
-
-      return sanitizedProfile;
-    } catch {
-      window.localStorage.removeItem(storageKey);
-    }
-  }
-
-  return null;
-};
-
-export function removeLegacyWaiverCache() {
+export function loadSavedAnonymousProfile(): SavedAnonymousProfile | null {
   try {
-    window.localStorage.removeItem(LEGACY_WAIVER_CACHE_KEY);
+    const raw = window.localStorage.getItem(ANON_PROFILE_STORAGE_KEY);
+    return raw ? sanitizeSavedAnonymousProfile(JSON.parse(raw)) : null;
   } catch {
-    // Storage may be unavailable. Signing never depends on browser storage.
+    return null;
   }
 }
 
-export function clearSavedAnonymousProfile() {
+function removeKeys(keys: string[]) {
   let cleared = true;
-  for (const key of [
-    ANON_PROFILE_AUTO_APPLY_KEY,
-    ANON_PROFILE_STORAGE_KEY,
-    ...LEGACY_ANON_PROFILE_STORAGE_KEYS,
-    LEGACY_WAIVER_CACHE_KEY,
-  ]) {
+  for (const key of keys) {
     try {
       window.localStorage.removeItem(key);
     } catch {
@@ -140,6 +93,18 @@ export function clearSavedAnonymousProfile() {
     }
   }
   return cleared;
+}
+
+export function clearLegacySignupData() {
+  return removeKeys(LEGACY_KEYS);
+}
+
+export function clearSavedAnonymousProfile() {
+  return removeKeys([
+    ANON_PROFILE_AUTO_APPLY_KEY,
+    ANON_PROFILE_STORAGE_KEY,
+    ...LEGACY_KEYS,
+  ]);
 }
 
 export function saveAnonymousProfile(input: { name: string; email: string }) {
@@ -157,8 +122,7 @@ export function saveAnonymousProfile(input: { name: string; email: string }) {
       ANON_PROFILE_STORAGE_KEY,
       JSON.stringify(profile),
     );
-    for (const key of LEGACY_ANON_PROFILE_STORAGE_KEYS)
-      window.localStorage.removeItem(key);
+    clearLegacySignupData();
   } catch {
     // A blocked storage write must not undo a completed signup.
   }

@@ -1,7 +1,7 @@
 "use client";
 import { safeConsole } from "@/lib/safe-console";
 
-import { useRef, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type {
@@ -15,6 +15,21 @@ import { signUpForProject } from "./actions";
 import type { SignupActionResult } from "./server/signup";
 import type { AnonymousSlotOption } from "./project-details-types";
 import { logSignupClientDebug } from "./signup-client-debug";
+
+export type GuestSlotResult = {
+  scheduleId: string;
+  title: string;
+  detail: string;
+};
+
+type GuestRetry = {
+  email: string;
+  next: number;
+  outcomes: GuestSlotResult[];
+  pending: string[];
+  errors: string[];
+  resendId?: string;
+};
 
 type RecordSetter<T> = Dispatch<SetStateAction<Record<string, T>>>;
 
@@ -39,6 +54,7 @@ export function useProjectSignupSubmit({
   setResendAnonymousId,
   setShowResendDialog,
   closeAnonymousFlows,
+  setGuestOutcomes,
   refetchAttendees,
 }: {
   project: Project;
@@ -57,11 +73,17 @@ export function useProjectSignupSubmit({
   setResendAnonymousId: (id: string | null) => void;
   setShowResendDialog: (open: boolean) => void;
   closeAnonymousFlows: () => void;
+  setGuestOutcomes: (outcomes: GuestSlotResult[]) => void;
   refetchAttendees: () => Promise<void>;
 }) {
   const router = useRouter();
 
   const guestInFlight = useRef(false);
+  const guestRetry = useRef<GuestRetry | null>(null);
+
+  useEffect(() => {
+    guestRetry.current = null;
+  }, [project.id, currentScheduleId, selectedAnonymousScheduleIds]);
 
   // The server has already saved the signup. Refresh failures must not
   // trigger a second submission or keep the dialog busy.
@@ -241,13 +263,20 @@ export function useProjectSignupSubmit({
         return;
       }
 
+      const email = values.email.trim().toLowerCase();
+      const prior =
+        guestRetry.current?.email === email ? guestRetry.current : null;
+      guestRetry.current = null;
+      const start = prior?.next ?? 0;
+      const outcomes: GuestSlotResult[] = prior?.outcomes ?? [];
+      setGuestOutcomes([]);
       let saved = 0;
       let needsConfirmation = false;
       let confirmationAccepted = false;
       let continuationToken: string | undefined;
-      let resendId: string | undefined;
-      const alreadyPending: string[] = [];
-      const errors: string[] = [];
+      let resendId = prior?.resendId;
+      const alreadyPending: string[] = prior?.pending ?? [];
+      const errors: string[] = prior?.errors ?? [];
       const titles = new Map(
         anonymousSlotOptions.map(({ scheduleId, title }) => [
           scheduleId,
@@ -256,7 +285,42 @@ export function useProjectSignupSubmit({
       );
       let interrupted: string | undefined;
 
-      for (const [index, scheduleId] of scheduleIds.entries()) {
+      const titleFor = (id: string, index: number) =>
+        titles.get(id) || `slot ${index + 1}`;
+      const skipFrom = (first: number) => {
+        for (let index = first; index < scheduleIds.length; index++) {
+          const scheduleId = scheduleIds[index];
+          outcomes.push({
+            scheduleId,
+            title: titleFor(scheduleId, index),
+            detail: "Skipped. No request was sent.",
+          });
+        }
+      };
+      for (let index = start; index < scheduleIds.length; index++) {
+        const scheduleId = scheduleIds[index];
+        const title = titleFor(scheduleId, index);
+        // A challenge can be spent even when the server refuses the first slot.
+        // Only an issued continuation lets us proceed without a fresh check.
+        if (index > start && values.captchaToken && !continuationToken) {
+          if (saved) {
+            interrupted = `Please sign up separately for the remaining slots, starting with ${title}.`;
+            skipFrom(index);
+            break;
+          }
+          guestRetry.current = {
+            email,
+            next: index,
+            outcomes,
+            pending: alreadyPending,
+            errors,
+            resendId,
+          };
+          return [
+            ...outcomes.map((item) => `${item.title}. ${item.detail}`),
+            `Complete the security check again and submit to continue with ${title}.`,
+          ].join(" ");
+        }
         let result: SignupActionResult;
         try {
           result = await signUpForProject(
@@ -264,6 +328,7 @@ export function useProjectSignupSubmit({
             scheduleId,
             {
               ...values,
+              captchaToken: continuationToken ? undefined : values.captchaToken,
               selectedSlotCount: scheduleIds.length,
               skipConfirmationEmail: Boolean(continuationToken),
               continuationToken,
@@ -278,10 +343,17 @@ export function useProjectSignupSubmit({
           result = {};
         }
 
-        const title = titles.get(scheduleId) || `slot ${index + 1}`;
         if (result?.error) {
-          if (result.canResend && result.anonymousSignupId) {
-            resendId = result.anonymousSignupId;
+          const pending = result.canResend && result.anonymousSignupId;
+          outcomes.push({
+            scheduleId,
+            title,
+            detail: pending
+              ? "Already awaiting email confirmation."
+              : result.error,
+          });
+          if (pending) {
+            resendId = pending;
             alreadyPending.push(title);
           } else {
             errors.push(
@@ -295,6 +367,13 @@ export function useProjectSignupSubmit({
         if (!result?.success) {
           // The server may have saved this slot. Stop without replaying writes
           // and still show confirmation instructions for earlier successes.
+          outcomes.push({
+            scheduleId,
+            title,
+            detail:
+              "Unconfirmed. Check your email or contact the organizer before retrying.",
+          });
+          skipFrom(index + 1);
           const left = scheduleIds.length - index - 1;
           const slot =
             scheduleIds.length === 1
@@ -307,6 +386,13 @@ export function useProjectSignupSubmit({
         }
 
         saved += 1;
+        outcomes.push({
+          scheduleId,
+          title,
+          detail: result.needsConfirmation
+            ? "Saved. Confirm by email."
+            : "Signed up.",
+        });
         continuationToken =
           result.anonymousContinuationToken || continuationToken;
         confirmationAccepted ||= result.confirmationDelivery === "accepted";
@@ -327,14 +413,17 @@ export function useProjectSignupSubmit({
             : `Already awaiting email confirmation for ${alreadyPending.join(", ")}.`,
         );
       }
-      if (!saved && (!resendId || interrupted)) return interrupted ?? errors[0];
+      if (!saved && (!resendId || interrupted)) {
+        return [...errors, interrupted].filter(Boolean).join(" ");
+      }
+      if (scheduleIds.length > 1) setGuestOutcomes(outcomes);
       closeAnonymousFlows();
       if (interrupted) toast.error(interrupted, { duration: 10000 });
       if (errors.length) {
         toast.error(
           errors.length === 1
             ? errors[0]
-            : `${errors[0]} (+${errors.length - 1} more)`,
+            : `${errors.length} slots were unavailable. See your signup results below.`,
         );
       }
       if (!saved && resendId) {

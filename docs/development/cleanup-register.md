@@ -2,13 +2,13 @@
 
 ## January 2 platform fixes
 
-| Finding         | Change                                                                                                                                                                                                                                                                        |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CONTACT (P2)    | The setup form discarded every answer. Signed-in organizers can review and submit a request to the admin feedback inbox. Guests can review, edit and copy an email draft. They send it in their email app.                                                                    |
-| FEEDBACK (P2)   | Feedback could include a full URL and referrer. Keep only an approved public route and confirm the saved row on retry after a lost response.                                                                                                                                  |
-| ORG-LOOKUP (P2) | A failed lookup could show a missing organization, a Join prompt or a redirect. Offer a retry when the service is unavailable. Block outreach until the admin check succeeds.                                                                                                 |
-| SIGNUP (P2)     | The guest flow could lose partial results, submit from a demo or offer a dead cancellation button. Report saved slots separately, keep demo signups local and direct guests to their private link. A roster refresh failure no longer reverses a successful signup in the UI. |
-| GUEST-DATA (P2) | Guest forms saved contact details before submission and kept a separate waiver email history. Saving now requires an explicit choice. The form clears old waiver hints, reports failed removals and keeps working when the browser blocks storage.                            |
+| Finding         | Change                                                                                                                                                                                                                                                                       |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CONTACT (P2)    | The setup form discarded every answer. Signed-in organizers can review and submit a request to the admin feedback inbox. Guests can review, edit and copy an email draft. They send it in their email app.                                                                   |
+| FEEDBACK (P2)   | Feedback could include a full URL and referrer, and a draft could survive a change of account. Keep only an approved public route, clear drafts on account changes and confirm the saved row on retry after a lost response.                                                 |
+| ORG-LOOKUP (P2) | A failed lookup could show a missing organization, a Join prompt or a redirect. Offer a retry when the service is unavailable. Block outreach until the admin check succeeds.                                                                                                |
+| SIGNUP (P2)     | Guest signup could reuse a spent security check, hide partial results or show a dead cancellation button. Ask for fresh verification, list each result and direct guests to their private link. Keep demos local and preserve a saved signup if the roster fails to refresh. |
+| GUEST-DATA (P2) | Guest forms saved contact details before submission and kept a separate waiver email history. Saving requires an explicit choice. The form drops legacy details, locks preferences during submission, reports failed removals and works when the browser blocks storage.     |
 
 ## December 19 organization journeys
 
