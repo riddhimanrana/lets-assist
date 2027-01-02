@@ -345,6 +345,21 @@ export function useProjectSignupSubmit({
 
         if (result?.error) {
           const pending = result.canResend && result.anonymousSignupId;
+          // A failed challenge or invalid form did not settle this slot. Keep
+          // the retry position, including any earlier pending or full slots.
+          if (
+            values.captchaToken &&
+            !continuationToken &&
+            !pending &&
+            !result.slotUnavailable
+          ) {
+            guestRetry.current = prior;
+            if (scheduleIds.length === 1) return result.error;
+            return [
+              ...outcomes.map((item) => `${item.title}. ${item.detail}`),
+              `${title}. ${result.error}`,
+            ].join(" ");
+          }
           outcomes.push({
             scheduleId,
             title,

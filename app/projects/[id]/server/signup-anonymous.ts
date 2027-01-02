@@ -34,6 +34,19 @@ import {
   prepareWaiverSignatureRecord,
 } from "./waiver-persistence";
 
+function guestInsertFailure(error: unknown) {
+  const code =
+    error && typeof error === "object" && "code" in error ? error.code : null;
+  return {
+    error: getProjectSignupInsertErrorMessage(error),
+    slotUnavailable:
+      code === "slot_full" ||
+      code === "already_exists" ||
+      code === "rejected" ||
+      code === "invalid_slot",
+  };
+}
+
 type PreparedGuestWaiver =
   | { record: WaiverSignatureRecord | null; evidencePaths: string[] }
   | { error: string; evidencePaths: string[] };
@@ -249,6 +262,7 @@ export async function registerAnonymousSignup({
           return {
             response: {
               error: "This slot just filled up. Please choose another time.",
+              slotUnavailable: true,
             },
           };
         }
@@ -257,7 +271,10 @@ export async function registerAnonymousSignup({
           confirmation.data.outcome !== "already_confirmed"
         ) {
           return {
-            response: { error: "This signup can no longer be confirmed." },
+            response: {
+              error: "This signup can no longer be confirmed.",
+              slotUnavailable: true,
+            },
           };
         }
 
@@ -286,6 +303,7 @@ export async function registerAnonymousSignup({
           response: {
             error:
               "This email has already signed up and confirmed for this slot.",
+            slotUnavailable: true,
           },
         };
       }
@@ -294,6 +312,7 @@ export async function registerAnonymousSignup({
           response: {
             error:
               "This email has been rejected by the project coordinator. Contact them for more details.",
+            slotUnavailable: true,
           },
         };
       }
@@ -390,9 +409,7 @@ export async function registerAnonymousSignup({
         error: summarizePostgrestError(projectSignupInsertError),
       });
       return {
-        response: {
-          error: getProjectSignupInsertErrorMessage(projectSignupInsertError),
-        },
+        response: guestInsertFailure(projectSignupInsertError),
       };
     }
     createdSignupId = insertedProjectSignup.id;
@@ -551,9 +568,7 @@ export async function registerAnonymousSignup({
         error: summarizePostgrestError(projectSignupInsertError),
       });
       return {
-        response: {
-          error: getProjectSignupInsertErrorMessage(projectSignupInsertError),
-        },
+        response: guestInsertFailure(projectSignupInsertError),
       };
     }
     createdSignupId = insertedProjectSignup.id;

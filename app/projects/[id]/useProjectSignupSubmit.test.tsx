@@ -322,3 +322,61 @@ test("a saved slot without continuation never reuses the challenge for later slo
   expect(signup.signedUp()).toEqual({ setup: true });
   expect(signup.closeAnonymousFlows).toHaveBeenCalledTimes(1);
 });
+
+test("a refused security check retries the same first slot before continuing", async () => {
+  action
+    .mockResolvedValueOnce({ error: "Security verification failed." })
+    .mockResolvedValueOnce({
+      success: true,
+      anonymousContinuationToken: "next",
+    })
+    .mockResolvedValueOnce({ success: true });
+  const signup = mount(["setup", "booth"]);
+  const message = await signup.submit({ ...guest, captchaToken: "expired" });
+  expect(message).toContain("Security verification failed.");
+  expect(message).not.toContain("continue with booth");
+  expect(action).toHaveBeenCalledTimes(1);
+  await signup.submit({ ...guest, captchaToken: "fresh" });
+  const requests = action.mock.calls as unknown as [
+    string,
+    string,
+    AnonymousSignupData,
+  ][];
+  expect(requests.map(([, id, data]) => [id, data.captchaToken])).toEqual([
+    ["setup", "expired"],
+    ["setup", "fresh"],
+    ["booth", undefined],
+  ]);
+  expect(signup.signedUp()).toEqual({ setup: true, booth: true });
+});
+
+test("a failed check after a full slot preserves the retry position", async () => {
+  action
+    .mockResolvedValueOnce({ error: "Full", slotUnavailable: true })
+    .mockResolvedValueOnce({ error: "Verification rejected." })
+    .mockResolvedValueOnce({
+      success: true,
+      anonymousContinuationToken: "next",
+    })
+    .mockResolvedValueOnce({ success: true });
+  const signup = mount(["setup", "booth", "cleanup"]);
+  expect(await signup.submit({ ...guest, captchaToken: "first" })).toContain(
+    "continue with booth",
+  );
+  expect(await signup.submit({ ...guest, captchaToken: "refused" })).toContain(
+    "Verification rejected.",
+  );
+  await signup.submit({ ...guest, captchaToken: "fresh" });
+  const requests = action.mock.calls as unknown as [
+    string,
+    string,
+    AnonymousSignupData,
+  ][];
+  expect(requests.map(([, id]) => id)).toEqual([
+    "setup",
+    "booth",
+    "booth",
+    "cleanup",
+  ]);
+  expect(signup.signedUp()).toEqual({ booth: true, cleanup: true });
+});
